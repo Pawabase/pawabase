@@ -345,6 +345,7 @@ export function Playground({ env, socket, initialChannel, onConsumedInitial }) {
   const [channels, setChannels] = useState([]);
   const [active, setActive] = useState(null);
   const [target, setTarget] = useState("");
+  const [watching, setWatching] = useState(false);
 
   useEffect(() => {
     if (!initialChannel) return;
@@ -361,6 +362,7 @@ export function Playground({ env, socket, initialChannel, onConsumedInitial }) {
     setChannels((cs) => (cs.includes(clean) ? cs : [...cs, clean]));
     setActive(clean);
     setTarget("");
+    setWatching(false);
   };
   const stopWatching = (name) => {
     setChannels((cs) => cs.filter((c) => c !== name));
@@ -376,10 +378,18 @@ export function Playground({ env, socket, initialChannel, onConsumedInitial }) {
       </div>
       <div className="rtp-body flex flex-1 min-h-0 bg-surface">
         <aside className="rtp-side w-[216px] shrink-0 flex flex-col [border-right:1px_solid_var(--line)] bg-sunken">
-          <form className="rtp-watch-form flex items-center gap-2 m-2.5 p-[0_10px] [border:1px_solid_var(--line-2)] rounded-sm bg-surface text-faint [&_input]:flex-1 [&_input]:min-w-0 [&_input]:border-0 [&_input]:outline-none [&_input]:shadow-none [&_input]:bg-transparent [&_input]:p-[8px_0] [&_input]:text-ui [&:focus-within]:border-brand" onSubmit={(e) => { e.preventDefault(); watch(target); }}>
-            <Icon name="eye" size={14} />
-            <input placeholder="channel:name — Enter to watch" value={target} onChange={(e) => setTarget(e.target.value)} />
-          </form>
+          <div className="p-2.5">
+            <Button size="sm" variant="primary" onClick={() => setWatching(true)}><Icon name="eye" size={14} />Watch a channel</Button>
+          </div>
+          {watching && (
+            <Modal title="Watch a channel" onClose={() => setWatching(false)} footer={<><Button onClick={() => setWatching(false)}>Cancel</Button><Button variant="primary" disabled={!target.trim()} onClick={() => watch(target)}>Watch</Button></>}>
+              <form className="stack flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); watch(target); }}>
+                <Field label="Channel" hint="Name it as the app publishes it, for example orders:created or chat:room-1.">
+                  <input autoFocus placeholder="channel:name" value={target} onChange={(e) => setTarget(e.target.value)} />
+                </Field>
+              </form>
+            </Modal>
+          )}
           <div className="rtp-side-list flex-1 overflow-y-auto p-[0_6px_6px] flex flex-col gap-0.5">
             {channels.length === 0 && <p className="hint text-xs font-book text-muted leading-[1.45]" style={{ padding: "4px 10px" }}>Watch a channel to start.</p>}
             {channels.map((c) => (

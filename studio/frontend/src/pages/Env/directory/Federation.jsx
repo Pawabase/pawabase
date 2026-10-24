@@ -1,5 +1,6 @@
 import { usePage } from "@inertiajs/react";
-import { Badge, Card, Field, Loading, Segmented, Switch, TagInput } from "../../../components/ui";
+import { useState } from "react";
+import { Badge, Button, Field, Loading, Sheet, Switch, Table, TagInput } from "../../../components/ui";
 import { SettingsPanel, useAuthConfig } from "../auth/shared";
 
 const isEnterprise = (conf) => conf && (conf.type === "oidc" || conf.type === "saml");
@@ -19,17 +20,14 @@ function Copy({ label, value }) {
   );
 }
 
-function Connection({ env, base, name, conf, change, remove }) {
+/** The form for one company connection. It lives in a side sheet, opened from the list, never on the page. */
+function ConnectionForm({ env, base, name, conf, change }) {
   const saml = conf.type === "saml";
   const map = conf.attribute_map || {};
   const setMap = (next) => change({ attribute_map: next });
   const entries = Object.entries(map);
   return (
-    <Card
-      title={<span className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 10 }}><b>{name}</b><Badge>{saml ? "SAML 2.0" : "OpenID Connect"}</Badge>{conf.enabled === false && <Badge tone="yellow">disabled</Badge>}</span>}
-      actions={<button type="button" className="btn inline-flex items-center justify-center gap-1.5 [border:1px_solid_var(--line-2)] bg-transparent text-text rounded-sm p-[0_12px] font-inherit font-medium-plus text-ui cursor-pointer whitespace-nowrap transition-[background_0.12s,_border-color_0.12s] [&:hover]:border-line-hover [&:active]:transform-[none] [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [&.primary]:bg-brand [&.primary]:border-transparent [&.primary]:text-text [&.primary:hover]:filter-none [&.soft]:bg-transparent [&.soft]:border-line-2 [&.soft]:text-text [&.danger]:text-danger [&.danger]:border-line-2 [&.danger]:bg-transparent [&.ghost]:bg-transparent [&.ghost]:border-transparent [&.ghost]:text-muted [&.ghost:hover]:text-text [&.ghost:hover]:bg-hover [&.sm]:p-[0_10px] [&.sm]:text-ui-sm [&.icon-only]:p-0 [&.icon-only]:w-control [&.icon-only]:h-[30px] [&_.icon]:w-4 [&_.icon]:h-4 h-control shadow-none [&:hover]:bg-hover [&:active]:bg-press [&:focus-visible]:outline-[2px_solid_var(--brand)] [&:focus-visible]:outline-offset-[1px] [&.primary:hover]:bg-brand [&.primary:hover]:border-line-hover [&.danger:hover]:bg-danger-soft [&.sm]:h-control-sm [&.sm.icon-only]:w-control-sm [label&]:inline-flex filter-none [&.soft]:shadow-none [&.soft]:filter-none [&.primary]:shadow-none [&.primary]:filter-none [label&]:bg-transparent [label&]:shadow-none [label&]:filter-none [label&.primary]:bg-transparent [label&.primary]:shadow-none [label&.primary]:filter-none [label&.primary]:border-line-2 [label&.primary]:text-text [label&.primary:hover]:bg-hover [label&.primary:hover]:border-line-hover [&.soft:hover]:bg-hover [&:disabled]:bg-transparent [&.primary:disabled]:bg-transparent [&.primary:disabled]:opacity-45 border-line-2 [label&]:border-line-2 [&.soft:hover]:border-line-hover [&.danger:hover]:border-line-hover [&.on]:border-brand [&.on]:text-text sm" onClick={remove}>Remove</button>}
-    >
-      <div className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5">
+    <div className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5">
         <Switch checked={conf.enabled !== false} onChange={(v) => change({ enabled: v })} label="Enabled" />
         <Field label="Company email domains" hint="People who type an email at these domains are sent straight here, and addresses outside them are refused.">
           <TagInput value={conf.domains || []} onChange={(v) => change({ domains: v })} placeholder="acme.com" />
@@ -70,24 +68,31 @@ function Connection({ env, base, name, conf, change, remove }) {
             <Copy label="Redirect URI (register this with the provider)" value={`${base}/auth/v1/callback/${env}/${name}`} />
           </>
         )}
-      </div>
-    </Card>
+    </div>
   );
 }
 
-/** Company sign-in: OpenID Connect and SAML 2.0 connections. */
+/** Company sign-in: OpenID Connect and SAML 2.0 connections. The list is the page; each connection opens in a side sheet. */
 export default function Federation({ env }) {
   const config = useAuthConfig(env);
   const { gateway_url: gatewayUrl } = usePage().props;
   const base = (gatewayUrl || "").replace(/\/$/, "");
   const providers = config.value.providers || {};
   const names = Object.keys(providers).filter((n) => isEnterprise(providers[n]));
+  const [editing, setEditing] = useState(null);
   const setProvider = (name, values) => config.set({ providers: { ...providers, [name]: { ...providers[name], ...values } } });
   const add = (type) => {
     const name = slug(type === "saml" ? "company-saml" : "company-oidc", new Set(Object.keys(providers)));
     config.set({ providers: { ...providers, [name]: { type, enabled: true, domains: [] } } });
+    setEditing(name);
   };
-  const remove = (name) => { const next = { ...providers }; delete next[name]; config.set({ providers: next }); };
+  const remove = (name) => {
+    const next = { ...providers };
+    delete next[name];
+    config.set({ providers: next });
+    setEditing(null);
+  };
+  const open = editing && providers[editing] && isEnterprise(providers[editing]) ? providers[editing] : null;
   return (
     <Loading state={config.state}>
       {() => (
@@ -97,11 +102,37 @@ export default function Federation({ env }) {
               <button type="button" className="btn inline-flex items-center justify-center gap-1.5 [border:1px_solid_var(--line-2)] bg-transparent text-text rounded-sm p-[0_12px] font-inherit font-medium-plus text-ui cursor-pointer whitespace-nowrap transition-[background_0.12s,_border-color_0.12s] [&:hover]:border-line-hover [&:active]:transform-[none] [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [&.primary]:bg-brand [&.primary]:border-transparent [&.primary]:text-text [&.primary:hover]:filter-none [&.soft]:bg-transparent [&.soft]:border-line-2 [&.soft]:text-text [&.danger]:text-danger [&.danger]:border-line-2 [&.danger]:bg-transparent [&.ghost]:bg-transparent [&.ghost]:border-transparent [&.ghost]:text-muted [&.ghost:hover]:text-text [&.ghost:hover]:bg-hover [&.sm]:p-[0_10px] [&.sm]:text-ui-sm [&.icon-only]:p-0 [&.icon-only]:w-control [&.icon-only]:h-[30px] [&_.icon]:w-4 [&_.icon]:h-4 h-control shadow-none [&:hover]:bg-hover [&:active]:bg-press [&:focus-visible]:outline-[2px_solid_var(--brand)] [&:focus-visible]:outline-offset-[1px] [&.primary:hover]:bg-brand [&.primary:hover]:border-line-hover [&.danger:hover]:bg-danger-soft [&.sm]:h-control-sm [&.sm.icon-only]:w-control-sm [label&]:inline-flex filter-none [&.soft]:shadow-none [&.soft]:filter-none [&.primary]:shadow-none [&.primary]:filter-none [label&]:bg-transparent [label&]:shadow-none [label&]:filter-none [label&.primary]:bg-transparent [label&.primary]:shadow-none [label&.primary]:filter-none [label&.primary]:border-line-2 [label&.primary]:text-text [label&.primary:hover]:bg-hover [label&.primary:hover]:border-line-hover [&.soft:hover]:bg-hover [&:disabled]:bg-transparent [&.primary:disabled]:bg-transparent [&.primary:disabled]:opacity-45 border-line-2 [label&]:border-line-2 [&.soft:hover]:border-line-hover [&.danger:hover]:border-line-hover [&.on]:border-brand [&.on]:text-text" onClick={() => add("oidc")}>Add OpenID Connect</button>
               <button type="button" className="btn inline-flex items-center justify-center gap-1.5 [border:1px_solid_var(--line-2)] bg-transparent text-text rounded-sm p-[0_12px] font-inherit font-medium-plus text-ui cursor-pointer whitespace-nowrap transition-[background_0.12s,_border-color_0.12s] [&:hover]:border-line-hover [&:active]:transform-[none] [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [&.primary]:bg-brand [&.primary]:border-transparent [&.primary]:text-text [&.primary:hover]:filter-none [&.soft]:bg-transparent [&.soft]:border-line-2 [&.soft]:text-text [&.danger]:text-danger [&.danger]:border-line-2 [&.danger]:bg-transparent [&.ghost]:bg-transparent [&.ghost]:border-transparent [&.ghost]:text-muted [&.ghost:hover]:text-text [&.ghost:hover]:bg-hover [&.sm]:p-[0_10px] [&.sm]:text-ui-sm [&.icon-only]:p-0 [&.icon-only]:w-control [&.icon-only]:h-[30px] [&_.icon]:w-4 [&_.icon]:h-4 h-control shadow-none [&:hover]:bg-hover [&:active]:bg-press [&:focus-visible]:outline-[2px_solid_var(--brand)] [&:focus-visible]:outline-offset-[1px] [&.primary:hover]:bg-brand [&.primary:hover]:border-line-hover [&.danger:hover]:bg-danger-soft [&.sm]:h-control-sm [&.sm.icon-only]:w-control-sm [label&]:inline-flex filter-none [&.soft]:shadow-none [&.soft]:filter-none [&.primary]:shadow-none [&.primary]:filter-none [label&]:bg-transparent [label&]:shadow-none [label&]:filter-none [label&.primary]:bg-transparent [label&.primary]:shadow-none [label&.primary]:filter-none [label&.primary]:border-line-2 [label&.primary]:text-text [label&.primary:hover]:bg-hover [label&.primary:hover]:border-line-hover [&.soft:hover]:bg-hover [&:disabled]:bg-transparent [&.primary:disabled]:bg-transparent [&.primary:disabled]:opacity-45 border-line-2 [label&]:border-line-2 [&.soft:hover]:border-line-hover [&.danger:hover]:border-line-hover [&.on]:border-brand [&.on]:text-text" onClick={() => add("saml")}>Add SAML 2.0</button>
             </div>
-            {names.length === 0 && <p className="hint text-xs font-book text-muted leading-[1.45]" style={{ margin: 0 }}>No company connections yet.</p>}
+            {names.length === 0 ? (
+              <p className="hint text-xs font-book text-muted leading-[1.45]" style={{ margin: 0 }}>No company connections yet.</p>
+            ) : (
+              <Table
+                rows={names.map((name) => ({ id: name, name, ...providers[name] }))}
+                onRowClick={(row) => setEditing(row.name)}
+                columns={[
+                  { label: "Name", render: (row) => <b>{row.name}</b> },
+                  { label: "Protocol", render: (row) => <Badge>{row.type === "saml" ? "SAML 2.0" : "OpenID Connect"}</Badge> },
+                  { label: "Email domains", render: (row) => (row.domains || []).join(", ") || <span className="faint text-faint">—</span> },
+                  { label: "Status", render: (row) => (row.enabled === false ? <Badge tone="yellow">disabled</Badge> : <Badge tone="green">enabled</Badge>) },
+                  { label: "", render: (row) => <Button size="sm" onClick={() => setEditing(row.name)}>Edit</Button> },
+                ]}
+              />
+            )}
           </SettingsPanel>
-          {names.map((name) => (
-            <Connection key={name} env={env} base={base} name={name} conf={providers[name]} change={(values) => setProvider(name, values)} remove={() => remove(name)} />
-          ))}
+          {open && (
+            <Sheet
+              icon="org"
+              title={editing}
+              subtitle={open.type === "saml" ? "SAML 2.0 connection" : "OpenID Connect connection"}
+              onClose={() => setEditing(null)}
+              footer={<>
+                <Button variant="danger" disabled={config.busy} onClick={() => remove(editing)}>Remove connection</Button>
+                <span className="grow flex-1" />
+                <Button variant="primary" onClick={() => setEditing(null)}>Done</Button>
+              </>}
+            >
+              <ConnectionForm env={env} base={base} name={editing} conf={open} change={(values) => setProvider(editing, values)} />
+            </Sheet>
+          )}
         </div>
       )}
     </Loading>

@@ -412,7 +412,7 @@ function ResourceColumns({ env, resource, onRowsChanged, onTablesChanged }) {
         <div className="resource-columns-form [&_.form-section:last-child]:border-b-0 [&_.field-card]:bg-canvas">
           <ResourceForm body={draft} patch={(changes) => setDraft((current) => ({ ...current, ...changes }))} refs={refs} isNew={false} mode="columns" />
         </div>
-        <SchemaPanel env={env} name={resource} onChanged={() => { item.reload(); onRowsChanged?.(); }} onAdopted={() => item.reload()} />
+        <div className="mt-5"><SchemaPanel env={env} name={resource} onChanged={() => { item.reload(); onRowsChanged?.(); }} onAdopted={() => item.reload()} /></div>
       </div>
     </div>
   );
@@ -432,7 +432,7 @@ function ResourceSettings({ env, table, resource, onRowsChanged, onTablesChanged
     if (result) { item.reload(); onRowsChanged?.(); onTablesChanged?.(); }
   };
   return (
-    <div className="resource-settings flex-none w-full min-h-[min-content] p-[0_var(--gutter)_48px] max-mobile:p-[0_16px_32px]">
+    <div className="resource-settings flex-none w-full min-h-[min-content] p-[0_var(--gutter)_48px] pt-5 max-mobile:p-[0_16px_32px]">
       <div className="resource-settings-inner w-[min(100%,_720px)] m-[0_auto]">
         <div className="resource-settings-head flex items-center justify-between gap-4 min-h-[68px] [border-top:1px_solid_var(--line)] [&_>_div:first-child]:flex [&_>_div:first-child]:flex-col [&_>_div:first-child]:gap-0.5 [&_>_div:first-child_>_b]:text-base [&_>_div:first-child_>_b]:font-semibold max-mobile:items-start max-mobile:flex-col max-mobile:justify-center max-mobile:p-[14px_0]">
           <div><b>Settings</b><span className="muted text-muted">Configure access, behaviour, limits and resource details.</span></div>
