@@ -15,7 +15,7 @@ from pawabase_server.core.context import require_context
 from pawabase_server.core.principal import Principal
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser
-from pawabase_server.identity import devices, legal, links, mfa, signup_form, user_keys
+from pawabase_server.identity import devices, legal, links, mfa, passkeys, signup_form, user_keys
 from pawabase_server.identity import emails as auth_emails
 from pawabase_server.identity.accounts import (
     Accounts,
@@ -199,6 +199,9 @@ def register(r: Router, accounts: Accounts) -> None:
             "signup_enabled": config.signup_enabled,
             "email_verification_required": config.require_email_verification,
             "magic_link_enabled": config.magic_link_enabled,
+            "email_code_enabled": config.email_code_enabled,
+            "anonymous_enabled": config.anonymous_enabled,
+            "passkeys_enabled": config.passkeys_enabled and passkeys.AVAILABLE,
             "mfa_enabled": config.mfa_enabled,
             "providers": config.enabled_providers(),
             "password_policy": {

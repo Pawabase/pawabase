@@ -19,6 +19,8 @@ dependencies = [
     "uvloop>=0.22; sys_platform != 'win32'",
     "httptools>=0.7",
     "sqlglot>=30,<31",
+    "webauthn>=2.5",
+    "cbor2>=5.6,<6",
 ]
 
 [project.optional-dependencies]

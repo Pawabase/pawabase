@@ -18,7 +18,17 @@ from sillo import HttpContext, Router, html
 from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
-from pawabase_server.identity import devices, federation, hosted, legal, links, mfa, signup_form
+from pawabase_server.identity import (
+    codes,
+    devices,
+    federation,
+    hosted,
+    legal,
+    links,
+    mfa,
+    passkeys,
+    signup_form,
+)
 from pawabase_server.identity import emails as auth_emails
 from pawabase_server.identity.accounts import (
     Accounts,
@@ -78,6 +88,19 @@ class Reset(BaseModel):
 
 class Email(Hosted):
     email: str = Field(max_length=320)
+
+
+class CodeVerify(Email):
+    code: str = Field(min_length=4, max_length=16)
+
+
+class PasskeyStart(Hosted):
+    email: str | None = Field(default=None, max_length=320)
+
+
+class PasskeyAnswer(Hosted):
+    ticket: str = Field(min_length=10, max_length=2048)
+    credential: dict[str, Any]
 
 
 def register(r: Router, accounts: Accounts) -> None:
@@ -153,6 +176,8 @@ def register(r: Router, accounts: Accounts) -> None:
             providers=config.enabled_providers(),
             signup_enabled=config.signup_enabled,
             magic_link_enabled=config.magic_link_enabled,
+            email_code_enabled=config.email_code_enabled,
+            passkeys_here=passkeys.hosted_ok(config),
             query=query,
             nonce=nonce,
             base=f"/auth/v1/hosted/{config.env}",
@@ -457,6 +482,54 @@ def register(r: Router, accounts: Accounts) -> None:
                 link=links.link(config, "magic", token, body.redirect_to),
             )
         return SENT
+
+    @r.post("/hosted/{env}/code", request_model=Email, middleware=limits, exclude_from_schema=True)
+    async def code(ctx: HttpContext, env: str, body: Email):
+        config = await config_of(env)
+        await codes.send(accounts, config, body.email)
+        return SENT
+
+    @r.post(
+        "/hosted/{env}/code/verify",
+        request_model=CodeVerify,
+        middleware=limits,
+        exclude_from_schema=True,
+    )
+    async def code_verify(ctx: HttpContext, env: str, body: CodeVerify):
+        config = await config_of(env)
+        user = await codes.redeem(accounts, config, body.email, body.code)
+        if user.mfa_enabled and config.mfa_enabled:
+            return await mfa.challenge_payload(
+                accounts, config, user, data={"method": "email_code"}
+            )
+        return await finish(config, user, body, method="email_code", ctx=ctx)
+
+    @r.post(
+        "/hosted/{env}/passkey/options",
+        request_model=PasskeyStart,
+        middleware=limits,
+        exclude_from_schema=True,
+    )
+    async def passkey_options(ctx: HttpContext, env: str, body: PasskeyStart):
+        config = await config_of(env)
+        if not passkeys.hosted_ok(config):
+            raise HTTPException(status_code=403, detail="passkeys are not available on this page")
+        options, challenge = passkeys.authentication_options(config)
+        ticket = await links.issue(
+            accounts, config, "passkey", data={"challenge": challenge, "kind": "login"}
+        )
+        return {"ticket": ticket, "options": options}
+
+    @r.post(
+        "/hosted/{env}/passkey/verify",
+        request_model=PasskeyAnswer,
+        middleware=limits,
+        exclude_from_schema=True,
+    )
+    async def passkey_verify(ctx: HttpContext, env: str, body: PasskeyAnswer):
+        config = await config_of(env)
+        user = await passkeys.sign_in(accounts, config, body.ticket, body.credential, ctx)
+        return await finish(config, user, body, method="passkey", aal="aal2", ctx=ctx)
 
     @r.post("/hosted/{env}/reset", request_model=Reset, middleware=limits, exclude_from_schema=True)
     async def reset(ctx: HttpContext, env: str, body: Reset):

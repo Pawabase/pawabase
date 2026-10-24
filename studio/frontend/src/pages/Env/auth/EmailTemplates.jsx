@@ -7,6 +7,7 @@ import { useAuthConfig } from "./shared";
 const MESSAGES = [
   ["verify", "Confirm your email", "Right after sign-up, when email confirmation is on."],
   ["magic", "Sign-in link", "When someone asks for a link instead of typing a password."],
+  ["email_code", "Sign-in code", "When someone asks for a code to type instead of a link."],
   ["recovery", "Reset your password", "When someone says they forgot their password."],
   ["password_changed", "Password changed", "After a password is changed, as a safety notice."],
   ["mfa_code", "Verification code", "The code for a two-step sign-in sent by email."],

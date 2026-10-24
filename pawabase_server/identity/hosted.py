@@ -226,7 +226,7 @@ function codeField(label, hint) {
   return '<div class="fld"><label class="lab" for="code">' + label + '</label><input id="code" name="code" class="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required autofocus>' + (hint ? '<small>' + hint + '</small>' : '') + '</div>';
 }
 function clearChrome() {
-  ['.links', '#magic', '.social', '.or'].forEach((q) => document.querySelectorAll(q).forEach((e) => e.remove()));
+  ['.links', '#magic', '#emailcode', '#passkey', '.social', '.or'].forEach((q) => document.querySelectorAll(q).forEach((e) => e.remove()));
 }
 function showChallenge(j) {
   clearChrome();
@@ -306,11 +306,63 @@ def clean_css(value: str) -> str | None:
     return value
 
 
+EXTRA_METHODS_JS = """
+let codeFor = null;
+const codeButton = document.getElementById('emailcode');
+if (codeButton) codeButton.addEventListener('click', async () => {
+  const email = form.querySelector('input[name=email]').value.trim();
+  if (!email || !email.includes('@')) { say('Enter your email address first.', true); return; }
+  if (preview) { say('This is a preview. Nothing is sent.'); return; }
+  try {
+    await post('/code', { email });
+    codeFor = email;
+    form.innerHTML = '<div class="fld"><label class="lab" for="code-input">Code from your email</label><input id="code-input" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus><small>We sent a code to ' + email.replace(/[<>&"]/g, '') + '. It works for 10 minutes.</small></div><button class="primary" type="submit"><span>Sign in</span></button>';
+    ['magic', 'emailcode', 'passkey'].forEach((id) => { const b = document.getElementById(id); if (b) b.remove(); });
+    say('');
+    form.querySelector('#code-input').focus();
+  } catch (error) { say(error.message, true); }
+});
+function b64uToBuffer(text) {
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
+  const raw = atob(padded); const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out.buffer;
+}
+function bufferToB64u(buffer) {
+  let text = ''; new Uint8Array(buffer).forEach((b) => { text += String.fromCharCode(b); });
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const passkeyButton = document.getElementById('passkey');
+if (passkeyButton) passkeyButton.addEventListener('click', async () => {
+  if (preview) { say('This is a preview. Nothing is sent.'); return; }
+  if (!window.PublicKeyCredential) { say('This browser cannot use passkeys.', true); return; }
+  say('');
+  try {
+    const begun = await post('/passkey/options', {});
+    const options = { ...begun.options, challenge: b64uToBuffer(begun.options.challenge) };
+    if (options.allowCredentials) options.allowCredentials = options.allowCredentials.map((c) => ({ ...c, id: b64uToBuffer(c.id) }));
+    const credential = await navigator.credentials.get({ publicKey: options });
+    const r = credential.response;
+    done(await post('/passkey/verify', { ticket: begun.ticket, credential: {
+      id: credential.id, rawId: bufferToB64u(credential.rawId), type: credential.type,
+      response: { clientDataJSON: bufferToB64u(r.clientDataJSON), authenticatorData: bufferToB64u(r.authenticatorData), signature: bufferToB64u(r.signature), userHandle: r.userHandle ? bufferToB64u(r.userHandle) : null },
+      clientExtensionResults: credential.getClientExtensionResults ? credential.getClientExtensionResults() : {},
+    } }));
+  } catch (error) { say(error.name === 'NotAllowedError' ? 'Passkey sign-in was cancelled.' : error.message, true); }
+});
+"""
+
 SOCIAL_ICONS = {
     "google": '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.5 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.4a12 12 0 0 0 0 11z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>',
     "github": '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.3 1.2a11.500 11.500 0 0 1 6 0c2.300-1.500 3.300-1.200 3.300-1.200.7 1.600.2 2.800.1 3.200.8.800 1.300 1.900 1.300 3.100 0 4.600-2.800 5.600-5.500 5.900.4.400.8 1.100.8 2.200v3.300c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>',
     "microsoft": '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#F25022" d="M1 1h10.5v10.5H1z"/><path fill="#7FBA00" d="M12.5 1H23v10.5H12.5z"/><path fill="#00A4EF" d="M1 12.5h10.5V23H1z"/><path fill="#FFB900" d="M12.5 12.5H23V23H12.5z"/></svg>',
     "discord": '<svg viewBox="0 0 24 24" width="18" height="18" fill="#5865F2"><path d="M20.3 4.4A19.800 19.800 0 0 0 15.400 2.900l-.6 1.200a18.300 18.300 0 0 0-5.500 0L8.700 2.900a19.700 19.700 0 0 0-4.900 1.500C.7 9 0 13.500.3 17.900a19.900 19.900 0 0 0 6 3l1.300-2.100c-.7-.3-1.400-.6-2-1l.5-.4a14.200 14.200 0 0 0 12.200 0l.5.4c-.6.400-1.300.7-2 1l1.300 2.100a19.800 19.800 0 0 0 6-3c.4-5.100-.7-9.600-3.800-13.500zM8 15.200c-1.200 0-2.100-1.100-2.100-2.400s.9-2.400 2.100-2.400 2.100 1.100 2.100 2.400-.9 2.400-2.100 2.400zm8 0c-1.200 0-2.100-1.100-2.100-2.400s.9-2.400 2.100-2.400 2.100 1.100 2.100 2.400-.9 2.400-2.100 2.400z"/></svg>',
+    "gitlab": '<svg viewBox="0 0 24 24" width="18" height="18" fill="#FC6D26"><path d="m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z"/></svg>',
+    "linkedin": '<svg viewBox="0 0 24 24" width="18" height="18" fill="#0A66C2"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>',
+    "slack": '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/></svg>',
+    "facebook": '<svg viewBox="0 0 24 24" width="18" height="18" fill="#0866FF"><path d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>',
+    "twitch": '<svg viewBox="0 0 24 24" width="18" height="18" fill="#9146FF"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></svg>',
+    "apple": '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>',
 }
 
 EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
@@ -425,6 +477,8 @@ def render(
     signup_enabled: bool,
     magic_link_enabled: bool,
     query: dict[str, str],
+    email_code_enabled: bool = False,
+    passkeys_here: bool = False,
     nonce: str,
     base: str,
     preview: bool = False,
@@ -529,10 +583,18 @@ def render(
             if signup_enabled
             else ""
         )
-        extra = (
-            '<button class="ghost" type="button" id="magic">Email me a sign-in link instead</button>'
-            if magic_link_enabled
-            else ""
+        extra = "".join(
+            [
+                '<button class="ghost" type="button" id="magic">Email me a sign-in link instead</button>'
+                if magic_link_enabled
+                else "",
+                '<button class="ghost" type="button" id="emailcode">Email me a code instead</button>'
+                if email_code_enabled
+                else "",
+                '<button class="ghost" type="button" id="passkey">Sign in with a passkey</button>'
+                if passkeys_here
+                else "",
+            ]
         )
     elif page == "signup":
         asked = signup_form.fields(form, b["signup_fields"])
@@ -678,7 +740,7 @@ async function post(path, body) {{
   if (!r.ok) {{ const d = j.detail !== undefined ? j.detail : (j.problems || j.message ? j : j.error); throw new Error(typeof d === 'string' ? d : (d && (d.message && d.problems ? d.problems.join(' ') : d.message || (d.problems || []).join(' '))) || 'Something went wrong. Try again.'); }}
   return j;
 }}
-function finish(title, text) {{ if (form) form.remove(); const m = document.getElementById('magic'); if (m) m.remove(); const pr = document.querySelector('.progress'); if (pr) pr.remove(); const h = document.querySelector('h1'); if (h && title) h.textContent = title; const s = document.querySelector('p.sub'); if (s) s.remove(); say(text); }}
+function finish(title, text) {{ if (form) form.remove(); ['magic', 'emailcode', 'passkey'].forEach((id) => {{ const b = document.getElementById(id); if (b) b.remove(); }}); const pr = document.querySelector('.progress'); if (pr) pr.remove(); const h = document.querySelector('h1'); if (h && title) h.textContent = title; const s = document.querySelector('p.sub'); if (s) s.remove(); say(text); }}
 function done(j) {{
   if (j.mfa_setup_required) {{ showSetup(j); return; }}
   if (j.mfa_required) {{ showChallenge(j); return; }}
@@ -719,6 +781,12 @@ const nextButton = document.getElementById('next'); if (nextButton) nextButton.a
 const backButton = document.getElementById('back'); if (backButton) backButton.addEventListener('click', () => show(1));
 if (form) form.addEventListener('submit', async (event) => {{
   event.preventDefault();
+  if (codeFor) {{
+    if (preview) {{ say('This is a preview. Nothing is sent.'); return; }}
+    const typed = form.querySelector('#code-input');
+    try {{ done(await post('/code/verify', {{ email: codeFor, code: typed.value.trim() }})); }} catch (error) {{ say(error.message, true); }}
+    return;
+  }}
   if (!preview) {{
     if (DISCOVER && page === 'login' && !mfa) {{
       const typed = form.querySelector('input[name=email]').value.trim();
@@ -761,7 +829,7 @@ if (magic) magic.addEventListener('click', async () => {{
   try {{ done(await post('/magic', {{ email }})); }} catch (error) {{ say(error.message, true); }}
 }});
 """
-    script += SETUP_JS
+    script += SETUP_JS + EXTRA_METHODS_JS
     form_html = f'<form id="form" novalidate>{body}</form>' if body else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

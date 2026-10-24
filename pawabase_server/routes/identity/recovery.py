@@ -17,8 +17,8 @@ from sillo import HttpContext, Router, html, redirect
 from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
+from pawabase_server.identity import codes, hosted, links, mfa
 from pawabase_server.identity import emails as auth_emails
-from pawabase_server.identity import hosted, links, mfa
 from pawabase_server.identity.accounts import (
     Accounts,
     create_account,
@@ -40,6 +40,16 @@ class EmailRequest(BaseModel):
 
 class MagicLinkRequest(EmailRequest):
     create_user: bool = True
+
+
+class EmailCodeRequest(BaseModel):
+    email: str
+    create_user: bool = True
+
+
+class EmailCodeVerify(BaseModel):
+    email: str
+    code: str = Field(min_length=4, max_length=16)
 
 
 class TokenBody(BaseModel):
@@ -231,6 +241,32 @@ def register(r: Router, accounts: Accounts) -> None:
                 link=links.link(config, "magic", token, body.redirect_to),
             )
         return SENT
+
+    @r.post(
+        "/email-code",
+        request_model=EmailCodeRequest,
+        middleware=limits,
+        summary="Email a sign-in code",
+    )
+    async def email_code(ctx: HttpContext, body: EmailCodeRequest):
+        config = await config_for(accounts, ctx)
+        await codes.send(accounts, config, body.email, create_user=body.create_user)
+        return SENT
+
+    @r.post(
+        "/email-code/verify",
+        request_model=EmailCodeVerify,
+        middleware=limits,
+        summary="Sign in with an emailed code",
+    )
+    async def email_code_verify(ctx: HttpContext, body: EmailCodeVerify):
+        config = await config_for(accounts, ctx)
+        user = await codes.redeem(accounts, config, body.email, body.code)
+        if user.mfa_enabled and config.mfa_enabled:
+            return await mfa.challenge_payload(
+                accounts, config, user, data={"method": "email_code"}
+            )
+        return await start_session(accounts, config, user, method="email_code", ctx=ctx)
 
     @r.post(
         "/magic-link/verify", request_model=TokenBody, summary="Sign in with a magic link token"

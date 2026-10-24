@@ -30,6 +30,7 @@ LIFETIMES = {
     "code": 120,
     "saml": 600,
     "mfa_setup": 900,
+    "passkey": 300,
 }
 
 

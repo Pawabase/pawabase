@@ -36,6 +36,10 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "subject": "Your {project} sign-in link",
         "text": "Sign in to {project} with this link. It works once, for 15 minutes:\n\n{link}",
     },
+    "email_code": {
+        "subject": "Your {project} sign-in code",
+        "text": "Your {project} sign-in code is {code}.\n\nIt works once and expires in {minutes} minutes. If you did not ask to sign in, you can ignore this message.",
+    },
     "invite": {
         "subject": "You are invited to {organization} on {project}",
         "text": "You have been invited to join {organization} as {role}.\n\nAccept the invitation here:\n\n{link}",

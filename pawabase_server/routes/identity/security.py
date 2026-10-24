@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlencode
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, html, no_content, redirect
 from sillo.exceptions import HTTPException
-from sillo_oauth import OAuthError, authorize_url, exchange
+from sillo_oauth import OAuthError, authorize_url, complete, state_cookie_name
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser, Identity, LoginEvent
@@ -81,7 +82,12 @@ def register(r: Router, accounts: Accounts) -> None:
         provider_obj = oauth.build_provider(accounts, config, provider)
         authorize = authorize_url(provider_obj, return_to=json.dumps(state))
         secure = (config.public_url or accounts.settings.public_url).startswith("https://")
-        return redirect(authorize.url).set_cookie(**authorize.cookie_kwargs(secure=secure))
+        if provider == "apple":
+            # Apple answers with a cross-site POST, which a Lax cookie would not travel on.
+            cookie = authorize.cookie_kwargs(secure=True, samesite="none")
+        else:
+            cookie = authorize.cookie_kwargs(secure=secure)
+        return redirect(authorize.url).set_cookie(**cookie)
 
     async def finish_federated(
         ctx: HttpContext,
@@ -202,13 +208,14 @@ def register(r: Router, accounts: Accounts) -> None:
             return redirect(f"{target}#{urlencode(payload)}")
         return payload
 
-    @r.get(
-        "/callback/{env}/{provider}",
-        summary="Finish a social sign-in",
-        tags=["oauth"],
-        exclude_from_schema=True,
-    )
-    async def callback(ctx: HttpContext, env: str, provider: str):
+    async def finish_oauth(
+        ctx: HttpContext,
+        env: str,
+        provider: str,
+        values: dict[str, Any],
+        who: dict[str, Any] | None = None,
+    ):
+        """Finish a social sign-in from the callback's values (its query, or the form a provider posts)."""
         config = await load_config(accounts, env)
         try:
             await federation.prepare(config, provider)
@@ -216,7 +223,14 @@ def register(r: Router, accounts: Accounts) -> None:
             return _error_redirect(config.site_url or None, exc.code)
         provider_obj = oauth.build_provider(accounts, config, provider)
         try:
-            profile = await exchange(provider_obj, ctx)
+            profile = await complete(
+                provider_obj,
+                code=values.get("code"),
+                state=values.get("state"),
+                cookie_value=ctx.cookies.get(state_cookie_name(provider_obj)),
+                error=values.get("error"),
+                error_description=values.get("error_description"),
+            )
         except OAuthError as exc:
             await log_event(
                 env,
@@ -227,11 +241,47 @@ def register(r: Router, accounts: Accounts) -> None:
                 ctx=ctx,
             )
             return _error_redirect(config.site_url or None, exc.code)
+        if who and not profile.name:
+            # Apple names a person only the first time, in the form it posts.
+            name = who.get("name") or {}
+            full = " ".join(part for part in (name.get("firstName"), name.get("lastName")) if part)
+            if full:
+                profile = replace(profile, name=full)
         try:
             state = json.loads(profile.return_to or "{}")
         except ValueError:
             state = {}
         return await finish_federated(ctx, config, provider, profile, state)
+
+    @r.get(
+        "/callback/{env}/{provider}",
+        summary="Finish a social sign-in",
+        tags=["oauth"],
+        exclude_from_schema=True,
+    )
+    async def callback(ctx: HttpContext, env: str, provider: str):
+        return await finish_oauth(ctx, env, provider, dict(ctx.query_params))
+
+    @r.post(
+        "/callback/{env}/{provider}",
+        summary="Finish a social sign-in that answers with a posted form (Apple)",
+        tags=["oauth"],
+        exclude_from_schema=True,
+    )
+    async def callback_form(ctx: HttpContext, env: str, provider: str):
+        form = await ctx.form
+        values = {
+            key: str(form.get(key))
+            for key in ("code", "state", "error", "error_description")
+            if form.get(key)
+        }
+        who: dict[str, Any] | None = None
+        if form.get("user"):
+            try:
+                who = json.loads(str(form.get("user")))
+            except ValueError:
+                who = None
+        return await finish_oauth(ctx, env, provider, values, who)
 
     # ── SAML 2.0 ─────────────────────────────────────────────────────────
 

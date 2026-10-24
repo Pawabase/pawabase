@@ -32,6 +32,7 @@ from sillo.work.scheduler import CronTrigger, IntervalTrigger, SchedulerManager
 from pawabase_server.backup import snapshots
 from pawabase_server.core import leases
 from pawabase_server.db.models import Environment, JobRun, Schedule
+from pawabase_server.identity import guests
 from pawabase_server.observability import alarms, retention
 from pawabase_server.observability import status as status_page
 from pawabase_server.platform import Platform
@@ -293,6 +294,8 @@ class PlatformScheduler:
         removed = await retention.sweep(self.platform.settings)
         if removed:
             logger.info("retention removed %s", removed)
+        if gone := await guests.purge(self.platform.settings.anonymous_retention_days):
+            logger.info("removed %s unused guest accounts", gone)
 
     async def _loop(self) -> None:
         while self._running:

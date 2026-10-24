@@ -96,6 +96,33 @@ class MfaFactor(Model):
         table = "akz_mfa_factors"
 
 
+class Passkey(Model):
+    """A passkey: a public key the person's device holds the private half of (WebAuthn).
+
+    The credential id and public key are stored base64url-encoded. ``sign_count`` rises with every use, so a cloned authenticator
+    shows up as a count that fails to move forward.
+    """
+
+    id = ulid_pk()
+    user = fields.ForeignKeyField(
+        "models.AuthUser", related_name="passkeys", on_delete=fields.CASCADE
+    )
+    env = fields.CharField(max_length=63)
+    credential_id = fields.CharField(max_length=1024)
+    public_key = fields.TextField()
+    sign_count = fields.BigIntField(default=0)
+    transports = AnyJSONField(default=list)
+    #: ``single_device`` or ``multi_device`` (synced between a person's devices), and whether the credential is backed up.
+    device_type = fields.CharField(max_length=16, default="single_device")
+    backed_up = fields.BooleanField(default=False)
+    name = fields.CharField(max_length=100, default="Passkey")
+    last_used_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "akz_passkeys"
+        unique_together = (("env", "credential_id"),)
+
+
 class RecoveryCode(Model):
     """A single-use MFA recovery code, stored as a SHA-256 hash."""
 

@@ -27,6 +27,14 @@ class AuthConfig:
     access_ttl: int = 900
     refresh_ttl: int = 30 * 24 * 3600
     magic_link_enabled: bool = True
+    #: Sign in with six digits emailed to the person (see ``identity/codes.py``).
+    email_code_enabled: bool = False
+    #: A temporary account with no details, upgraded later (see ``routes/identity/guest.py``).
+    anonymous_enabled: bool = False
+    #: Sign in with a fingerprint, face or device PIN (see ``identity/passkeys.py``).
+    passkeys_enabled: bool = False
+    #: The domain passkeys belong to. Empty uses the host of ``site_url`` (the app where the person is), else of the public URL.
+    passkey_rp_id: str = ""
     mfa_enabled: bool = True
     site_url: str = ""
     redirect_urls: list[str] = field(default_factory=list)
@@ -114,17 +122,21 @@ class AuthConfig:
 
 
 def enabled_provider_names(providers: dict[str, dict[str, Any]]) -> list[str]:
-    """The sign-in providers that are switched on and configured enough to use (a client id; for SAML, the IdP's address and cert)."""
+    """The sign-in providers that are switched on and configured enough to use (a client id; for SAML, the IdP's address and cert; for Apple, its team, key id and key)."""
 
-    def usable(conf: dict[str, Any]) -> bool:
+    def usable(name: str, conf: dict[str, Any]) -> bool:
         if conf.get("type") == "saml":
             return bool(conf.get("idp_sso_url") and conf.get("idp_cert"))
+        if (
+            name == "apple"
+        ):  # Apple signs its own client secret from a key, so it needs more than an id
+            return all(conf.get(key) for key in ("client_id", "team_id", "key_id", "private_key"))
         return bool(conf.get("client_id"))
 
     return sorted(
         name
         for name, conf in (providers or {}).items()
-        if isinstance(conf, dict) and conf.get("enabled", True) and usable(conf)
+        if isinstance(conf, dict) and conf.get("enabled", True) and usable(name, conf)
     )
 
 
