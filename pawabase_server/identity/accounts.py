@@ -196,6 +196,14 @@ async def unique_username(env: str, wanted: str | None, email: str) -> str:
     return candidate
 
 
+#: A guest has no address of its own; it holds one in this reserved, undeliverable domain until it is upgraded.
+GUEST_DOMAIN = "guest.invalid"
+
+
+def is_guest(user: AuthUser) -> bool:
+    return str(user.email).endswith(f"@{GUEST_DOMAIN}")
+
+
 async def create_account(
     config: AuthConfig,
     *,
@@ -209,6 +217,7 @@ async def create_account(
     verified: bool = False,
     max_users: int = 0,
     enforce_restrictions: bool = True,
+    grant_default_roles: bool = True,
 ) -> AuthUser:
     email = normalise_email(email)
     if enforce_restrictions and (refusal := config.email_refused(email)):
@@ -252,7 +261,7 @@ async def create_account(
     await user.save()
     from pawabase_server.identity import rbac
 
-    for role in config.default_roles:
+    for role in config.default_roles if grant_default_roles else ():
         await rbac.assign_role(user, role)
     return user
 
@@ -291,7 +300,8 @@ async def user_view(user: AuthUser, *, admin: bool = False) -> dict[str, Any]:
     )
     data = {
         "id": str(user.id),
-        "email": user.email,
+        "email": "" if is_guest(user) else user.email,
+        "is_anonymous": is_guest(user),
         "username": user.username,
         "name": user.name,
         "avatar_url": user.avatar_url,

@@ -12,8 +12,10 @@ def register_routes(app: SilloApp, accounts: Accounts) -> None:
         admin,
         auth,
         directory,
+        guest,
         hosted,
         orgs,
+        passkeys,
         recovery,
         security,
     )
@@ -21,6 +23,8 @@ def register_routes(app: SilloApp, accounts: Accounts) -> None:
     public = Router(prefix="/auth/v1")
     auth.register(public, accounts)
     recovery.register(public, accounts)
+    guest.register(public, accounts)
+    passkeys.register(public, accounts)
     recovery.register_keyless_recovery(public, accounts)
     security.register(public, accounts)
     hosted.register(public, accounts)

@@ -1,3 +1,4 @@
+import { usePage } from "@inertiajs/react";
 import { useState } from "react";
 import Layout, { envHref, useSection } from "../../components/Layout";
 import { Icon } from "../../components/icons";
@@ -108,6 +109,12 @@ const BRAND_ICONS = {
   google: <path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" />,
   microsoft: <path d="M1 1h10.5v10.5H1zM12.5 1H23v10.5H12.5zM1 12.5h10.5V23H1zM12.5 12.5H23V23H12.5z" />,
   discord: <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />,
+  gitlab: <path d="m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z" />,
+  linkedin: <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />,
+  slack: <path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />,
+  facebook: <path d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z" />,
+  twitch: <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />,
+  apple: <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />,
 };
 
 function BrandIcon({ name, size = 28 }) {
@@ -126,7 +133,7 @@ function Providers({ env, kind }) {
     return false;
   };
   const customNames = Object.keys(providers).filter((name) => !KNOWN_PROVIDERS.includes(name));
-  const configured = (name) => Boolean(providers[name]?.client_id);
+  const configured = (name) => providerReady(name, providers[name]);
   return (
     <>
       <Loading state={envState}>
@@ -135,7 +142,7 @@ function Providers({ env, kind }) {
             {KNOWN_PROVIDERS.map((name) => (
               <button key={name} type="button" className="provider-tile grid justify-items-center gap-2.5 p-[26px_16px_20px] [border:1px_solid_var(--line)] rounded-sm bg-surface text-text font-inherit cursor-pointer text-center [&:hover]:border-faint [&:hover]:bg-sunken [&:hover_.provider-icon]:bg-surface" onClick={() => setEditing({ name })}>
                 <span className="provider-icon grid place-items-center w-14 h-14 rounded-sm bg-sunken text-text"><BrandIcon name={name} /></span>
-                <b>{name === "github" ? "GitHub" : name[0].toUpperCase() + name.slice(1)}</b>
+                <b>{providerLabel(name)}</b>
                 {providers[name] ? (providers[name].enabled === false ? <Badge>disabled</Badge> : configured(name) ? <Badge tone="green">enabled</Badge> : <Badge tone="yellow">needs credentials</Badge>) : <span className="faint text-faint small text-ui-sm">Not set up</span>}
               </button>
             ))}
@@ -155,21 +162,24 @@ function Providers({ env, kind }) {
           </Card>
         )}
       </Loading>
-      {editing && <ProviderSheet name={editing.name} isNew={editing.isNew} shipped={KNOWN_PROVIDERS.includes(editing.name)} value={providers[editing.name]} busy={busy} taken={Object.keys(providers)} onClose={() => setEditing(null)} onSave={(name, value) => save({ ...providers, [name]: value })} onRemove={(name) => { const next = { ...providers }; delete next[name]; return save(next); }} />}
+      {editing && <ProviderSheet env={env} name={editing.name} isNew={editing.isNew} shipped={KNOWN_PROVIDERS.includes(editing.name)} value={providers[editing.name]} busy={busy} taken={Object.keys(providers)} onClose={() => setEditing(null)} onSave={(name, value) => save({ ...providers, [name]: value })} onRemove={(name) => { const next = { ...providers }; delete next[name]; return save(next); }} />}
     </>
   );
 }
 
-function ProviderSheet({ name, isNew, shipped, value, busy, taken, onClose, onSave, onRemove }) {
+function ProviderSheet({ env, name, isNew, shipped, value, busy, taken, onClose, onSave, onRemove }) {
+  const { gateway_url: gatewayUrl } = usePage().props;
   const [label, setLabel] = useState(name);
   const [draft, setDraft] = useState({ client_id: "", client_secret: "", enabled: true, scopes: [], ...(value || {}) });
   const set = (patchValues) => setDraft((d) => ({ ...d, ...patchValues }));
   const key = isNew ? label.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-") : name;
   const nameTaken = isNew && taken.includes(key);
   const needsEndpoints = !shipped;
-  const complete = key && !nameTaken && draft.client_id && (!needsEndpoints || (draft.authorize_endpoint && draft.token_endpoint && draft.userinfo_endpoint));
+  const isApple = name === "apple";
+  const callback = `${(gatewayUrl || "").replace(/\/$/, "")}/auth/v1/callback/${env}/${key || name}`;
+  const complete = key && !nameTaken && draft.client_id && (!isApple || (draft.team_id && draft.key_id && draft.private_key)) && (!needsEndpoints || (draft.authorize_endpoint && draft.token_endpoint && draft.userinfo_endpoint));
   return (
-    <Modal title={isNew ? "Add OAuth server" : shipped ? `${name === "github" ? "GitHub" : name[0].toUpperCase() + name.slice(1)} sign-in` : name} onClose={onClose} footer={<>
+    <Modal title={isNew ? "Add OAuth server" : shipped ? `${providerLabel(name)} sign-in` : name} onClose={onClose} footer={<>
       {!isNew && value && <Button variant="danger" disabled={busy} onClick={() => confirm(`Remove ${name}?`) && onRemove(name)}>Remove</Button>}
       <span className="grow flex-1 min-w-0" />
       <Button variant="primary" disabled={busy || !complete} onClick={() => onSave(key, draft)}>Save</Button>
@@ -178,9 +188,14 @@ function ProviderSheet({ name, isNew, shipped, value, busy, taken, onClose, onSa
       {isNew && <Field label="Name" hint="Used in the sign-in address, like /auth/v1/authorize/{environment}/name."><input autoFocus value={label} onChange={(e) => setLabel(e.target.value)} placeholder="acme-sso" />{nameTaken && <span className="error-text text-danger text-ui-sm font-medium">That name is taken.</span>}</Field>}
       <Switch checked={draft.enabled !== false} onChange={(v) => set({ enabled: v })} label="Enabled" hint="Off hides the provider without losing its settings." />
       <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-        <Field label="Client ID"><input value={draft.client_id || ""} onChange={(e) => set({ client_id: e.target.value })} /></Field>
-        <Field label="Client secret"><input value={draft.client_secret || ""} onChange={(e) => set({ client_secret: e.target.value })} placeholder="secret://CLIENT_SECRET" /></Field>
+        <Field label={isApple ? "Services ID" : "Client ID"}><input value={draft.client_id || ""} onChange={(e) => set({ client_id: e.target.value })} placeholder={isApple ? "com.example.app.web" : ""} /></Field>
+        {!isApple && <Field label="Client secret"><input value={draft.client_secret || ""} onChange={(e) => set({ client_secret: e.target.value })} placeholder="secret://CLIENT_SECRET" /></Field>}
+        {isApple && <Field label="Team ID" hint="From your Apple developer account."><input value={draft.team_id || ""} onChange={(e) => set({ team_id: e.target.value })} /></Field>}
+        {isApple && <Field label="Key ID" hint="The key you made for Sign in with Apple."><input value={draft.key_id || ""} onChange={(e) => set({ key_id: e.target.value })} /></Field>}
       </div>
+      {isApple && <Field label="Private key" hint="The contents of the .p8 file. Keep it in Secrets and name it here."><input value={draft.private_key || ""} onChange={(e) => set({ private_key: e.target.value })} placeholder="secret://APPLE_PRIVATE_KEY" /></Field>}
+      {name === "gitlab" && <Field label="GitLab address" optional hint="Leave empty for gitlab.com. For your own server, its address."><input value={draft.base_url || ""} onChange={(e) => set({ base_url: e.target.value })} placeholder="https://gitlab.example.com" /></Field>}
+      {shipped && gatewayUrl && <Field label="Redirect address" hint={isApple ? "Register this with Apple as a return URL. Apple needs an https address on a domain you have verified." : "Register this with the provider as the redirect or callback address."}><input readOnly value={callback} onFocus={(e) => e.target.select()} className="mono font-mono text-ui-sm" /></Field>}
       {needsEndpoints && (
         <>
           <Field label="Authorize endpoint"><input value={draft.authorize_endpoint || ""} onChange={(e) => set({ authorize_endpoint: e.target.value })} placeholder="https://idp.example.com/oauth/authorize" /></Field>
@@ -200,7 +215,7 @@ function UserStatus({ u }) {
   return (
     <span className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5 wrap" style={{ gap: 6 }}>
       {u.disabled ? <Badge tone="red">disabled</Badge> : u.locked_until && new Date(u.locked_until) > new Date() ? <Badge tone="yellow">locked</Badge> : <Badge tone="green">active</Badge>}
-      {!u.email_verified && <Badge tone="yellow">unverified</Badge>}
+      {u.is_anonymous ? <Badge>guest</Badge> : !u.email_verified && <Badge tone="yellow">unverified</Badge>}
       {u.mfa_enabled && <Badge tone="blue">MFA</Badge>}
     </span>
   );
@@ -236,7 +251,7 @@ function UserList({ base }) {
                 onRowClick={setSelected}
                 empty={search || status ? "No users match." : "No users yet. They appear here when someone signs up, or you create one."}
                 columns={[
-                  { label: "User", render: (u) => <span className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 12 }}><Avatar text={u.name || u.email} /><span className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5 sm" style={{ gap: 0 }}><b>{u.name || u.email}</b>{u.name && <span className="muted text-muted small text-ui-sm">{u.email}</span>}</span></span> },
+                  { label: "User", render: (u) => <span className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 12 }}><Avatar text={u.name || u.email || "Guest"} /><span className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5 sm" style={{ gap: 0 }}><b>{u.name || u.email || "Guest"}</b>{u.name && <span className="muted text-muted small text-ui-sm">{u.email}</span>}</span></span> },
                   { label: "Roles", render: (u) => <div className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5 wrap" style={{ gap: 4 }}>{(u.roles || []).length ? u.roles.map((r) => <Badge key={r}>{r}</Badge>) : <span className="faint text-faint">—</span>}</div> },
                   { label: "Status", render: (u) => <UserStatus u={u} /> },
                   { label: "Sign-in", render: (u) => <span className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 6 }}>{(u.identities || []).map((i) => <Badge key={i.id}>{i.provider}</Badge>)}{u.has_password !== false && <Badge>password</Badge>}</span> },
@@ -272,10 +287,11 @@ function UserDetail({ base, id, onClose }) {
   const locked = u?.locked_until && new Date(u.locked_until) > new Date();
   return (
     <Sheet
-      title={u ? (u.name || u.email) : "User"}
+      title={u ? (u.name || u.email || "Guest") : "User"}
       subtitle={u?.name ? u.email : undefined}
       icon="users"
       tabs={USER_TABS}
+      tabsPlacement="top"
       tab={tab}
       onTab={setTab}
       onClose={onClose}
@@ -557,4 +573,8 @@ function Events({ base }) {
   );
 }
 
-const KNOWN_PROVIDERS = ["google", "github", "discord", "microsoft"];
+const KNOWN_PROVIDERS = ["google", "github", "discord", "microsoft", "gitlab", "linkedin", "slack", "facebook", "twitch", "apple"];
+const PROVIDER_LABELS = { github: "GitHub", gitlab: "GitLab", linkedin: "LinkedIn" };
+const providerLabel = (name) => PROVIDER_LABELS[name] || name[0].toUpperCase() + name.slice(1);
+/** What a provider needs before it can be offered: Apple signs its own secret from a key, so it needs a team and a key. */
+const providerReady = (name, conf) => Boolean(conf?.client_id) && (name !== "apple" || Boolean(conf.team_id && conf.key_id && conf.private_key));

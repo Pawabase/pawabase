@@ -189,6 +189,8 @@ class Settings(Config):
     #: Derives the passwords of managed project databases from their ids, so a job names a database without carrying a password.
     agent_secret_seed: str = ""
     request_retention_days: int = 14
+    #: Days a guest account (anonymous sign-in) that nobody has used is kept before it is removed; 0 keeps guests for ever.
+    anonymous_retention_days: int = 30
     #: Seconds a loaded environment (and which release an API version serves) is trusted before the database is asked again. A change made
     #: through this server applies at once; one made by another process within this many seconds. 0 asks on every request.
     env_state_ttl: float = 1.0

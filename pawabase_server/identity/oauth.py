@@ -12,7 +12,8 @@ Each environment configures providers with its own credentials::
     }
 
 Google, GitHub, Discord and Microsoft are ``sillo-oauth``'s shipped
-providers. Any other name with endpoints becomes a generic
+providers; GitLab, LinkedIn, Slack, Facebook and Twitch are presets
+(``identity/providers.py``) that only need a client id and secret. Any other name with endpoints becomes a generic
 ``OAuthProvider`` (OAuth 2.0, or OIDC when ``openid`` is in the scopes).
 State, PKCE and profile mapping are ``sillo-oauth``'s; Accounts decides what a
 verified profile means.
@@ -32,7 +33,9 @@ from sillo_oauth import (
 )
 
 from pawabase_server.identity.accounts import Accounts
+from pawabase_server.identity.apple import AppleOAuthProvider
 from pawabase_server.identity.environment import AuthConfig
+from pawabase_server.identity.providers import PRESETS
 
 SHIPPED = {
     "google": GoogleOAuthProvider,
@@ -74,6 +77,30 @@ def build_provider(accounts: Accounts, config: AuthConfig, name: str) -> Any:
             if settings.get(key):
                 options[key] = settings[key]
         return SHIPPED[name](**options)
+    if name == "apple":
+        missing = [k for k in ("team_id", "key_id", "private_key") if not settings.get(k)]
+        if missing:
+            raise HTTPException(
+                status_code=500, detail=f"provider 'apple' needs {', '.join(missing)}"
+            )
+        options.pop("client_secret", None)
+        return AppleOAuthProvider(
+            team_id=settings["team_id"],
+            key_id=settings["key_id"],
+            private_key=settings["private_key"],
+            **options,
+        )
+    if name in PRESETS:
+        preset = PRESETS[name].options(settings)
+        if settings.get("scopes"):
+            preset["scopes"] = list(settings["scopes"])
+        extra_params = {
+            **preset.get("authorize_params", {}),
+            **dict(settings.get("authorize_params") or {}),
+        }
+        if extra_params:
+            preset["authorize_params"] = extra_params
+        return OAuthProvider(name=name, **{**options, **preset})
     if not all(settings.get(key) for key in GENERIC_KEYS):
         raise HTTPException(
             status_code=500,
