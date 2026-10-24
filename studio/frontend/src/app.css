@@ -216,6 +216,8 @@ html, body { margin: 0; height: 100%; background: var(--frame); color: var(--tex
 #app { height: 100%; }
 a { color: inherit; text-decoration: none; }
 code, pre { font-family: var(--mono); font-size: 12.5px; }
+/* Buttons do not inherit a font by default; without this they fall back to the system face. */
+button { font-family: inherit; }
 pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
 h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -0.02em; }
 h1 { font-size: 26px; }

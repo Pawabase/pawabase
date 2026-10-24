@@ -1,7 +1,7 @@
-import { Badge, Loading, Table } from "../../../components/ui";
+import { Badge, Button, Card, Loading, Table } from "../../../components/ui";
 import { envPath, useApi } from "../../../lib/api";
 import { envHref } from "../../../components/Layout";
-import { SettingsPanel, useAuthConfig } from "./shared";
+import { useAuthConfig } from "./shared";
 
 // Every message the sign-in system sends, in the order a person meets them.
 const MESSAGES = [
@@ -30,9 +30,18 @@ export default function EmailTemplates({ env }) {
   return (
     <Loading state={config.state}>
       {() => (
-        <SettingsPanel icon="mail" title="Messages" description="Pick Pawabase's default wording for each message, or one of your own mail templates. A template can read {{ link }}, {{ email }}, {{ project }} and {{ brand.logo_url }}, {{ brand.primary }}, {{ brand.name }}." config={config}>
+        <Card bleed flush>
+          <div className="spread flex items-center justify-between gap-3 p-[14px_var(--gutter)] flex-wrap">
+            <div className="min-w-0">
+              <b>Messages</b>
+              <p className="muted text-muted m-[2px_0_0] text-ui-sm">{"Pick Pawabase's default wording for each message, or one of your own mail templates. A template can read {{ link }}, {{ email }}, {{ project }} and {{ brand.logo_url }}, {{ brand.primary }}, {{ brand.name }}."}</p>
+            </div>
+            {config.dirty && <div className="row flex items-center gap-2">
+              <Button size="sm" disabled={config.busy} onClick={config.discard}>Discard</Button>
+              <Button size="sm" variant="primary" disabled={config.busy} onClick={config.save}>Save changes</Button>
+            </div>}
+          </div>
           <Table
-            bleed
             rows={MESSAGES}
             columns={[
               { label: "Message", render: ([, label]) => <b>{label}</b> },
@@ -56,10 +65,12 @@ export default function EmailTemplates({ env }) {
               },
             ]}
           />
-          <p className="hint text-xs font-book text-muted leading-[1.45]" style={{ margin: 0 }}>
-            {published.length ? <>Templates come from <a href={envHref(env, "mail")}>Mail</a>. A draft that has never been published cannot be chosen.</> : <>You have no published mail templates yet. Make one in <a href={envHref(env, "mail")}>Mail</a> and it will appear here.</>}
-          </p>
-        </SettingsPanel>
+          <div className="p-[12px_var(--gutter)] [border-top:1px_solid_var(--line)]">
+            <p className="hint text-xs font-book text-muted leading-[1.45] m-0">
+              {published.length ? <>Templates come from <a href={envHref(env, "mail")}>Mail</a>. A draft that has never been published cannot be chosen.</> : <>You have no published mail templates yet. Make one in <a href={envHref(env, "mail")}>Mail</a> and it will appear here.</>}
+            </p>
+          </div>
+        </Card>
       )}
     </Loading>
   );

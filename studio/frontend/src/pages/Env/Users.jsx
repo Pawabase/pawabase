@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "../../components/Layout";
 import { Icon } from "../../components/icons";
-import { Badge, Button, Card, Field, IconButton, Json, JsonInput, Loading, Modal, PageHead, Section, Segmented, Sheet, SideMenu, Switch, Table, TagInput, useAction, when } from "../../components/ui";
+import { Badge, Button, Card, Field, IconButton, JsonInput, Loading, Modal, PageHead, Section, Segmented, Sheet, SideMenu, Switch, Table, TagInput, useAction, when } from "../../components/ui";
 import { PermissionPicker, RolePicker } from "../../components/AccessPickers";
 import { api, del, envPath, patch, post, put, useApi } from "../../lib/api";
 import Domains from "./auth/Domains";
@@ -31,7 +31,7 @@ const AUTH_GROUPS = [
   { title: "Security", items: [["passwords", "Password policy", "secrets"], ["mfa", "Multi-factor", "keys"], ["recovery", "Account recovery", "refresh"], ["devices", "Devices", "terminal"], ["sessions", "Sessions", "clock"], ["protection", "Attack protection", "policies"], ["restrictions", "Restrictions", "audit"], ["domains", "Domains", "link"]] },
   { title: "Developers", items: [["apikeys", "User API keys", "keys"]] },
   { title: "Look & feel", items: [["brand", "Brand", "sparkle"], ["legal", "Legal", "book"], ["emails", "Email templates", "mail-templates"]] },
-  { title: "Records", items: [["events", "Sign-in activity", "events"], ["transfer", "Import & export", "upload"], ["config", "Configuration", "settings"]] },
+  { title: "Records", items: [["events", "Sign-in activity", "events"], ["transfer", "Import & export", "upload"]] },
 ];
 const AUTH_PARTS = AUTH_GROUPS.flatMap((group) => group.items.map(([key, label]) => [key, label]));
 const AUTH_LABELS = Object.fromEntries(AUTH_PARTS);
@@ -59,7 +59,6 @@ const AUTH_ABOUT = {
   events: "Every sign-in, refresh and failure, newest first.",
   transfer: "Move people, roles and organizations between environments.",
   emails: "Choose Pawabase's default wording or one of your mail templates for each message.",
-  config: "Everything above in one place, for people who prefer a single form.",
 };
 
 export default function Users({ env }) {
@@ -100,7 +99,6 @@ export default function Users({ env }) {
       {tab === "events" && <Events base={base} />}
       {tab === "transfer" && <Transfer env={env} base={base} />}
       {tab === "emails" && <EmailTemplates env={env} />}
-      {tab === "config" && <AuthConfig env={env} parts={["general", "providers", "emails"]} title="Configuration" />}
     </Layout>
   );
 }
@@ -560,169 +558,3 @@ function Events({ base }) {
 }
 
 const KNOWN_PROVIDERS = ["google", "github", "discord", "microsoft"];
-const EMAIL_KINDS = [
-  ["verify", "Verify email", "Confirm your email for {project}"],
-  ["recovery", "Password recovery", "Reset your {project} password"],
-  ["magic", "Magic link", "Your {project} sign-in link"],
-  ["invite", "Organization invite", "You are invited to {organization} on {project}"],
-  ["email_change", "Email change", "Confirm your new email for {project}"],
-];
-
-function AuthConfig({ env, parts = ['general', 'providers', 'emails'], title = 'Akountz configuration' }) {
-  const envState = useApi(envPath(env));
-  const [auth, setAuth] = useState(undefined);
-  const [run, busy] = useAction();
-  const value = auth ?? envState.data?.auth ?? {};
-  const dirty = auth !== undefined;
-  const set = (patch) => setAuth({ ...AUTH_DEFAULTS, ...value, ...patch });
-  const field = (key) => value[key] ?? AUTH_DEFAULTS[key];
-  return (
-    <Card
-      title={title}
-      actions={<Button variant="primary" size="sm" disabled={busy || !dirty} onClick={async () => { if (await run(() => patch(envPath(env), { auth: { ...AUTH_DEFAULTS, ...value } }), "Saved")) { envState.reload(); setAuth(undefined); } }}>Save</Button>}
-    >
-      <Loading state={envState}>
-        {() => (
-          <div className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5 lg">
-            {parts.includes("general") && <>
-            <Section icon="users" title="Sign-up" description="Who can create an account, and whether their email must be confirmed first.">
-              <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-                <Switch checked={field("signup_enabled")} onChange={(v) => set({ signup_enabled: v })} label="Sign-up enabled" hint="Turn off to invite-only new accounts." />
-                <Switch checked={field("require_email_verification")} onChange={(v) => set({ require_email_verification: v })} label="Require email verification" hint="Unverified users can't sign in until they confirm." />
-              </div>
-              <Field label="Default roles" hint="Granted automatically at sign-up.">
-                <TagInput value={field("default_roles")} onChange={(v) => set({ default_roles: v })} placeholder="customer" />
-              </Field>
-            </Section>
-
-            <Section icon="secrets" title="Passwords" description="Password strength and how long sessions last.">
-              <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-                <Field label="Policy">
-                  <Segmented options={[["basic", "Basic"], ["strict", "Strict"]]} value={field("password_policy")} onChange={(v) => set({ password_policy: v })} />
-                </Field>
-                <Field label="Minimum length" hint="Characters.">
-                  <input type="number" min={6} max={128} value={field("password_min_length")} onChange={(e) => set({ password_min_length: Number(e.target.value) || 8 })} />
-                </Field>
-                <Field label="Access token lifetime" hint="Seconds. How long a bearer token works before it needs refreshing.">
-                  <input type="number" min={60} value={field("access_ttl")} onChange={(e) => set({ access_ttl: Number(e.target.value) || 900 })} />
-                </Field>
-                <Field label="Refresh token lifetime" hint="Seconds. How long a signed-out-of-band session stays resumable.">
-                  <input type="number" min={3600} value={field("refresh_ttl")} onChange={(e) => set({ refresh_ttl: Number(e.target.value) || 2592000 })} />
-                </Field>
-              </div>
-            </Section>
-
-            <Section icon="enter" title="Sign-in methods">
-              <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-                <Switch checked={field("magic_link_enabled")} onChange={(v) => set({ magic_link_enabled: v })} label="Magic links" hint="Passwordless sign-in by emailed one-time link." />
-                <Switch checked={field("mfa_enabled")} onChange={(v) => set({ mfa_enabled: v })} label="MFA (TOTP)" hint="Let users add an authenticator app for aal2." />
-              </div>
-            </Section>
-
-            <Section icon="policies" title="Security" description="Lockout and session limits.">
-              <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-                <Field label="Failed attempts before a lock" hint="Empty uses the installation default."><input type="number" min={2} max={100} value={field("lockout_threshold") ?? ""} onChange={(e) => set({ lockout_threshold: e.target.value ? Number(e.target.value) : null })} /></Field>
-                <Field label="Lock for (minutes)" hint="Empty uses the installation default."><input type="number" min={1} max={1440} value={field("lockout_minutes") ?? ""} onChange={(e) => set({ lockout_minutes: e.target.value ? Number(e.target.value) : null })} /></Field>
-                <Field label="Sessions per user" hint="0 is unlimited."><input type="number" min={0} max={100} value={field("max_sessions") || 0} onChange={(e) => set({ max_sessions: Math.max(0, Number(e.target.value) || 0) })} /></Field>
-              </div>
-              <Field label="Only allow these email domains" hint="Empty allows any."><TagInput value={field("allowed_email_domains") || []} onChange={(v) => set({ allowed_email_domains: v })} placeholder="acme.com" /></Field>
-              <Field label="Always block these email domains"><TagInput value={field("blocked_email_domains") || []} onChange={(v) => set({ blocked_email_domains: v })} placeholder="mailinator.com" /></Field>
-            </Section>
-
-            <Section icon="link" title="URLs" description="Where a browser is allowed to land after an OAuth or magic-link redirect.">
-              <Field label="Site URL"><input value={field("site_url")} onChange={(e) => set({ site_url: e.target.value })} placeholder="https://app.example.com" /></Field>
-              <Field label="Additional allowed redirect URLs">
-                <TagInput value={field("redirect_urls")} onChange={(v) => set({ redirect_urls: v })} placeholder="https://staging.example.com/auth/callback" />
-              </Field>
-            </Section>
-
-            </>}
-            {parts.includes("providers") && <ProvidersSection value={field("providers")} onChange={(providers) => set({ providers })} />}
-            {parts.includes("emails") && <EmailsSection value={field("emails")} onChange={(emails) => set({ emails })} />}
-          </div>
-        )}
-      </Loading>
-    </Card>
-  );
-}
-
-function ProvidersSection({ value, onChange }) {
-  const names = Object.keys(value);
-  const [adding, setAdding] = useState("");
-  const update = (name, patch) => onChange({ ...value, [name]: { ...value[name], ...patch } });
-  const remove = (name) => { const next = { ...value }; delete next[name]; onChange(next); };
-  const add = (name) => { if (name && !value[name]) onChange({ ...value, [name]: { client_id: "", client_secret: "", enabled: true } }); setAdding(""); };
-  const options = KNOWN_PROVIDERS.filter((p) => !names.includes(p));
-  return (
-    <Section icon="enter" title="OAuth providers" description="Social sign-in. Reference credentials as secret://NAME rather than pasting them here.">
-      {names.length === 0 && <p className="muted text-muted" style={{ margin: 0 }}>No providers configured.</p>}
-      <div className="stack flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5" style={{ gap: 10 }}>
-        {names.map((name) => {
-          const p = value[name];
-          const shipped = KNOWN_PROVIDERS.includes(name);
-          return (
-            <div key={name} className="card bg-[color-mix(in_srgb,_var(--surface)_58%,_var(--canvas))] rounded-md p-4 [&.flush]:p-0 [&.flush]:overflow-hidden [&.sunken]:bg-head-bg [&.flush_.card-head_+_*]:[border-top:1px_solid_var(--line)] [a&]:transition-[background_0.12s,_border-color_0.12s] [a&:hover]:transform-[none]! [a&:hover]:shadow-none [border:1px_solid_var(--line)] shadow-none [&_>_.spread:first-child]:mb-3! [&_>_.spread_h2]:text-base [&_>_.spread_h2]:font-semibold [&_>_.spread_h2]:tracking-[-0.01em] [&.flush_>_.card-head_+_*]:border-t-0 [a&:hover]:bg-hover [a&:hover]:border-line-2 [&.flush_tr:last-child_td]:border-b-0 [&_>_.spread_.chips]:gap-0 [&_>_.spread_.chips]:flex-nowrap [&_>_.spread_.chips]:[border:1px_solid_var(--line-2)] [&_>_.spread_.chips]:rounded-sm [&_>_.spread_.chips]:overflow-hidden [&_>_.spread_.chip]:h-[calc(var(--control-sm)_-_2px)] [&_>_.spread_.chip]:p-[0_10px] [&_>_.spread_.chip]:border-0 [&_>_.spread_.chip]:[border-left:1px_solid_var(--line-2)] [&_>_.spread_.chip]:rounded-none [&_>_.spread_.chip]:bg-transparent [&_>_.spread_.chip]:text-muted [&_>_.spread_.chip]:text-xs [&_>_.spread_.chip]:font-medium-plus [&_>_.spread_.chip:first-child]:border-l-0 [&_>_.spread_.chip.active]:bg-press [&_>_.spread_.chip.active]:text-text [&_>_.spread_.chip.on]:bg-press [&_>_.spread_.chip.on]:text-text [&.dimmed]:opacity-70 [&.dimmed:hover]:opacity-100 sunken" style={{ padding: 14 }}>
-              <div className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-                <b style={{ textTransform: "capitalize" }}>{name}</b>
-                <div className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5">
-                  <Switch size="sm" checked={p.enabled !== false} onChange={(v) => update(name, { enabled: v })} label="Enabled" />
-                  <IconButton icon="trash" label={`Remove ${name}`} onClick={() => remove(name)} />
-                </div>
-              </div>
-              <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two">
-                <Field label="Client ID"><input value={p.client_id || ""} onChange={(e) => update(name, { client_id: e.target.value })} /></Field>
-                <Field label="Client secret"><input value={p.client_secret || ""} onChange={(e) => update(name, { client_secret: e.target.value })} placeholder="secret://GITHUB_SECRET" /></Field>
-              </div>
-              {!shipped && (
-                <div className="grid grid gap-3.5 grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] [&.wide]:grid-cols-[repeat(auto-fill,_minmax(320px,_1fr))] [&.two]:grid-cols-2 [&.three]:grid-cols-3 max-wide:[&.three.insights]:grid-cols-2 max-navigation:[&.two]:grid-cols-1 max-navigation:[&.three]:grid-cols-1 max-navigation:[&.three.insights]:grid-cols-1 [&:has(>_.tile)]:grid [&:has(>_.tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.tile)]:gap-0 [&:has(>_.tile)]:[border:1px_solid_var(--line)] [&:has(>_.tile)]:rounded-sm [&:has(>_.tile)]:overflow-hidden [&:has(>_.tile)]:mb-4 [&:has(>_.stat-tile)]:grid [&:has(>_.stat-tile)]:grid-cols-[repeat(auto-fit,_minmax(160px,_1fr))] [&:has(>_.stat-tile)]:gap-0 [&:has(>_.stat-tile)]:[border:1px_solid_var(--line)] [&:has(>_.stat-tile)]:rounded-sm [&:has(>_.stat-tile)]:overflow-hidden [&:has(>_.stat-tile)]:mb-4 two" style={{ marginTop: 10 }}>
-                  <Field label="Authorize endpoint"><input value={p.authorize_endpoint || ""} onChange={(e) => update(name, { authorize_endpoint: e.target.value })} /></Field>
-                  <Field label="Token endpoint"><input value={p.token_endpoint || ""} onChange={(e) => update(name, { token_endpoint: e.target.value })} /></Field>
-                  <Field label="Userinfo endpoint"><input value={p.userinfo_endpoint || ""} onChange={(e) => update(name, { userinfo_endpoint: e.target.value })} /></Field>
-                </div>
-              )}
-              <Field label="Scopes" className="mt-field mt-2.5">
-                <TagInput value={p.scopes || []} onChange={(v) => update(name, { scopes: v })} placeholder="openid" />
-              </Field>
-            </div>
-          );
-        })}
-      </div>
-      <div className="row flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ marginTop: 10 }}>
-        {options.length > 0 && (
-          <select value="" onChange={(e) => add(e.target.value)}>
-            <option value="">Add a provider…</option>
-            {options.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        )}
-        <input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="custom-provider-name" style={{ width: 200 }} />
-        <Button size="sm" disabled={!adding.trim()} onClick={() => add(adding.trim())}><Icon name="plus" />Add</Button>
-      </div>
-    </Section>
-  );
-}
-
-function EmailsSection({ value, onChange }) {
-  const [kind, setKind] = useState(EMAIL_KINDS[0][0]);
-  const override = value[kind] || {};
-  const meta = EMAIL_KINDS.find((k) => k[0] === kind);
-  const set = (patch) => onChange({ ...value, [kind]: { ...override, ...patch } });
-  const reset = () => { const next = { ...value }; delete next[kind]; onChange(next); };
-  return (
-    <Section icon="mail-templates" title="Email templates" description="Subject and body for each auth email. Leave blank to use the built-in default.">
-      <div className="split-pane grid grid-cols-[188px_minmax(0,_1fr)] gap-5 items-start [&_>_.side-menu-list]:sticky [&_>_.side-menu-list]:top-0 [&_>_.side-menu-list]:pr-3 [&_>_.side-menu-list]:[border-right:1px_solid_var(--line-2)] max-tablet:grid-cols-1 max-tablet:[&_>_.side-menu-list]:static max-tablet:[&_>_.side-menu-list]:flex-row max-tablet:[&_>_.side-menu-list]:overflow-auto max-tablet:[&_>_.side-menu-list]:border-r-0 max-tablet:[&_>_.side-menu-list]:p-[0_0_8px] max-tablet:[&_>_.side-menu-list]:[border-bottom:1px_solid_var(--line-2)]">
-      <SideMenu label="Emails" items={EMAIL_KINDS.map(([v, label]) => ({ value: v, label, sub: value[v] ? "Customised" : undefined }))} value={kind} onChange={setKind} />
-      <div>
-        <Field label="Subject" hint={`Default: “${meta[2]}”. Placeholders: {project} {email} {link}${kind === "invite" ? " {organization} {role}" : ""}.`}>
-          <input value={override.subject || ""} onChange={(e) => set({ subject: e.target.value })} placeholder={meta[2]} />
-        </Field>
-        <Field label="Body" hint="Plain text; a line becomes a paragraph. {link} is turned into a clickable link automatically.">
-          <textarea rows={5} value={override.text || ""} onChange={(e) => set({ text: e.target.value })} />
-        </Field>
-        {(override.subject || override.text) && (
-          <Button size="sm" onClick={reset}>Reset to default</Button>
-        )}
-      </div>
-      </div>
-    </Section>
-  );
-}

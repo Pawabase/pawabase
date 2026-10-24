@@ -78,24 +78,43 @@ export function Loading({ state, children, empty }) {
 }
 
 /** A table. `bleed` marks a page's main list, standing on its own: square, edge to edge across the content column. */
-export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", bleed = false }) {
+/** A table of rows, a page at a time: long lists show the first page with Previous and Next, never every row at once. */
+export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", bleed = false, pageSize = 25 }) {
+  const [page, setPage] = useState(0);
   if (!rows || rows.length === 0) return <Empty>{empty}</Empty>;
+  const pages = Math.ceil(rows.length / pageSize);
+  const current = Math.min(page, pages - 1);
+  const shown = rows.slice(current * pageSize, (current + 1) * pageSize);
+  const from = current * pageSize + 1;
+  const to = current * pageSize + shown.length;
   return (
-    <div className={`table-wrap overflow-auto p-0! ${bleed ? "bleed" : ""}`}>
-      <table>
-        <thead>
-          <tr>{columns.map((c) => <th key={c.key || c.label}>{c.label}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={row.id ?? row.name ?? i} className={onRowClick ? "clickable" : ""} onClick={onRowClick ? () => onRowClick(row) : undefined}>
-              {columns.map((c) => (
-                <td key={c.key || c.label}>{c.render ? c.render(row) : formatCell(row[c.key])}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-col">
+      <div className={`table-wrap overflow-auto p-0! ${bleed ? "bleed" : ""}`}>
+        <table>
+          <thead>
+            <tr>{columns.map((c) => <th key={c.key || c.label}>{c.label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {shown.map((row, i) => (
+              <tr key={row.id ?? row.name ?? i} className={onRowClick ? "clickable" : ""} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                {columns.map((c) => (
+                  <td key={c.key || c.label}>{c.render ? c.render(row) : formatCell(row[c.key])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {pages > 1 && (
+        <div className="row flex items-center justify-between gap-3 text-ui-sm text-muted p-[10px_14px] [border-top:1px_solid_var(--line)] flex-wrap">
+          <span>{from}–{to} of {rows.length.toLocaleString()}</span>
+          <div className="row flex items-center gap-2">
+            <Button size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
+            <span className="tabular-nums">Page {current + 1} of {pages}</span>
+            <Button size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
