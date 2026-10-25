@@ -150,6 +150,21 @@ def add_column_sql(dialect: str, table: str, spec: Mapping[str, Any]) -> str:
     return f"ALTER TABLE {quote(dialect, table)} ADD COLUMN {column_definition(dialect, {**spec, 'unique': False})}"
 
 
+def alter_column_type_sql(dialect: str, table: str, column: str, spec: Mapping[str, Any]) -> str:
+    """Change a column's type without creating a replacement column.
+
+    SQLite intentionally has no branch: its ALTER TABLE support cannot change
+    a column type. Callers use the reversible rebuild strategy there instead.
+    """
+    target = column_type(dialect, spec)
+    table_name, column_name = quote(dialect, table), quote(dialect, column)
+    if dialect == "postgres":
+        return f"ALTER TABLE {table_name} ALTER COLUMN {column_name} TYPE {target} USING {column_name}::{target}"
+    if dialect == "mysql":
+        return f"ALTER TABLE {table_name} MODIFY COLUMN {column_name} {target}"
+    raise SqlError(f"{dialect} cannot alter a column type in place")
+
+
 def index_name(table: str, column: str) -> str:
     """The name the index on one column gets (and is looked for under)."""
     return check_identifier(f"ix_{table}_{column}"[:60])

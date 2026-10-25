@@ -23,6 +23,7 @@ from pawabase_server.data.sql import (
     TIMESTAMP_FIELDS,
     SqlError,
     add_column_sql,
+    alter_column_type_sql,
     cast_type,
     check_identifier,
     column_type,
@@ -40,7 +41,7 @@ from pawabase_server.data.store import ResourceSpec
 from pawabase_server.db.models import SchemaMigration
 
 #: Changes that only add: applied without a second thought.
-SAFE_OPS = ("create_table", "add_column", "add_index")
+SAFE_OPS = ("create_table", "add_column", "rename_column", "add_index")
 #: Changes that retire or rewrite data (always reversible until purged, but a person should look first).
 DESTRUCTIVE_OPS = ("retype_column", "drop_column", "drop_table")
 #: Index changes that are not a plain addition: dropping or rebuilding an index loosens a constraint or slows queries until it is back.
@@ -334,6 +335,20 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
     actual = {column["name"]: column for column in seen.columns}
     ignored = {spec.primary_key, *(TIMESTAMP_FIELDS if spec.timestamps else ())}
 
+    # A form edit has no separate immutable field id. When exactly one
+    # declared column of a type is missing and exactly one live column of that
+    # same type is no longer declared, it is an unambiguous rename—not an add
+    # followed by a destructive drop. Preserve the column and its data with
+    # the database's native RENAME COLUMN statement.
+    missing = [name for name in spec.field_map if name not in actual and name not in ignored]
+    removed = [name for name in actual if name not in spec.field_map and name not in ignored and not name.startswith("_pbm_")]
+    renames: dict[str, str] = {}
+    for name in missing:
+        matches = [old for old in removed if family(actual[old]["type"]) == family(column_type(dialect, spec.field_map[name]))]
+        peers = [new for new in missing if family(column_type(dialect, spec.field_map[new])) == family(column_type(dialect, spec.field_map[name]))]
+        if len(matches) == 1 and len(peers) == 1:
+            renames[name] = matches[0]
+
     def riding(column: str) -> list[dict[str, Any]]:
         """Indexes that cover *column* besides its own: a rename would leave them indexing the parked copy, so they step aside."""
         return [
@@ -346,6 +361,17 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
 
     for name, column in spec.field_map.items():
         if name == spec.primary_key:
+            continue
+        if name in renames:
+            old = renames[name]
+            changes.append(
+                Change(
+                    "rename_column",
+                    name,
+                    f"Rename column {old} to {name}",
+                    [(rename_column_sql(dialect, table, old, name), rename_column_sql(dialect, table, name, old))],
+                )
+            )
             continue
         if name not in actual:
             changes.append(
@@ -367,6 +393,25 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
         have = actual[name]["type"]
         want = column_type(dialect, column)
         if name in ignored or family(have) == family(want):
+            continue
+        # PostgreSQL and MySQL can change a column in place. Prefer that over
+        # the portable SQLite fallback below: it leaves no parked duplicate
+        # column behind, while the migration still has an inverse statement.
+        if dialect in ("postgres", "mysql"):
+            previous = {"name": name, "type": field_type_for(have, dialect)}
+            changes.append(
+                Change(
+                    "retype_column",
+                    name,
+                    f"Change {name} from {have.lower()} to {want.lower()}",
+                    [
+                        (
+                            alter_column_type_sql(dialect, table, name, column),
+                            alter_column_type_sql(dialect, table, name, previous),
+                        )
+                    ],
+                )
+            )
             continue
         parked = parked_name(migration_id, name)
         steps = []
@@ -418,7 +463,7 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
             )
         )
     for name in actual:
-        if name in spec.field_map or name in ignored or name.startswith("_pbm_"):
+        if name in spec.field_map or name in renames.values() or name in ignored or name.startswith("_pbm_"):
             continue
         parked = parked_name(migration_id, name)
         steps = []
@@ -785,6 +830,20 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
     """Whether the table matches the definition, and what would change."""
     seen = await observe(source, spec)
     changes = plan(source.dialect, spec, seen, new_ulid())
+    # A recorded table deletion is deliberate. The Resource remains so its
+    # definition and migration history can be retained, but the planner must
+    # not immediately offer a contradictory create-table migration. Recreate
+    # it by reverting the recorded drop instead.
+    dropped = False
+    if not seen.exists:
+        latest = await SchemaMigration.filter(env=env, resource=spec.name).order_by("-number").first()
+        dropped = bool(
+            latest
+            and latest.status == "applied"
+            and any(change.get("op") == "drop_table" for change in (latest.changes or []))
+        )
+        if dropped:
+            changes = []
     safe = [change for change in changes if change.safe]
     external: list[dict[str, Any]] = []
     since = None
@@ -796,7 +855,9 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
                 "number": snapshot.number,
                 "at": snapshot.created_at.isoformat() if snapshot.created_at else None,
             }
-    if not seen.exists:
+    if dropped:
+        state = "dropped"
+    elif not seen.exists:
         state = "no_table"
     elif external:
         state = "external"
@@ -811,6 +872,7 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
         "table": spec.table,
         "state": state,
         "exists": seen.exists,
+        "dropped": dropped,
         "changes": [change.view() for change in changes],
         "external": external,
         "since": since,

@@ -3,6 +3,8 @@
 import pytest
 
 from pawabase_server.core.clients import ServiceError
+from pawabase_server.data import schema as schema_data
+from pawabase_server.data.store import ResourceSpec
 
 ENV = "/platform/v1/envs/development"
 BOOKS = f"{ENV}/resources/books"
@@ -30,6 +32,25 @@ async def schema(api):
 
 async def rows(api):
     return (await api.studio.get(f"{BOOKS}/records"))["data"]
+
+
+@pytest.mark.parametrize(
+    ("dialect", "expected"),
+    [
+        ("postgres", 'ALTER TABLE "books" ALTER COLUMN "pages" TYPE DOUBLE PRECISION USING "pages"::DOUBLE PRECISION'),
+        ("mysql", "ALTER TABLE `books` MODIFY COLUMN `pages` DOUBLE"),
+    ],
+)
+def test_native_column_type_changes_do_not_create_a_parked_column(dialect, expected):
+    spec = ResourceSpec(name="books", table="books", timestamps=False, fields=[{"name": "pages", "type": "number"}])
+    seen = schema_data.Observed(True, [{"name": "id", "type": "INTEGER"}, {"name": "pages", "type": "BIGINT"}], {}, [])
+
+    change = schema_data.plan(dialect, spec, seen, "01h00000000000000000000000")[0]
+
+    assert change.op == "retype_column"
+    assert change.needs == []
+    assert change.steps[0][0] == expected
+    assert "_pbm_" not in " ".join(part for step in change.steps for part in step if part)
 
 
 async def test_a_new_resource_has_no_table_until_it_is_applied(books):
@@ -75,7 +96,7 @@ async def test_dropping_a_resource_table_is_a_revertible_schema_migration(books)
 
     dropped = await api.studio.post(f"{BOOKS}/schema/drop", json={"confirm": "books"})
     assert dropped["dropped"] == "books"
-    assert (await schema(api))["state"] == "no_table"
+    assert (await schema(api))["state"] == "dropped"
     history = (await api.studio.get(f"{BOOKS}/migrations"))["data"]
     assert history[0]["changes"][0]["op"] == "drop_table"
     assert history[0]["can_roll_back"] is True
@@ -83,6 +104,31 @@ async def test_dropping_a_resource_table_is_a_revertible_schema_migration(books)
     await api.studio.post(f"{BOOKS}/migrations/{history[0]['id']}/rollback")
     assert (await schema(api))["state"] == "in_sync"
     assert await rows(api) == []  # reverting restores schema only; dropped rows stay gone
+
+
+async def test_dropped_table_does_not_offer_a_new_create_table_migration(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/schema/drop", json={"confirm": "books"})
+
+    report = await schema(api)
+    assert report["state"] == "dropped"
+    assert report["changes"] == []
+    history = await api.studio.get(f"{ENV}/schema/migrations")
+    assert history["pending"] == []
+
+
+async def test_table_creation_can_record_an_applied_create_migration(api):
+    created = await api.studio.post(
+        f"{ENV}/resources",
+        json={**definition(("title", "string")), "provision_table": True},
+    )
+
+    assert created["migration"]["number"] == 1
+    report = await api.studio.get(f"{ENV}/resources/books/schema")
+    assert report["state"] == "in_sync"
+    history = await api.studio.get(f"{ENV}/resources/books/migrations")
+    assert [(row["kind"], row["status"]) for row in history["data"]] == [("apply", "applied")]
 
 
 async def test_environment_history_includes_unapplied_changes(books):
@@ -131,6 +177,23 @@ async def test_an_added_field_is_pending_and_can_be_rolled_back(books):
         ("apply", "rolled_back"),
         ("apply", "applied"),
     ]
+
+
+async def test_renaming_a_column_uses_one_native_rename_migration(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412})
+
+    await api.studio.put(BOOKS, json=definition(("title", "string"), ("length", "integer")))
+    report = await schema(api)
+    assert [change["id"] for change in report["changes"]] == ["rename_column:length"]
+    assert report["changes"][0]["sql"] == ['ALTER TABLE "books" RENAME COLUMN "pages" TO "length"']
+
+    await api.studio.post(f"{BOOKS}/schema/apply", json={"changes": ["rename_column:length"]})
+    assert (await rows(api))[0]["length"] == 412
+    migration = (await api.studio.get(f"{BOOKS}/migrations"))["data"][0]
+    assert migration["up"] == ['ALTER TABLE "books" RENAME COLUMN "pages" TO "length"']
+    assert "_pbm_" not in " ".join(migration["up"] + migration["down"])
 
 
 async def test_a_rolled_back_table_creation_can_restore_the_parked_table(books):

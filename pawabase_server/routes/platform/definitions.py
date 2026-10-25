@@ -24,8 +24,9 @@ from sillo.exceptions import HTTPException
 from pawabase_server.core.ids import is_ulid, new_ulid
 from pawabase_server.core.schemas import SchemaError, validate_fields
 from pawabase_server.core.transformers import TransformerError, validate_transformer
-from pawabase_server.data import cdc
+from pawabase_server.data import cdc, schema as table_schema
 from pawabase_server.data import indexes as declared_indexes
+from pawabase_server.data.store import ResourceSpec
 from pawabase_server.data.sql import SqlError
 from pawabase_server.db.models import (
     Branch,
@@ -55,6 +56,7 @@ from pawabase_server.routes.common import (
     changed,
     dump,
     get_environment,
+    actor,
 )
 
 RESERVED_RESOURCE_NAMES = {"docs", "openapi.json", "x", "rpc", "health", "internal", "platform"}
@@ -115,6 +117,8 @@ class ResourceBody(BaseModel):
     #: ``null`` is what a resource saved before indexes existed reports; it means none.
     indexes: list[dict[str, Any]] | None = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    #: The Table editor sets this so creation produces an applied create-table migration.
+    provision_table: bool = False
 
 
 class RouteBody(BaseModel):
@@ -314,7 +318,7 @@ async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]
         declared = declared_indexes.clean(body.indexes or [], names, dialect=dialect)
     except SqlError as exc:
         raise _invalid(f"indexes: {exc}") from exc
-    data = body.model_dump()
+    data = body.model_dump(exclude={"provision_table"})
     data["indexes"] = [index.view() for index in declared]
     data["fields_"] = data.pop("fields")
     data["table"] = body.table or body.name
@@ -616,6 +620,7 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
     async def create_item(ctx: HttpContext, env: str, body):
         environment = await get_environment(env)
         branch = await working_branch(ctx, environment)
+        provision_table = model is Resource and bool(getattr(body, "provision_table", False))
         data = await validate(platform, env, body)
         if kind.get("on_create"):
             kind["on_create"](data)
@@ -673,8 +678,23 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
         item = await model.create(environment=environment, **data)
         await changed(ctx, environment, f"{path}.created", str(getattr(item, key_field)))
         if model is Resource:
+            if provision_table:
+                try:
+                    state = await platform.state(env)
+                    migration = await table_schema.apply(
+                        env,
+                        await state.source(),
+                        ResourceSpec.from_model(item),
+                        actor=actor(ctx),
+                        origin="studio",
+                    )
+                except table_schema.SchemaError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
             await cdc.apply(platform, env)
-        return created({**view(item), **reveal})
+        result = {**view(item), **reveal}
+        if model is Resource and provision_table and migration is not None:
+            result["migration"] = {"id": migration.id, "number": migration.number}
+        return created(result)
 
     async def get_item(ctx: HttpContext, env: str, key: str):
         environment = await get_environment(env)
