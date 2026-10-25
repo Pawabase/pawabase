@@ -9,35 +9,34 @@ webhooks, secrets, documentation and observability, all operated from Studio.
 The one rule behind every decision is **Sillo first**: if Sillo (or a first-party Sillo package)
 ships the primitive, Pawabase uses it and adds the product around it.
 
-The second rule is **one server, and Studio beside it**. Everything the backend does is one Python
-package, `pawabase_server`, running as one process with one database: no internal services and no
-network between its parts. Studio, the control plane, is its own service (the top-level `studio`
-package, its own container) and manages the server over HTTP, as any other client of the management
-API would.
+The second rule is **one server**. Everything the backend does is one Python package,
+`pawabase_server`, running as one process with one database: no internal services and no network
+between its parts. Studio, its interface, is not part of it: it is a static application in Pawabase
+Cloud's web app, and manages a project through the server's Studio API (`/studio`, see below).
 
 ---
 
 ## 1. Two services
 
 ```
-        clients (web, mobile,                you, in a browser
-        servers, SDKs, the CLI)                      │
+        clients (web, mobile,              Studio, in Pawabase Cloud's
+        servers, SDKs, the CLI)            web app (a browser)
                   │                                  │
-          :8080 public                         :8090 Studio
-     ┌────────────▼───────────┐             ┌────────▼────────┐
-     │  edge                  │             │  studio          │
-     │  routes · API keys ·   │             │  Sillo + Inertia │
-     │  firewall · CORS ·     │             │  no sign-in      │
-     │  rate limits · quotas  │             │  unless set      │
-     └────────────┬───────────┘             └────────┬────────┘
-                  │ signed context                   │ service token, HTTP
-                  │ (in-process)                     │
-     ┌────────────▼──────────────────────────────────▼──────┐
-     │  pawabase_server: one Sillo app, one Platform object   │   :8001 internal
-     │  identity · management plane · data plane · storage ·  │   (not published)
-     │  flows · events · realtime                             │
-     │  + queue worker and scheduler, as tasks of this process │
-     └────────────────────────────┬──────────────────────────┘
+                  │            /studio, with a token Cloud signed for the project
+          :8080 public ─────────────────────────────┘
+     ┌────────────▼───────────┐
+     │  edge                  │
+     │  routes · API keys ·   │
+     │  firewall · CORS ·     │
+     │  rate limits · quotas  │
+     └────────────┬───────────┘
+                  │ signed context (in-process)
+     ┌────────────▼───────────────────────────────────────┐
+     │  pawabase_server: one Sillo app, one Platform object │   :8001 internal
+     │  identity · management plane · data plane · storage ·│   (not published)
+     │  flows · events · realtime · the Studio API          │
+     │  + queue worker and scheduler, as tasks of this process│
+     └────────────────────────────┬────────────────────────┘
                                   │
                    Postgres · Redis (optional) · S3-compatible storage
 ```
@@ -45,16 +44,16 @@ API would.
 | Service | Where | What it is |
 |---|---|---|
 | **Server** | `pawabase_server` (`python -m pawabase_server`) | The application (`pawabase_server.app.create_app`) and its public entry point (`create_public`: the application behind the edge). It serves the public listener on `:8080` and, from the same process, the application itself on an internal listener, `:8001`. |
-| **Studio** | `studio` (`python -m studio`) | The control plane. It reaches the server over the internal listener with short-lived service tokens, holds no credential of its own, and is published on its own port. |
+| **Studio API** | `pawabase_server.studio_api` | What Studio in the browser calls to manage one project, on the public listener under `/studio`. Off unless `PAWABASE_STUDIO_API_SECRET` is set. Every request carries a token Pawabase Cloud signed for one project (HS256, 15 minutes at most); the server checks it, holds the call to that project's environments (`studio_api.scope`, an allow-list that fails closed) and runs it against its own management API in-process. Nothing is kept between requests. |
 
-The two ship in one image with two commands (`serve`, `studio`) and run as two containers.
+The image has the commands `serve`, `worker` and `scheduler`.
 
 ### Why the internal listener exists
 
-Studio has no sign-in of its own by default (it manages the one backend it runs beside), so it
-must never be reachable through the public entry point. The edge enforces that by construction: it
-answers only the paths in `pawabase_server.edge.routing`, and `/internal`, `/admin` and Studio's
-own paths are never among them. The internal listener is the same application without the edge, for
+The management plane trusts service tokens, so `/internal` and `/admin` must never be reachable
+through the public entry point. The edge enforces that by construction: it answers only the paths in
+`pawabase_server.edge.routing`, and those are never among them. (`/studio` is served beside the edge,
+not through it, behind its own token check.) The internal listener is the same application without the edge, for
 services that authenticate with service tokens; it is never published, only reachable on the
 private network, and every route that matters there requires a service token.
 
@@ -100,7 +99,7 @@ One origin. Nothing about the inside leaks into client code:
 | `/hooks/v1/*` | inbound webhooks |
 | `/realtime/v1/*` | realtime (HTTP and WebSocket) |
 | `/docs/v1/*` | Atlas documentation for an environment |
-| `/platform/v1/*` | the management plane (CLI, automation; Studio uses it over the internal listener) |
+| `/platform/v1/*` | the management plane (CLI, automation; the Studio API uses it in-process) |
 | `/`, `/health`, `/status`, `/v1/status` | the edge itself |
 
 ### 2.2 Credentials
@@ -112,8 +111,8 @@ One origin. Nothing about the inside leaks into client code:
 * **User access tokens.** Issued by identity to your application's users. Each environment
   has its own signing key, derived from the platform master secret (`HMAC(master, "<env>")`), so
   tokens from one environment can never be accepted by another.
-* **Studio** needs no credential of its own beyond the shared internal secret: it calls the server
-  with short-lived service tokens. The CLI and automation use a scoped secret API key.
+* **Studio** (in the browser) holds no credential of the server: it holds a token Pawabase Cloud signed for one
+  project, and the server calls its own management API on its behalf. The CLI and automation use a scoped secret API key.
 
 ### 2.3 Context
 
@@ -137,7 +136,7 @@ Parts of the server call each other as Python, not HTTP: identity reads an envir
 settings, sends mail and publishes events through `Platform`; realtime reads channel rules and
 forwards publications to flows through it; the management plane reads and writes roles and
 identity backups through `rbac` and `identity_backup`; the edge looks keys up through
-`key_resolver`. Studio is the exception on purpose: it is a client of the management API, in
+`key_resolver`. The Studio API is the exception on purpose: it is a client of the management API, in
 the same process (`ServiceClient(app=...)`, an ASGI transport with no socket), so what it can
 do is exactly what the API allows.
 
@@ -174,7 +173,6 @@ do is exactly what the API allows.
 | Outbound HTTP | `sillo.http.client.HTTPClient` |
 | Retry and backoff | `sillo.helpers.retry` |
 | Realtime rooms, presence, fan-out, replay | `sillo-wire` (`Hub`, `Peer`, backlog); cross-instance fan-out through Sillo's Redis `EventEmitter` |
-| Studio UI | `sillo-inertia` (`Inertia`, `render`, Vite React) |
 | Tests | `sillo.testclient.AsyncTestClient` |
 
 ### Where Pawabase adds code, and why
@@ -198,16 +196,14 @@ Pawabase adds code only where Sillo has no primitive:
 ## 4. One runtime, its environments, infrastructure
 
 **One Pawabase installation is one project.** There is no list of projects to pick from, no
-organization above it and no team to invite: you start Pawabase and open Studio, and you are
-managing that backend. The surrounding hierarchy (Cloud user, organization, team, projects) is the
+organization above it and no team to invite: you start Pawabase and manage that backend with the CLI
+or, through Pawabase Cloud, Studio. The surrounding hierarchy (Cloud user, organization, team, projects) is the
 business of Pawabase Cloud, which will run many of these runtimes and sit entirely outside this
 code. Core does not know it exists, so a runtime can later be provisioned and managed remotely
 without Core changing.
 
-Studio has no sign-in for the same reason: it manages the runtime it is deployed with. It acts on the
-application with service tokens, never as a person, and the Docker install publishes it on
-localhost only. Put an authenticating proxy in front of it, or tunnel to it, before exposing it. The
-management API is reached by Studio, or by the CLI with a scoped secret API key.
+The management API is reached by the Studio API (for a project Pawabase Cloud opens), or by the CLI with a
+scoped secret API key. A new environment on a self-hosted install is made with `pawabase-server env create`.
 
 What is *not* removed is **application Auth**: identity still serves the users of the application you
 build (sign-up, sessions, OAuth, MFA, roles) and the organizations and teams *those* users create.

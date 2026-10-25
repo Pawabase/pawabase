@@ -1,12 +1,10 @@
-# Pawabase, self-hosted: the server and Studio, next to Postgres, Redis and object storage.
+# Pawabase, self-hosted: the server, next to Postgres, Redis and object storage.
 #
 #   cp .env.example .env      # then set the secrets
 #   docker compose up -d
 #
-# Clients use the public entry point (:8080). Studio (:8090) is a separate service that manages the server over its internal listener
-# (:8001, never published). It opens straight into this backend with no sign-in, so it is published on localhost only: reach it over an SSH
-# tunnel, or set PAWABASE_STUDIO_USERNAME/PASSWORD, or put your own authenticating proxy in front of it before exposing it. Postgres, Redis
-# and MinIO stay on the internal network.
+# Clients use the public entry point (:8080). The server's internal listener (:8001) is never published. Postgres, Redis and MinIO stay on
+# the internal network.
 #
 # For development (live reload, no rebuilds) use docker-compose.dev.yml. For a host that already runs Postgres, use
 # docker-compose.external.yml, which is only the server.
@@ -67,29 +65,6 @@ services:
     command: ["scheduler"]
     healthcheck:
       disable: true
-    depends_on:
-      pawabase: { condition: service_healthy }
-
-  # The control plane: a service of its own, managing the server over its internal listener (never published) with service tokens.
-  # It has no sign-in unless PAWABASE_STUDIO_USERNAME/PASSWORD or PAWABASE_STUDIO_ACCESS_SECRET is set, so it is published on localhost only.
-  studio:
-    image: ${PAWABASE_IMAGE:-pawabase:local}
-    command: ["studio"]
-    init: true
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      PAWABASE_APP_ENV: ${PAWABASE_APP_ENV:-production}
-      PAWABASE_SERVER_URL: http://pawabase:8001
-      PAWABASE_PROJECT_NAME: ${PAWABASE_PROJECT_NAME:-Pawabase}
-    ports:
-      - "127.0.0.1:${PAWABASE_STUDIO_PORT:-8090}:8090"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
     depends_on:
       pawabase: { condition: service_healthy }
 

@@ -35,28 +35,12 @@ jobs:
         # timing out.
         run: uv run pytest -q -o faulthandler_timeout=240 tests
 
-  studio:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: studio/frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: studio/frontend/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build
-
   compose:
     timeout-minutes: 30
-    # Builds the image and brings up the whole stack on Postgres and Redis, then checks the public entry point, Studio and a request
+    # Builds the image and brings up the whole stack on Postgres and Redis, then checks the public entry point and a request
     # through a key.
     runs-on: ubuntu-latest
-    needs: [test, studio]
+    needs: [test]
     steps:
       - uses: actions/checkout@v4
       - name: Configure
