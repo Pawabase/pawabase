@@ -91,6 +91,23 @@ async def test_an_added_field_is_pending_and_can_be_rolled_back(books):
     ]
 
 
+async def test_a_rolled_back_table_creation_can_restore_the_parked_table(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412})
+    migration = (await api.studio.get(f"{BOOKS}/migrations"))["data"][0]
+
+    await api.studio.post(f"{BOOKS}/migrations/{migration['id']}/rollback")
+    assert (await schema(api))["state"] == "no_table"
+    parked = (await api.studio.get(f"{ENV}/database"))["tables"]
+    assert any(item["name"].startswith("_pbm_") for item in parked)
+
+    restored = await api.studio.post(f"{BOOKS}/migrations/{migration['id']}/restore")
+    assert restored["restored"] == migration["id"]
+    assert (await schema(api))["state"] == "in_sync"
+    assert (await rows(api))[0]["title"] == "Dune"
+
+
 async def test_removing_or_retyping_a_field_keeps_the_values_until_purged(books):
     api = books
     await api.studio.post(f"{BOOKS}/schema/apply", json={})

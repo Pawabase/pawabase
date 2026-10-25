@@ -27,7 +27,7 @@ from pawabase_server.data.console import (
 from pawabase_server.data.inspect import is_read_only, removes_data
 from pawabase_server.data.isolation import developer_source
 from pawabase_server.data.resources import after_write, resource_tag
-from pawabase_server.data.sql import SqlError, decode_value, drop_table_sql
+from pawabase_server.data.sql import PARKED, SqlError, decode_value, drop_table_sql
 from pawabase_server.data.store import Filter, parse_filters, parse_sort
 from pawabase_server.db.models import SavedQuery
 from pawabase_server.platform import Platform
@@ -443,7 +443,13 @@ def register(r: Router, platform: Platform) -> None:
         state = await platform.state(env)
         source = await state.source()
         if table.startswith(schema.INTERNAL_TABLE_PREFIXES):
-            raise HTTPException(status_code=403, detail=f"table {table!r} is managed by Pawabase")
+            # A parked rollback table is still protected while its resource
+            # exists, but once that definition is gone it is an orphan and can
+            # be removed from the table editor like any other leftover table.
+            parked = PARKED.match(table)
+            managed_tables = {spec.table for spec in state.specs.values()}
+            if not (parked and parked.group(3) not in managed_tables):
+                raise HTTPException(status_code=403, detail=f"table {table!r} is managed by Pawabase")
         if table not in await db_inspect.list_tables(source):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
         managed = {spec.table: name for name, spec in state.specs.items()}

@@ -43,6 +43,12 @@ async def test_an_internal_table_is_protected(api):
         raise AssertionError("an internal table was accepted")
 
 
+async def test_an_orphaned_parked_table_can_be_removed(api):
+    await create_plain_table(api, "_pbm_12345678x_old_table")
+    await api.studio.delete(f"{ENV}/database/tables/_pbm_12345678x_old_table")
+    assert "_pbm_12345678x_old_table" not in await tables(api)
+
+
 async def test_a_resource_backed_table_must_have_its_definition_removed_first(api):
     await api.studio.post(
         f"{ENV}/resources",

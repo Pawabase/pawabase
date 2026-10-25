@@ -238,6 +238,30 @@ def register(r: Router, platform: Platform) -> None:
         return {"rolled_back": migration_id, "migration": {"id": entry.id, "number": entry.number}}
 
     @r.post(
+        f"{base}/resources/{{name}}/migrations/{{migration_id}}/restore",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Restore a table kept by rolling back its creation",
+    )
+    async def restore(ctx: HttpContext, env: str, name: str, migration_id: str):
+        state = await platform.state(env)
+        store = await state.store(name)
+        try:
+            entry = await schema.restore(
+                env, store.source, store.spec, migration_id, actor=actor(ctx)
+            )
+        except schema.SchemaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await audit(
+            ctx,
+            "resource.restored",
+            env=env,
+            target=name,
+            details={"migration": migration_id, "statements": entry.up},
+        )
+        return {"restored": migration_id, "migration": {"id": entry.id, "number": entry.number}}
+
+    @r.post(
         f"{base}/resources/{{name}}/schema/purge",
         auth=MANAGE,
         tags=["schema"],

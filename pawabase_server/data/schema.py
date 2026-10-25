@@ -1041,6 +1041,59 @@ async def roll_back(
     return entry
 
 
+async def restore(
+    env: str,
+    source: DataSource,
+    spec: ResourceSpec,
+    migration_id: str,
+    *,
+    actor: str | None = None,
+) -> SchemaMigration:
+    """Restore a table kept aside when its create-table migration was rolled back.
+
+    A normal rollback is deliberately one-way in the history UI.  For a
+    rolled-back ``create_table`` migration, however, the data is still present
+    in the parked table and can be returned without creating a new empty table.
+    """
+    row = await SchemaMigration.get_or_none(id=migration_id, env=env, resource=spec.name)
+    if row is None:
+        raise SchemaError("no such migration")
+    if row.kind != "apply" or row.status != "rolled_back":
+        raise SchemaError("only a rolled-back table creation can be restored")
+    if not any(change.get("op") == "create_table" for change in (row.changes or [])):
+        raise SchemaError("only a rolled-back table creation can be restored")
+
+    seen = await observe(source, spec)
+    if seen.exists:
+        raise SchemaError(f"the table {spec.table!r} already exists")
+    parked = parked_name(row.id, spec.table, given_up=True)
+    if not any(item["kind"] == "table" and item["name"] == parked for item in seen.parked):
+        raise SchemaError("the table kept for this rollback is missing or was purged")
+
+    up = rename_table_sql(source.dialect, parked, spec.table)
+    try:
+        await source.execute(up)
+    except Exception as exc:
+        raise SchemaError(f"could not restore {spec.table}: {exc}") from exc
+    after = await observe(source, spec)
+    return await SchemaMigration.create(
+        env=env,
+        resource=spec.name,
+        table_name=spec.table,
+        number=await _next_number(env, spec.name),
+        columns=snapshot_of(after.columns),
+        kind="restore",
+        status="applied",
+        source="restore",
+        summary=f"Restored table {spec.table} from rolled-back migration #{row.number}"[:300],
+        changes=row.changes,
+        up=[up],
+        down=[],
+        actor=actor,
+        related_id=row.id,
+    )
+
+
 async def drop_external(
     env: str,
     source: DataSource,
