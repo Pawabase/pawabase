@@ -35,6 +35,11 @@ class PurgeBody(BaseModel):
     confirm: str = Field(min_length=1)
 
 
+class DropTableBody(BaseModel):
+    #: The physical table name, required because this permanently removes rows.
+    confirm: str = Field(min_length=1)
+
+
 def register(r: Router, platform: Platform) -> None:
     base = "/envs/{env}"
 
@@ -72,6 +77,68 @@ def register(r: Router, platform: Platform) -> None:
             "pending": sum(
                 1 for item in resources if item["state"] in ("pending", "no_table", "review")
             ),
+        }
+
+    @r.get(
+        f"{base}/schema/migrations",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Every resource schema migration in the environment",
+    )
+    async def all_migrations(ctx: HttpContext, env: str):
+        """The one chronological migration feed used by Data → History.
+
+        Per-resource history remains the authority for rollback availability;
+        this feed is deliberately read-only so it can show every resource in
+        one place without making an action look safe out of context.
+        """
+        state = await platform.state(env)
+        source = await state.source()
+        rows = await SchemaMigration.filter(env=env).order_by("-created_at", "-id").all()
+        pending = []
+        for name in sorted(state.specs):
+            store = await state.store(name)
+            report = await schema.status(env, source, store.spec)
+            for change in report["changes"]:
+                pending.append(
+                    {
+                        "id": f"pending:{name}:{change['id']}",
+                        "resource": name,
+                        "table": store.spec.table,
+                        "number": None,
+                        "kind": "pending",
+                        "status": "pending",
+                        "source": None,
+                        "summary": change["detail"],
+                        "changes": [change],
+                        "up": change["sql"],
+                        "down": [],
+                        "error": None,
+                        "actor": None,
+                        "created_at": None,
+                    }
+                )
+        return {
+            "data": [
+                {
+                    "id": row.id,
+                    "resource": row.resource,
+                    "table": row.table_name,
+                    "number": row.number,
+                    "kind": row.kind,
+                    "status": row.status,
+                    "source": row.source,
+                    "summary": row.summary,
+                    "changes": row.changes,
+                    "up": row.up,
+                    "down": row.down,
+                    "error": row.error,
+                    "actor": row.actor,
+                    "created_at": row.created_at.isoformat() if row.created_at else None,
+                }
+                for row in rows
+            ],
+            "pending": pending,
         }
 
     @r.get(
@@ -201,6 +268,32 @@ def register(r: Router, platform: Platform) -> None:
             },
             "statements": migration.up,
         }
+
+    @r.post(
+        f"{base}/resources/{{name}}/schema/drop",
+        auth=MANAGE,
+        tags=["schema"],
+        request_model=DropTableBody,
+        summary="Drop a resource table and record an empty-schema rollback",
+    )
+    async def drop_resource_table(ctx: HttpContext, env: str, name: str, body: DropTableBody):
+        state = await platform.state(env)
+        store = await state.store(name)
+        if body.confirm != store.spec.table:
+            raise HTTPException(status_code=422, detail=f"send confirm: {store.spec.table!r} to drop the table")
+        try:
+            migration = await schema.drop_table(env, store.source, store.spec, actor=actor(ctx))
+        except schema.SchemaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await cdc.apply(platform, env)
+        await audit(
+            ctx,
+            "resource.table_dropped",
+            env=env,
+            target=name,
+            details={"migration": migration.id, "table": store.spec.table},
+        )
+        return {"dropped": store.spec.table, "migration": {"id": migration.id, "number": migration.number}}
 
     @r.get(
         f"{base}/resources/{{name}}/migrations",

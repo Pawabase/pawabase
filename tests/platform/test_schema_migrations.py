@@ -51,6 +51,48 @@ async def test_a_new_resource_has_no_table_until_it_is_applied(books):
     ]
 
 
+async def test_environment_migration_history_combines_every_resource(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(
+        f"{ENV}/resources",
+        json={"name": "authors", "fields": [{"name": "name", "type": "string"}]},
+    )
+    await api.studio.post(f"{ENV}/resources/authors/schema/apply", json={})
+
+    history = (await api.studio.get(f"{ENV}/schema/migrations"))["data"]
+    assert {(row["resource"], row["table"], row["number"]) for row in history} == {
+        ("books", "books", 1),
+        ("authors", "authors", 1),
+    }
+    assert all(row["created_at"] and row["summary"] for row in history)
+
+
+async def test_dropping_a_resource_table_is_a_revertible_schema_migration(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412})
+
+    dropped = await api.studio.post(f"{BOOKS}/schema/drop", json={"confirm": "books"})
+    assert dropped["dropped"] == "books"
+    assert (await schema(api))["state"] == "no_table"
+    history = (await api.studio.get(f"{BOOKS}/migrations"))["data"]
+    assert history[0]["changes"][0]["op"] == "drop_table"
+    assert history[0]["can_roll_back"] is True
+
+    await api.studio.post(f"{BOOKS}/migrations/{history[0]['id']}/rollback")
+    assert (await schema(api))["state"] == "in_sync"
+    assert await rows(api) == []  # reverting restores schema only; dropped rows stay gone
+
+
+async def test_environment_history_includes_unapplied_changes(books):
+    api = books
+    history = await api.studio.get(f"{ENV}/schema/migrations")
+    assert history["data"] == []
+    assert history["pending"][0]["resource"] == "books"
+    assert history["pending"][0]["changes"][0]["op"] == "create_table"
+
+
 async def test_an_added_field_is_pending_and_can_be_rolled_back(books):
     api = books
     await api.studio.post(f"{BOOKS}/schema/apply", json={})

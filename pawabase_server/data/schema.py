@@ -42,7 +42,7 @@ from pawabase_server.db.models import SchemaMigration
 #: Changes that only add: applied without a second thought.
 SAFE_OPS = ("create_table", "add_column", "add_index")
 #: Changes that retire or rewrite data (always reversible until purged, but a person should look first).
-DESTRUCTIVE_OPS = ("retype_column", "drop_column")
+DESTRUCTIVE_OPS = ("retype_column", "drop_column", "drop_table")
 #: Index changes that are not a plain addition: dropping or rebuilding an index loosens a constraint or slows queries until it is back.
 INDEX_REVIEW_OPS = ("drop_index", "replace_index")
 
@@ -987,6 +987,61 @@ async def apply(
         down=[down for down in reversed(downs) if down],
         needs=[name for change in chosen for name in change.needs]
         + ([spec.table] if any(change.op == "create_table" for change in chosen) else []),
+        columns=snapshot_of(after.columns),
+        actor=actor,
+    )
+
+
+async def drop_table(
+    env: str, source: DataSource, spec: ResourceSpec, *, actor: str | None = None
+) -> SchemaMigration:
+    """Drop a resource table and record how to recreate its *schema*.
+
+    Rows are deliberately not parked or copied: this is a real table drop.
+    Rolling the migration back creates an empty table matching the current
+    resource definition, which makes the destructive boundary explicit while
+    still making an accidental schema drop recoverable.
+    """
+    seen = await observe(source, spec)
+    if not seen.exists:
+        raise SchemaError(f"the table {spec.table!r} does not exist")
+    migration_id = new_ulid()
+    # Use the same create plan as a new resource so a revert restores indexes,
+    # timestamps and declared indexes as well as the columns.
+    empty = Observed(exists=False, columns=[], index_names={}, parked=[], indexes=[])
+    recreate = [
+        up
+        for change in plan(source.dialect, spec, empty, migration_id)
+        for up, _down in change.steps
+    ]
+    up = drop_table_sql(source.dialect, spec.table)
+    try:
+        await source.execute(up)
+    except Exception as exc:
+        raise SchemaError(f"could not drop {spec.table}: {exc}") from exc
+    after = await observe(source, spec)
+    return await SchemaMigration.create(
+        id=migration_id,
+        env=env,
+        resource=spec.name,
+        table_name=spec.table,
+        number=await _next_number(env, spec.name),
+        kind="apply",
+        status="applied",
+        source="studio",
+        summary=f"Dropped table {spec.table}; rows were permanently deleted",
+        changes=[
+            {
+                "id": "drop_table:",
+                "op": "drop_table",
+                "column": None,
+                "detail": f"Drop table {spec.table} and all of its rows; reverting recreates an empty table",
+                "safe": False,
+                "sql": [up],
+            }
+        ],
+        up=[up],
+        down=recreate,
         columns=snapshot_of(after.columns),
         actor=actor,
     )
