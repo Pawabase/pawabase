@@ -5,7 +5,7 @@ then signs a short-lived token (HS256 with ``PAWABASE_STUDIO_API_SECRET``, ``iss
 claim, at most fifteen minutes). The browser sends it as ``Authorization: Bearer …``; a ``GET`` may carry it as ``?access_token=`` instead,
 for what an ``<img>`` or a download link opens. Nothing is remembered between requests.
 
-Every request is then held to the project's environments by the same allow-list self-hosted Studio uses (:mod:`.scope`), and fails closed.
+Every request is then held to the project's environments by the same allow-list Studio uses (:mod:`.scope`), and fails closed.
 The realtime socket is the one exception: it carries a single-use ticket, which only a request that passed this gate can get.
 """
 

@@ -1,12 +1,13 @@
-# Pawabase, for development: the server, with live reload.
+# Pawabase internal API-plane development environment, with live reload.
 #
 #   docker compose -f docker-compose.dev.yml up
 #
 # The repository is bind-mounted into the containers, so a Python change restarts the server in a second, with no rebuild
 # (rebuild with `up --build` only when pyproject.toml or uv.lock changes).
 #
-# Needs no .env: every secret has a development default. Create one to override.
-# Public API: http://localhost:8080. Studio is part of Pawabase Cloud's web app (pawabase-cloud/web).
+# This is not a deployment recipe. It supplies disposable Postgres, Redis, and
+# MinIO only for contributors. It needs no .env: every secret has a development
+# default. Public API: http://localhost:8080.
 
 # The server's settings, shared by the three containers that run it: the server, the queue worker and the scheduler.
 x-pawabase: &pawabase
@@ -34,7 +35,7 @@ x-pawabase: &pawabase
     PAWABASE_PUBLIC_URL: http://localhost:8080
     PAWABASE_PUBLIC_GATEWAY_URL: http://localhost:8080
     PAWABASE_DATABASE_URL: postgres://pawabase:pawabase@postgres:5432/pawabase
-    # Each environment's data goes in its own schema of this Postgres (the same as docker-compose.yml).
+    # Each test project uses a schema in this disposable development Postgres.
     PAWABASE_DEFAULT_DATA_URL: ${PAWABASE_DEFAULT_DATA_URL:-postgres://pawabase:pawabase@postgres:5432/pawabase}
     PAWABASE_REDIS_URL: redis://redis:6379/0
     PAWABASE_STORAGE_ROOT: /data/objects

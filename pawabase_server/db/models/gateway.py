@@ -21,7 +21,7 @@ class GatewayInstance(Model):
     #: Stable across restarts only if the operator sets ``PAWABASE_GATEWAY_INSTANCE_ID``; otherwise a fresh id per process start,
     #: which is correct too (a restarted process is a new instance, not a resurrection of the old one).
     id = fields.CharField(max_length=128, primary_key=True)
-    #: Which API plane placed it, for an installation with more than one (empty for a plain self-hosted single-host deployment).
+    #: Which API plane placed it (empty when no placement assignment is needed).
     plane_id = fields.CharField(max_length=64, default="", db_index=True)
     #: Where a load balancer or Studio reaches its public port (host:port, or a container/service name Traefik resolves).
     host = fields.CharField(max_length=255)

@@ -1,46 +1,37 @@
-# Pawabase, self-hosted: the server, next to Postgres, Redis and object storage.
+# Pawabase managed runtime API plane. It connects to the platform services
+# supplied by Pawabase infrastructure; it never creates databases, Redis, or
+# object storage itself.
 #
-#   cp .env.example .env      # then set the secrets
+#   cp .env.example .env       # populate the managed-runtime values
 #   docker compose up -d
 #
-# Clients use the public entry point (:8080). The server's internal listener (:8001) is never published. Postgres, Redis and MinIO stay on
-# the internal network.
-#
-# For development (live reload, no rebuilds) use docker-compose.dev.yml. For a host that already runs Postgres, use
-# docker-compose.external.yml, which is only the server.
+# `.env` is injected into every service below. Required values are repeated in
+# `environment` so Compose stops before starting a partially configured runtime.
+# The public API is :8080. Port 8001 is internal-only and deliberately unpublished.
 
-# The server's settings, shared by the three containers that run it: the server, the queue worker and the scheduler.
+# Shared settings for the API, queue worker, and singleton scheduler.
 x-pawabase: &pawabase
   image: ${PAWABASE_IMAGE:-pawabase:local}
   init: true
   restart: unless-stopped
   env_file: .env
   environment:
-    PAWABASE_APP_ENV: ${PAWABASE_APP_ENV:-production}
-    # The worker and the scheduler are containers of their own below; the server starts neither.
+    # Runtime mode and service topology.
+    PAWABASE_APP_ENV: production
     PAWABASE_WORKER_MODE: external
-    PAWABASE_DATABASE_URL: postgres://pawabase:${POSTGRES_PASSWORD}@postgres:5432/pawabase
-    PAWABASE_DEFAULT_DATA_URL: ${PAWABASE_DEFAULT_DATA_URL:-postgres://pawabase:${POSTGRES_PASSWORD}@postgres:5432/pawabase}
-    PAWABASE_REDIS_URL: redis://redis:6379/0
-    PAWABASE_PROJECT_NAME: ${PAWABASE_PROJECT_NAME:-Pawabase}
-    # Private hosts a flow's HTTP request may call (comma-separated). Empty keeps every private address refused.
-    PAWABASE_OUTBOUND_ALLOW_HOSTS: ${PAWABASE_OUTBOUND_ALLOW_HOSTS:-}
-    # File storage: the bundled MinIO unless .env points these at your own S3-compatible service (AWS S3, Cloudflare R2, Backblaze B2,
-    # DigitalOcean Spaces, Wasabi, ...).
-    PAWABASE_STORAGE_ENDPOINT: ${PAWABASE_STORAGE_ENDPOINT:-http://minio:9000}
-    PAWABASE_STORAGE_PUBLIC_ENDPOINT: ${PAWABASE_STORAGE_PUBLIC_ENDPOINT:-${PAWABASE_STORAGE_ENDPOINT:-http://localhost:${PAWABASE_MINIO_PORT:-9000}}}
-    PAWABASE_STORAGE_BUCKET: ${PAWABASE_STORAGE_BUCKET:-pawabase}
-    PAWABASE_STORAGE_REGION: ${PAWABASE_STORAGE_REGION:-us-east-1}
-    PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:-${MINIO_ROOT_USER:-pawabase}}
-    PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-}}
-    PAWABASE_STORAGE_PATH_STYLE: ${PAWABASE_STORAGE_PATH_STYLE:-true}
-  volumes:
-    - data:/data
-    - ./code:/code:ro
-  depends_on:
-    postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
-    minio: { condition: service_healthy, required: false }
+    # Required security material. These must be identical across API replicas.
+    PAWABASE_INTERNAL_SECRET: ${PAWABASE_INTERNAL_SECRET:?set PAWABASE_INTERNAL_SECRET in .env}
+    PAWABASE_JWT_MASTER_SECRET: ${PAWABASE_JWT_MASTER_SECRET:?set PAWABASE_JWT_MASTER_SECRET in .env}
+    PAWABASE_MASTER_KEY: ${PAWABASE_MASTER_KEY:?set PAWABASE_MASTER_KEY in .env}
+    # External platform dependencies: control-plane metadata, shared queues,
+    # and managed object storage. No local fallbacks exist in this compose file.
+    PAWABASE_DATABASE_URL: ${PAWABASE_DATABASE_URL:?set PAWABASE_DATABASE_URL in .env}
+    PAWABASE_REDIS_URL: ${PAWABASE_REDIS_URL:?set PAWABASE_REDIS_URL in .env}
+    PAWABASE_STORAGE_DRIVER: s3
+    PAWABASE_STORAGE_ENDPOINT: ${PAWABASE_STORAGE_ENDPOINT:?set PAWABASE_STORAGE_ENDPOINT in .env}
+    PAWABASE_STORAGE_BUCKET: ${PAWABASE_STORAGE_BUCKET:?set PAWABASE_STORAGE_BUCKET in .env}
+    PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:?set PAWABASE_STORAGE_ACCESS_KEY in .env}
+    PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:?set PAWABASE_STORAGE_SECRET_KEY in .env}
 
 services:
   pawabase:
@@ -49,7 +40,7 @@ services:
     ports:
       - "${PAWABASE_GATEWAY_PORT:-8080}:8080"
 
-  # The queue worker: runs jobs, flows and event handlers. A process of its own, so a slow job never shares the server's event loop.
+  # Runs jobs, flows, and event handlers. Scale this service, never the scheduler.
   # Scale it with `docker compose up -d --scale worker=3`.
   worker:
     <<: *pawabase
@@ -59,7 +50,7 @@ services:
     depends_on:
       pawabase: { condition: service_healthy }
 
-  # The scheduler: fires schedules and platform housekeeping. Run exactly one.
+  # Fires schedules and platform housekeeping. Keep exactly one replica.
   scheduler:
     <<: *pawabase
     command: ["scheduler"]
@@ -67,59 +58,3 @@ services:
       disable: true
     depends_on:
       pawabase: { condition: service_healthy }
-
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: pawabase
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: pawabase
-    volumes:
-      - postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pawabase -d pawabase"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: [redis:/data]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  # Object storage. Pawabase creates its bucket on first start, so there is nothing to set up. The image is built from MinIO's final
-  # community source release because its public registry image was withdrawn. Using your own S3-compatible service instead? Set
-  # PAWABASE_STORAGE_* in .env and run `docker compose up -d --scale minio=0`.
-  minio:
-    build:
-      context: .
-      dockerfile: docker/minio.Dockerfile
-    image: pawabase-minio:local
-    restart: unless-stopped
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pawabase}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-    # The S3 port is published so browsers can use presigned URLs; the console is local only.
-    ports:
-      - "${PAWABASE_MINIO_PORT:-9000}:9000"
-      - "127.0.0.1:${PAWABASE_MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes: [minio:/data]
-    healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9000/minio/health/live"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-volumes:
-  data:
-  postgres:
-  redis:
-  minio:

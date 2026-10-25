@@ -1,6 +1,6 @@
 # Pawabase Architecture
 
-Pawabase is a self-hostable backend platform built on [Sillo](https://github.com/sillohq/core).
+Pawabase is a managed backend platform built on [Sillo](https://github.com/sillohq/core).
 The developer brings the infrastructure (database, Redis, object storage, SMTP, OAuth
 credentials). Pawabase provides the platform around it: identity, policies, resources and
 APIs, realtime pub/sub, storage, events, queues, jobs, scheduling, caching, flows,
@@ -203,7 +203,7 @@ code. Core does not know it exists, so a runtime can later be provisioned and ma
 without Core changing.
 
 The management API is reached by the Studio API (for a project Pawabase Cloud opens), or by the CLI with a
-scoped secret API key. A new environment on a self-hosted install is made with `pawabase-server env create`.
+scoped secret API key. A new environment is provisioned through the Cloud control plane.
 
 What is *not* removed is **application Auth**: identity still serves the users of the application you
 build (sign-up, sessions, OAuth, MFA, roles) and the organizations and teams *those* users create.

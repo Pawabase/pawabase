@@ -1,7 +1,7 @@
 """The bridge: how Studio in the browser reaches the platform's own services, and Studio's API explorer.
 
 The server holds the credentials. The browser never sees a service token or the internal secret: it calls ``/studio/api/<target>/...``
-and the call is forwarded to the internal listener, confined to one path prefix per target, as Studio. Self-hosted Studio serves these
+and the call is forwarded to the internal listener, confined to one path prefix per target, as Studio. Studio serves these
 routes behind its own sign-in; the server serves them on its public listener behind a Cloud-signed project token (:mod:`.gate`).
 """
 

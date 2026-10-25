@@ -236,8 +236,8 @@ class StorageManager:
     async def prepare_default(self) -> str:
         """Ready the platform default storage at startup.
 
-        For an S3-compatible default, create the remote bucket when missing so
-        the bundled MinIO needs no setup. A service that is down or refuses the
+        For an S3-compatible default, create the remote bucket when missing. A
+        service that is down or refuses the
         credentials is reported, not raised: the API still starts, and uploads
         fail with that same reason until it is fixed.
 

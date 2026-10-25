@@ -16,8 +16,8 @@ its own service):
 - `PAWABASE_API_URL`, `PAWABASE_AKOUNTZ_URL`, `PAWABASE_ANGULA_URL`, `PAWABASE_GATEWAY_URL` and
   `PAWABASE_STUDIO_URL` are gone, as are `PAWABASE_PROCESSES` and `PAWABASE_STUDIO=off`. Studio
   finds the server through `PAWABASE_SERVER_URL`. `docker-compose.hosted.yml` and
-  `docker-compose.cloud.yml` are replaced by `docker-compose.yml` and
-  `docker-compose.external.yml`.
+  `docker-compose.cloud.yml` are replaced by the managed-runtime
+  `docker-compose.yml`.
 
 
 ## From stored infrastructure settings

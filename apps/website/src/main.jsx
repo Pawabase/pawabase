@@ -106,7 +106,7 @@ function Hero() {
 }
 
 const platformFeatures = [
-  ['database', 'Data that becomes an API', 'Define a resource once. Pawabase turns it into validated endpoints, policies, docs and generated types.'],
+  ['database', 'Data that becomes an API', 'Define a resource once. Pawabase turns it into validated endpoints, policies and docs.'],
   ['auth', 'Access that lives with your data', 'Sessions, organizations and operation-level policies stay connected to the resources they protect.'],
   ['flows', 'Logic you can see and follow', 'Move work from requests, schedules and events through clear flows with inspectable runs.'],
 ]
@@ -116,7 +116,7 @@ function Platform() {
 }
 
 function DeveloperSection() {
-  return <section className="developer-section" id="developers"><div className="developer-copy"><p className="eyebrow">BUILT FOR THE WAY YOU WORK</p><h2>A small SDK for a big backend.</h2><p>Use standard <code>fetch</code> and WebSocket under the hood, generate types from your environment, and handle records, auth, files, functions, flows and realtime through one client.</p><ul><li><Icon name="check" size={15}/>Zero runtime dependencies</li><li><Icon name="check" size={15}/>ESM and CommonJS, with types</li><li><Icon name="check" size={15}/>Retries, refresh and typed errors built in</li></ul><a className="primary-button dark-button" href={`${github}/tree/main/sdk/typescript`}>Read the SDK docs <Icon name="arrow" size={17}/></a></div>
+  return <section className="developer-section" id="developers"><div className="developer-copy"><p className="eyebrow">BUILT FOR THE WAY YOU WORK</p><h2>A small SDK for a big backend.</h2><p>Use standard <code>fetch</code> and WebSocket under the hood, and handle records, auth, files, functions, flows and realtime through one client.</p><ul><li><Icon name="check" size={15}/>Zero runtime dependencies</li><li><Icon name="check" size={15}/>ESM and CommonJS, with types</li><li><Icon name="check" size={15}/>Retries, refresh and typed errors built in</li></ul><a className="primary-button dark-button" href={`${github}/tree/main/sdk/typescript`}>Read the SDK docs <Icon name="arrow" size={17}/></a></div>
     <div className="terminal-card"><div className="terminal-head"><div className="window-dots"><i/><i/><i/></div><span>quickstart.ts</span><small>TypeScript</small></div><div className="terminal-body"><p><span className="line-no">1</span><span className="pink">import</span> {'{ createClient } '}<span className="pink">from</span> <span className="green">"@pawabase/client"</span></p><p><span className="line-no">2</span></p><p><span className="line-no">3</span><span className="pink">const</span> pawa = createClient&#40;&#123; url, apiKey &#125;&#41;</p><p><span className="line-no">4</span></p><p><span className="line-no">5</span><span className="pink">const</span> posts = pawa.<span className="blue">from</span>&#40;<span className="green">"posts"</span>&#41;</p><p><span className="line-no">6</span><span className="pink">await</span> posts.<span className="blue">create</span>&#40;&#123; title: <span className="green">"Hello, world"</span> &#125;&#41;</p><p><span className="line-no">7</span><span className="pink">await</span> posts.<span className="blue">eq</span>&#40;<span className="green">"status"</span>, <span className="green">"live"</span>&#41;.<span className="blue">all</span>&#40;&#41;</p></div><div className="terminal-result"><span><Icon name="check" size={14}/> Request complete</span><b>200 OK</b><small>42 ms</small></div></div>
   </section>
 }

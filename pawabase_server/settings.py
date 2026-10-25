@@ -93,7 +93,7 @@ class Settings(Config):
     #: suffix), which is right for a single long-lived container; an orchestrator that recreates containers under new names should
     #: set this to something it controls, so a replacement is recognised as a replacement, not a new, unrelated instance.
     gateway_instance_id: str = ""
-    #: Which API plane this instance was placed on (an orchestration detail; empty for a plain self-hosted installation).
+    #: Which API plane this instance was placed on (an orchestration detail; empty when no plane assignment is needed).
     gateway_plane_id: str = ""
     #: Where this instance's public port is reached from the load balancer or from another host (``host:port``, or a Docker service
     #: name). Empty: derived from ``host``/``port``, right only when nothing else needs to reach this instance by name.
