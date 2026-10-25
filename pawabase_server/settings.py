@@ -174,6 +174,13 @@ class Settings(Config):
     #: The database that project is bound to. Empty uses ``default_data_url``, which is where an installation's data already is.
     default_database_url: str = ""
 
+    # ── Studio in the browser (Pawabase Cloud) ───────────────────────────
+    #: The secret Pawabase Cloud signs Studio tokens with (HS256, ``aud=studio-api``, one project each): Cloud's
+    #: ``POOL_<CODE>_STUDIO_SECRET`` for the pool this server serves. Empty: the public listener serves no ``/studio`` routes.
+    studio_api_secret: str = ""
+    #: The browser origins that may call ``/studio`` (comma-separated; ``*`` for any). The token is the credential, not a cookie.
+    studio_origins: str = "*"
+
     # ── runtime agent (Cloud-managed deployments only) ───────────────────
     #: Where this runtime's agent polls for provisioning jobs. Empty: no agent runs here.
     agent_url: str = ""

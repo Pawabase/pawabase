@@ -1,13 +1,12 @@
-# Pawabase, for development: the server and Studio, with live reload.
+# Pawabase, for development: the server, with live reload.
 #
 #   docker compose -f docker-compose.dev.yml up
 #
-# The repository is bind-mounted into the containers, so a Python change restarts the server (or Studio) in a second, with no rebuild
-# (rebuild with `up --build` only when pyproject.toml or uv.lock changes). Studio's front end runs on Vite with hot module reloading:
-# `npm run dev` in studio/frontend, and set PAWABASE_VITE_DEV=true.
+# The repository is bind-mounted into the containers, so a Python change restarts the server in a second, with no rebuild
+# (rebuild with `up --build` only when pyproject.toml or uv.lock changes).
 #
 # Needs no .env: every secret has a development default. Create one to override.
-# Studio: http://localhost:8090 (no sign-in: it manages this one backend)    Public API: http://localhost:8080
+# Public API: http://localhost:8080. Studio is part of Pawabase Cloud's web app (pawabase-cloud/web).
 
 # The server's settings, shared by the three containers that run it: the server, the queue worker and the scheduler.
 x-pawabase: &pawabase
@@ -90,31 +89,6 @@ services:
     command: ["watchfiles", "--filter", "python", "python -m pawabase_server scheduler", "/app/pawabase_server"]
     healthcheck:
       disable: true
-    depends_on:
-      pawabase: { condition: service_healthy }
-
-  studio:
-    build:
-      context: .
-      dockerfile: docker/dev.Dockerfile
-    image: pawabase:dev
-    command: ["watchfiles", "--filter", "python", "python -m studio", "/app/studio", "/app/pawabase_server"]
-    init: true
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
-      PAWABASE_APP_ENV: local
-      PAWABASE_STUDIO_HOST: 0.0.0.0
-      PAWABASE_SERVER_URL: http://pawabase:8001
-      PAWABASE_INTERNAL_SECRET: ${PAWABASE_INTERNAL_SECRET:-dev-internal-secret-change-me-please}
-      PAWABASE_PUBLIC_GATEWAY_URL: http://localhost:8080
-      PAWABASE_PROJECT_NAME: ${PAWABASE_PROJECT_NAME:-Pawabase}
-    volumes:
-      - .:/app
-    ports:
-      - "8090:8090"
     depends_on:
       pawabase: { condition: service_healthy }
 

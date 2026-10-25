@@ -54,6 +54,7 @@ from pawabase_server.platform import Platform
 from pawabase_server.projects.manager import ProjectError, ensure_default_project
 from pawabase_server.realtime import Realtime
 from pawabase_server.settings import Settings
+from pawabase_server.studio_api import StudioRouter, create_studio_api
 
 logger = logging.getLogger("pawabase.server")
 
@@ -303,7 +304,10 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
         )
     )
     cors.app = edge
-    return cors
+    if not settings.studio_api_secret:
+        return cors
+    # Studio in the browser (Pawabase Cloud) manages a project through ``/studio/…``, with a token Cloud signed for that project.
+    return StudioRouter(cors, create_studio_api(app, settings))
 
 
 # ── everything ──────────────────────────────────────────────────────────────
