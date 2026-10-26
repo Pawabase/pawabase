@@ -119,6 +119,8 @@ class ResourceBody(BaseModel):
     tags: list[str] = Field(default_factory=list)
     #: The Table editor sets this so creation produces an applied create-table migration.
     provision_table: bool = False
+    #: The Studio table editor sets this to reconcile the saved definition immediately.
+    apply_schema: bool = False
 
 
 class RouteBody(BaseModel):
@@ -318,7 +320,7 @@ async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]
         declared = declared_indexes.clean(body.indexes or [], names, dialect=dialect)
     except SqlError as exc:
         raise _invalid(f"indexes: {exc}") from exc
-    data = body.model_dump(exclude={"provision_table"})
+    data = body.model_dump(exclude={"provision_table", "apply_schema"})
     data["indexes"] = [index.view() for index in declared]
     data["fields_"] = data.pop("fields")
     data["table"] = body.table or body.name
@@ -743,9 +745,32 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
             setattr(item, field, value)
         await item.save()
         await changed(ctx, environment, f"{path}.updated", key)
+        migration = None
         if model is Resource:
+            if bool(getattr(body, "apply_schema", False)):
+                try:
+                    state = await platform.state(env)
+                    source = await state.source()
+                    spec = ResourceSpec.from_model(item)
+                    report = await table_schema.status(env, source, spec)
+                    change_ids = [change["id"] for change in report["changes"]]
+                    if change_ids:
+                        migration = await table_schema.apply(
+                            env,
+                            source,
+                            spec,
+                            select=change_ids,
+                            allow_destructive=True,
+                            actor=actor(ctx),
+                            origin="studio",
+                        )
+                except table_schema.SchemaError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
             await cdc.apply(platform, env)
-        return {**view(item), **reveal}
+        result = {**view(item), **reveal}
+        if model is Resource and migration is not None:
+            result["migration"] = {"id": migration.id, "number": migration.number}
+        return result
 
     async def delete_item(ctx: HttpContext, env: str, key: str):
         environment = await get_environment(env)

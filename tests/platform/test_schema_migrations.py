@@ -139,6 +139,25 @@ async def test_environment_history_includes_unapplied_changes(books):
     assert history["pending"][0]["changes"][0]["op"] == "create_table"
 
 
+async def test_studio_table_save_applies_and_records_schema_migration(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+
+    await api.studio.put(
+        BOOKS,
+        json={
+            **definition(("title", "string"), ("pages", "integer"), ("isbn", "string")),
+            "apply_schema": True,
+        },
+    )
+
+    report = await schema(api)
+    assert report["state"] == "in_sync"
+    history = (await api.studio.get(f"{BOOKS}/migrations"))["data"]
+    assert history[0]["status"] == "applied"
+    assert history[0]["changes"][0]["op"] == "add_column"
+
+
 async def test_an_added_field_is_pending_and_can_be_rolled_back(books):
     api = books
     await api.studio.post(f"{BOOKS}/schema/apply", json={})
