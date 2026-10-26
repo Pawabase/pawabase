@@ -50,6 +50,7 @@ from pawabase_server.gateway.registry import GatewayRegistry
 from pawabase_server.identity.accounts import Accounts
 from pawabase_server.observability.request_metrics import RequestRollup
 from pawabase_server.observability.status import StatusProber
+from pawabase_server.openapi import complete_documentation
 from pawabase_server.platform import Platform
 from pawabase_server.projects.manager import ProjectError, ensure_default_project
 from pawabase_server.realtime import Realtime
@@ -206,6 +207,9 @@ def create_app(
         from pawabase_server.routes.public import gateway_registry as gateway_routes
 
         gateway_routes.register(app, settings)
+    # Static route registration is complete.  Fill in the shared OpenAPI
+    # contracts before the Explorer asks Sillo to build its document.
+    complete_documentation(app)
     return app
 
 
