@@ -116,3 +116,32 @@ async def test_a_browser_on_another_origin_may_ask(api):
 async def test_everything_else_is_the_gateways(api):
     assert (await api.get("/rest/v1/things")).status_code == 299
     assert (await api.get("/studiox")).status_code == 299
+
+
+async def test_a_confined_session_can_make_an_environment_and_it_is_filed_under_its_own_project(api):
+    from pawabase_server.core.context import STUDIO_PROJECT_HEADER
+
+    made = await api.post("/studio/api/platform/envs", json={"name": "preview"}, headers=bearer())
+    assert made.status_code == 200
+    assert api.core.last_kwargs["headers"] == {STUDIO_PROJECT_HEADER: MINE}
+
+    for method, path in (("get", "/studio/api/platform/envs"), ("delete", "/studio/api/platform/envs/main")):
+        assert (await getattr(api, method)(path, headers=bearer())).status_code == 403, path
+    # Setting where its data lives is still the hosting service's.
+    infra = await api.post("/studio/api/platform/envs", json={"name": "x", "infra": {"database_url": "y"}}, headers=bearer())
+    assert infra.status_code == 403
+
+
+async def test_an_environment_made_a_moment_ago_is_reachable_at_once(api):
+    await api.get("/studio/api/platform/envs/main/overview", headers=bearer())  # the list is read and cached
+    api.core.environments.append({"name": "mine-fresh", "is_default": False, "project_id": MINE})
+
+    from pawabase_server.studio_api import scope as scope_module
+
+    scope_module.REFRESH_AFTER = 0.0  # the test does not wait a second
+    try:
+        seen = await api.get("/studio/api/platform/envs/mine-fresh/overview", headers=bearer())
+    finally:
+        scope_module.REFRESH_AFTER = 1.0
+    assert seen.status_code == 200, seen.text
+    assert (await api.get("/studio/api/platform/envs/other-prod/overview", headers=bearer())).status_code == 403

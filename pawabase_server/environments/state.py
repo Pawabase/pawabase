@@ -91,6 +91,10 @@ class EnvironmentState:
     environment: Environment
     env_name: str
     version: int
+    #: Set on a state served as ``/rest/<name>`` from a released version, else ``None`` (the live definitions).
+    version_name: str | None = None
+    #: Keeps a released version's cached values apart from the live ones.
+    cache_scope: str | None = None
     resources: dict[str, Resource] = field(default_factory=dict)
     specs: dict[str, ResourceSpec] = field(default_factory=dict)
     routes: list[RouteDef] = field(default_factory=list)
@@ -330,6 +334,9 @@ class EnvironmentCache:
         self.platform = platform
         self._states: dict[str, EnvironmentState] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        #: Released versions: what each ``(environment, name)`` last resolved to (``(checked, row id, status)``), and the loaded states.
+        self._versions: dict[tuple[str, str], tuple[float, str | None, str | None]] = {}
+        self._version_states: dict[str, EnvironmentState] = {}
         #: When each environment's loaded version was last confirmed current.
         self._checked: dict[str, float] = {}
         _caches.add(self)
@@ -366,13 +373,49 @@ class EnvironmentCache:
             self._checked[env] = time.monotonic()
             return state
 
+    async def get_version(self, env: str, name: str) -> EnvironmentState:
+        """The state that answers ``/rest/<name>``: the live definitions for ``v1``, else a released version's frozen ones."""
+        if name == "v1":
+            return await self.get(env)
+        from pawabase_server.db.models import ReleasedVersion
+        from pawabase_server.environments.versions import state_from_snapshot
+
+        key = (env, name)
+        known = self._versions.get(key)
+        ttl = self.ttl
+        if known is None or ttl <= 0 or time.monotonic() - known[0] >= ttl:
+            row = await ReleasedVersion.filter(environment__name=env, name=name).first()
+            known = (time.monotonic(), row.id if row else None, row.status if row else None)
+            self._versions[key] = known
+        _, row_id, status = known
+        if row_id is None:
+            raise HTTPException(status_code=404, detail=f"API version {name!r} does not exist")
+        if status == "retired":
+            raise HTTPException(status_code=410, detail=f"API version {name!r} has been retired")
+        state = self._version_states.get(row_id)
+        if state is None:
+            row = await ReleasedVersion.get(id=row_id)
+            environment = await Environment.filter(name=env).first()
+            if environment is None:
+                raise HTTPException(status_code=404, detail=f"no environment {env!r}")
+            state = await state_from_snapshot(
+                self.platform, environment, row.snapshot, name=name, scope=f"{name}-{row.id}"
+            )
+            self._version_states[row_id] = state
+        return state
+
     def forget(self, env: str | None = None) -> None:
         if env is None:
+            self._versions.clear()
+            self._version_states.clear()
             self._states.clear()
             self._checked.clear()
             return
         self._states.pop(env, None)
         self._checked.pop(env, None)
+        for key in [k for k in self._versions if k[0] == env]:
+            row_id = self._versions.pop(key)[1]
+            self._version_states.pop(row_id, None)
 
 
 async def bump(environment_id: str) -> None:

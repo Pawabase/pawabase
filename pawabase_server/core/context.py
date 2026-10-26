@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 CONTEXT_HEADER = "x-pawabase-context"
+#: Set by the Studio bridge for a project-confined session creating an environment; the management API files it under that project.
+STUDIO_PROJECT_HEADER = "x-pawabase-studio-project"
 SCOPE_KEY = "pawabase.context"
 
 #: Credential roles. ``anon`` is a publishable key with no elevated rights;

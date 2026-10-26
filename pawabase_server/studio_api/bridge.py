@@ -19,8 +19,8 @@ from sillo import HttpContext, SilloApp
 from sillo.responses import JSONResponse, stream
 
 from pawabase_server.core.clients import ServiceClient, ServiceError
-from pawabase_server.core.context import PlatformContext
-from pawabase_server.studio_api.scope import body_allowed, narrow_runtime
+from pawabase_server.core.context import STUDIO_PROJECT_HEADER, PlatformContext
+from pawabase_server.studio_api.scope import ProjectScope, body_allowed, narrow_runtime
 from pawabase_server.studio_api.support import error_response, failure_response, json_body
 
 #: Bridge targets and the path prefix calls are confined to.
@@ -216,7 +216,7 @@ def _for_the_application(path: str) -> bool:
     return True
 
 
-def register(app: SilloApp, core: ServiceClient) -> None:
+def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = None) -> None:
 
     @app.get("/studio/api/explorer/openapi", exclude_from_schema=True)
     async def explorer_openapi(ctx: HttpContext):
@@ -582,6 +582,8 @@ def register(app: SilloApp, core: ServiceClient) -> None:
                 return error_response(exc)
             return JSONResponse((scoped.get("project") or {}).get("usage") or {})
         call: dict[str, Any] = {"json": body, "params": params or None}
+        if confined and target == "platform" and ctx.method == "POST" and clean == "envs":
+            call["headers"] = {STUDIO_PROJECT_HEADER: confined}
         segments = clean.split("/")
         if (
             target == "realtime"
@@ -596,6 +598,8 @@ def register(app: SilloApp, core: ServiceClient) -> None:
             result = await core.request(ctx.method, prefix + clean, **call)
         except ServiceError as exc:
             return error_response(exc)
+        if scope is not None and confined and target == "platform" and ctx.method == "POST" and clean == "envs":
+            scope.forget(confined)  # the new environment is reachable on the very next request
         if result in ({}, None, "") and ctx.method == "DELETE":
             return JSONResponse(None, status_code=204)
         if confined and target == "platform" and clean == "runtime":

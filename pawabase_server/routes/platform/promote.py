@@ -53,6 +53,83 @@ SKIP = {
 }
 
 
+async def create_tables(platform: Any, target: Environment, *, actor: str | None) -> dict[str, Any]:
+    """Make the tables for every resource copied into *target*, so a new environment has them (empty) as well as the definitions.
+
+    Returns how many were made and the resources whose table could not be, with why: the environment is still usable and Studio's
+    Tables page offers to apply them.
+    """
+    from pawabase_server.data import schema as table_schema
+    from pawabase_server.data.sql import SqlError
+    from pawabase_server.data.store import ResourceSpec
+
+    source = await (await platform.envs.get(target.name)).source()
+    made, failed = 0, []
+    for item in await Resource.filter(environment_id=target.id):
+        try:
+            migration = await table_schema.apply(
+                target.name,
+                source,
+                ResourceSpec.from_model(item),
+                actor=actor,
+                origin="copy",
+                detect_renames=False,
+            )
+            made += 1 if migration else 0
+        except (table_schema.SchemaError, SqlError) as exc:
+            failed.append({"resource": item.name, "error": str(exc)})
+    return {"created": made, "failed": failed}
+
+
+def kinds_for(include: list[str] | None) -> list[str] | None:
+    """Kind names as the API and Studio spell them (``mail-templates`` or ``mail_templates``)."""
+    return None if include is None else [name.replace("-", "_") for name in include]
+
+
+def _values(item: Any, model: Any) -> dict[str, Any]:
+    """The definition's own columns by attribute name: ``fields_`` is stored in a column called ``fields``, so test the column."""
+    fields = model._meta.fields_map
+    return {
+        name: getattr(item, name)
+        for name, field in fields.items()
+        if name != "environment"
+        and name not in SKIP
+        and (getattr(field, "source_field", None) or name) in model._meta.db_fields
+    }
+
+
+async def diff_definitions(
+    source: Environment, target: Environment, *, include: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """What copying would do, per kind: names it would add, names it would change, and how many stay as they are."""
+    result: dict[str, dict[str, Any]] = {}
+    for kind, (model, natural) in KINDS.items():
+        if include is not None and kind not in include:
+            continue
+        existing = {
+            tuple(getattr(row, name) for name in natural): _values(row, model)
+            for row in await model.filter(environment_id=target.id)
+        }
+        created: list[str] = []
+        updated: list[str] = []
+        same = 0
+        for item in await model.filter(environment_id=source.id):
+            values = _values(item, model)
+            key = tuple(values[name] for name in natural)
+            label = " ".join(str(part) for part in key)
+            before = existing.get(key)
+            if before is None:
+                created.append(label)
+                continue
+            skip = {"secret_ciphertext", *natural}
+            if {k: v for k, v in values.items() if k not in skip} == {k: v for k, v in before.items() if k not in skip}:
+                same += 1
+            else:
+                updated.append(label)
+        result[kind] = {"created": sorted(created), "updated": sorted(updated), "unchanged": same}
+    return result
+
+
 async def copy_definitions(
     source: Environment,
     target: Environment,
@@ -73,13 +150,7 @@ async def copy_definitions(
             continue
         count = 0
         for item in await model.filter(environment_id=source.id):
-            values = {
-                name: getattr(item, name)
-                for name in model._meta.fields_map
-                # Real columns only: a webhook's `deliveries` is the other side of a relation
-                # and cannot be set when a row is created.
-                if name in model._meta.db_fields and name not in SKIP and name != "environment"
-            }
+            values = _values(item, model)
             if box is not None and values.get("secret_ciphertext"):
                 try:
                     values["secret_ciphertext"] = box.reseal(

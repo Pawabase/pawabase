@@ -61,6 +61,14 @@ async def get_environment(env: str) -> Environment:
     return environment
 
 
+async def get_sibling(environment: Environment, name: str) -> Environment:
+    """Another environment of the same project: a request may read from or write to those, never to another project's."""
+    other = await get_environment(name)
+    if other.project_id != environment.project_id:
+        raise HTTPException(status_code=403, detail=f"{name!r} belongs to a different project")
+    return other
+
+
 async def audit(
     ctx: HttpContext,
     action: str,

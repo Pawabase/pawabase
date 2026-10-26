@@ -8,6 +8,7 @@ What is refused, and why:
 
 * ``/audit``, ``/studio/api/platform/usage`` and every other platform path that is not under ``envs/{env}``: they cover the whole runtime.
 * ``promote`` and ``previews`` under an environment, and deleting an environment: they name or create *another* environment.
+  Making a new environment is allowed: the bridge files it under the session's own project.
 * A write to an environment's ``infra``: it can repoint the environment's database or storage at someone else's.
 """
 
@@ -20,6 +21,8 @@ from typing import Any
 from pawabase_server.core.clients import ServiceClient
 
 CACHE_SECONDS = 5.0
+#: A refused request re-reads the project's environments if the last read is older than this (seconds).
+REFRESH_AFTER = 1.0
 ENV = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 #: Pages and assets that need no environment.
 OPEN_PATHS = {"/", "/environments", "/studio/status", "/studio-access"}
@@ -59,6 +62,8 @@ def permitted(path: str, method: str, envs: frozenset[str] | set[str]) -> bool:
             return True  # the handlers check the environment named in the body
         if target == "platform" and len(rest) == 1 and rest[0] in PLATFORM_OPEN and method == "GET":
             return True
+        if target == "platform" and rest == ["envs"] and method == "POST":
+            return True  # a new environment in the session's own project (the bridge files it there)
         if target in ENV_UNDER:
             if rest[:1] != [ENV_UNDER[target]] or len(rest) < 2 or rest[1] not in envs:
                 return False
@@ -86,16 +91,24 @@ class ProjectScope:
     def __init__(self, core: ServiceClient) -> None:
         self.core = core
         self._cache: dict[str, tuple[float, frozenset[str]]] = {}
+        #: When each project's environments were last read from the runtime.
+        self._read: dict[str, float] = {}
 
-    async def environments(self, project: str) -> frozenset[str]:
+    def forget(self, project: str) -> None:
+        """Drop what is known of a project's environments: one was just made or removed."""
+        self._cache.pop(project, None)
+        self._read.pop(project, None)
+
+    async def environments(self, project: str, *, fresh: bool = False) -> frozenset[str]:
         cached = self._cache.get(project)
-        if cached and cached[0] > time.monotonic():
+        if cached and cached[0] > time.monotonic() and not fresh:
             return cached[1]
         runtime = await self.core.request("GET", "/platform/v1/runtime")
         found = frozenset(
             e["name"] for e in runtime.get("environments", []) if e.get("project_id") == project
         )
         self._cache[project] = (time.monotonic() + CACHE_SECONDS, found)
+        self._read[project] = time.monotonic()
         return found
 
     async def guard(self, scope: dict[str, Any], project: str) -> bool:
@@ -113,6 +126,17 @@ class ProjectScope:
         except Exception:  # noqa: BLE001 - if the runtime cannot say what the project has, nothing is shown
             return False
         scope["studio_project"] = project
+        scope["studio_envs"] = envs
+        if permitted(scope.get("path", ""), scope.get("method", "GET"), envs):
+            return True
+        # An environment made a moment ago is not in a list read a few seconds back. Look again before refusing, but at most once a
+        # second per project, so refused requests cannot be used to hammer the runtime.
+        if time.monotonic() - self._read.get(project, 0.0) < REFRESH_AFTER:
+            return False
+        try:
+            envs = await self.environments(project, fresh=True)
+        except Exception:  # noqa: BLE001
+            return False
         scope["studio_envs"] = envs
         return permitted(scope.get("path", ""), scope.get("method", "GET"), envs)
 

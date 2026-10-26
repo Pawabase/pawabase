@@ -83,14 +83,15 @@ def create_studio_api(
         prefix="/studio",
     )
     health.register(studio, core)
-    bridge.register(studio, core)
+    scope = ProjectScope(core)
+    bridge.register(studio, core, scope)
 
     async def close() -> None:
         await core.close()
 
     app.shutdown_handlers.append(close)
 
-    gate = StudioTokenGate(studio, settings.studio_api_secret, ProjectScope(core))
+    gate = StudioTokenGate(studio, settings.studio_api_secret, scope)
     origins = [o.strip() for o in settings.studio_origins.split(",") if o.strip()] or ["*"]
     cors = CORSMiddleware(
         CorsConfig(

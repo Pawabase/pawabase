@@ -8,7 +8,6 @@ from sillo import HttpContext, SilloApp, file, html
 
 from pawabase_server.settings import Settings
 
-
 MASCOT = Path(__file__).resolve().parents[2] / "assets/mo-coding.png"
 
 PAGE = """<!doctype html>

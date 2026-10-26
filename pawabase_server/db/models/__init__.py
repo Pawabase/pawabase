@@ -84,6 +84,7 @@ from pawabase_server.db.models.users import (
     SessionInfo,
     UserApiKey,
 )
+from pawabase_server.db.models.versions import ReleasedVersion
 
 __all__ = [
     "AgentOperation",
@@ -142,6 +143,7 @@ __all__ = [
     "PasswordHistory",
     "RecoveryCode",
     "RequestLog",
+    "ReleasedVersion",
     "Resource",
     "RouteDef",
     "SavedQuery",

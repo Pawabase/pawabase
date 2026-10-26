@@ -22,10 +22,11 @@ from sillo.exceptions import HTTPException
 from pawabase_server.core.ids import is_ulid
 from pawabase_server.core.schemas import SchemaError, validate_fields
 from pawabase_server.core.transformers import TransformerError, validate_transformer
-from pawabase_server.data import cdc, schema as table_schema
+from pawabase_server.data import cdc
 from pawabase_server.data import indexes as declared_indexes
-from pawabase_server.data.store import ResourceSpec
+from pawabase_server.data import schema as table_schema
 from pawabase_server.data.sql import SqlError
+from pawabase_server.data.store import ResourceSpec
 from pawabase_server.db.models import (
     Bucket,
     EventSubscription,
@@ -48,10 +49,10 @@ from pawabase_server.projects import quotas
 from pawabase_server.routes.common import (
     MANAGE,
     NAME_PATTERN,
+    actor,
     changed,
     dump,
     get_environment,
-    actor,
 )
 
 RESERVED_RESOURCE_NAMES = {"docs", "openapi.json", "x", "rpc", "health", "internal", "platform"}

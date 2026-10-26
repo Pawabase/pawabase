@@ -466,12 +466,17 @@ async def attach_to_default_project(environment: Environment) -> Environment:
     project = await Project.get_or_none(is_default=True)
     if project is None:
         return environment
+    return await attach_to_project(environment, project)
+
+
+async def attach_to_project(environment: Environment, project: Project) -> Environment:
+    """File an environment under *project*, in the schema its binding gives it."""
     binding = await ProjectDatabaseBinding.get_or_none(project_id=project.id)
     provider = binding.provider if binding else "postgres"
     environment.project_id = project.id
     environment.slug = environment.slug or environment.name
     environment.schema_name = environment.schema_name or schema_for(
-        True, environment.name, environment.name, provider
+        project.is_default, environment.name, environment.slug, provider
     )
     await environment.save(update_fields=["project_id", "slug", "schema_name", "updated_at"])
     return environment

@@ -30,6 +30,7 @@ ADMIN_ONLY = (
 ENV_ADMIN_ONLY = (
     "previews",
     "promote",
+    "versions",
     "auth/hosted-source",
 )
 

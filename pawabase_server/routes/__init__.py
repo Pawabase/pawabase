@@ -46,6 +46,7 @@ def register_routes(
         schema,
         status,
         types,
+        versions,
     )
 
     management = Router(prefix="/platform/v1")
@@ -66,6 +67,7 @@ def register_routes(
         schema,
         status,
         types,
+        versions,
     ):
         module.register(management, platform)
     # Your users, administered with the environment's secret key: the same routes as ``/admin/v1`` (which only other services reach), under

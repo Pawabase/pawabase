@@ -16,18 +16,26 @@ from tortoise.transactions import in_transaction
 
 from pawabase_server.automation.jobs.environments import PurgeEnvironmentJob
 from pawabase_server.core import envvars
-from pawabase_server.core.context import current_context
+from pawabase_server.core.context import STUDIO_PROJECT_HEADER, current_context
 from pawabase_server.core.crypto import mask
 from pawabase_server.core.records import upsert
-from pawabase_server.db.models import ApiKey, Environment, Project, ProjectDatabaseBinding, Secret
+from pawabase_server.db.models import (
+    ApiKey,
+    Environment,
+    Project,
+    ProjectDatabaseBinding,
+    Resource,
+    Secret,
+)
 from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.environments import blueprints, env_settings
 from pawabase_server.environments.keys import create_key
+from pawabase_server.environments.state import bump
 from pawabase_server.identity import directory, hosted, legal, signup_form
 from pawabase_server.identity.environment import enabled_provider_names
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
-from pawabase_server.projects.manager import attach_to_default_project
+from pawabase_server.projects.manager import attach_to_default_project, attach_to_project
 from pawabase_server.projects.manager import view as project_view
 from pawabase_server.routes.common import (
     MANAGE,
@@ -37,6 +45,7 @@ from pawabase_server.routes.common import (
     changed,
     dump,
     get_environment,
+    get_sibling,
 )
 
 DEFAULT_ENVIRONMENTS = ["development", "production"]
@@ -150,6 +159,9 @@ class PromoteRequest(BaseModel):
     include: list[str] | None = Field(
         default=None, description="Definition kinds to copy; all when omitted"
     )
+    dry_run: bool = Field(
+        default=False, description="Only report what would change: definitions and table changes"
+    )
 
 
 SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
@@ -209,15 +221,15 @@ def environment_view(environment: Environment) -> dict[str, Any]:
 
 def register(r: Router, platform: Platform) -> None:
 
-    async def require_environment_capacity(extra: int = 1) -> None:
+    async def require_environment_capacity(extra: int = 1, project: Project | None = None) -> None:
         maximum = platform.settings.max_environments
         if maximum and await Environment.all().count() + extra > maximum:
             raise HTTPException(
                 status_code=403, detail="the installation environment limit has been reached"
             )
-        default = await Project.get_or_none(is_default=True)
-        if default is not None:
-            await quotas.check_project_count(default, "max_environments", extra)
+        project = project or await Project.get_or_none(is_default=True)
+        if project is not None:
+            await quotas.check_project_count(project, "max_environments", extra)
 
     def key_limit(env: str) -> int:
         return platform.limit(
@@ -408,12 +420,39 @@ def register(r: Router, platform: Platform) -> None:
         summary="Create an environment",
     )
     async def create_environment(ctx: HttpContext, body: EnvironmentCreate):
-        await require_environment_capacity()
-        if await Environment.filter(name=body.name).exists():
-            raise HTTPException(status_code=409, detail=f"environment {body.name!r} already exists")
-        await check_environment_name(body.name)
-        environment = await Environment.create(name=body.name, settings={"public_docs": False})
-        await attach_to_default_project(environment)
+        # A project-confined Studio session names its project in a header only the Studio bridge sets: the environment is made there,
+        # never in the default project, and may only copy from that project's own environments.
+        project = None
+        project_id = ctx.headers.get(STUDIO_PROJECT_HEADER)
+        if project_id:
+            project = await Project.get_or_none(id=project_id)
+            if project is None:
+                raise HTTPException(status_code=404, detail="no such project")
+        await require_environment_capacity(project=project)
+        # An environment's name is its key across the whole installation, so a project's own "test" is keyed ``<project>-test`` (the
+        # default project keeps the plain name) and shown by its slug. Two projects can both have a "test".
+        slug = body.name
+        key = body.name
+        if project is not None:
+            key = slug if project.is_default else f"{project.slug}-{slug}"
+            if len(key) > 63:
+                raise HTTPException(status_code=422, detail="the project and environment names are too long together")
+            if await Environment.filter(project_id=project.id, slug=slug).exists():
+                raise HTTPException(status_code=409, detail=f"environment {slug!r} already exists in this project")
+        if await Environment.filter(name=key).exists():
+            raise HTTPException(status_code=409, detail=f"environment {key!r} already exists")
+        await check_environment_name(key)
+        if body.copy_from and project is not None:
+            origin = await get_environment(body.copy_from)
+            if origin.project_id != project.id:
+                raise HTTPException(status_code=403, detail=f"{body.copy_from!r} belongs to a different project")
+        environment = await Environment.create(
+            name=key, slug=slug if project is not None else None, settings={"public_docs": False}
+        )
+        if project is not None:
+            await attach_to_project(environment, project)
+        else:
+            await attach_to_default_project(environment)
         publishable, _ = await create_key(
             environment,
             "Default publishable key",
@@ -430,10 +469,13 @@ def register(r: Router, platform: Platform) -> None:
         )
         copied = {}
         if body.copy_from:
+            from pawabase_server.routes.platform import promote as promotion
             from pawabase_server.routes.platform.promote import copy_definitions
 
             source = await get_environment(body.copy_from)
             copied = await copy_definitions(source, environment, box=platform.box)
+            await bump(environment.id)
+            copied["tables"] = await promotion.create_tables(platform, environment, actor=actor(ctx))
         await audit(ctx, "environment.created", env=body.name, target=body.name)
         return created(
             {
@@ -485,9 +527,12 @@ def register(r: Router, platform: Platform) -> None:
             created_by=_actor(ctx),
             max_keys=key_limit(preview.name),
         )
+        from pawabase_server.routes.platform import promote as promotion
         from pawabase_server.routes.platform.promote import copy_definitions
 
         copied = await copy_definitions(source, preview, box=platform.box)
+        await bump(preview.id)
+        copied["tables"] = await promotion.create_tables(platform, preview, actor=actor(ctx))
         await audit(
             ctx,
             "preview.created",
@@ -625,16 +670,82 @@ def register(r: Router, platform: Platform) -> None:
         auth=MANAGE,
         tags=["environments"],
         request_model=PromoteRequest,
-        summary="Copy definitions to another environment",
+        summary="Copy definitions to another environment, and add what its tables need",
     )
     async def promote(ctx: HttpContext, env: str, body: PromoteRequest):
-        from pawabase_server.routes.platform.promote import copy_definitions
+        from pawabase_server.data import schema as table_schema
+        from pawabase_server.data.store import ResourceSpec
+        from pawabase_server.environments.versions import ADDITIVE
+        from pawabase_server.routes.platform import promote as promotion
 
         source = await get_environment(env)
-        target = await get_environment(body.to)
-        copied = await copy_definitions(source, target, include=body.include, box=platform.box)
+        target = await get_sibling(source, body.to)
+        kinds = promotion.kinds_for(body.include)
+        definitions = await promotion.diff_definitions(source, target, include=kinds)
+        tables: list[dict[str, Any]] = []
+        blocked: list[str] = []
+        applying: list[tuple[Any, list[str]]] = []
+        data_source = None
+        if kinds is None or "resources" in kinds:
+            data_source = await (await platform.envs.get(body.to)).source()
+            for item in await Resource.filter(environment_id=source.id):
+                spec = ResourceSpec.from_model(item)
+                seen = await table_schema.observe(data_source, spec)
+                changes = table_schema.plan(
+                    data_source.dialect, spec, seen, "promote", detect_renames=False
+                )
+                adds = [c for c in changes if c.op in ADDITIVE]
+                blocked += [f"{item.name}: {c.blocked}" for c in adds if c.blocked]
+                review = [c for c in changes if c.op not in ADDITIVE]
+                if adds or review:
+                    tables.append(
+                        {
+                            "resource": item.name,
+                            "applies": [c.view() for c in adds],
+                            "needs_review": [c.view() for c in review],
+                        }
+                    )
+                if adds and not any(c.blocked for c in adds):
+                    applying.append((spec, [c.id for c in adds]))
+        if body.dry_run:
+            return {
+                "from": env,
+                "to": body.to,
+                "dry_run": True,
+                "definitions": definitions,
+                "tables": tables,
+                "blocked": blocked,
+            }
+        if blocked:
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "a table change cannot be made as things stand", "problems": blocked},
+            )
+        copied = await promotion.copy_definitions(source, target, include=kinds, box=platform.box)
         await changed(ctx, target, "environment.promoted", body.to, {"from": env, "copied": copied})
-        return {"from": env, "to": body.to, "copied": copied}
+        applied = 0
+        for spec, ids in applying:
+            try:
+                migration = await table_schema.apply(
+                    body.to,
+                    data_source,
+                    spec,
+                    select=ids,
+                    actor=actor(ctx),
+                    origin="promote",
+                    detect_renames=False,
+                )
+            except table_schema.SchemaError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            applied += 1 if migration else 0
+        needs_review = [t for t in tables if t["needs_review"]]
+        return {
+            "from": env,
+            "to": body.to,
+            "copied": copied,
+            "tables_changed": applied,
+            "needs_review": needs_review,
+        }
 
     # ── keys ─────────────────────────────────────────────────────────────
 

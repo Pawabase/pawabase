@@ -23,8 +23,8 @@ from pawabase_server.data.sql import (
     TIMESTAMP_FIELDS,
     SqlError,
     add_column_sql,
-    backfill_sql,
     alter_column_type_sql,
+    backfill_sql,
     cast_type,
     check_identifier,
     column_type,
@@ -299,7 +299,9 @@ def declared_changes(dialect: str, spec: ResourceSpec, seen: Observed) -> list[C
     return changes
 
 
-def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) -> list[Change]:
+def plan(
+    dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str, *, detect_renames: bool = True
+) -> list[Change]:
     """The changes that bring the table in line with the definition."""
     table = spec.table
     changes: list[Change] = []
@@ -353,7 +355,7 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
     missing = [name for name in spec.field_map if name not in actual and name not in ignored]
     removed = [name for name in actual if name not in spec.field_map and name not in ignored and not name.startswith("_pbm_")]
     renames: dict[str, str] = {}
-    for name in missing:
+    for name in missing if detect_renames else ():
         matches = [old for old in removed if family(actual[old]["type"]) == family(column_type(dialect, spec.field_map[name]))]
         peers = [new for new in missing if family(column_type(dialect, spec.field_map[new])) == family(column_type(dialect, spec.field_map[name]))]
         if len(matches) == 1 and len(peers) == 1:
@@ -986,6 +988,7 @@ async def apply(
     allow_destructive: bool = False,
     actor: str | None = None,
     origin: str = "studio",
+    detect_renames: bool = True,
 ) -> SchemaMigration | None:
     """Make the planned changes (the safe ones, or those named in ``select``) and record them.
 
@@ -993,7 +996,7 @@ async def apply(
     """
     migration_id = new_ulid()
     seen = await observe(source, spec)
-    changes = plan(source.dialect, spec, seen, migration_id)
+    changes = plan(source.dialect, spec, seen, migration_id, detect_renames=detect_renames)
     if select is None:
         chosen = [change for change in changes if change.safe]
     else:
