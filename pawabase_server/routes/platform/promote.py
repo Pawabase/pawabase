@@ -18,6 +18,7 @@ from pawabase_server.db.models import (
     RouteDef,
     Schedule,
     SchemaDef,
+    SchemaMigration,
     TransformerDef,
     WebhookEndpoint,
 )
@@ -53,7 +54,24 @@ SKIP = {
 }
 
 
-async def create_tables(platform: Any, target: Environment, *, actor: str | None) -> dict[str, Any]:
+async def deleted_resource_names(source: Environment) -> set[str]:
+    """Resources whose latest table migration deliberately dropped their table."""
+    names: set[str] = set()
+    for item in await Resource.filter(environment_id=source.id):
+        latest = await SchemaMigration.filter(env=source.name, resource=item.name).order_by("-number").first()
+        if latest is not None and latest.status == "applied" and any(
+            change.get("op") == "drop_table" for change in (latest.changes or [])
+        ):
+            names.add(item.name)
+    return names
+
+
+async def create_tables(
+    platform: Any,
+    target: Environment,
+    *,
+    actor: str | None,
+) -> dict[str, Any]:
     """Make the tables for every resource copied into *target*, so a new environment has them (empty) as well as the definitions.
 
     Returns how many were made and the resources whose table could not be, with why: the environment is still usable and Studio's
@@ -67,13 +85,21 @@ async def create_tables(platform: Any, target: Environment, *, actor: str | None
     made, failed = 0, []
     for item in await Resource.filter(environment_id=target.id):
         try:
-            migration = await table_schema.apply(
-                target.name,
-                source,
-                ResourceSpec.from_model(item),
-                actor=actor,
-                origin="copy",
-                detect_renames=False,
+            spec = ResourceSpec.from_model(item)
+            report = await table_schema.status(target.name, source, spec)
+            initial = [change["id"] for change in report["changes"] if change["op"] == "create_table"]
+            migration = (
+                await table_schema.apply(
+                    target.name,
+                    source,
+                    spec,
+                    select=initial,
+                    actor=actor,
+                    origin="initial",
+                    detect_renames=False,
+                )
+                if initial
+                else None
             )
             made += 1 if migration else 0
         except (table_schema.SchemaError, SqlError) as exc:
@@ -136,6 +162,7 @@ async def copy_definitions(
     *,
     include: list[str] | None = None,
     box: SecretBox | None = None,
+    skip_resources: set[str] | None = None,
 ) -> dict[str, int]:
     """Upsert *source*'s definitions into *target*. Returns counts per kind.
 
@@ -150,6 +177,8 @@ async def copy_definitions(
             continue
         count = 0
         for item in await model.filter(environment_id=source.id):
+            if kind == "resources" and item.name in (skip_resources or set()):
+                continue
             values = _values(item, model)
             if box is not None and values.get("secret_ciphertext"):
                 try:

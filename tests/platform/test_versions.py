@@ -205,3 +205,30 @@ async def test_a_new_environment_copied_from_another_comes_with_its_tables(two):
     assert (await rest(api, "development", "v1", "/widgets")).json()["data"] == []
     report = await api.studio.get(f"{ENVS}/qa/resources/widgets/schema")
     assert report["state"] == "in_sync"
+    history = await api.studio.get(f"{ENVS}/qa/schema/migrations")
+    assert history["pending"] == []
+    assert all(row["source"] == "initial" for row in history["data"])
+    assert all(
+        len(row["changes"]) == 1 and row["changes"][0]["op"] == "create_table"
+        for row in history["data"]
+    )
+
+
+async def test_a_clone_keeps_source_deleted_tables_deleted(two):
+    api = two
+    await define(api, "development", resource("archived", ("label", "string", {})))
+    await api.studio.post(f"{ENVS}/development/resources/archived/schema/drop", json={"confirm": "archived"})
+    source_report = await api.studio.get(f"{ENVS}/development/resources/archived/schema")
+    assert source_report["state"] == "dropped"
+    source_history = await api.studio.get(f"{ENVS}/development/schema/migrations")
+    assert source_history["data"][0]["resource"] == "archived"
+
+    made = await api.studio.post(ENVS, json={"name": "deleted-copy", "copy_from": "development"})
+
+    assert made["copied"]["tables"]["created"] == 1  # the fixture's posts table; archived stays deleted
+    with pytest.raises(ServiceError) as missing:
+        await api.studio.get(f"{ENVS}/deleted-copy/resources/archived/schema")
+    assert missing.value.status == 404
+    history = await api.studio.get(f"{ENVS}/deleted-copy/schema/migrations")
+    assert history["pending"] == []
+    assert all(row["resource"] != "archived" for row in history["data"])

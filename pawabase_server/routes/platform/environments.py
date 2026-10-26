@@ -471,9 +471,15 @@ def register(r: Router, platform: Platform) -> None:
         if body.copy_from:
             from pawabase_server.routes.platform import promote as promotion
             from pawabase_server.routes.platform.promote import copy_definitions
+            from pawabase_server.routes.platform.promote import deleted_resource_names
 
             source = await get_environment(body.copy_from)
-            copied = await copy_definitions(source, environment, box=platform.box)
+            copied = await copy_definitions(
+                source,
+                environment,
+                box=platform.box,
+                skip_resources=await deleted_resource_names(source),
+            )
             await bump(environment.id)
             copied["tables"] = await promotion.create_tables(platform, environment, actor=actor(ctx))
         await audit(ctx, "environment.created", env=body.name, target=body.name)
@@ -529,10 +535,18 @@ def register(r: Router, platform: Platform) -> None:
         )
         from pawabase_server.routes.platform import promote as promotion
         from pawabase_server.routes.platform.promote import copy_definitions
+        from pawabase_server.routes.platform.promote import deleted_resource_names
 
-        copied = await copy_definitions(source, preview, box=platform.box)
+        copied = await copy_definitions(
+            source,
+            preview,
+            box=platform.box,
+            skip_resources=await deleted_resource_names(source),
+        )
         await bump(preview.id)
-        copied["tables"] = await promotion.create_tables(platform, preview, actor=actor(ctx))
+        copied["tables"] = await promotion.create_tables(
+            platform, preview, actor=actor(ctx), source_environment=source
+        )
         await audit(
             ctx,
             "preview.created",
