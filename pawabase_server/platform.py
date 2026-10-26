@@ -176,18 +176,6 @@ class Platform:
     async def state_for(self, context: PlatformContext) -> EnvironmentState:
         return await self.state(context.env)
 
-    async def state_for_version(
-        self, context: PlatformContext, api_version: str
-    ) -> EnvironmentState:
-        state = await self.envs.get_version(context.env, api_version)
-        self.ensure_code()
-        return state
-
-    async def state_for_release(self, env: str, release_id: str) -> EnvironmentState:
-        state = await self.envs.get_release(env, release_id)
-        self.ensure_code()
-        return state
-
     def ensure_code(self) -> MountedCode:
         """Load the mounted code directory once: policies, transformers, routes."""
         if self.code is None:
@@ -235,12 +223,12 @@ class Platform:
 
     @staticmethod
     def cache_key(state: EnvironmentState, key: str) -> str:
-        definition = state.release_id or f"live-{state.version}"
+        definition = f"live-{state.version}"
         return f"{state.env_name}:{definition}:{key}"
 
     @staticmethod
     def cache_tag(state: EnvironmentState, tag: str) -> str:
-        definition = state.release_id or f"live-{state.version}"
+        definition = f"live-{state.version}"
         return f"{state.env_name}:{definition}:{tag}"
 
     async def cache_get(self, state: EnvironmentState, key: str) -> Any:
@@ -356,8 +344,6 @@ class Platform:
                     actor=actor,
                     source=self.bus.source,
                     request_id=request_id,
-                    release_id=state.release_id,
-                    api_version=state.api_version,
                 )
             )
 

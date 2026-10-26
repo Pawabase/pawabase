@@ -369,3 +369,51 @@ async def test_a_table_keyed_by_integers_is_explained_not_imported(api):
     listed = (await api.studio.get(f"{ENV}/schema/tables"))["data"]
     table = next(item for item in listed if item["table"] == "old_things")
     assert table["definition"] is None and "ULID or a UUID" in table["problem"]
+
+
+def with_field(**extra):
+    spec = definition(("title", "string"), ("pages", "integer"))
+    spec["fields"].append({"name": "isbn", "type": "string", **extra})
+    return spec
+
+
+async def test_a_required_column_with_a_default_fills_the_rows_already_there(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412})
+
+    await api.studio.put(BOOKS, json=with_field(required=True, default="unknown"))
+    applied = await api.studio.post(f"{BOOKS}/schema/apply", json={})
+
+    assert applied["applied"]
+    assert (await rows(api))[0]["isbn"] == "unknown"
+
+
+async def test_a_required_column_without_a_default_is_refused_when_the_table_has_rows(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412})
+
+    await api.studio.put(BOOKS, json=with_field(required=True))
+    report = await schema(api)
+    assert "already has rows" in report["changes"][0]["blocked"]
+
+    with pytest.raises(ServiceError) as refused:
+        await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    assert refused.value.status == 422
+    assert "default" in str(refused.value)
+    assert "isbn" not in (await rows(api))[0]
+
+
+async def test_a_required_column_is_fine_on_an_empty_table_and_an_optional_one_on_a_full_table(books):
+    api = books
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+
+    await api.studio.put(BOOKS, json=with_field(required=True))
+    assert (await schema(api))["changes"][0].get("blocked") is None
+
+    await api.studio.post(f"{BOOKS}/schema/apply", json={})
+    await api.studio.post(f"{BOOKS}/records", json={"title": "Dune", "pages": 412, "isbn": "1"})
+    fields = [*with_field(required=True)["fields"], {"name": "note", "type": "string"}]
+    await api.studio.put(BOOKS, json={**with_field(required=True), "fields": fields})
+    assert (await schema(api))["changes"][0].get("blocked") is None

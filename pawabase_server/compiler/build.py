@@ -51,11 +51,7 @@ def shadows_resource(path: str, resources: object) -> bool:
 
 def compile_environment(state: EnvironmentState) -> SilloApp:
     settings = state.platform.settings
-    document_version = (
-        f"{state.api_version} · release {state.release_id[:8]}"
-        if state.api_version and state.release_id
-        else f"{state.env_name} v{state.version}"
-    )
+    document_version = f"{state.env_name} v{state.version}"
     app = SilloApp(
         title=f"{settings.project_name} API",
         version=document_version,

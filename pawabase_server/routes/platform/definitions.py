@@ -10,18 +10,16 @@ stored and failing later.
 
 from __future__ import annotations
 
-import copy
 import re
 import secrets as token_source
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
-from pawabase_server.core.ids import is_ulid, new_ulid
+from pawabase_server.core.ids import is_ulid
 from pawabase_server.core.schemas import SchemaError, validate_fields
 from pawabase_server.core.transformers import TransformerError, validate_transformer
 from pawabase_server.data import cdc, schema as table_schema
@@ -29,7 +27,6 @@ from pawabase_server.data import indexes as declared_indexes
 from pawabase_server.data.store import ResourceSpec
 from pawabase_server.data.sql import SqlError
 from pawabase_server.db.models import (
-    Branch,
     Bucket,
     EventSubscription,
     Flow,
@@ -43,7 +40,6 @@ from pawabase_server.db.models import (
     TransformerDef,
     WebhookEndpoint,
 )
-from pawabase_server.environments.releases import DEFINITIONS, snapshot_environment
 from pawabase_server.flows import validate_flow
 from pawabase_server.infra.storage import transform as storage_transform
 from pawabase_server.platform import Platform
@@ -52,7 +48,6 @@ from pawabase_server.projects import quotas
 from pawabase_server.routes.common import (
     MANAGE,
     NAME_PATTERN,
-    audit,
     changed,
     dump,
     get_environment,
@@ -560,47 +555,6 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
     tag = path.replace("-", " ")
     base = f"/envs/{{env}}/{path}"
 
-    snapshot_key = path.replace("-", "_")
-    columns = DEFINITIONS[snapshot_key][1]
-
-    async def working_branch(ctx: HttpContext, environment):
-        """Return the checked-out branch, or ``None`` for live ``main``."""
-        name = ctx.query_params.get("branch", "main")
-        if name == "main":
-            return None
-        branch = await Branch.get_or_none(environment=environment, name=name)
-        if branch is None:
-            raise HTTPException(status_code=404, detail=f"branch {name!r} does not exist")
-        if not branch.draft:
-            branch.draft = await snapshot_environment(environment)
-            await branch.save(update_fields=["draft"])
-        return branch
-
-    def draft_rows(branch: Branch) -> list[dict[str, Any]]:
-        definitions = branch.draft.setdefault("definitions", {})
-        return definitions.setdefault(snapshot_key, [])
-
-    def draft_view(environment, row: dict[str, Any]) -> dict[str, Any]:
-        # Constructing an unsaved model lets each definition keep its existing
-        # public view shape while all data remains inside the branch snapshot.
-        return view(model(environment=environment, **copy.deepcopy(row)))
-
-    def row_matches(row: dict[str, Any], key: str) -> bool:
-        if key_field == "id":
-            return str(row.get("id")) == key
-        if key_field == "slug":
-            return str(row.get("slug")) == key
-        return str(row.get("name")) == key
-
-    async def record_branch_change(
-        ctx: HttpContext, branch: Branch, action: str, target: str
-    ) -> None:
-        branch.changes = [
-            *list(branch.changes or []),
-            {"action": action, "target": target, "at": datetime.now(UTC).isoformat()},
-        ]
-        await branch.save(update_fields=["draft", "changes"])
-
     async def lookup(environment, key: str):
         value: Any = key
         if key_field == "id":
@@ -614,14 +568,10 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
 
     async def list_items(ctx: HttpContext, env: str):
         environment = await get_environment(env)
-        branch = await working_branch(ctx, environment)
-        if branch is not None:
-            return {"data": [draft_view(environment, row) for row in draft_rows(branch)]}
         return {"data": [view(item) for item in await model.filter(environment=environment)]}
 
     async def create_item(ctx: HttpContext, env: str, body):
         environment = await get_environment(env)
-        branch = await working_branch(ctx, environment)
         provision_table = model is Resource and bool(getattr(body, "provision_table", False))
         data = await validate(platform, env, body)
         if kind.get("on_create"):
@@ -636,43 +586,6 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
                 else {"name": data["name"]}
             )
         )
-        if branch is not None:
-            exists = any(
-                (row.get("slug") == natural.get("slug"))
-                if key_field == "slug"
-                else (
-                    (
-                        row.get("method") == natural.get("method")
-                        and row.get("path") == natural.get("path")
-                    )
-                    if model is RouteDef
-                    else row.get("name") == natural.get("name")
-                )
-                for row in draft_rows(branch)
-            )
-            if exists:
-                raise HTTPException(
-                    status_code=409, detail=f"{path[:-1]} already exists in this branch"
-                )
-            row = {column: copy.deepcopy(data.get(column)) for column in columns if column in data}
-            # Routes are addressed by id. A branch-only route gets one now, so it
-            # can be edited or deleted in Studio; merging gives the live row its own.
-            if key_field == "id":
-                row["id"] = new_ulid()
-            else:
-                row.setdefault("id", None)
-            draft_rows(branch).append(row)
-            await record_branch_change(
-                ctx, branch, f"{path}.created", str(getattr(body, key_field, data.get("name", "")))
-            )
-            await audit(
-                ctx,
-                f"branch.{path}.created",
-                env=env,
-                target=str(getattr(body, key_field, data.get("name", ""))),
-                details={"branch": branch.name},
-            )
-            return created({**draft_view(environment, row), **reveal})
         if await model.filter(environment=environment, **natural).exists():
             raise HTTPException(status_code=409, detail=f"{path[:-1]} already exists")
         if kind.get("limit"):
@@ -700,38 +613,10 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
 
     async def get_item(ctx: HttpContext, env: str, key: str):
         environment = await get_environment(env)
-        branch = await working_branch(ctx, environment)
-        if branch is not None:
-            row = next((item for item in draft_rows(branch) if row_matches(item, key)), None)
-            if row is None:
-                raise HTTPException(
-                    status_code=404, detail=f"no {path[:-1]} {key!r} in branch {branch.name!r}"
-                )
-            return draft_view(environment, row)
         return view(await lookup(environment, key))
 
     async def replace_item(ctx: HttpContext, env: str, key: str, body):
         environment = await get_environment(env)
-        branch = await working_branch(ctx, environment)
-        if branch is not None:
-            row = next((item for item in draft_rows(branch) if row_matches(item, key)), None)
-            if row is None:
-                raise HTTPException(
-                    status_code=404, detail=f"no {path[:-1]} {key!r} in branch {branch.name!r}"
-                )
-            data = await validate(platform, env, body)
-            if model is Resource:
-                keep_key_type(row.get("id_type"), data, body)
-            reveal = data.pop("_reveal", {})
-            if model in (WebhookEndpoint, InboundHook) and getattr(body, "secret", None) is None:
-                data.pop("secret_ciphertext", None)
-                reveal = {}
-            row.update(copy.deepcopy(data))
-            await record_branch_change(ctx, branch, f"{path}.updated", key)
-            await audit(
-                ctx, f"branch.{path}.updated", env=env, target=key, details={"branch": branch.name}
-            )
-            return {**draft_view(environment, row), **reveal}
         item = await lookup(environment, key)
         data = await validate(platform, env, body)
         if model is Resource:
@@ -774,20 +659,6 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
 
     async def delete_item(ctx: HttpContext, env: str, key: str):
         environment = await get_environment(env)
-        branch = await working_branch(ctx, environment)
-        if branch is not None:
-            rows = draft_rows(branch)
-            index = next((i for i, item in enumerate(rows) if row_matches(item, key)), None)
-            if index is None:
-                raise HTTPException(
-                    status_code=404, detail=f"no {path[:-1]} {key!r} in branch {branch.name!r}"
-                )
-            rows.pop(index)
-            await record_branch_change(ctx, branch, f"{path}.deleted", key)
-            await audit(
-                ctx, f"branch.{path}.deleted", env=env, target=key, details={"branch": branch.name}
-            )
-            return no_content()
         item = await lookup(environment, key)
         await item.delete()
         await changed(ctx, environment, f"{path}.deleted", key)

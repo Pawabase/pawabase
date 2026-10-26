@@ -16,10 +16,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from pawabase_server.core.context import SCOPE_KEY
-from pawabase_server.core.telemetry import note
 
 FORWARDED_KEYS = ("user", "auth", "auth_scheme", "route", "pawabase.policy", "pawabase.plan")
-REST_PATH = re.compile(r"^/rest/(?P<version>v[1-9][0-9]*)(?:/|$)")
+REST_PATH = re.compile(r"^/rest/(?P<version>v1)(?:/|$)")
 CONVERTER = re.compile(r"\{(\w+)(?::[^}]*)?\}")
 
 
@@ -79,23 +78,8 @@ class DataPlaneDispatcher:
                 },
             )
             return
-        from sillo.exceptions import HTTPException
-
-        try:
-            version = match.group("version")
-            state = await self.platform.state_for_version(context, version)
-        except HTTPException as exc:
-            await _send_json(
-                send,
-                exc.status_code,
-                {"error": "api_version_unavailable", "message": str(exc.detail)},
-            )
-            return
-        prefix = f"/rest/{version}"
-        note("api_version", version)
-        if state.release_id:
-            note("release_id", state.release_id)
-            note("revision_id", state.revision_id)
+        state = await self.platform.state_for(context)
+        prefix = "/rest/v1"
         compiled = await state.compiled()
         inner = dict(scope)
         rest = path[len(prefix) :] or "/"

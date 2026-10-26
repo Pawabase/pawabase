@@ -91,9 +91,6 @@ class EnvironmentState:
     environment: Environment
     env_name: str
     version: int
-    api_version: str | None = None
-    release_id: str | None = None
-    revision_id: str | None = None
     resources: dict[str, Resource] = field(default_factory=dict)
     specs: dict[str, ResourceSpec] = field(default_factory=dict)
     routes: list[RouteDef] = field(default_factory=list)
@@ -319,7 +316,6 @@ def recheck() -> None:
     """A definition changed in this process: every loaded environment is checked against the database on its next use."""
     for cache in _caches:
         cache._checked.clear()
-        cache._targets.clear()
 
 
 class EnvironmentCache:
@@ -333,12 +329,9 @@ class EnvironmentCache:
     def __init__(self, platform: Platform) -> None:
         self.platform = platform
         self._states: dict[str, EnvironmentState] = {}
-        self._release_states: dict[tuple[str, str], EnvironmentState] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         #: When each environment's loaded version was last confirmed current.
         self._checked: dict[str, float] = {}
-        #: What each ``(environment, api version)`` last resolved to: ``None`` for the live definitions, else a release id.
-        self._targets: dict[tuple[str, str], tuple[float, str | None]] = {}
         _caches.add(self)
 
     @property
@@ -373,87 +366,13 @@ class EnvironmentCache:
             self._checked[env] = time.monotonic()
             return state
 
-    async def get_release(self, env: str, release_id: str) -> EnvironmentState:
-        from pawabase_server.db.models import DefinitionRevision, Release
-        from pawabase_server.environments.releases import state_from_snapshot
-
-        key = (env, release_id)
-        cached = self._release_states.get(key)
-        if cached is not None:
-            return cached
-        release = (
-            await Release.filter(id=release_id, environment__name=env)
-            .select_related("environment")
-            .first()
-        )
-        if release is None:
-            raise HTTPException(status_code=404, detail=f"no release {release_id!r}")
-        revision = await DefinitionRevision.get_or_none(
-            id=release.revision_id, environment_id=release.environment_id
-        )
-        if revision is None:
-            raise HTTPException(status_code=409, detail="the release revision is missing")
-        state = await state_from_snapshot(
-            self.platform,
-            release.environment,
-            revision.snapshot,
-            api_version=release.api_version,
-            release_id=release.id,
-            revision_id=revision.id,
-        )
-        self._release_states[key] = state
-        return state
-
-    async def get_version(self, env: str, version: str) -> EnvironmentState:
-        from pawabase_server.db.models import ApiVersion
-
-        ttl = self.ttl
-        remembered = self._targets.get((env, version))
-        if remembered is not None and ttl > 0 and time.monotonic() - remembered[0] < ttl:
-            release_id = remembered[1]
-            if release_id is not None:
-                return await self.get_release(env, release_id)
-            state = await self.get(env)
-            state.api_version = "v1"
-            return state
-        api_version = await ApiVersion.filter(environment__name=env, name=version).first()
-        # An environment stays live on v1 until it explicitly activates a release.
-        if api_version is None and version == "v1":
-            self._targets[(env, version)] = (time.monotonic(), None)
-            state = await self.get(env)
-            state.api_version = "v1"
-            return state
-        if api_version is None:
-            raise HTTPException(status_code=404, detail=f"API version {version!r} does not exist")
-        if api_version.status in ("sunset", "disabled"):
-            raise HTTPException(
-                status_code=410, detail=f"API version {version!r} is {api_version.status}"
-            )
-        if not api_version.active_release_id:
-            if version == "v1":
-                self._targets[(env, version)] = (time.monotonic(), None)
-                state = await self.get(env)
-                state.api_version = "v1"
-                return state
-            raise HTTPException(
-                status_code=503, detail=f"API version {version!r} has no active release"
-            )
-        self._targets[(env, version)] = (time.monotonic(), api_version.active_release_id)
-        return await self.get_release(env, api_version.active_release_id)
-
     def forget(self, env: str | None = None) -> None:
         if env is None:
             self._states.clear()
-            self._release_states.clear()
             self._checked.clear()
-            self._targets.clear()
             return
         self._states.pop(env, None)
         self._checked.pop(env, None)
-        for key in [k for k in self._targets if k[0] == env]:
-            del self._targets[key]
-        for key in [k for k in self._release_states if k[0] == env]:
-            del self._release_states[key]
 
 
 async def bump(environment_id: str) -> None:

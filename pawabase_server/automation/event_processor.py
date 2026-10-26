@@ -103,11 +103,7 @@ class EventProcessor:
         served raises :class:`EventRoutingFailed`, so the queued job is retried later instead of the failure being swallowed.
         """
         try:
-            state = (
-                await self.platform.state_for_release(event.env, event.release_id)
-                if event.release_id
-                else await self.platform.state(event.env)
-            )
+            state = await self.platform.state(event.env)
         except HTTPException:
             logger.warning("event %s for unknown environment %s", event.name, event.env)
             return []
@@ -200,8 +196,6 @@ class EventProcessor:
                         trigger="event",
                         auth={"authenticated": False, "kind": "system"},
                         request_id=event.request_id,
-                        release_id=state.release_id,
-                        api_version=state.api_version,
                     ),
                 )
             elif subscription.target_type == "realtime":
@@ -229,8 +223,6 @@ class EventProcessor:
                     entry=n,
                     auth={"authenticated": False, "kind": "system"},
                     request_id=event.request_id,
-                    release_id=state.release_id,
-                    api_version=state.api_version,
                 ),
                 node=node_id,
             )

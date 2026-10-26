@@ -70,13 +70,6 @@ from pawabase_server.db.models.realtime import (
     RealtimeMessage,
     RealtimeUsageRecord,
 )
-from pawabase_server.db.models.releases import (
-    ApiVersion,
-    Branch,
-    DefinitionRevision,
-    Deployment,
-    Release,
-)
 from pawabase_server.db.models.schema_history import SchemaMigration
 from pawabase_server.db.models.users import (
     AuthUser,
@@ -100,17 +93,13 @@ __all__ = [
     "AlarmEvent",
     "AlarmRule",
     "ApiKey",
-    "ApiVersion",
     "AuditEntry",
     "Device",
     "AuthUser",
     "BackupSchedule",
     "BackupSnapshot",
-    "Branch",
     "Bucket",
     "Dashboard",
-    "DefinitionRevision",
-    "Deployment",
     "Domain",
     "Environment",
     "EventLog",
@@ -152,7 +141,6 @@ __all__ = [
     "PolicyDef",
     "PasswordHistory",
     "RecoveryCode",
-    "Release",
     "RequestLog",
     "Resource",
     "RouteDef",

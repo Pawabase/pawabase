@@ -29,7 +29,7 @@ from pawabase_server.data import schema
 from pawabase_server.data.sql import SqlError, quote
 from pawabase_server.data.store import MAX_PAGE_SIZE, ResourceStore
 from pawabase_server.db.models import Environment, Secret
-from pawabase_server.environments.releases import (
+from pawabase_server.environments.snapshots import (
     apply_snapshot,
     snapshot_checksum,
     snapshot_environment,

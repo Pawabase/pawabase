@@ -306,9 +306,8 @@ def register(r: Router, platform: Platform) -> None:
     async def environment_openapi(ctx: HttpContext, env: str):
         # Studio reads the docs whether or not ``public_docs`` publishes them
         # at /docs/v1; that setting only decides what anonymous callers see.
-        version = ctx.query_params.get("version", "v1")
-        state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
-        spec = json.loads((await state.compiled()).build_openapi(f"/rest/{version}"))
+        state = await platform.state_for(PlatformContext(env=env, role="service"))
+        spec = json.loads((await state.compiled()).build_openapi("/rest/v1"))
         return add_apikey_security(spec)
 
     @r.get(
@@ -318,10 +317,9 @@ def register(r: Router, platform: Platform) -> None:
         summary="The resource's compiled routes",
     )
     async def compiled_routes(ctx: HttpContext, env: str, name: str):
-        version = ctx.query_params.get("version", "v1")
-        state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
-        document = json.loads((await state.compiled()).build_openapi(f"/rest/{version}"))
-        prefix = f"/rest/{version}/{name}"
+        state = await platform.state_for(PlatformContext(env=env, role="service"))
+        document = json.loads((await state.compiled()).build_openapi("/rest/v1"))
+        prefix = f"/rest/v1/{name}"
         return {
             "paths": {
                 path: spec

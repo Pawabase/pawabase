@@ -1,9 +1,7 @@
 """The Studio API's door: Studio in the browser manages one project with a token Cloud signed for it, and nothing else."""
 
-import time
 
 import httpx
-import jwt
 import pytest
 from sillo import SilloApp
 

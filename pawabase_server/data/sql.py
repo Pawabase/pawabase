@@ -150,6 +150,24 @@ def add_column_sql(dialect: str, table: str, spec: Mapping[str, Any]) -> str:
     return f"ALTER TABLE {quote(dialect, table)} ADD COLUMN {column_definition(dialect, {**spec, 'unique': False})}"
 
 
+def sql_literal(value: Any) -> str:
+    """A value written into a statement that cannot take parameters (a migration step). PostgreSQL quoting."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    text = value if isinstance(value, str) else json.dumps(value)
+    return "'" + text.replace("'", "''") + "'"
+
+
+def backfill_sql(dialect: str, table: str, column: str, value: Any) -> str:
+    """Give the rows a new required column found already there its default."""
+    name = quote(dialect, column)
+    return f"UPDATE {quote(dialect, table)} SET {name} = {sql_literal(value)} WHERE {name} IS NULL"
+
+
 def alter_column_type_sql(dialect: str, table: str, column: str, spec: Mapping[str, Any]) -> str:
     """Change a column's type without creating a replacement column.
 

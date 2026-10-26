@@ -6,7 +6,7 @@ is everything.
 
 Application scopes (``data``, ``storage``, ``auth``, ``flows``, ``realtime``) work on the paths an app's clients use. Management scopes
 (``users``, ``webhooks``, ``keys``…) work on the environment's management API, which only a secret key reaches; ``admin`` is all of it,
-including the project-wide routes (creating environments, promoting, releases) that no narrower scope covers.
+including the project-wide routes (creating environments, promoting) that no narrower scope covers.
 """
 
 from __future__ import annotations
@@ -297,7 +297,7 @@ FAMILIES: tuple[Family, ...] = (
         "admin",
         "Administration",
         "Everything",
-        "The whole management API, including project-wide routes: environments, releases, promotion and the audit log.",
+        "The whole management API, including project-wide routes: environments, promotion and the audit log.",
         ("/platform/v1/*",),
         True,
         "Read anything",

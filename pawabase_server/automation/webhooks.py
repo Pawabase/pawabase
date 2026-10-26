@@ -124,8 +124,6 @@ async def queue_deliveries(
             source="webhook",
             delivery_id=delivery.id,
             max_attempts=endpoint.max_attempts,
-            release_id=state.release_id,
-            api_version=state.api_version,
         )
         queued += 1
     return queued

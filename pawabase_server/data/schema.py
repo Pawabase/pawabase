@@ -23,6 +23,7 @@ from pawabase_server.data.sql import (
     TIMESTAMP_FIELDS,
     SqlError,
     add_column_sql,
+    backfill_sql,
     alter_column_type_sql,
     cast_type,
     check_identifier,
@@ -72,6 +73,8 @@ class Change:
     #: A query that must return no rows before the change runs, and what to say when it does (a unique index over duplicates).
     precheck: str | None = None
     precheck_message: str = ""
+    #: Why the change cannot run as things stand (a required column with no value for the rows already there).
+    blocked: str | None = None
 
     @property
     def id(self) -> str:
@@ -92,6 +95,8 @@ class Change:
             "safe": self.safe,
             "sql": [up for up, _ in self.steps],
         }
+        if self.blocked:
+            out["blocked"] = self.blocked
         if self.index:
             out["index"] = self.index
         return out
@@ -107,6 +112,8 @@ class Observed:
     parked: list[dict[str, Any]]
     #: Every index as the database describes it (see ``inspect.list_indexes``).
     indexes: list[dict[str, Any]] = field(default_factory=list)
+    #: Whether the table holds at least one row (a required column then needs a value for them).
+    populated: bool = False
 
 
 def family(declared: str) -> str:
@@ -169,7 +176,10 @@ async def observe(source: DataSource, spec: ResourceSpec) -> Observed:
                         "migration": match[1],
                     }
                 )
-    return Observed(exists, columns, index_names, parked, indexes)
+    populated = False
+    if exists:
+        populated = bool(await source.fetch(f"SELECT 1 AS n FROM {quote(source.dialect, spec.table)} LIMIT 1"))
+    return Observed(exists, columns, index_names, parked, indexes, populated)
 
 
 def recreate_sql(dialect: str, table: str, actual: dict[str, Any]) -> str | None:
@@ -374,19 +384,30 @@ def plan(dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str) ->
             )
             continue
         if name not in actual:
+            steps = [
+                (
+                    add_column_sql(dialect, table, column),
+                    rename_column_sql(dialect, table, name, parked_name(migration_id, name, given_up=True)),
+                )
+            ]
+            blocked = None
+            # A required column on a table that already has rows: those rows need a value, or "required" is untrue for them.
+            required = not column.get("nullable", not column.get("required", False))
+            if required and seen.populated:
+                if column.get("default") is not None:
+                    steps.append((backfill_sql(dialect, table, name, column["default"]), None))
+                else:
+                    blocked = (
+                        f"{name} is required and {table} already has rows. Give it a default value so they can be filled in, "
+                        "or make the column optional."
+                    )
             changes.append(
                 Change(
                     "add_column",
                     name,
                     f"Add column {name} ({column_type(dialect, column).lower()})",
-                    [
-                        (
-                            add_column_sql(dialect, table, column),
-                            rename_column_sql(
-                                dialect, table, name, parked_name(migration_id, name, given_up=True)
-                            ),
-                        )
-                    ],
+                    steps,
+                    blocked=blocked,
                 )
             )
             continue
@@ -992,6 +1013,9 @@ async def apply(
             if only_indexes
             else "these changes retire or rewrite existing values and need to be confirmed"
         )
+    for change in chosen:
+        if change.blocked:
+            raise SchemaError(change.blocked)
     for change in chosen:
         if change.precheck:
             found = await source.fetch(change.precheck)
