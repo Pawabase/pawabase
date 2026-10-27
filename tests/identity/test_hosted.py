@@ -397,6 +397,7 @@ async def test_every_screen_can_be_previewed_and_its_source_read(akz):
     ):
         response = await akz.http.get(f"/auth/v1/hosted/development/preview/{page}")
         assert response.status_code == 200 and expected in response.text, page
+        assert "Secured by Pawabase" in response.text
     assert (
         await akz.http.get("/auth/v1/hosted/development/mfa")
     ).status_code == 404  # preview only
@@ -426,3 +427,4 @@ async def test_custom_css_may_style_but_not_load_or_escape(akz):
     akz.api.auth = {"branding": {"custom_css": ".primary{letter-spacing:.2em}"}}
     page = (await akz.http.get("/auth/v1/hosted/development/login")).text
     assert ".primary{letter-spacing:.2em}" in page
+    assert "Secured by Pawabase" in page

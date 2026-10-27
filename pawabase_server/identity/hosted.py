@@ -366,6 +366,7 @@ SOCIAL_ICONS = {
 }
 
 EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+SHIELD = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5.5L12 2 4 5.5V12c0 6.4 8 10 8 10z"/><path d="m9 11.7 2 2 4-4.4"/></svg>'
 
 
 def _e(value: Any) -> str:
@@ -673,7 +674,10 @@ def render(
         f'<a href="{_e(d["url"])}" target="_blank" rel="noopener noreferrer">{_e(d["label"])}</a>'
         for d in docs
     ]
-    legal = " · ".join(legal_parts + ([_e(b["footer"])] if b["footer"] else []))
+    custom_legal = " · ".join(legal_parts + ([_e(b["footer"])] if b["footer"] else []))
+    legal = f'<span class="secured">{SHIELD}Secured by Pawabase</span>'
+    if custom_legal:
+        legal += f'<span class="sep">·</span>{custom_legal}'
 
     dark_vars = (
         "--bg:#14121f;--card:#1d1a2b;--text:#f3f1fa;--muted:#a8a3bd;--line:#34304a;--soft:#262338;"
@@ -878,7 +882,7 @@ button{{font:inherit;cursor:pointer}}
 .or{{display:flex;align-items:center;gap:16px;color:var(--muted);font-size:13px;margin:28px 0}}.or::before,.or::after{{content:"";flex:1;height:1px;background:var(--line)}}
 .links{{margin-top:32px;font-size:14.5px;color:var(--muted);text-align:center}}
 .note{{font-size:14.5px;margin:18px 0 0;line-height:1.5}}.note:empty{{display:none}}.note.bad{{color:#c2413b}}.note.ok{{color:var(--muted)}}
-.legal{{text-align:center;margin-top:40px;font-size:13px;color:var(--muted)}}.legal a{{color:var(--muted);font-weight:500}}
+.legal{{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:40px;font-size:13px;color:var(--muted)}}.legal a{{color:var(--muted);font-weight:500}}.secured{{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--card) 76%,var(--bg));font-weight:650;color:var(--muted)}}.secured svg{{color:var(--primary);flex:none}}.legal .sep{{opacity:.45}}
 @media (max-width:860px){{.wrap{{grid-template-columns:1fr}}.brand{{display:none}}.pane{{background:var(--bg);padding:40px 20px;align-items:flex-start}}.card{{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius) + 10px);padding:36px 24px 28px}}}}
 @media (max-width:420px){{.pair,.rules{{grid-template-columns:1fr}}}}
 @media (prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
