@@ -8,14 +8,13 @@ side effects as the public API (cache invalidation, events, realtime).
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
-from pawabase_server.compiler.openapi_scope import add_apikey_security
+from pawabase_server.apidocs.environment import environment_document
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.schemas import compile_model
 from pawabase_server.data import cdc, ddl, schema
@@ -308,8 +307,7 @@ def register(r: Router, platform: Platform) -> None:
         # at /docs/v1; that setting only decides what anonymous callers see.
         version = ctx.query_params.get("version", "v1")
         state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
-        spec = json.loads((await state.compiled()).build_openapi(f"/rest/{version}"))
-        return add_apikey_security(spec)
+        return environment_document(await state.compiled(), state, f"/rest/{version}")
 
     @r.get(
         f"{base}/resources/{{name}}/openapi",
@@ -320,7 +318,7 @@ def register(r: Router, platform: Platform) -> None:
     async def compiled_routes(ctx: HttpContext, env: str, name: str):
         version = ctx.query_params.get("version", "v1")
         state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
-        document = json.loads((await state.compiled()).build_openapi(f"/rest/{version}"))
+        document = environment_document(await state.compiled(), state, f"/rest/{version}")
         prefix = f"/rest/{version}/{name}"
         return {
             "paths": {

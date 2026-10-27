@@ -13,13 +13,13 @@ from sillo.exceptions import HTTPException
 from sillo.openapi import Atlas
 from sillo.openapi.ui import DocsContext
 
+from pawabase_server.apidocs.environment import environment_document
 from pawabase_server.automation.webhooks import (
     verify_plain_hmac,
     verify_signature,
     verify_timestamped_hmac,
 )
 from pawabase_server.compiler.build import REST_PREFIX
-from pawabase_server.compiler.openapi_scope import add_apikey_security
 from pawabase_server.core.context import SCOPE_KEY
 from pawabase_server.db.models import InboundHook
 from pawabase_server.platform import Platform
@@ -126,16 +126,14 @@ def register(app: Any, platform: Platform) -> None:
 
         state = await public_state(env)
         compiled = await state.compiled()
-        spec = json.loads(compiled.build_openapi(REST_PREFIX))
-        spec = add_apikey_security(spec)
+        spec = environment_document(compiled, state, REST_PREFIX)
         return BaseResponse(body=json.dumps(spec).encode(), content_type="application/json")
 
     @d.get("/{env}")
     async def public_docs(ctx: HttpContext, env: str):
         state = await public_state(env)
         compiled = await state.compiled()
-        document = json.loads(compiled.build_openapi(REST_PREFIX))
-        document = add_apikey_security(document)
+        document = environment_document(compiled, state, REST_PREFIX)
         info = document.get("info", {})
         page = Atlas(title=f"{platform.settings.project_name} API").render(
             DocsContext(

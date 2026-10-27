@@ -24,6 +24,7 @@ from pydantic import BaseModel, RootModel
 from sillo.core.routing import Route, Router
 from sillo.core.routing.grouping import Group
 
+from pawabase_server.apidocs.contracts import install
 from pawabase_server.compiler.errors import ErrorDetail, ValidationErrors
 
 
@@ -90,6 +91,7 @@ def complete_documentation(app: Any) -> None:
         for status, model in COMMON_ERRORS.items():
             documented.setdefault(status, model)
         route.responses = documented
+    install(app)
 
 
 def _walk(node: Any, prefix: str = "") -> list[tuple[str, Route]]:
