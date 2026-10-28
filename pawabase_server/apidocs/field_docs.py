@@ -618,6 +618,14 @@ MODELS: dict[str, dict[str, str]] = {
         "description": "What it covers.",
         "group": "Heading to group it under.",
     },
+    "IssueRequest": {
+        "profile": "The name of the token profile to issue from, as configured on the environment.",
+    },
+    "PreviewRequest": {
+        "profile": "The full token profile: name, audience, TTL and the claims to resolve.",
+        "user_id": "The id of the user whose claims the preview resolves.",
+        "org": "Organization slug to resolve membership claims against. Leave out for the personal context.",
+    },
 }
 
 

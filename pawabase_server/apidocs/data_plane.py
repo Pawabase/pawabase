@@ -28,27 +28,23 @@ OPERATOR_HELP = {
     "eq": "equals (the default)",
     "neq": "does not equal",
     "gt": "greater than",
-    "gte": "greater than or equal",
+    "gte": "greater or equal",
     "lt": "less than",
-    "lte": "less than or equal",
-    "like": "SQL LIKE pattern (case-sensitive), `%` is the wildcard",
-    "ilike": "SQL LIKE pattern, case-insensitive",
-    "in": "any of a comma-separated list",
+    "lte": "less or equal",
+    "like": "SQL LIKE, `%` wildcard",
+    "ilike": "LIKE, case-insensitive",
+    "in": "comma-separated list",
     "nin": "none of a comma-separated list",
     "is": "is `null`, `true` or `false`",
     "isnot": "is not `null`, `true` or `false`",
 }
-FILTER_HELP = (
-    "Only records whose `{column}` matches. A bare value means equals (`filter[{column}]={sample}`); put an operator and a dot "
-    "in front to compare (`filter[{column}]=gte.{sample}`). See the operator list in this endpoint's description."
-)
+FILTER_HELP = "Only records where `{column}` matches; `op.value` compares, e.g. `gte.{sample}`. Operators: see the description."
 FILTER_SECTION = (
-    "**Filtering.** `filter[column]=value` keeps records where the column equals the value; `filter[column]=op.value` uses an operator. "
-    "Several filters combine with AND. Operators: "
+    "**Filtering.** `filter[column]=value` equals; `filter[column]=op.value` compares; several filters AND together. Operators: "
     + "; ".join(f"`{op}` {OPERATOR_HELP[op]}" for op in FILTER_OPERATORS)
-    + ".\n\n**Sorting and paging.** `sort=-created_at,name` orders newest first, then by name; `page` and `per_page` (at most "
+    + ". **Sorting & paging.** `sort=-created_at,name`; `page` and `per_page` (max "
     + str(MAX_PAGE_SIZE)
-    + ") choose the slice. **Shaping.** `select` returns only the named columns; `expand` embeds related records."
+    + "). **Shaping.** `select` returns named columns; `expand` embeds related records."
 )
 
 
@@ -326,10 +322,10 @@ def _document_table(
                 }
                 media.pop("example", None)
                 request["description"] = (
-                    f"The fields of the new {name} record. Fields you leave out take their default or `null`. "
-                    f"Writable fields: {_writable_fields_note(spec)}. Unknown fields are rejected with 422."
+                    f"Fields of the new {name} record. Omitted fields take their default or `null`; unknown fields are rejected with 422. "
+                    f"Writable: {_writable_fields_note(spec)}."
                     if kind == "create"
-                    else f"Only the fields to change. Fields you leave out are not touched. Writable fields: {_writable_fields_note(spec)}."
+                    else f"Fields to change; omitted fields are untouched. Writable: {_writable_fields_note(spec)}."
                 )
                 request["required"] = True
         for response in success.values():
@@ -346,7 +342,7 @@ def _document_table(
             if kind == "list":
                 _describe_response(
                     response,
-                    f"A page of {name}. `data` holds the records; `total` is the number of matching records, or `null` when a per-row policy makes it unknowable.",
+                    f"A page of {name}: `data` holds the records, `total` the number matching (`null` when a per-row policy hides it).",
                 )
             elif kind == "get":
                 _describe_response(response, f"The {name} record.")
@@ -560,17 +556,13 @@ def _failure_description(status: int) -> str:
 
 def _route_description(route: Any, contract: FlowContract | None) -> str:
     parts = [route.description.strip()] if route.description and route.description.strip() else []
-    parts.append(f"Policy: `{route.policy or 'authenticated'}`. Runs the `{route.handler}` flow.")
+    parts.append(f"Policy `{route.policy or 'authenticated'}`; runs the `{route.handler}` flow.")
     if getattr(route, "rate_limit", None):
         limit = route.rate_limit
         if limit.get("limit"):
-            parts.append(
-                f"Limited to {limit['limit']} requests per {limit.get('window', 60)} seconds per caller."
-            )
+            parts.append(f"Rate limit: {limit['limit']} requests per {limit.get('window', 60)}s per caller.")
     if getattr(route, "cache_ttl", 0):
-        parts.append(
-            f"Successful GET responses are cached for {route.cache_ttl} seconds per caller."
-        )
+        parts.append(f"GET responses are cached {route.cache_ttl}s per caller.")
     if contract and contract.notes:
         parts.extend(contract.notes)
     return "\n\n".join(parts)

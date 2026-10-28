@@ -54857,5 +54857,253 @@
    ]
   },
   "observed": 0
- }
-}
+ },
+ "POST /admin/v1/envs/{env}/token-profiles/preview": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "required": [
+      "claims",
+      "signing",
+      "notes"
+     ],
+     "properties": {
+      "claims": {
+       "type": "object",
+       "additionalProperties": true
+      },
+      "signing": {
+       "type": "object",
+       "properties": {
+        "keys": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        }
+       },
+       "required": [
+        "keys"
+       ]
+      },
+      "notes": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "example": {
+     "claims": {
+      "sub": "01M5Y1G7AF0N78A9EP71BV68MT",
+      "email": "ada@example.com",
+      "iss": "https://accounts.example.com/auth/v1/token-profiles/development",
+      "aud": "https://api.billing.example.com",
+      "iat": 1793085600,
+      "nbf": 1793085600,
+      "exp": 1793085900,
+      "typ": "integration",
+      "env": "development",
+      "profile": "stripe-billing",
+      "sid": "preview-session",
+      "jti": "preview-only",
+      "aal": "aal1"
+     },
+     "signing": {
+      "keys": [
+       {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "alg": "EdDSA",
+        "use": "sig",
+        "kid": "9b2cf535f27731c97434364",
+        "x": "9mNkvdB74qyMX7rDqFzvXoAeTnLcT4WvXJvEw9yUq3k"
+       }
+      ]
+     },
+     "notes": [
+      "Preview only; no token was issued.",
+      "MFA assurance and session ID come from the actual session at issuance."
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no available user with that ID"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "choose a supported claim source"
+    }
+   ]
+  },
+  "request_example": {
+   "profile": {
+    "name": "stripe-billing",
+    "description": "Token for the billing integration",
+    "audience": "https://api.billing.example.com",
+    "ttl": 300,
+    "enabled": true,
+    "require_org": false,
+    "require_mfa": false,
+    "claims": [
+     {
+      "name": "email",
+      "kind": "source",
+      "source": "user.email",
+      "value": null,
+      "required": true,
+      "fallback": null
+     }
+    ]
+   },
+   "user_id": "01M5Y1G7AF0N78A9EP71BV68MT",
+   "org": "acme-inc"
+  },
+  "observed": 0
+ },
+ "POST /platform/v1/envs/{env}/auth/token-profiles/preview": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "required": ["claims", "signing", "notes"],
+     "properties": {
+      "claims": {"type": "object", "additionalProperties": true},
+      "signing": {
+       "type": "object",
+       "properties": {"keys": {"type": "array", "items": {"type": "object"}}},
+       "required": ["keys"]
+      },
+      "notes": {"type": "array", "items": {"type": "string"}}
+     }
+    },
+    "example": {
+     "claims": {
+      "sub": "01M5Y1G7AF0N78A9EP71BV68MT",
+      "email": "ada@example.com",
+      "iss": "https://accounts.example.com/auth/v1/token-profiles/development",
+      "aud": "https://api.billing.example.com",
+      "iat": 1793085600,
+      "nbf": 1793085600,
+      "exp": 1793085900,
+      "typ": "integration",
+      "env": "development",
+      "profile": "stripe-billing",
+      "sid": "preview-session",
+      "jti": "preview-only",
+      "aal": "aal1"
+     },
+     "signing": {
+      "keys": [
+       {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "alg": "EdDSA",
+        "use": "sig",
+        "kid": "9b2cf535f27731c97434364",
+        "x": "9mNkvdB74qyMX7rDqFzvXoAeTnLcT4WvXJvEw9yUq3k"
+       }
+      ]
+     },
+     "notes": [
+      "Preview only; no token was issued.",
+      "MFA assurance and session ID come from the actual session at issuance."
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [{"kind": "string", "value": "no available user with that ID"}],
+   "422": [{"kind": "string", "value": "choose a supported claim source"}]
+  },
+  "request_example": {
+   "profile": {
+    "name": "stripe-billing",
+    "description": "Token for the billing integration",
+    "audience": "https://api.billing.example.com",
+    "ttl": 300,
+    "enabled": true,
+    "require_org": false,
+    "require_mfa": false,
+    "claims": [
+     {
+      "name": "email",
+      "kind": "source",
+      "source": "user.email",
+      "value": null,
+      "required": true,
+      "fallback": null
+     }
+    ]
+   },
+   "user_id": "01M5Y1G7AF0N78A9EP71BV68MT",
+   "org": "acme-inc"
+  },
+  "observed": 0
+ },
+ "POST /auth/v1/token-profiles/issue": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "required": ["token", "token_type", "expires_in", "expires_at", "audience"],
+     "properties": {
+      "token": {"type": "string"},
+      "token_type": {"type": "string"},
+      "expires_in": {"type": "integer"},
+      "expires_at": {"type": "integer"},
+      "audience": {"type": "string"}
+     }
+    },
+    "example": {
+     "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.example.signature",
+     "token_type": "bearer",
+     "expires_in": 300,
+     "expires_at": 1793085900,
+     "audience": "https://api.billing.example.com"
+    }
+   }
+  },
+  "errors": {
+   "401": [{"kind": "string", "value": "an active sign-in session is required"}],
+   "404": [{"kind": "string", "value": "no such token profile"}],
+   "422": [{"kind": "string", "value": "this token profile is disabled"}]
+  },
+  "request_example": {"profile": "stripe-billing"},
+  "observed": 0
+ },
+ "GET /auth/v1/token-keys/{env}/jwks": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "required": ["keys"],
+     "properties": {"keys": {"type": "array", "items": {"type": "object"}}}
+    },
+    "example": {
+     "keys": [
+      {
+       "kty": "OKP",
+       "crv": "Ed25519",
+       "alg": "EdDSA",
+       "use": "sig",
+       "kid": "9b2cf535f27731c97434364",
+       "x": "9mNkvdB74qyMX7rDqFzvXoAeTnLcT4WvXJvEw9yUq3k"
+      }
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [{"kind": "string", "value": "no such environment"}]
+  },
+  "observed": 0
+ }}

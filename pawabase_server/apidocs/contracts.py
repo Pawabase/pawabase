@@ -231,19 +231,8 @@ def describe_operation(
     area = next((text for prefix, text in AREAS if path.startswith(prefix)), "")
     if area:
         parts.append(area)
-    content = (operation.get("requestBody") or {}).get("content") or {}
-    if "application/json" in content:
-        parts.append("Send a JSON body; the Request body panel lists every field.")
-    elif content:
-        parts.append("Send the file as the request body, or as a `file` form field.")
     statuses = [int(status) for status in (contract.get("responses") or {})]
-    if 201 in statuses:
-        parts.append("Answers 201 with the created object.")
-    elif 204 in statuses:
-        parts.append("Answers 204 with no body.")
-    elif 202 in statuses:
-        parts.append("Answers 202: the work continues in the background.")
-    elif 302 in statuses:
+    if 302 in statuses:
         parts.append("Answers with a redirect.")
     return " ".join(part for part in parts if part)
 
