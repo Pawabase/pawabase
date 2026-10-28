@@ -60,6 +60,7 @@ class AuthConfig:
     directory: dict[str, Any] = field(default_factory=dict)
     #: Character classes a password must contain: ``upper``, ``lower``, ``digit``, ``symbol``.
     password_rules: dict[str, bool] = field(default_factory=dict)
+    token_profiles: list[dict[str, Any]] = field(default_factory=list)
     #: The project the environment belongs to and its plan limits (users, sessions, second factors: see ``projects/quotas.py``).
     project_id: str | None = None
     project_limits: dict[str, Any] = field(default_factory=dict)

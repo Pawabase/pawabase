@@ -31,6 +31,7 @@ ROUTES: tuple[Upstream, ...] = (
     Upstream("/auth/v1/links/", "auth", "none"),
     # A SAML identity provider posts the person back here, with no key; the environment is in the path.
     Upstream("/auth/v1/saml/", "auth", "none"),
+    Upstream("/auth/v1/token-keys/", "auth", "none"),
     Upstream("/auth/v1/", "auth"),
     Upstream("/rest/", "data"),
     Upstream("/storage/v1/signed/", "storage", "none"),

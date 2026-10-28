@@ -124,6 +124,9 @@ def register(
     """The user-administration routes. ``gate`` decides who may call them: other services (``SERVICE_ONLY``, mounted at ``/admin/v1``, never public)
     or an environment's secret key (``MANAGE``, mounted under the management plane); ``internal`` adds the routes meant only for other services."""
     base = prefix
+    from pawabase_server.routes.identity.token_profiles import register_admin
+
+    register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
 
     async def user_or_404(env: str, user_id: Any) -> AuthUser:
         user = await get_user(env, user_id)

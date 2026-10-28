@@ -31,7 +31,7 @@ from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.environments import blueprints, env_settings
 from pawabase_server.environments.keys import create_key
 from pawabase_server.environments.state import bump
-from pawabase_server.identity import branding, directory, legal, signup_form
+from pawabase_server.identity import branding, directory, legal, signup_form, token_profiles
 from pawabase_server.identity.environment import enabled_provider_names
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
@@ -597,6 +597,8 @@ def register(r: Router, platform: Platform) -> None:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         auth_update = updates.get("auth") or {}
         try:
+            if "token_profiles" in auth_update:
+                auth_update["token_profiles"] = token_profiles.clean(auth_update["token_profiles"])
             if auth_update.get("signup_form") is not None:
                 auth_update["signup_form"] = signup_form.clean(
                     auth_update["signup_form"], strict=True

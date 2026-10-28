@@ -181,3 +181,8 @@ def test_the_key_comes_from_a_header_or_the_query_and_never_goes_upstream():
     )
     assert request.api_key() == "k1" and request.environment_hint() == "prod"
     assert request.upstream_query() == "environment=prod&page=2"
+
+
+def test_token_keys_are_public_but_issuance_requires_an_api_key():
+    assert route_for("/auth/v1/token-keys/development/jwks").key == "none"
+    assert route_for("/auth/v1/token-profiles/issue").key == "required"

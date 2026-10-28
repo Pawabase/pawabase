@@ -17,10 +17,12 @@ def register_routes(app: SilloApp, accounts: Accounts) -> None:
         passkeys,
         recovery,
         security,
+        token_profiles,
     )
 
     public = Router(prefix="/auth/v1")
     auth.register(public, accounts)
+    token_profiles.register(public, accounts)
     recovery.register(public, accounts)
     guest.register(public, accounts)
     passkeys.register(public, accounts)
