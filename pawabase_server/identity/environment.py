@@ -50,7 +50,7 @@ class AuthConfig:
     blocked_email_domains: list[str] = field(default_factory=list)
     #: Most active sessions per user; 0 is unlimited. The oldest session ends when a new one starts over the limit.
     max_sessions: int = 0
-    #: How the hosted sign-in pages look: name, logo, colours, wording (see ``identity/hosted.py``).
+    #: The brand emails wear: primary and background colour (see ``identity/branding.py``).
     branding: dict[str, Any] = field(default_factory=dict)
     #: What sign-up asks and which identifiers sign in (see ``identity/signup_form.py``).
     signup_form: dict[str, Any] = field(default_factory=dict)

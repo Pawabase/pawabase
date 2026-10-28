@@ -245,8 +245,6 @@ async def test_attributes_are_validated_locked_and_listed_in_tokens(akz):
             "claims": ["plan"],
         },
     }
-    page = (await akz.http.get("/auth/v1/hosted/development/signup")).text
-    assert "Seats" in page and "Company" in page and ">Plan<" not in page  # not asked at sign-up
     body = await akz.signup(data={"company": "Acme", "plan": "free", "seats": 3})
     token = body["access_token"]
     claims = verify_user_token(token, akz.settings.jwt_master_secret, env="development")
@@ -291,18 +289,6 @@ async def test_an_oidc_provider_is_found_by_discovery_and_routed_by_email_domain
         start = await akz.http.get("/auth/v1/authorize/development/acme")
         assert start.status_code in (302, 307)
         assert urlsplit(start.headers["location"]).netloc == "login.acme.test"
-        routed = (
-            await akz.http.get(
-                "/auth/v1/hosted/development/discover/provider", params={"email": "ada@Acme.com"}
-            )
-        ).json()
-        assert routed["provider"] == "acme" and routed["redirect"].startswith("/auth/v1/authorize/")
-        other = (
-            await akz.http.get(
-                "/auth/v1/hosted/development/discover/provider", params={"email": "ada@gmail.com"}
-            )
-        ).json()
-        assert other["provider"] is None
     finally:
         federation.TRANSPORT = None
         federation._DISCOVERED.clear()
@@ -481,16 +467,9 @@ async def test_legal_documents_are_linked_required_and_recorded(akz):
             ],
         },
     }
-    page = (await akz.http.get("/auth/v1/hosted/development/signup")).text
-    assert "Terms of Service</a>" in page and "I agree to the" in page and "Data Processing" in page
-    assert "Cookie Policy" in page  # footer link, not a checkbox item
-    assert page.count('name="accepted_terms"') == 1
-
     body = {"email": "ada@example.com", "password": "correct-horse-1", "redirect_to": APP}
-    refused = await akz.http.post("/auth/v1/hosted/development/signup", json=body)
-    assert refused.status_code == 422 and "accept the terms" in refused.text
     api = await akz.http.post("/auth/v1/signup", json=body, headers=akz.headers())
-    assert api.status_code == 422
+    assert api.status_code == 422 and "accept the terms" in api.text
     ok = await akz.http.post(
         "/auth/v1/signup", json={**body, "accepted_terms": True}, headers=akz.headers()
     )
@@ -629,25 +608,30 @@ async def test_a_directory_can_require_a_second_factor(akz):
     assert later["mfa_required"]
 
 
-async def test_the_hosted_page_walks_a_person_through_required_setup(akz):
+async def test_signup_walks_a_person_through_required_setup(akz):
     akz.api.auth = {"site_url": APP, "directory": {"mfa": {"require": "all", "email": True}}}
-    body = {"email": "ada@example.com", "password": PASSWORD, "redirect_to": APP}
-    signup = (await akz.http.post("/auth/v1/hosted/development/signup", json=body)).json()
-    assert signup["mfa_setup_required"] and signup["methods"] == ["totp", "email"]
-    token = signup["mfa_token"]
+    body = {"email": "ada@example.com", "password": PASSWORD}
+    refused = await akz.http.post("/auth/v1/signup", json=body, headers=akz.headers())
+    detail = refused.json()
+    assert detail["code"] == "mfa_setup_required" and detail["methods"] == ["totp", "email"]
+    token = detail["mfa_token"]
     started = (
         await akz.http.post(
-            "/auth/v1/hosted/development/mfa/start", json={"mfa_token": token, "method": "email"}
+            "/auth/v1/mfa/setup/start",
+            json={"mfa_token": token, "method": "email"},
+            headers=akz.headers(),
         )
     ).json()
     assert started["method"] == "email"
     code = re.search(r"code is (\d{6})", akz.api.mail[-1]["text"]).group(1)
     done = (
         await akz.http.post(
-            "/auth/v1/hosted/development/mfa/finish", json={"mfa_token": token, "code": code}
+            "/auth/v1/mfa/setup/complete",
+            json={"mfa_token": token, "code": code},
+            headers=akz.headers(),
         )
     ).json()
-    assert done["redirect"].startswith(APP) and len(done["recovery_codes"]) == 10
+    assert done["user"]["email"] == "ada@example.com" and len(done["recovery_codes"]) == 10
 
 
 async def test_who_must_enrol_follows_the_policy_and_its_grace_period(akz):

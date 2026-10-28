@@ -69,12 +69,13 @@ class _Safe(dict):
 
 
 def _brand(config: AuthConfig) -> dict[str, str]:
-    """What a stored template can read as ``brand``: the name, logo and colour chosen in Studio."""
+    """The fixed Pawabase identity plus the two colour tokens exposed in Studio."""
     branding = config.branding or {}
     return {
-        "name": branding.get("name") or config.project_name or "Pawabase",
-        "logo_url": branding.get("logo_url") or "",
-        "primary": branding.get("primary") or "#6d5bd0",
+        "name": config.project_name or "Pawabase",
+        "logo_url": "",
+        "primary": branding.get("primary") or "#ff6b47",
+        "background": branding.get("background") or "#090a0b",
     }
 
 

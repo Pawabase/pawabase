@@ -1,7 +1,7 @@
 """What an environment asks for when someone signs up, and how they may sign in.
 
 An environment owner picks, per attribute, whether it is asked (off, optional or required), adds their own questions, and chooses which
-identifiers (email, username, phone) may be used to sign in. The same definition drives the hosted sign-up page, the sign-up API and
+identifiers (email, username, phone) may be used to sign in. The same definition drives the sign-up API and
 Studio's editor, so a required answer is required everywhere. Answers land on the person: ``name``, ``username`` and ``phone`` are
 columns, everything else is ``user_metadata``.
 """

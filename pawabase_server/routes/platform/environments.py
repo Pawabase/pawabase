@@ -31,7 +31,7 @@ from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.environments import blueprints, env_settings
 from pawabase_server.environments.keys import create_key
 from pawabase_server.environments.state import bump
-from pawabase_server.identity import directory, hosted, legal, signup_form
+from pawabase_server.identity import branding, directory, legal, signup_form
 from pawabase_server.identity.environment import enabled_provider_names
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
@@ -592,7 +592,7 @@ def register(r: Router, platform: Platform) -> None:
         branding = (updates.get("auth") or {}).get("branding")
         if branding is not None:
             try:
-                updates["auth"]["branding"] = hosted.clean_branding(branding, strict=True)
+                updates["auth"]["branding"] = branding.clean_branding(branding, strict=True)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         auth_update = updates.get("auth") or {}

@@ -9,7 +9,7 @@ identity and a session. A provider is an entry in the environment's ``providers`
               "idp_sso_url": "https://adfs.acme.com/adfs/ls/", "idp_cert": "-----BEGIN CERTIFICATE-----…",
               "domains": ["acme.com"], "attribute_map": {"email": "mail", "name": "displayName", "department": "dept"}}
 
-``domains`` routes a person by the domain of the email they type on the hosted sign-in page, and refuses an assertion for an address
+``domains`` routes a person by the domain of the email they type at sign-in, and refuses an assertion for an address
 outside them. SAML needs the optional ``signxml`` package (``pip install pawabase-server[saml]``).
 """
 

@@ -7,7 +7,7 @@ registered.
 
 from __future__ import annotations
 
-import secrets
+import html as html_text
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlencode
@@ -17,7 +17,7 @@ from sillo import HttpContext, Router, html, redirect
 from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
-from pawabase_server.identity import codes, hosted, links, mfa
+from pawabase_server.identity import codes, links, mfa
 from pawabase_server.identity import emails as auth_emails
 from pawabase_server.identity.accounts import (
     Accounts,
@@ -293,8 +293,8 @@ def register(r: Router, accounts: Accounts) -> None:
         token = ctx.query_params.get("token", "")
         redirect_to = ctx.query_params.get("redirect_to")
         if kind == "recovery":
-            # The branded page, with the token carried across.
-            return redirect(f"/auth/v1/hosted/{env}/reset?{urlencode({'token': token})}")
+            # The email link lands on a small built-in page that posts the new password.
+            return _reset_page(env, token)
         try:
             result = await complete(accounts, config, kind, token, ctx=ctx)
         except HTTPException as exc:
@@ -325,31 +325,74 @@ def register_keyless_recovery(r: Router, accounts: Accounts) -> None:
         return {"changed": True, "user": result.get("user")}
 
 
+_HEADERS = {
+    "content-security-policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; "
+        "img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "x-frame-options": "DENY",
+    "cache-control": "no-store",
+}
+
+
+def _page(title: str, main: str, *, status_code: int = 200):
+    """A small self-contained page for the links an email can open."""
+    body = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{html_text.escape(title)}</title>"
+        "<style>"
+        "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090a0b;"
+        "color:#f5f4f2;font:15px/1.5 system-ui,sans-serif}"
+        "main{max-width:420px;padding:32px 24px;text-align:center}"
+        "h1{font-size:20px;margin:0 0 8px}p{margin:0;color:#a8a5b0}"
+        "</style></head><body><main>"
+        f"<h1>{html_text.escape(title)}</h1><p>{main}</p>"
+        "</main></body></html>"
+    )
+    return html(body, status_code=status_code, headers=_HEADERS)
+
+
+def _reset_page(env: str, token: str):
+    """The password form an emailed recovery link opens, posting to the keyless recovery endpoint."""
+    body = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Choose a new password</title>"
+        "<style>"
+        "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090a0b;"
+        "color:#f5f4f2;font:15px/1.5 system-ui,sans-serif}"
+        "main{width:320px;padding:32px 24px}h1{font-size:20px;margin:0 0 16px}"
+        "label{display:block;font-size:13px;color:#a8a5b0;margin:0 0 6px}"
+        "input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;"
+        "border:1px solid #3a3a44;background:#141518;color:#f5f4f2;font:inherit}"
+        "button{width:100%;margin-top:16px;padding:10px;border:0;border-radius:8px;"
+        "background:#ff6b47;color:#090a0b;font-weight:600;font:inherit;cursor:pointer}"
+        "#msg{margin:12px 0 0;font-size:13px;min-height:1em}"
+        "</style></head><body><main>"
+        "<h1>Choose a new password</h1>"
+        "<form id='f'><label for='p'>New password</label>"
+        "<input id='p' name='password' type='password' minlength='8' required autofocus>"
+        "<button type='submit'>Save password</button>"
+        "<p id='msg'></p></form>"
+        "<script>"
+        "document.getElementById('f').addEventListener('submit',async(e)=>{"
+        "e.preventDefault();"
+        "const msg=document.getElementById('msg');"
+        "const res=await fetch('/auth/v1/links/"
+        + env
+        + "/recovery',{method:'POST',headers:{'content-type':'application/json'},"
+        "body:JSON.stringify({token:'"
+        + token.replace("\\", "\\\\").replace("'", "\\'")
+        + "',password:document.getElementById('p').value})});"
+        "msg.textContent=res.ok?'Saved. You can close this window.':"
+        "(await res.json().catch(()=>({}))).detail||'Could not save. Try requesting a new link.';"
+        "msg.style.color=res.ok?'#7bc98d':'#e08a80'});"
+        "</script></main></body></html>"
+    )
+    return html(body, headers=_HEADERS)
+
+
 def _notice(config: AuthConfig, title: str, message: str, *, status_code: int = 200):
-    """A branded page that only says something: a link that was used, or one that could not be."""
-    nonce = secrets.token_urlsafe(16)
-    body = hosted.render(
-        "notice",
-        env=config.env,
-        project_name=config.project_name,
-        branding=config.branding,
-        providers=[],
-        signup_enabled=False,
-        magic_link_enabled=False,
-        query={},
-        nonce=nonce,
-        base=f"/auth/v1/hosted/{config.env}",
-        notice=(title, message, "Go to sign in", f"/auth/v1/hosted/{config.env}/login"),
-    )
-    return html(
-        body,
-        status_code=status_code,
-        headers={
-            "content-security-policy": (
-                f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
-                "img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
-            ),
-            "x-frame-options": "DENY",
-            "cache-control": "no-store",
-        },
-    )
+    """A page that only says something: a link that was used, or one that could not be."""
+    return _page(title, html_text.escape(message), status_code=status_code)

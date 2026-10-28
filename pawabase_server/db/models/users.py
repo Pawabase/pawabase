@@ -222,7 +222,7 @@ class PasswordHistory(Model):
 class Device(Model):
     """A browser or app a person has signed in from.
 
-    ``key`` is the device id the client keeps (a cookie on the hosted pages, or the ``x-device-id`` header), or a fingerprint of the
+    ``key`` is the device id the client keeps (a cookie in the browser, or the ``x-device-id`` header), or a fingerprint of the
     user agent when the client sent none. ``trusted_until`` is set when the person asked to be remembered: until then, a second factor
     is not asked for on this device.
     """

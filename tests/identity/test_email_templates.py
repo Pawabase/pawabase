@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from pawabase_server.identity import emails
 from pawabase_server.identity.environment import AuthConfig
-from pawabase_server.identity.hosted import clean_branding
+from pawabase_server.identity.branding import clean_branding
 
 
 class Sent:
@@ -23,7 +23,7 @@ def config(**emails_config):
         env="development",
         project_name="Acme",
         emails=emails_config,
-        branding={"name": "Acme Co", "logo_url": "https://cdn.test/logo.png", "primary": "#ff7049"},
+        branding={"primary": "#ff7049", "background": "#08090a"},
     )
 
 
@@ -41,9 +41,10 @@ async def test_a_chosen_mail_template_is_sent_with_the_values_and_the_brand():
     assert message["data"]["link"] == "https://x.test/v"
     assert message["data"]["email"] == "ada@example.com"
     assert message["data"]["brand"] == {
-        "name": "Acme Co",
-        "logo_url": "https://cdn.test/logo.png",
+        "name": "Acme",
+        "logo_url": "",
         "primary": "#ff7049",
+        "background": "#08090a",
     }
 
 
@@ -68,8 +69,8 @@ async def test_without_a_choice_the_default_text_is_sent():
     assert accounts.messages[0]["subject"] == "Reset your Acme password"
 
 
-def test_the_logo_bucket_is_kept_with_the_branding():
+def test_logo_and_bucket_are_removed_from_branding():
     kept = clean_branding(
         {"logo_url": "https://cdn.test/l.png", "logo_bucket": "brand", "primary": "#ff7049"}
     )
-    assert kept["logo_bucket"] == "brand" and kept["logo_url"] == "https://cdn.test/l.png"
+    assert kept == {"primary": "#ff7049"}

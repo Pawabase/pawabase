@@ -71,7 +71,6 @@ def one(status: int, example: Any, **extra: Any) -> dict[str, Any]:
 CURATED: dict[str, dict[str, Any]] = {
     # ── end-user authentication ──────────────────────────────────────────────
     "POST /auth/v1/token": one(200, SESSION),
-    "POST /auth/v1/token/exchange": one(200, SESSION),
     "POST /auth/v1/logout": one(200, {"signed_out": True, "scope": "local"}),
     "PATCH /auth/v1/user": one(200, {**USER, "changed": ["name"]}),
     "POST /auth/v1/verify": one(200, SESSION),
@@ -206,9 +205,6 @@ CURATED: dict[str, dict[str, Any]] = {
     ),
     "POST /platform/v1/envs/{env}/auth/invitations/{invitation_id}/resend": one(
         200, {"id": ULID, "email": "grace@example.com", "expires_at": NOW}
-    ),
-    "POST /platform/v1/envs/{env}/auth/hosted-source": one(
-        200, {"page": "login", "html": "<!doctype html><html>…</html>", "live": True}
     ),
     # ── storage ──────────────────────────────────────────────────────────────
     "GET /storage/v1/list/{bucket}": one(

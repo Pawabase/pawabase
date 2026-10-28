@@ -3,7 +3,7 @@
 A directory is one environment's user store and everything that governs it: the attributes a person has, how they sign in, how strong a
 password must be and how long it lives, how an account is recovered, which devices are known and trusted, the keys a person may create
 for themselves, and the identity providers they may arrive from. The attribute list and the sign-in identifiers are in
-:mod:`pawabase_server.identity.signup_form`, branding is :mod:`pawabase_server.identity.hosted` and providers are
+:mod:`pawabase_server.identity.signup_form`, branding is :mod:`pawabase_server.identity.branding` and providers are
 :mod:`pawabase_server.identity.federation`; this module holds the policy sections and validates them.
 
 Everything is optional: an environment that sets none of this behaves as it always did.

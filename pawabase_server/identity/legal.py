@@ -1,8 +1,8 @@
 """The legal documents an environment's people are shown and asked to accept.
 
 ``{"documents": [{"key", "label", "url", "required"}], "version": "2026-10-01", "notice": "…"}``. A *required* document is a box the
-person ticks at sign-up (and may not skip, on the hosted page or the sign-up API); every document is linked in the footer of the hosted
-screens. What was accepted is recorded on the person (``app_metadata.consent``: which documents, which version, when), so a change of
+person ticks at sign-up (and may not skip, on the sign-up API); every document is linked in the footer of the
+sign-in screens. What was accepted is recorded on the person (``app_metadata.consent``: which documents, which version, when), so a change of
 terms can be answered with "who accepted what". The older ``terms_url`` and ``privacy_url`` of the branding are read as two required
 documents when no document list is set.
 """

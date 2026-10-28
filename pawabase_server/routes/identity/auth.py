@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -65,12 +62,6 @@ class TokenRequest(BaseModel):
     #: An organization slug the tokens should be issued for. On refresh, switches
     #: the session's organization (``null`` leaves it); omit to keep it.
     org: str | None = Field(default=None, max_length=63)
-
-
-class CodeExchange(BaseModel):
-    code: str = Field(min_length=1, max_length=2048)
-    #: The secret the app made the code's challenge from, when the sign-in began with a ``code_challenge``.
-    code_verifier: str | None = Field(default=None, max_length=256)
 
 
 class UserUpdate(BaseModel):
@@ -224,7 +215,6 @@ def register(r: Router, accounts: Accounts) -> None:
                 "name": body.name or body.data.get("name"),
                 "username": body.username or body.data.get("username"),
             },
-            config.branding.get("signup_fields"),
         )
         if collected.problems:
             raise HTTPException(
@@ -234,7 +224,7 @@ def register(r: Router, accounts: Accounts) -> None:
                     "problems": collected.problems,
                 },
             )
-        # The API enforces the documents listed under Legal; the branding's older terms links only gate the hosted page.
+        # The API enforces the documents listed under Legal.
         docs = legal.documents(config.legal)
         if refusal := legal.problem(docs, body.accepted_terms):
             raise HTTPException(status_code=422, detail=refusal)
@@ -313,40 +303,6 @@ def register(r: Router, accounts: Accounts) -> None:
         return session
 
     @r.post(
-        "/token/exchange",
-        request_model=CodeExchange,
-        middleware=limits,
-        summary="Exchange the code a hosted sign-in page returned for a session",
-    )
-    async def exchange_code(ctx: HttpContext, body: CodeExchange):
-        config = await config_for(accounts, ctx)
-        row = await links.consume(accounts, config, "code", body.code)
-        data = row.data or {}
-        challenge = data.get("challenge")
-        if challenge:
-            digest = hashlib.sha256((body.code_verifier or "").encode()).digest()
-            if not hmac.compare_digest(
-                base64.urlsafe_b64encode(digest).rstrip(b"=").decode(), challenge
-            ):
-                raise HTTPException(status_code=400, detail="the code verifier does not match")
-        user = row.user
-        if user is None or user.is_disabled:
-            raise HTTPException(status_code=400, detail="the account is not available")
-        session = await start_session(
-            accounts,
-            config,
-            user,
-            method=data.get("method", "password"),
-            ctx=ctx,
-            aal=data.get("aal", "aal1"),
-            org=data.get("org"),
-            device_key=data.get("device"),
-        )
-        if data.get("trust"):
-            await devices.trust(config, user, ctx, key=data.get("device"))
-        return session
-
-    @r.post(
         "/logout",
         request_model=Logout,
         summary="Sign out this session, all sessions, or all others",
@@ -401,9 +357,7 @@ def register(r: Router, accounts: Accounts) -> None:
             changed.append("avatar_url")
         if body.data is not None:
             existing = user.user_metadata or {}
-            collected = signup_form.collect(
-                config.signup_form, body.data, config.branding.get("signup_fields"), partial=True
-            )
+            collected = signup_form.collect(config.signup_form, body.data, partial=True)
             problems = list(collected.problems)
             locked = set(signup_form.resolved(config.signup_form)["locked"])
             for key in locked & set(body.data):

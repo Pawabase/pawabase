@@ -199,18 +199,6 @@ def view(row: Passkey) -> dict[str, Any]:
     }
 
 
-def hosted_ok(config: AuthConfig) -> bool:
-    """Whether the hosted sign-in page (on the public URL) may offer passkeys: its domain has to be one the passkeys are bound to."""
-    if not AVAILABLE or not config.passkeys_enabled:
-        return False
-    try:
-        rp_id, _ = relying_party(config)
-    except HTTPException:
-        return False
-    own = _origin(config.public_url)
-    return bool(own) and _on_domain(own, rp_id)
-
-
 async def spend_ticket(accounts: Accounts, config: AuthConfig, ticket: str, kind: str):
     """Use up a ceremony's ticket. It is bound to what it was issued for and works once."""
     row = await links.consume(accounts, config, "passkey", ticket)

@@ -510,11 +510,6 @@ MODELS: dict[str, dict[str, str]] = {
     "AdminMemberRole": {"role": "The member's new role."},
     "AdminInvite": {"email": "Who to invite.", "role": "The role they join with."},
     "AdminResend": {},
-    "SourceRequest": {
-        "page": "Which hosted page: `login`, `signup`, `reset`…",
-        "branding": "Colours, logo and text for the page.",
-        "form": "Which fields the sign-up form asks for.",
-    },
     "SignRequest": {
         "method": "`GET` to download, `PUT` to upload.",
         "expires_in": "Seconds the URL works for.",

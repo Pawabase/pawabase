@@ -1,6 +1,6 @@
 """Devices: which browsers and apps a person signs in from, which are new, and which may skip the second factor.
 
-A device is named by an id the client keeps: the ``pb_device`` cookie on the hosted pages, or the ``x-device-id`` header from an app.
+A device is named by an id the client keeps: the ``pb_device`` cookie in a browser, or the ``x-device-id`` header from an app.
 A client that sends neither is still *recorded*, under a fingerprint of its user agent, but never trusted: only a random id the
 client holds can stand in for "this is the same device as before".
 """
