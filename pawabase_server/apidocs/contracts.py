@@ -195,29 +195,26 @@ def _request_example(
 AREAS = (
     (
         "/platform/",
-        "Management endpoint. Call it with a secret API key for this environment, or from Studio. A publishable key is refused.",
+        "Management endpoint; needs a secret API key. A publishable key is refused.",
     ),
     (
         "/admin/",
-        "User-administration endpoint. Needs a secret API key; it acts on every user of the environment.",
+        "User administration; needs a secret API key. Acts on every user of the environment.",
     ),
     (
         "/auth/",
-        "End-user authentication. Send the environment's API key in the `apikey` header; endpoints that act for a signed-in user also need `Authorization: Bearer <access token>`.",
+        "End-user authentication. Send the API key in the `apikey` header; user endpoints also need `Authorization: Bearer`.",
     ),
-    (
-        "/storage/",
-        "File storage. Send an API key; what a caller may do with objects is decided by the bucket's policies.",
-    ),
-    ("/realtime/", "Realtime. Send an API key; channel access follows the channel's rules."),
-    ("/flows/", "Runs a flow whose trigger has no path. Send an API key."),
+    ("/storage/", "File storage. Object access follows the bucket's policies."),
+    ("/realtime/", "Realtime. Channel access follows the channel's rules."),
+    ("/flows/", "Runs a flow whose trigger has no path."),
     (
         "/hooks/",
-        "Inbound webhook. Callers prove who they are with the signature the hook is configured to check, not an API key.",
+        "Inbound webhook. Callers authenticate with the configured signature, not an API key.",
     ),
     (
         "/internal/",
-        "Internal service endpoint used between Pawabase components. Needs a service token.",
+        "Internal endpoint between Pawabase services. Needs a service token.",
     ),
 )
 

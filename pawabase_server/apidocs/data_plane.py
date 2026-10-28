@@ -38,7 +38,6 @@ OPERATOR_HELP = {
     "is": "is `null`, `true` or `false`",
     "isnot": "is not `null`, `true` or `false`",
 }
-FILTER_HELP = "Only records where `{column}` matches; `op.value` compares, e.g. `gte.{sample}`. Operators: see the description."
 FILTER_SECTION = (
     "**Filtering.** `filter[column]=value` equals; `filter[column]=op.value` compares; several filters AND together. Operators: "
     + "; ".join(f"`{op}` {OPERATOR_HELP[op]}" for op in FILTER_OPERATORS)
@@ -75,7 +74,7 @@ def _record_properties(spec: Any) -> dict[str, dict[str, Any]]:
     """The system columns every record carries, which the generated read schema leaves undescribed."""
     properties: dict[str, dict[str, Any]] = {
         spec.primary_key: {
-            "description": "The record's unique id. Assigned by the server; send it in the URL, never in a body.",
+            "description": "Unique id, assigned by the server.",
             "readOnly": True,
         }
     }
@@ -106,23 +105,14 @@ def _field_filter_parameters(spec: Any) -> list[dict[str, Any]]:
             "date": DATE,
             "datetime": TIMESTAMP,
         }.get(kind, "value")
-        schema: dict[str, Any] = {"type": "string"}
         if field.get("enum"):
             sample = str(field["enum"][0])
-            schema["enum"] = []  # values are free text because of the operator prefix
-            schema.pop("enum")
         parameters.append(
             {
                 "name": f"filter[{name}]",
                 "in": "query",
                 "required": False,
-                "schema": schema,
-                "description": FILTER_HELP.format(column=name, sample=sample)
-                + (
-                    f" Allowed values: {', '.join(map(str, field['enum']))}."
-                    if field.get("enum")
-                    else ""
-                ),
+                "schema": {"type": "string"},
                 "example": sample,
             }
         )
@@ -134,25 +124,11 @@ def _set_parameter_docs(operation: dict[str, Any], resource: Any, spec: Any) -> 
     sort_example = f"-{columns[0]}" if columns else "-created_at"
     relations = [relation["name"] for relation in (spec.relations or [])]
     help_text = {
-        "page": ("Page number, starting from 1.", 1),
-        "per_page": (f"Records per page, 1 to {MAX_PAGE_SIZE}. Default 20.", 20),
-        "sort": (
-            "Comma-separated columns to order by. Prefix a column with `-` for descending: `sort=-created_at,name`.",
-            sort_example,
-        ),
-        "select": (
-            "Comma-separated columns to return, to keep the response small. The id is always included.",
-            ",".join(columns[:2]) or "id",
-        ),
-        "expand": (
-            "Comma-separated relations to include inline. "
-            + (
-                f"This table has: {', '.join(f'`{name}`' for name in relations)}."
-                if relations
-                else "This table defines no relations."
-            ),
-            relations[0] if relations else None,
-        ),
+        "page": ("Page number, from 1.", 1),
+        "per_page": (f"Records per page, max {MAX_PAGE_SIZE}.", 20),
+        "sort": ("Columns to order by; `-` prefix descends.", sort_example),
+        "select": ("Columns to return; the id is always included.", ",".join(columns[:2]) or "id"),
+        "expand": ("Relations to embed inline.", relations[0] if relations else None),
     }
     for parameter in operation.get("parameters", []):
         if parameter.get("in") != "query" or parameter.get("name") not in help_text:
