@@ -96,6 +96,8 @@ bills by simple subscription. It is in pre-launch.
 
 ## Learn more
 
+To run the runtime directly on Linux without Docker, use the [systemd deployment](systemd/README.md).
+
 | | |
 | --- | --- |
 | [Documentation](https://github.com/Pawabase/pawabase-docs) | Guides, tutorials and reference |

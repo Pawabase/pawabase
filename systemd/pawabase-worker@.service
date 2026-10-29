@@ -1,0 +1,34 @@
+[Unit]
+Description=Pawabase queue worker %i
+Wants=network-online.target
+After=network-online.target
+PartOf=pawabase.target
+Requires=pawabase-migrate.service
+After=pawabase-migrate.service
+
+[Service]
+Type=simple
+User=pawabase
+Group=pawabase
+WorkingDirectory=/opt/pawabase
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=SILLO_ENV_FILE=
+EnvironmentFile=/etc/pawabase/pawabase.env
+UMask=0077
+StateDirectory=pawabase
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pawabase
+ExecStartPre=/opt/pawabase/.venv/bin/python -m pawabase_server check
+ExecStart=/opt/pawabase/.venv/bin/python -m pawabase_server worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+KillSignal=SIGTERM
+KillMode=control-group
+
+[Install]
+WantedBy=pawabase.target
