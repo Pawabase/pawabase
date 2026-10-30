@@ -58,3 +58,40 @@ services:
       disable: true
     depends_on:
       pawabase: { condition: service_healthy }
+
+  # The agent service: creates and removes projects (their Postgres role and database, bucket and environments) and reports metrics, behind an
+  # API key. It is not in the request path of the runtime. Generate its credentials once with
+  #   docker compose run --rm agent credentials        (prints the seed and the SQL that makes the administrator role)
+  # and a key for Pawabase Cloud with
+  #   docker compose exec agent python -m pawabase_server agent key create cloud
+  # Published on the loopback address only: put it behind your own TLS proxy to reach it from Cloud.
+  agent:
+    <<: *pawabase
+    command: ["agent", "serve"]
+    ports:
+      - "${PAWABASE_AGENT_BIND:-127.0.0.1}:${PAWABASE_AGENT_PORT:-8090}:8090"
+    environment:
+      PAWABASE_APP_ENV: production
+      PAWABASE_WORKER_MODE: external
+      PAWABASE_INTERNAL_SECRET: ${PAWABASE_INTERNAL_SECRET:?set PAWABASE_INTERNAL_SECRET in .env}
+      PAWABASE_JWT_MASTER_SECRET: ${PAWABASE_JWT_MASTER_SECRET:?set PAWABASE_JWT_MASTER_SECRET in .env}
+      PAWABASE_MASTER_KEY: ${PAWABASE_MASTER_KEY:?set PAWABASE_MASTER_KEY in .env}
+      PAWABASE_DATABASE_URL: ${PAWABASE_DATABASE_URL:?set PAWABASE_DATABASE_URL in .env}
+      PAWABASE_REDIS_URL: ${PAWABASE_REDIS_URL:?set PAWABASE_REDIS_URL in .env}
+      PAWABASE_STORAGE_DRIVER: s3
+      PAWABASE_STORAGE_ENDPOINT: ${PAWABASE_STORAGE_ENDPOINT:?set PAWABASE_STORAGE_ENDPOINT in .env}
+      PAWABASE_STORAGE_BUCKET: ${PAWABASE_STORAGE_BUCKET:?set PAWABASE_STORAGE_BUCKET in .env}
+      PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:?set PAWABASE_STORAGE_ACCESS_KEY in .env}
+      PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:?set PAWABASE_STORAGE_SECRET_KEY in .env}
+      PAWABASE_MIGRATE: "false"
+      PAWABASE_AGENT_SERVICE_HOST: 0.0.0.0
+      PAWABASE_AGENT_SECRET_SEED: ${PAWABASE_AGENT_SECRET_SEED:?run `docker compose run --rm agent credentials` and set it in .env}
+      PAWABASE_AGENT_ADMIN_DATABASE_URL: ${PAWABASE_AGENT_ADMIN_DATABASE_URL:-}
+      PAWABASE_AGENT_DATABASES: ${PAWABASE_AGENT_DATABASES:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      pawabase: { condition: service_healthy }

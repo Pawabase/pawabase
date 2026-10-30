@@ -1,0 +1,245 @@
+"""The agent service's Sillo application: project management and metrics behind an API key.
+
+Every route is under ``/agent/v1`` except ``/health``. A key is sent as ``Authorization: Bearer pbag_…`` (or an ``apikey`` header); ``read`` keys
+may only call GET routes. Errors are ``{"error": code, "message": …}`` with the status that fits.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from pydantic import BaseModel, Field
+from sillo import HttpContext, Router, SilloApp, json
+from sillo.record import Record
+
+from pawabase_server import __version__
+from pawabase_server.agent.service import keys, metrics
+from pawabase_server.agent.service.errors import AgentError
+from pawabase_server.agent.service.provision import Provisioner
+from pawabase_server.core.service import DatabaseContext
+from pawabase_server.db.database import MIGRATIONS_MODULE, MODEL_MODULES, database_config
+from pawabase_server.settings import Settings
+
+logger = logging.getLogger("pawabase.agent.service")
+
+PUBLIC = ("/health", "/docs", "/openapi.json")
+
+
+class ProjectCreate(BaseModel):
+    id: str = Field(
+        description="The caller's own id for the project (8 to 64 letters, digits, - or _); the names of its database, role and bucket come from it"
+    )
+    name: str
+    slug: str
+    limits: dict[str, Any] | None = None
+    environment: str | None = Field(
+        default=None, description="The first environment; the service's default when omitted"
+    )
+    return_keys: bool = Field(
+        default=False, description="Put the new environment's API keys in the answer (shown once)"
+    )
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = None
+    limits: dict[str, Any] | None = None
+
+
+class EnvironmentCreate(BaseModel):
+    slug: str
+    return_keys: bool = False
+
+
+def _minutes(ctx: HttpContext) -> int:
+    try:
+        return metrics.window_of(int(ctx.query_params.get("minutes", 60)))
+    except ValueError:
+        raise AgentError("minutes is a whole number", code="invalid") from None
+
+
+def build_router(settings: Settings, provisioner: Provisioner) -> Router:
+    r = Router(prefix="/agent/v1")
+    plane = provisioner.plane
+
+    @r.get("/info", tags=["service"], summary="What this service is and what it can do")
+    async def info(ctx: HttpContext):
+        return {
+            "service": "pawabase-agent",
+            "version": __version__,
+            "environment": settings.app_env,
+            "database_host": settings.agent_database_host,
+            "data_plane": {"database": plane.has_database, "storage": plane.has_storage},
+            "seed_configured": bool(settings.agent_secret_seed),
+            "key": {"name": ctx.state.agent_key.name, "role": ctx.state.agent_key.role},
+        }
+
+    @r.get("/check", tags=["service"], summary="Can the service reach its Postgres and S3?")
+    async def check(ctx: HttpContext):
+        return await plane.check()
+
+    # ── projects ─────────────────────────────────────────────────────────
+
+    @r.get("/projects", tags=["projects"], summary="List projects")
+    async def list_projects(ctx: HttpContext):
+        return {"data": await provisioner.listing()}
+
+    @r.post(
+        "/projects",
+        tags=["projects"],
+        request_model=ProjectCreate,
+        summary="Create a project (safe to repeat)",
+    )
+    async def create_project(ctx: HttpContext, body: ProjectCreate):
+        made = await provisioner.create(**body.model_dump())
+        return json(made, status_code=201 if made["created"] else 200)
+
+    @r.get("/projects/{ref}", tags=["projects"], summary="One project, with its environments")
+    async def show_project(ctx: HttpContext, ref: str):
+        return await provisioner.show(ref)
+
+    @r.get("/projects/{ref}/status", tags=["projects"], summary="Is the project ready?")
+    async def project_status(ctx: HttpContext, ref: str):
+        return await provisioner.status(ref)
+
+    @r.patch(
+        "/projects/{ref}",
+        tags=["projects"],
+        request_model=ProjectUpdate,
+        summary="Rename or change limits",
+    )
+    async def update_project(ctx: HttpContext, ref: str, body: ProjectUpdate):
+        return await provisioner.update(ref, name=body.name, limits=body.limits)
+
+    @r.delete("/projects/{ref}", tags=["projects"], summary="Remove a project and all its data")
+    async def delete_project(ctx: HttpContext, ref: str):
+        return await provisioner.delete(ref)
+
+    @r.post(
+        "/projects/{ref}/environments",
+        tags=["projects"],
+        request_model=EnvironmentCreate,
+        summary="Add an environment",
+    )
+    async def add_environment(ctx: HttpContext, ref: str, body: EnvironmentCreate):
+        return json(
+            await provisioner.add_environment(ref, body.slug, return_keys=body.return_keys),
+            status_code=201,
+        )
+
+    @r.post(
+        "/projects/{ref}/database/rotate",
+        tags=["projects"],
+        summary="Re-assert the project's role with the seed's password and rebind to it",
+    )
+    async def rotate_database(ctx: HttpContext, ref: str):
+        return await provisioner.rotate_database_password(ref)
+
+    # ── metrics ──────────────────────────────────────────────────────────
+
+    @r.get(
+        "/metrics",
+        tags=["metrics"],
+        summary="Everything at once: projects, usage, errors, jobs, host",
+    )
+    async def overview(ctx: HttpContext):
+        return await metrics.overview(settings, _minutes(ctx))
+
+    @r.get("/metrics/host", tags=["metrics"], summary="CPU, memory, disk and load of the host")
+    async def host(ctx: HttpContext):
+        return await metrics.host(settings)
+
+    @r.get(
+        "/metrics/projects",
+        tags=["metrics"],
+        summary="Per project: usage, requests, error rate, failures",
+    )
+    async def project_metrics(ctx: HttpContext):
+        return {"data": await metrics.projects(_minutes(ctx), plane)}
+
+    @r.get("/metrics/projects/{ref}", tags=["metrics"], summary="One project's numbers")
+    async def one_project_metrics(ctx: HttpContext, ref: str):
+        found = await metrics.projects(_minutes(ctx), plane, ref=ref)
+        if not found:
+            raise AgentError(f"no project {ref!r}", status=404, code="not_found")
+        return found[0]
+
+    @r.get("/metrics/errors", tags=["metrics"], summary="Error rates and the routes that fail most")
+    async def error_metrics(ctx: HttpContext):
+        return await metrics.errors(_minutes(ctx), env=ctx.query_params.get("env"))
+
+    @r.get("/metrics/jobs", tags=["metrics"], summary="Jobs, flows, webhooks and workers")
+    async def job_metrics(ctx: HttpContext):
+        return await metrics.jobs(_minutes(ctx))
+
+    @r.get("/metrics/prometheus", tags=["metrics"], summary="The overview as Prometheus text")
+    async def prometheus(ctx: HttpContext):
+        from sillo import text
+
+        return text(metrics.prometheus(await metrics.overview(settings, _minutes(ctx))))
+
+    return r
+
+
+def authenticate(settings: Settings):
+    """Dispatch middleware: a live key for everything outside :data:`PUBLIC`; ``read`` keys cannot change anything."""
+
+    async def middleware(ctx: HttpContext, call_next):
+        path = ctx.path
+        if any(path == p or path.startswith(p + "/") for p in PUBLIC):
+            return await call_next()
+        header = ctx.headers.get("authorization", "")
+        raw = header[7:] if header.lower().startswith("bearer ") else ctx.headers.get("apikey")
+        key = await keys.authenticate(raw)
+        if key is None:
+            return json(
+                {"error": "invalid_api_key", "message": "a live agent API key is required"},
+                status_code=401,
+            )
+        if key.role != "admin" and ctx.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            return json(
+                {"error": "forbidden", "message": "this key can only read"}, status_code=403
+            )
+        ctx.state.agent_key = key
+        return await call_next()
+
+    return middleware
+
+
+def create_agent_app(settings: Settings | None = None) -> SilloApp:
+    settings = settings or Settings()
+    provisioner = Provisioner(settings)
+    app = SilloApp(
+        title="Pawabase agent",
+        description="Create and remove projects, and read how the installation is doing.",
+        version=__version__,
+        debug=settings.debug,
+    )
+    app.state["settings"] = settings
+    app.state["provisioner"] = provisioner
+    app.install(Record(database_config(settings), tuple(MODEL_MODULES)))
+    app.state["record"].set_migrations(MIGRATIONS_MODULE)
+
+    app.use(authenticate(settings))
+    # The key lookup needs the database context, so the context goes outside it (as in every Pawabase service).
+    app.http_middleware[:] = [
+        entry
+        for entry in app.http_middleware
+        if entry.kwargs.get("dispatch") != app.state["record"].ensure_context
+    ]
+    app.use(DatabaseContext(app.state["record"]))
+
+    async def refusal(ctx: HttpContext, exc: AgentError):
+        return json(exc.body(), status_code=exc.status)
+
+    app.add_exception_handler(AgentError, refusal)
+
+    async def health(ctx: HttpContext):
+        return {"status": "ok", "service": "pawabase-agent", "version": __version__}
+
+    app.get("/health", handler=health, name="health", exclude_from_schema=True)
+    app.mount_router(build_router(settings, provisioner))
+    return app
+
+
+__all__ = ["create_agent_app"]

@@ -101,3 +101,21 @@ class UsageCounter(Model):
     class Meta:
         table = "pb_usage_counters"
         unique_together = (("project_id", "metric", "period"),)
+
+
+class AgentKey(Model):
+    """An API key for the agent service (``pawabase-server agent key create``): how Pawabase Cloud, or an operator's tooling, calls it.
+
+    The key is shown once, as ``pbag_<id>_<secret>``; only a hash of the secret is stored, so a lost key is replaced, not recovered.
+    """
+
+    id = ulid_pk()
+    name = fields.CharField(max_length=120)
+    secret_hash = fields.CharField(max_length=64)
+    #: ``admin`` can change projects; ``read`` can only read them and the metrics.
+    role = fields.CharField(max_length=16, default="admin")
+    last_used_at = fields.DatetimeField(null=True)
+    revoked_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "pb_agent_keys"

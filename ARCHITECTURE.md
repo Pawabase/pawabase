@@ -45,8 +45,9 @@ Cloud's web app, and manages a project through the server's Studio API (`/studio
 |---|---|---|
 | **Server** | `pawabase_server` (`python -m pawabase_server`) | The application (`pawabase_server.app.create_app`) and its public entry point (`create_public`: the application behind the edge). It serves the public listener on `:8080` and, from the same process, the application itself on an internal listener, `:8001`. |
 | **Studio API** | `pawabase_server.studio_api` | What Studio in the browser calls to manage one project, on the public listener under `/studio`. Off unless `PAWABASE_STUDIO_API_SECRET` is set. Every request carries a token Pawabase Cloud signed for one project (HS256, 15 minutes at most); the server checks it, holds the call to that project's environments (`studio_api.scope`, an allow-list that fails closed) and runs it against its own management API in-process. Nothing is kept between requests. |
+| **Agent service** | `pawabase_server.agent.service` (`pawabase-server agent serve`) | A Sillo application of its own, one container (`agent`, `:8090`), outside the request path. Pawabase Cloud (or an operator's tooling) calls it with an API key made on the command line (`agent key create`; stored as a hash, `admin` or `read`). It creates and removes projects: the Postgres role and database (password derived from `PAWABASE_AGENT_SECRET_SEED`), the bucket, the project record, its binding and its first environment, each step repeatable. It reports metrics under `/agent/v1/metrics`: projects, database and storage use, requests and error rates per project, jobs, flows, webhooks and workers, host CPU, memory and disk, and a Prometheus text view. `agent credentials` generates the seed and the SQL for the Postgres administrator role; `agent check` tests the data plane. |
 
-The image has the commands `serve`, `worker` and `scheduler`.
+The image has the commands `serve`, `worker`, `scheduler` and `agent serve`.
 
 ### Why the internal listener exists
 

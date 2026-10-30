@@ -7,7 +7,7 @@ worker     run the queue worker, as a process of its own
 scheduler  run the scheduler, as a process of its own
 migrate    apply pending database migrations; ``migrate make NAME`` writes a new one
 check      validate the configuration and exit non-zero when something is wrong
-agent      run the Cloud runtime agent: it applies provisioning instructions and is not in the request path (``agent once`` takes one round)
+agent      ``agent serve|key|credentials|check``: the agent service (projects and metrics behind an API key). Alone, the poll-based runtime agent: it applies provisioning instructions and is not in the request path (``agent once`` takes one round)
 project    manage projects and their databases from this machine (``project --help``); ``env`` manages a project's environments
 copy-data  copy every environment's resource data from another database (e.g. SQLite files) into the configured one
 version    print the version
@@ -45,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
 
         asyncio.run(migrate(args))
         return 0
+
+    if command == "agent" and args[:1] and args[0] in ("serve", "key", "credentials", "check", "--json"):
+        from pawabase_server.agent.service.cli import main as agent_service
+
+        return agent_service(args, Settings())
 
     if command == "agent":
         import logging

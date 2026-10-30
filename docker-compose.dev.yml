@@ -93,6 +93,35 @@ services:
     depends_on:
       pawabase: { condition: service_healthy }
 
+  # The agent service: creates and removes projects (database, role, bucket, environments) and reports metrics behind an API key.
+  # Make a key: docker compose -f docker-compose.dev.yml exec agent python -m pawabase_server agent key create cloud
+  agent:
+    <<: *pawabase
+    command: ["watchfiles", "--filter", "python", "python -m pawabase_server agent serve", "/app/pawabase_server"]
+    ports:
+      - "8090:8090"
+    environment:
+      PAWABASE_APP_ENV: local
+      PAWABASE_MIGRATE: "false"
+      PAWABASE_AGENT_SERVICE_HOST: 0.0.0.0
+      PAWABASE_AGENT_SECRET_SEED: ${PAWABASE_AGENT_SECRET_SEED:-dev-agent-seed-change-me-0123456789abcdef}
+      PAWABASE_AGENT_ADMIN_DATABASE_URL: ${PAWABASE_AGENT_ADMIN_DATABASE_URL:-postgres://pawabase:pawabase@postgres:5432/postgres}
+      PAWABASE_AGENT_DATABASES: '{"data": "postgres://{role}:{password}@postgres:5432/{database}"}'
+      PAWABASE_MASTER_KEY: ${PAWABASE_MASTER_KEY:-dev-master-key-change-me-please-0000}
+      PAWABASE_DATABASE_URL: postgres://pawabase:pawabase@postgres:5432/pawabase
+      PAWABASE_STORAGE_ENDPOINT: ${PAWABASE_STORAGE_ENDPOINT:-http://minio:9000}
+      PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:-pawabase}
+      PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:-pawabase-dev-minio}
+      PAWABASE_STORAGE_PATH_STYLE: "true"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    depends_on:
+      pawabase: { condition: service_healthy }
+
   postgres:
     image: postgres:16-alpine
     environment:

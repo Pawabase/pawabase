@@ -58,6 +58,7 @@ from pawabase_server.db.models.platform_ops import (
     StatusSample,
 )
 from pawabase_server.db.models.projects import (
+    AgentKey,
     AgentOperation,
     Project,
     ProjectDatabaseBinding,
@@ -87,6 +88,7 @@ from pawabase_server.db.models.users import (
 from pawabase_server.db.models.versions import ReleasedVersion
 
 __all__ = [
+    "AgentKey",
     "AgentOperation",
     "Project",
     "ProjectDatabaseBinding",

@@ -195,6 +195,23 @@ class Settings(Config):
     agent_poll_seconds: float = 5.0
     #: Derives the passwords of managed project databases from their ids, so a job names a database without carrying a password.
     agent_secret_seed: str = ""
+
+    # ── agent service (``pawabase-server agent serve``) ──────────────────
+    #: The agent service: a Sillo application of its own that creates projects (their database, role, bucket and environments) and reports
+    #: metrics. Callers hold an API key made with ``pawabase-server agent key create``. It shares this installation's database and settings.
+    agent_service_host: str = "127.0.0.1"
+    agent_service_port: int = 8090
+    #: An administrator of the Postgres server projects' databases live on (it must be able to CREATE ROLE and CREATE DATABASE).
+    agent_admin_database_url: str = ""
+    #: The alias of that server in ``PAWABASE_AGENT_DATABASES`` (``{"data": "postgres://{role}:{password}@host:5432/{database}"}``).
+    agent_database_host: str = "data"
+    #: An S3 key that can create and delete buckets; empty means the ``storage_*`` settings.
+    agent_s3_endpoint: str = ""
+    agent_s3_access_key: str = ""
+    agent_s3_secret_key: str = ""
+    agent_s3_region: str = ""
+    #: The environment every new project starts with.
+    agent_default_environment: str = "development"
     request_retention_days: int = 14
     #: Days a guest account (anonymous sign-in) that nobody has used is kept before it is removed; 0 keeps guests for ever.
     anonymous_retention_days: int = 30
