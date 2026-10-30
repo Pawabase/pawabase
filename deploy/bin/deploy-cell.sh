@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Deploy one release tag to one cell's API server. The workflow calls this; so do the tests, so what is tested is what runs.
+#
+#   deploy/bin/deploy-cell.sh <cell> <tag> [--dry-run] [--allow-secret-change] [--no-public-check]
+#
+# Environment:
+#   IMAGE_REPO           where the image lives, without the tag (ghcr.io/pawabase/pawabase)
+#   TOPOLOGY             path of the topology file (default deploy/topology.yml)
+#   the cell's secrets   see deploy/README.md; SSH_PRIVATE_KEY and SSH_KNOWN_HOSTS are the connection
+#   SSH_KEY_FILE / SSH_KNOWN_HOSTS_FILE   use these files instead of the two secrets above (tests)
+#   COMPOSE_FILE_SRC     the docker-compose.yml to ship (default: the one in the checked-out tag)
+set -Eeuo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+DEPLOY=$(cd "$HERE/.." && pwd)
+ROOT=$(cd "$DEPLOY/.." && pwd)
+TOPOLOGY=${TOPOLOGY:-$DEPLOY/topology.yml}
+topo() { python3 "$DEPLOY/lib/topology.py" --file "$TOPOLOGY" "$@"; }
+
+CELL=${1:?usage: deploy-cell.sh <cell> <tag> [flags]}; TAG=${2:?usage: deploy-cell.sh <cell> <tag> [flags]}; shift 2
+REMOTE_FLAGS=() PUBLIC_CHECK=1
+for flag in "$@"; do
+  case "$flag" in
+    --dry-run|--allow-secret-change) REMOTE_FLAGS+=("$flag") ;;
+    --no-public-check) PUBLIC_CHECK=0 ;;
+    *) echo "unknown flag $flag" >&2; exit 4 ;;
+  esac
+done
+
+topo validate >/dev/null
+IMAGE_REPO=${IMAGE_REPO:-$(topo get "$CELL" registry 2>/dev/null || true)}
+[ -n "$IMAGE_REPO" ] || { echo "IMAGE_REPO is not set" >&2; exit 4; }
+HOST=$(topo get "$CELL" api.host); USER_=$(topo get "$CELL" api.user); PORT=$(topo get "$CELL" api.port)
+REMOTE_DIR=$(topo get "$CELL" api.dir); WORKERS=$(topo get "$CELL" api.workers); PROJECT=$(topo get "$CELL" api.project)
+URL=$(topo get "$CELL" api.url)
+
+SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT
+chmod 700 "$SCRATCH"
+
+# the secrets this side needs: name every missing one at once instead of failing on the first (the SSH pair may come from files)
+if ! topo secrets "$CELL" --side api >"$SCRATCH/secrets.json"; then
+  MISSING=$(python3 - "$SCRATCH/secrets.json" "${SSH_KEY_FILE:+k}${SSH_KNOWN_HOSTS_FILE:+h}" <<'PY'
+import json, sys
+gone = json.load(open(sys.argv[1]))["missing"]
+files = sys.argv[2]
+if "k" in files: gone = [g for g in gone if g != "SSH_PRIVATE_KEY"]
+if "h" in files: gone = [g for g in gone if g != "SSH_KNOWN_HOSTS"]
+print(", ".join(gone))
+PY
+)
+  [ -z "$MISSING" ] || { echo "::error::missing secrets for $CELL: $MISSING" >&2; exit 4; }
+fi
+
+# ssh connection: a key and a pinned host key, never trust-on-first-use
+KEY=${SSH_KEY_FILE:-}; KNOWN=${SSH_KNOWN_HOSTS_FILE:-}
+if [ -z "$KEY" ]; then
+  [ -n "${SSH_PRIVATE_KEY:-}" ] || { echo "SSH_PRIVATE_KEY is not set for $CELL" >&2; exit 4; }
+  KEY="$SCRATCH/key"; printf '%s\n' "$SSH_PRIVATE_KEY" > "$KEY"; chmod 600 "$KEY"
+fi
+if [ -z "$KNOWN" ]; then
+  [ -n "${SSH_KNOWN_HOSTS:-}" ] || { echo "SSH_KNOWN_HOSTS is not set for $CELL (run: ssh-keyscan -H $HOST)" >&2; exit 4; }
+  KNOWN="$SCRATCH/known_hosts"; printf '%s\n' "$SSH_KNOWN_HOSTS" > "$KNOWN"
+fi
+SSH=(ssh -i "$KEY" -p "$PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN" -o ConnectTimeout=20 -o ServerAliveInterval=15)
+REMOTE="$USER_@$HOST"
+
+# the bundle: the compose file of THIS tag, the override, the rendered .env and the server-side script
+BUNDLE="$SCRATCH/bundle"; mkdir -p "$BUNDLE"
+cp "${COMPOSE_FILE_SRC:-$ROOT/docker-compose.yml}" "$BUNDLE/docker-compose.yml"
+cp "$DEPLOY/remote/docker-compose.override.yml" "$BUNDLE/"
+cp "$DEPLOY/remote/deploy-plane.sh" "$BUNDLE/"
+( umask 077; topo render-env "$CELL" > "$BUNDLE/.env" )
+chmod 600 "$BUNDLE/.env"
+tar -C "$BUNDLE" -czf "$SCRATCH/bundle.tgz" .
+
+RUN_ID="$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
+REMOTE_BUNDLE="$REMOTE_DIR/.deploy/incoming/$RUN_ID"
+echo "==> $CELL: $TAG -> $REMOTE ($REMOTE_DIR)"
+"${SSH[@]}" "$REMOTE" "set -e; mkdir -p '$REMOTE_DIR/.deploy/incoming' && mkdir -m 700 '$REMOTE_BUNDLE' && tar -xz -C '$REMOTE_BUNDLE'" < "$SCRATCH/bundle.tgz"
+
+# the registry credentials (if the image is private) travel on stdin-less env, never in the process list
+REMOTE_ENV=""
+[ -n "${REGISTRY_TOKEN:-}" ] && REMOTE_ENV="REGISTRY_USER='${REGISTRY_USER:-token}' REGISTRY_TOKEN='${REGISTRY_TOKEN}' "
+
+set +e
+"${SSH[@]}" "$REMOTE" "${REMOTE_ENV}bash '$REMOTE_BUNDLE/deploy-plane.sh' --dir '$REMOTE_DIR' --bundle '$REMOTE_BUNDLE' --project '$PROJECT' --image '$IMAGE_REPO' --tag '$TAG' --workers '$WORKERS' ${REMOTE_FLAGS[*]:-}"
+STATUS=$?
+set -e
+"${SSH[@]}" "$REMOTE" "rm -rf '$REMOTE_BUNDLE'" || true
+if [ $STATUS -ne 0 ]; then
+  case $STATUS in
+    1) echo "::error::$CELL: $TAG failed and the previous version was restored" ;;
+    2) echo "::error::$CELL: $TAG failed AND the restore failed: the plane needs attention now" ;;
+    3) echo "::error::$CELL: $TAG failed and was left for a person (destructive migration, or no previous version)" ;;
+    4) echo "::error::$CELL: $TAG was refused before anything changed" ;;
+  esac
+  exit $STATUS
+fi
+
+# a last look from outside: does the public address answer (through Caddy and any CDN)?
+if [ "$PUBLIC_CHECK" = 1 ] && [[ ! " ${REMOTE_FLAGS[*]:-} " =~ " --dry-run " ]]; then
+  for _ in 1 2 3 4 5 6; do
+    if curl -fsS --max-time 10 -o /dev/null "$URL/health"; then echo "==> public check ok: $URL/health"; exit 0; fi
+    sleep 5
+  done
+  echo "::warning::$CELL: deployed, but $URL/health did not answer from the runner (check Caddy / DNS / the CDN)"
+fi
