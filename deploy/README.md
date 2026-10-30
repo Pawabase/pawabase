@@ -1,0 +1,120 @@
+# Deploying Pawabase to API planes
+
+Push a tag and every API plane gets the release. One image is built in CI; each plane pulls it, checks it can reach **its own** data plane,
+starts it, verifies it and rolls back by itself if anything is wrong.
+
+```
+git tag v1.4.0 && git push origin v1.4.0
+        │
+        ▼  .github/workflows/release.yml
+   guard ─► build image ─► plan ─► canary cell ─► remaining cells (2 at a time) ─► GitHub release
+                                     │ each cell: preflight ─► deploy ─► verify ─► (roll back on failure)
+                                     ▼
+                  deploy/bin/deploy-cell.sh ──ssh──► deploy/remote/deploy-plane.sh   (on the API server)
+```
+
+## The model: cells
+
+A **cell** is one region: one API server paired with its own data server (Postgres + PgBouncer, MinIO, Redis). Nothing is shared between
+cells. `deploy/topology.yml` lists them; the cell code is the plane code you register in Cloud (`pawacloud planes:add <code> ...`).
+
+| File | What |
+|---|---|
+| `topology.yml` | hosts, ports, URLs, which cell is the canary or a staging cell. No secrets. |
+| `lib/topology.py` | validates the topology, plans the rollout, renders each server's `.env` from topology + secrets |
+| `bin/deploy-cell.sh` | **what a tag runs**: bundle → ssh → the on-server script |
+| `remote/deploy-plane.sh` | on the API server: lock, guards, pull, preflight, start, verify, roll back |
+| `bin/bootstrap-data.sh`, `data-plane/` | the data server: files, certificate, firewall, roles, bucket, backups. Never run by a tag. |
+| `.github/workflows/release.yml` | tag → build → canary → rest → release |
+| `.github/workflows/deploy-cell.yml` | one cell's deploy (reused by Release and Bootstrap) |
+| `.github/workflows/bootstrap-cell.yml` | a new region, by hand |
+| `.github/workflows/data-plane.yml` | data-server changes and backups, by hand, behind an approval |
+| `tests/run.sh` | the whole path in Docker (runs in CI as the `deploy` job) |
+
+## What a deploy does, and refuses to do
+
+1. **Lock** (one deploy per server at a time).
+2. **Guards on `.env`:** it will not change `PAWABASE_AGENT_SECRET_SEED`, `PAWABASE_MASTER_KEY`, `PAWABASE_JWT_MASTER_SECRET` or
+   `PAWABASE_INTERNAL_SECRET` on a plane that already has them (they derive or encrypt what projects hold), and it will not overwrite a `.env`
+   someone edited by hand. Messages name the keys, never the values. The first deploy to a plane built by hand adopts its `.env`, keeping a copy.
+3. **Pull** the tag. **Preflight:** run the *new image* once with the plane's real configuration and `agent check`, which tests Postgres and S3 on
+   this cell's data server. If it fails, nothing has been touched.
+4. **Install** the compose file of that tag and the rendered `.env`, **start** (gateway first, then workers, scheduler, agent), wait until every
+   container is running and healthy, then run `agent check` again inside the running agent.
+5. **On failure** the previous version is restored, unless the release is marked destructive.
+
+Exit codes of `deploy-cell.sh`: `0` deployed · `1` failed, previous version restored · `2` failed and the restore failed (act now) · `3` left for a
+person (destructive migration, or no previous version) · `4` refused before anything changed.
+
+## One-time setup
+
+### 1. The repository
+- Packages: the workflow pushes `ghcr.io/<owner>/<repo>`. After the first build, set the package to **public** (simplest), or keep it private and
+  give each cell a read-only token (`REGISTRY_USER`, `REGISTRY_TOKEN`).
+- Settings → Environments: for **each cell** create two environments, `eu-1` (the API side) and `eu-1-data` (the data side). Put **required
+  reviewers** on `eu-1-data`.
+
+### 2. Per cell: keys and secrets
+Make a deploy key per server (never your provider's root `.pem`), and pin the host key:
+
+```sh
+ssh-keygen -t ed25519 -f deploy-eu-1-api  -N "" -C "github-deploy eu-1 api"
+ssh-keygen -t ed25519 -f deploy-eu-1-data -N "" -C "github-deploy eu-1 data"
+ssh-copy-id -i deploy-eu-1-api.pub  deploy@api-1.example.com        # the non-root `deploy` user (docker group)
+ssh-copy-id -i deploy-eu-1-data.pub deploy@data-1.example.com
+ssh-keyscan -H api-1.example.com  > known_hosts_api
+ssh-keyscan -H data-1.example.com > known_hosts_data
+```
+
+Secrets of the **`eu-1`** environment (API side, used by every tag):
+
+| Secret | |
+|---|---|
+| `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS` | `deploy-eu-1-api` and `known_hosts_api` (whole file contents) |
+| `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY` | `openssl rand -hex 32` each, unique per cell. **Back up the master key.** |
+| `STUDIO_SECRET` | `openssl rand -hex 32`; the same value goes into Cloud (`pawacloud planes:credentials`) |
+| `AGENT_SEED` | `openssl rand -hex 24`. **Never changes once a project exists.** Keep a second copy elsewhere. |
+| `AGENT_ADMIN_PASSWORD`, `CORE_DB_PASSWORD` | `openssl rand -hex 20` |
+| `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD` | `openssl rand -hex 32` |
+| `DP_CA_B64` | the data server's certificate: printed by the bootstrap (step 4) |
+| `MAIL_*`, `REGISTRY_USER`, `REGISTRY_TOKEN` | optional |
+
+Secrets of the **`eu-1-data`** environment (data side, only for bootstrap and data-plane changes): `DATA_SSH_PRIVATE_KEY`, `DATA_SSH_KNOWN_HOSTS`
+(`deploy-eu-1-data`, `known_hosts_data`), and **the same values** of `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD`, `CORE_DB_PASSWORD`,
+`AGENT_ADMIN_PASSWORD`, plus `DP_PG_ADMIN_PASSWORD` and `DP_PGBOUNCER_PASSWORD` (`openssl rand -hex 32`).
+
+The data key lives only in `eu-1-data`, so a tag deploy can never reach a database server.
+
+### 3. The topology
+Edit `deploy/topology.yml`: the cell code, hosts, URLs, `canary: true` on the first cell, `prerelease: true` on a staging cell. Check it:
+
+```sh
+pip install pyyaml
+python3 deploy/lib/topology.py validate
+python3 deploy/lib/topology.py matrix --tag v1.0.0     # who would get a tag, and in what order
+```
+
+### 4. Bootstrap the cell (Actions → "Bootstrap a cell")
+Inputs: the cell, `both`, and the first tag. It sets up the data server, then the API server. The run summary shows `DP_CA_B64`: store it in the
+`eu-1` environment and run the API part once more (or the tag deploy will say the secret is missing). For an API server you already built by hand,
+the first deploy adopts its `.env`; its secrets in GitHub must equal the ones it already uses (the agent seed above all), or the guard refuses.
+
+### 5. Finish the cell
+On the API server: `docker compose exec agent python -m pawabase_server agent key create cloud` (shown once), then register the cell in Cloud:
+`pawacloud planes:add eu-1 --name Frankfurt --region eu --url https://api-1... --agent-url https://agent-1... --prompt --check`.
+Put Caddy in front as in `PAWABASE_DEPLOYMENT.md`.
+
+## Shipping
+- `git tag v1.4.0 && git push origin v1.4.0` (stable tags must be on `main`).
+- `v1.4.0-rc.1` builds the image and goes only to cells with `prerelease: true`.
+- A release with a destructive migration: put `[destructive-migration]` in the tag message or commit. It is never rolled back automatically.
+- Actions → Release → "Run workflow": redeploy or roll **back** by running an older tag; limit to some `cells`; `dry_run` runs the preflight only.
+- Data server: Actions → "Data plane" (approval, backup first).
+
+## Tests
+`deploy/tests/run.sh` (needs Docker): 70 checks over a local registry, two fake API servers reached over SSH, and a stand-in image. It covers
+the topology and rollout planning, first deploy and upgrade, an unhealthy release rolling back, dry run, preflight refusal, the secret and
+hand-edit guards, a destructive release, two deploys at once, independent cells, and the data-server render and dry run.
+What it cannot cover: a real Postgres/MinIO/Redis behind a real PgBouncer, systemd and iptables on a data server, Cloudflare, and GitHub itself
+(the workflows pass `actionlint` and their steps call the tested scripts). Run **Bootstrap with dry_run** and a **Release dry run** on your first
+cell before relying on them.

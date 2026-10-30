@@ -1,0 +1,5 @@
+# Shipped next to docker-compose.yml by the deploy: the gateway is published on this machine's loopback only; Caddy is the public door.
+# (The agent already binds 127.0.0.1 by default.) Docker publishes around the firewall, so this is not optional.
+services:
+  pawabase:
+    ports: !override ["127.0.0.1:${PAWABASE_GATEWAY_PORT:-8080}:8080"]

@@ -1,0 +1,12 @@
+[Unit]
+Description=Pawabase data plane: only this cell's API server reaches Postgres, PgBouncer, S3 and Redis
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@DIR@/firewall.sh
+
+[Install]
+WantedBy=multi-user.target
