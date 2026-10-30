@@ -402,4 +402,10 @@ def register(r: Router, accounts: Accounts) -> None:
             {"user_id": str(user.id), "changed": changed},
             actor=str(user.id),
         )
+        edited = [name for name in changed if name != "password"]
+        if edited:
+            readable = {"avatar_url": "picture", "user_metadata": "profile details"}
+            await log_event(user.env, "profile_updated", user=user, method="api", reason=", ".join(readable.get(n, n) for n in edited), ctx=ctx)
+        if "password" in changed:
+            await log_event(user.env, "password_changed", user=user, method="api", ctx=ctx)
         return {**await user_view(user), "changed": changed}

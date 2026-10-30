@@ -101,6 +101,7 @@ FAMILIES: tuple[Family, ...] = (
             "auth/devices",
             "auth/invitations",
             "auth/stats",
+            "auth/privacy",
         ),
         True,
         "List and read users",
