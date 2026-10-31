@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from pawabase_server.db.models import Environment
-from pawabase_server.identity import user_keys
+from pawabase_server.identity import machines, user_keys
 from pawabase_server.identity.environment import AuthConfig
 
 CACHE_SECONDS = 45
@@ -39,10 +39,17 @@ class UserKeyGate:
             raise user_keys.KeyRefused("invalid API key")
         config = AuthConfig.from_api(env, {"auth": environment.auth or {}})
         try:
-            token = await user_keys.mint(raw, env=env, config=config, secret=self._secret, ip=ip)
-        except user_keys.KeyRefused as exc:
+            if machines.looks_like_key(raw):
+                token = await machines.mint(
+                    raw, env=env, config=config, secret=self._secret, ip=ip
+                )
+            else:
+                token = await user_keys.mint(
+                    raw, env=env, config=config, secret=self._secret, ip=ip
+                )
+        except (user_keys.KeyRefused, machines.MachineRefused) as exc:
             self._remember(self._refused, slot, now + 5, str(exc))
-            raise
+            raise user_keys.KeyRefused(str(exc)) from exc
         self._remember(self._tokens, slot, now + CACHE_SECONDS, token)
         return token
 

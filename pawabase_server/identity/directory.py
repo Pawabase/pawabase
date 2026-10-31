@@ -42,6 +42,13 @@ SCHEMA: dict[str, dict[str, tuple[str, Any, Any, Any]]] = {
         "max_days": ("int", 365, 0, 3650),
         "scoped": ("bool", True, None, None),
     },
+    "machines": {
+        "enabled": ("bool", False, None, None),
+        "max_machines": ("int", 25, 1, 1000),
+        "max_keys_per_machine": ("int", 5, 1, 50),
+        "max_days": ("int", 365, 0, 3650),
+        "token_minutes": ("int", 15, 1, 60),
+    },
     "mfa": {
         "totp": ("bool", True, None, None),
         "email": ("bool", False, None, None),

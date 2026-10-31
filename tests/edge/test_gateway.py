@@ -178,3 +178,26 @@ async def test_a_users_api_key_becomes_their_access_token(gateway):
         "/rest/v1/orders", headers={"apikey": "pk_anon", "authorization": "Bearer abc.def.ghi"}
     )
     assert jwt.json()["headers"]["authorization"] == "Bearer abc.def.ghi"
+
+
+async def test_a_machine_key_becomes_its_access_token_and_a_refused_one_is_a_401(gateway):
+    from pawabase_server.identity import user_keys
+
+    async def token_for(raw, *, env, ip):
+        if raw.startswith("pbm_revoked"):
+            raise user_keys.KeyRefused("invalid credentials")
+        return "minted.machine.token"
+
+    gateway.edge.user_keys.token_for = token_for
+    good = await gateway.http.get(
+        "/rest/v1/orders",
+        headers={"apikey": "pk_anon", "authorization": "Bearer pbm_0123456789abcdefghij"},
+    )
+    assert good.status_code == 200
+    assert good.json()["headers"]["authorization"] == "Bearer minted.machine.token"
+
+    refused = await gateway.http.get(
+        "/rest/v1/orders",
+        headers={"apikey": "pk_anon", "authorization": "Bearer pbm_revoked-key-0000000"},
+    )
+    assert refused.status_code == 401 and refused.json()["error"] == "invalid_api_key"

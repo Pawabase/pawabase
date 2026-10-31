@@ -12,7 +12,16 @@ from pawabase_server.core.context import require_context
 from pawabase_server.core.principal import Principal
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser
-from pawabase_server.identity import devices, legal, links, mfa, passkeys, signup_form, user_keys
+from pawabase_server.identity import (
+    devices,
+    legal,
+    links,
+    machines,
+    mfa,
+    passkeys,
+    signup_form,
+    user_keys,
+)
 from pawabase_server.identity import emails as auth_emails
 from pawabase_server.identity.accounts import (
     Accounts,
@@ -27,6 +36,7 @@ from pawabase_server.identity.accounts import (
     set_password,
     user_view,
 )
+from pawabase_server.identity.clientinfo import client_info
 from pawabase_server.identity.environment import AuthConfig, load_config
 from pawabase_server.identity.sessions import (
     KEEP,
@@ -52,13 +62,17 @@ class SignUp(BaseModel):
 
 
 class TokenRequest(BaseModel):
-    grant_type: Literal["password", "refresh_token", "mfa"] = "password"
+    grant_type: Literal["password", "refresh_token", "mfa", "client_credentials"] = "password"
     email: str | None = None
     password: str | None = None
     refresh_token: str | None = None
     mfa_token: str | None = None
     remember_device: bool = False
     code: str | None = None
+    #: ``client_credentials``: a machine's id and one of its keys. ``scope`` (space-separated permissions) narrows the token.
+    client_id: str | None = Field(default=None, max_length=64)
+    client_secret: str | None = Field(default=None, max_length=200)
+    scope: str | None = Field(default=None, max_length=2000)
     #: An organization slug the tokens should be issued for. On refresh, switches
     #: the session's organization (``null`` leaves it); omit to keep it.
     org: str | None = Field(default=None, max_length=63)
@@ -172,6 +186,8 @@ async def signed_in_user(ctx: HttpContext) -> tuple[AuthUser, Principal]:
     principal = ctx.scope.get("user")
     if not isinstance(principal, Principal) or principal.kind != "user":
         raise HTTPException(status_code=401, detail="sign in first")
+    if principal.is_machine:
+        raise HTTPException(status_code=403, detail="this route is for people, not machines")
     user = await get_user(context.env, principal.identity)
     if user is None or user.is_disabled:
         raise HTTPException(status_code=401, detail="the account is not available")
@@ -283,12 +299,30 @@ def register(r: Router, accounts: Accounts) -> None:
             )
         if grant == "mfa":
             return await _complete_mfa(ctx, config, body)
+        if grant == "client_credentials":
+            return await _machine_token(ctx, config, body)
         user, challenge = await authenticate_password(
             accounts, config, body.email, body.password, body.org, ctx
         )
         if challenge is not None:
             return challenge
         return await start_session(accounts, config, user, method="password", ctx=ctx, org=body.org)
+
+    async def _machine_token(ctx: HttpContext, config: AuthConfig, body: TokenRequest):
+        if not body.client_id or not body.client_secret:
+            raise HTTPException(status_code=400, detail="client_id and client_secret are required")
+        try:
+            return await machines.client_credentials(
+                body.client_id,
+                body.client_secret,
+                env=config.env,
+                config=config,
+                secret=accounts.settings.jwt_master_secret,
+                ip=client_info(ctx)[0],
+                scope=body.scope,
+            )
+        except machines.MachineRefused as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     async def _complete_mfa(ctx: HttpContext, config: AuthConfig, body: TokenRequest):
         user, method, org, used = await verify_second_factor(

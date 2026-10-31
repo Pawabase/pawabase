@@ -10,8 +10,8 @@ from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
 from pawabase_server.core.service import SERVICE_ONLY
-from pawabase_server.db.models import Device, UserApiKey
-from pawabase_server.identity import devices, user_keys
+from pawabase_server.db.models import Device, Machine, MachineKey, UserApiKey
+from pawabase_server.identity import devices, machines, user_keys
 from pawabase_server.identity.accounts import Accounts, get_user
 from pawabase_server.identity.environment import load_config
 from pawabase_server.routes.identity.auth import signed_in_user
@@ -22,6 +22,32 @@ class KeyCreate(BaseModel):
     scopes: list[str] = Field(default_factory=list, max_length=50)
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
     org: str | None = Field(default=None, max_length=63)
+
+
+class MachineCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: str = Field(default="service", description="`service` or `agent`")
+    description: str = Field(default="", max_length=500)
+    roles: list[str] = Field(default_factory=list, max_length=50)
+    permissions: list[str] = Field(default_factory=list, max_length=200)
+    org: str | None = Field(default=None, max_length=63)
+    app_metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class MachineUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    roles: list[str] | None = Field(default=None, max_length=50)
+    permissions: list[str] | None = Field(default=None, max_length=200)
+    org: str | None = Field(default=None, max_length=63)
+    app_metadata: dict[str, Any] | None = None
+    disabled: bool | None = None
+
+
+class MachineKeyCreate(BaseModel):
+    name: str = Field(default="", max_length=120)
+    scopes: list[str] = Field(default_factory=list, max_length=50)
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 def register(r: Router, accounts: Accounts) -> None:
@@ -131,6 +157,144 @@ def register_admin(
         )
         if not done:
             raise HTTPException(status_code=404, detail="no such API key")
+        return no_content()
+
+    # ── machine identities ──────────────────────────────────────────────
+
+    async def machine_or_404(env: str, machine_id: str) -> Machine:
+        machine = await Machine.get_or_none(id=machine_id, env=env)
+        if machine is None:
+            raise HTTPException(status_code=404, detail="no such machine")
+        return machine
+
+    @r.get(f"{base}/machines", auth=gate, tags=[tag], summary="Machines (services and agents)")
+    async def list_machines(ctx: HttpContext, env: str):
+        rows = await Machine.filter(env=env).order_by("-id").limit(500)
+        counts = {
+            str(m.id): await MachineKey.filter(machine=m, revoked_at=None).count() for m in rows
+        }
+        return {"data": [machines.view(m, keys=counts[str(m.id)]) for m in rows]}
+
+    @r.post(
+        f"{base}/machines",
+        auth=gate,
+        tags=[tag],
+        request_model=MachineCreate,
+        summary="Create a machine",
+    )
+    async def create_machine(ctx: HttpContext, env: str, body: MachineCreate):
+        config = await load_config(accounts, env)
+        try:
+            machine = await machines.create(
+                config,
+                name=body.name.strip(),
+                kind=body.kind,
+                description=body.description,
+                roles=body.roles,
+                permissions=body.permissions,
+                org=body.org,
+                app_metadata=body.app_metadata,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await accounts.emit(env, "machine.created", {"machine_id": str(machine.id)}, actor="admin")
+        return created(machines.view(machine, keys=0))
+
+    @r.get(f"{base}/machines/{{machine_id}}", auth=gate, tags=[tag], summary="One machine")
+    async def get_machine(ctx: HttpContext, env: str, machine_id: str):
+        machine = await machine_or_404(env, machine_id)
+        keys = await MachineKey.filter(machine=machine).order_by("-id")
+        return {
+            **machines.view(machine, keys=sum(1 for k in keys if k.revoked_at is None)),
+            "key_list": [machines.key_view(k) for k in keys],
+        }
+
+    @r.patch(
+        f"{base}/machines/{{machine_id}}",
+        auth=gate,
+        tags=[tag],
+        request_model=MachineUpdate,
+        summary="Change a machine, or disable it",
+    )
+    async def update_machine(ctx: HttpContext, env: str, machine_id: str, body: MachineUpdate):
+        machine = await machine_or_404(env, machine_id)
+        config = await load_config(accounts, env)
+        given = body.model_fields_set
+        try:
+            await machines.update(
+                config,
+                machine,
+                name=body.name.strip() if body.name else None,
+                description=body.description,
+                roles=body.roles,
+                permissions=body.permissions,
+                org=body.org,
+                clear_org="org" in given and body.org is None,
+                app_metadata=body.app_metadata,
+                disabled=body.disabled,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await accounts.emit(env, "machine.updated", {"machine_id": machine_id}, actor="admin")
+        return machines.view(machine)
+
+    @r.delete(f"{base}/machines/{{machine_id}}", auth=gate, tags=[tag], summary="Delete a machine")
+    async def delete_machine(ctx: HttpContext, env: str, machine_id: str):
+        machine = await machine_or_404(env, machine_id)
+        await MachineKey.filter(machine=machine).delete()
+        await machine.delete()
+        await accounts.emit(env, "machine.deleted", {"machine_id": machine_id}, actor="admin")
+        return no_content()
+
+    @r.post(
+        f"{base}/machines/{{machine_id}}/keys",
+        auth=gate,
+        tags=[tag],
+        request_model=MachineKeyCreate,
+        summary="Create a key for a machine",
+    )
+    async def create_machine_key(
+        ctx: HttpContext, env: str, machine_id: str, body: MachineKeyCreate
+    ):
+        machine = await machine_or_404(env, machine_id)
+        config = await load_config(accounts, env)
+        try:
+            plaintext, row = await machines.create_key(
+                config,
+                machine,
+                name=body.name.strip(),
+                scopes=body.scopes,
+                expires_in_days=body.expires_in_days,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await accounts.emit(
+            env,
+            "machine.key_created",
+            {"machine_id": machine_id, "key_id": str(row.id)},
+            actor="admin",
+        )
+        return created({**machines.key_view(row), "key": plaintext, "client_id": machine_id})
+
+    @r.delete(
+        f"{base}/machines/{{machine_id}}/keys/{{key_id}}",
+        auth=gate,
+        tags=[tag],
+        summary="Revoke a machine's key",
+    )
+    async def revoke_machine_key(ctx: HttpContext, env: str, machine_id: str, key_id: str):
+        machine = await machine_or_404(env, machine_id)
+        done = await MachineKey.filter(id=key_id, machine=machine, revoked_at=None).update(
+            revoked_at=datetime.now(UTC)
+        )
+        if not done:
+            raise HTTPException(status_code=404, detail="no such key")
+        await accounts.emit(
+            env,
+            "machine.key_revoked",
+            {"machine_id": machine_id, "key_id": key_id},
+            actor="admin",
+        )
         return no_content()
 
     @r.get(

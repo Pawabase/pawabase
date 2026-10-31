@@ -42,7 +42,7 @@ from pawabase_server.edge.quotas import RequestQuota
 from pawabase_server.edge.request import Request, plausible_key
 from pawabase_server.edge.routing import Upstream, is_clean_path, is_open, route_for
 from pawabase_server.edge.user_keys import UserKeyGate
-from pawabase_server.identity import user_keys
+from pawabase_server.identity import machines, user_keys
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.edge")
@@ -253,7 +253,7 @@ class Edge:
         if context is None or value[:7].lower() != "bearer ":
             return None
         raw = value[7:].strip()
-        if not user_keys.looks_like_key(raw):
+        if not (user_keys.looks_like_key(raw) or machines.looks_like_key(raw)):
             return None
         try:
             token = await self.user_keys.token_for(raw, env=context.env, ip=request.client_ip)

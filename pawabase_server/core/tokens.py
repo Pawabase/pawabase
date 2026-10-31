@@ -133,6 +133,7 @@ def issue_user_token(
     aal: str = "aal1",
     extra: dict[str, Any] | None = None,
     app: dict[str, Any] | None = None,
+    actor: dict[str, Any] | None = None,
 ) -> str:
     """Mint a user access token for one environment.
 
@@ -152,6 +153,7 @@ def issue_user_token(
             edit these, so policies must not trust them.
         app: Administrator-controlled claims (``app_metadata``), as ``app``. Only
             admins can change them, so policies may rely on them.
+        actor: Who is really calling when it is not a person: ``{"type": "machine", "kind": "agent", "name": …}``. Absent for people.
     """
     now = int(time.time())
     payload: dict[str, Any] = {
@@ -175,6 +177,8 @@ def issue_user_token(
         payload["meta"] = extra
     if app:
         payload["app"] = app
+    if actor:
+        payload["actor"] = actor
     return sillo_jwt.encode(payload, derive_env_secret(master, env))
 
 

@@ -69,6 +69,18 @@ class Principal(UserProtocol):
     def org(self) -> str | None:
         return self.claims.get("org")
 
+    @property
+    def actor_type(self) -> str:
+        """``user`` for a person, ``machine`` for a service or agent identity, ``service`` for another Pawabase service."""
+        if self.kind == "service":
+            return "service"
+        actor = self.claims.get("actor")
+        return str(actor.get("type", "user")) if isinstance(actor, dict) else "user"
+
+    @property
+    def is_machine(self) -> bool:
+        return self.actor_type == "machine"
+
     def has_permission(self, permission: str) -> bool:
         if self.kind == "service" and "admin" in self.roles:
             return True
@@ -91,6 +103,8 @@ class Principal(UserProtocol):
             "org_role": self.claims.get("org_role"),
             "aal": self.claims.get("aal"),
             "session_id": self.claims.get("sid"),
+            "actor_type": self.actor_type,
+            "actor": self.claims.get("actor"),
             "claims": self.claims,
         }
 
@@ -116,6 +130,8 @@ ANONYMOUS_POLICY_CONTEXT: dict[str, Any] = {
     "org_role": None,
     "aal": None,
     "session_id": None,
+    "actor_type": None,
+    "actor": None,
     "claims": {},
 }
 
