@@ -6,7 +6,9 @@ name: pawabase-data
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # Postgres 16 with the pgvector extension (vector fields and search by meaning). It is Debian-based: do not point it at a data directory
+    # made by postgres:16-alpine (their text sorting differs); dump and restore into a new cell instead.
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     shm_size: 512mb
     environment:

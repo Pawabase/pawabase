@@ -1,5 +1,6 @@
 """Every table the server owns: platform (``pb_*``) and application identity (``akz_*``, permissions, tokens)."""
 
+from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.activity import (
     EventLog,
     FailedJobRecord,
@@ -91,6 +92,9 @@ from pawabase_server.db.models.users import (
 from pawabase_server.db.models.versions import ReleasedVersion
 
 __all__ = [
+    "AiModel",
+    "AiProvider",
+    "AiRequest",
     "AgentKey",
     "AgentOperation",
     "Project",

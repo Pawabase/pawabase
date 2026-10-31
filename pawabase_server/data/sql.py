@@ -60,6 +60,7 @@ _TYPES: dict[str, dict[str, str]] = {
         "uuid": "TEXT",
         "ulid": "TEXT",
         "json": "TEXT",
+        "vector": "TEXT",
     },
     "postgres": {
         "string": "VARCHAR({n})",
@@ -74,6 +75,7 @@ _TYPES: dict[str, dict[str, str]] = {
         "uuid": "UUID",
         "ulid": "CHAR(26)",
         "json": "JSONB",
+        "vector": "VECTOR({d})",
     },
     "mysql": {
         "string": "VARCHAR({n})",
@@ -88,6 +90,7 @@ _TYPES: dict[str, dict[str, str]] = {
         "uuid": "CHAR(36)",
         "ulid": "CHAR(26)",
         "json": "JSON",
+        "vector": "JSON",
     },
 }
 
@@ -97,7 +100,7 @@ def column_type(dialect: str, spec: Mapping[str, Any]) -> str:
     if kind in JSON_TYPES:
         kind = "json"
     template = _TYPES[dialect][kind]
-    return template.format(n=int(spec.get("max_length") or 255))
+    return template.format(n=int(spec.get("max_length") or 255), d=int(spec.get("dimensions") or 0))
 
 
 def quote(dialect: str, name: str) -> str:
@@ -253,6 +256,8 @@ def encode_value(dialect: str, spec: Mapping[str, Any] | None, value: Any) -> An
     kind = spec.get("type", "string")
     if kind in JSON_TYPES:
         return json.dumps(_unwrap_json_text(value), default=str)
+    if kind == "vector":
+        return vector_text(value, spec.get("dimensions"))
     if kind == "boolean":
         if isinstance(value, str):
             normalized = value.lower()
@@ -322,6 +327,8 @@ def decode_value(spec: Mapping[str, Any] | None, value: Any) -> Any:
             return value
     if kind == "boolean":
         return bool(value)
+    if kind == "vector":
+        return vector_list(value)
     if isinstance(value, (dt.datetime, dt.date)):
         return value.isoformat()
     if isinstance(value, uuid.UUID):
@@ -329,6 +336,36 @@ def decode_value(spec: Mapping[str, Any] | None, value: Any) -> Any:
     if hasattr(value, "is_finite"):  # Decimal
         return float(value)
     return value
+
+
+def vector_text(value: Any, dimensions: int | None = None) -> str:
+    """A list of numbers as pgvector's text form, ``[0.1,0.2]``. Raises ``ValueError`` for anything else, or the wrong length."""
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, (list, tuple)) or not value:
+        raise ValueError("expected a list of numbers")
+    numbers = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise ValueError("expected a list of numbers")
+        number = float(item)
+        if number != number or number in (float("inf"), float("-inf")):
+            raise ValueError("numbers must be finite")
+        numbers.append(number)
+    if dimensions and len(numbers) != int(dimensions):
+        raise ValueError(f"expected {int(dimensions)} numbers, got {len(numbers)}")
+    return "[" + ",".join(repr(n) for n in numbers) + "]"
+
+
+def vector_list(value: Any) -> list[float] | Any:
+    """pgvector's text form (or a JSON list) back as a list of numbers."""
+    if isinstance(value, (list, tuple)):
+        return [float(v) for v in value]
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return value
+    return [float(v) for v in parsed] if isinstance(parsed, list) else value
 
 
 def now_value(dialect: str) -> Any:

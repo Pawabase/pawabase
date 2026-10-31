@@ -79,6 +79,10 @@ class DataSource:
                 else module.client_class
             )
             client = client_class(connection_name=self.alias, **credentials)
+            if getattr(client, "schema", None) and credentials.get("schema"):
+                # The environment's own schema first, then ``public``: where an extension such as pgvector keeps its types and operators.
+                # Tortoise uses ``schema`` for nothing but the connection's search_path.
+                client.schema = f"{str(credentials['schema']).replace(chr(34), '')}, public"
             try:
                 await client.create_connection(with_db=True)
             except Exception as exc:

@@ -41,6 +41,7 @@ ROUTES: tuple[Upstream, ...] = (
     Upstream("/storage/v1/share/", "storage", "none"),
     Upstream("/storage/v1/", "storage"),
     Upstream("/flows/v1/", "flows"),
+    Upstream("/ai/v1/", "ai"),
     Upstream("/hooks/v1/", "hooks", "none"),
     Upstream("/docs/v1/", "docs", "none"),
     # Liveness check for the key's environment. Requires an apikey (default "required") so it also proves the key itself resolves.

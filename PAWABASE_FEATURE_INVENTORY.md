@@ -287,6 +287,28 @@ Definitions can be edited directly, versioned through releases, exported in blue
 - Transfer password hashes, roles, linked providers, MFA state, organization/team memberships, and related identity records.
 - Keep runtime sessions and secret API-key values outside identity transfer.
 
+## AI gateway and vector search
+
+### AI gateway
+
+- Connect providers: OpenAI, Anthropic, Google Gemini, Mistral, Groq, and any OpenAI-compatible server. Keys are sealed per environment and never returned.
+- Expose models under names apps ask for (`chat`, `embed`), with a model's provider, defaults (system prompt, temperature…), prices and a fallback model.
+- One OpenAI-compatible API at `/ai/v1`: `chat/completions` (streaming, tools, JSON mode), `embeddings`, `models`. Anthropic is translated both ways.
+- Per-model access policy (servers only by default, signed-in users, anyone, or a named policy); secret keys always pass.
+- Per-call log with tokens, latency and cost; never the prompt or the answer. Usage by model over a day, week or month.
+- Refuses private addresses for OpenAI-compatible providers unless allowed (SSRF guard).
+- Studio: AI → Models, Providers (with the providers' real logos), Playground, Usage & logs, Vector search, and a "use it from your app" page.
+
+### Vector search
+
+- A `vector` field type (1–16,000 dimensions) on PostgreSQL with pgvector, enabled in each project's database by the data-plane agent.
+- Automatic embeddings: a field can name an embedding model and the text fields to embed; vectors are made on create and re-made when those fields change.
+- `POST /rest/v1/<resource>/similar`: nearest neighbours by text or vector, cosine / L2 / inner-product distance, `max_distance`, filters, and the list operation's access rule.
+- HNSW and IVFFlat indexes (with a distance metric) declared like any other index.
+- Backfill for existing records; vectors left out of responses unless asked for.
+- Flow blocks: Ask a model, Embed text, Search by meaning, Answer from my data.
+- Clear, blocking message when the database has no pgvector.
+
 ## 5. Authorization, roles, and organizations
 
 ### 5.1 Roles and permissions

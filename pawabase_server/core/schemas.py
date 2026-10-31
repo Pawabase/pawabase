@@ -43,7 +43,11 @@ FIELD_TYPES = (
     "array",
     "object",
     "ref",
+    "vector",
 )
+
+#: pgvector stores up to 16,000 dimensions in a column (an index covers up to 2,000 for ``vector``).
+MAX_VECTOR_DIMENSIONS = 16000
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -96,6 +100,19 @@ def validate_fields(fields: Sequence[Mapping[str, Any]], *, path: str = "fields"
             validate_fields(spec.get("fields", []), path=f"{where}.fields")
         if kind == "ref" and not spec.get("schema"):
             raise SchemaError(f"{where}: a ref field names a schema")
+        if kind == "vector":
+            dims = spec.get("dimensions")
+            if not isinstance(dims, int) or isinstance(dims, bool) or not 1 <= dims <= MAX_VECTOR_DIMENSIONS:
+                raise SchemaError(
+                    f"{where}: a vector field needs dimensions, a whole number from 1 to {MAX_VECTOR_DIMENSIONS}"
+                )
+            embed = spec.get("embed")
+            if embed is not None:
+                if not isinstance(embed, dict) or not embed.get("model"):
+                    raise SchemaError(f"{where}: embed names a model, such as {{\"model\": \"embed\", \"from\": [\"title\"]}}")
+                sources = embed.get("from")
+                if not isinstance(sources, list) or not sources or not all(isinstance(f, str) for f in sources):
+                    raise SchemaError(f"{where}: embed.from lists the fields to embed")
         if "pattern" in spec:
             try:
                 re.compile(spec["pattern"])
@@ -128,6 +145,8 @@ def _python_type(
         return Annotated[str, StringConstraints(to_upper=True, pattern=ULID_PATTERN)]
     if kind == "json":
         return Any
+    if kind == "vector":
+        return list[float]
     if kind == "array":
         items = spec.get("items") or {"type": "json"}
         return list[_python_type(items, f"{model_name}Item", registry, mode)]  # type: ignore[misc]
@@ -155,8 +174,10 @@ def _constraints(spec: Mapping[str, Any]) -> dict[str, Any]:
     kind = spec.get("type", "string")
     out: dict[str, Any] = {}
     for key in ("min_length", "max_length"):
-        if key in spec:
+        if key in spec and kind != "vector":
             out[key] = spec[key]
+    if kind == "vector":
+        out["min_length"] = out["max_length"] = int(spec["dimensions"])
     for key, target in (("minimum", "ge"), ("maximum", "le")):
         if key in spec:
             out[target] = spec[key]

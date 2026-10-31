@@ -72,6 +72,60 @@ class ApiRuntime(BaseRuntime):
     async def resource_get(self, resource, record_id):
         return await (await self.state.store(resource)).get(record_id)
 
+    # ── AI ───────────────────────────────────────────────────────────────
+
+    async def ai_chat(self, model, body):
+        from pawabase_server.ai.gateway import GatewayError
+        from pawabase_server.ai.providers import ProviderError
+
+        try:
+            return await self.platform.ai.chat(
+                self.state.env_name, model, body, actor=str(self.auth.get("user_id") or "flow"), source="flow"
+            )
+        except (GatewayError, ProviderError) as error:
+            raise FlowError(error.message, code="ai_error", status=error.status) from error
+
+    async def ai_embed(self, model, texts):
+        from pawabase_server.ai.gateway import GatewayError
+        from pawabase_server.ai.providers import ProviderError
+
+        try:
+            vectors, usage = await self.platform.ai.embed(
+                self.state.env_name, model, list(texts), actor=str(self.auth.get("user_id") or "flow"), source="flow"
+            )
+        except (GatewayError, ProviderError) as error:
+            raise FlowError(error.message, code="ai_error", status=error.status) from error
+        return {"vectors": vectors, "usage": usage}
+
+    async def resource_similar(
+        self, resource, *, text=None, vector=None, field=None, metric=None, limit=10, max_distance=None, filters=None
+    ):
+        from pawabase_server.ai import embedding
+        from pawabase_server.data.sql import SqlError
+        from pawabase_server.data.vectors import check_field
+
+        store = await self.state.store(resource)
+        try:
+            column = check_field(store.spec, field)
+            if vector is None:
+                config = column.get("embed")
+                if not config:
+                    raise FlowError(f"{column['name']} has no embed model; send a vector", code="bad_config")
+                if not text:
+                    raise FlowError("search needs text or a vector", code="bad_config")
+                (vector,) = (await self.ai_embed(config["model"], [str(text)]))["vectors"]
+            parsed = [Filter(c, "eq", v) for c, v in (filters or {}).items()]
+            rows, _ = await store.list(
+                filters=parsed,
+                limit=max(1, min(int(limit), 200)),
+                count=False,
+                near={"field": column["name"], "vector": vector, "metric": metric, "max_distance": max_distance},
+            )
+        except SqlError as error:
+            raise FlowError(str(error), code="bad_config") from error
+        embedding.strip(rows, store.spec)
+        return {"data": rows, "count": len(rows)}
+
     async def resource_create(self, resource, data):
         from pawabase_server.data.resources import after_write
 

@@ -114,6 +114,8 @@ class Observed:
     indexes: list[dict[str, Any]] = field(default_factory=list)
     #: Whether the table holds at least one row (a required column then needs a value for them).
     populated: bool = False
+    #: Whether pgvector can be used here: ``None`` when not asked (not PostgreSQL, or no vector field).
+    vectors_available: bool | None = None
 
 
 def family(declared: str) -> str:
@@ -179,7 +181,15 @@ async def observe(source: DataSource, spec: ResourceSpec) -> Observed:
     populated = False
     if exists:
         populated = bool(await source.fetch(f"SELECT 1 AS n FROM {quote(source.dialect, spec.table)} LIMIT 1"))
-    return Observed(exists, columns, index_names, parked, indexes, populated)
+    vectors = None
+    if source.dialect == "postgres" and any(f.get("type") == "vector" for f in spec.fields):
+        vectors = bool(
+            await source.fetch(
+                "SELECT 1 AS n FROM pg_extension WHERE extname = 'vector' "
+                "UNION ALL SELECT 1 FROM pg_available_extensions WHERE name = 'vector' LIMIT 1"
+            )
+        )
+    return Observed(exists, columns, index_names, parked, indexes, populated, vectors)
 
 
 def recreate_sql(dialect: str, table: str, actual: dict[str, Any]) -> str | None:
@@ -328,6 +338,26 @@ def plan(
             ],
         )
 
+    vectors_needed = dialect == "postgres" and any(
+        f.get("type") == "vector"
+        and (not seen.exists or f["name"] not in {c["name"] for c in seen.columns})
+        for f in spec.fields
+    )
+    if vectors_needed:
+        changes.append(
+            Change(
+                "enable_vectors",
+                None,
+                "Turn on vector search (pgvector)",
+                [("CREATE EXTENSION IF NOT EXISTS vector", None)],
+                blocked=(
+                    "Vector fields need the pgvector extension, and this database does not have it. "
+                    "Run Postgres with pgvector (for example the pgvector/pgvector image) or ask whoever runs your data plane to enable it."
+                )
+                if seen.vectors_available is False
+                else None,
+            )
+        )
     if not seen.exists:
         steps: list[tuple[str, str | None]] = [
             (

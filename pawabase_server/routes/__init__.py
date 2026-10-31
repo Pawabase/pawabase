@@ -26,11 +26,13 @@ def register_routes(
 ) -> None:
     from pawabase_server.routes import identity, public
     from pawabase_server.routes import realtime as realtime_routes
+    from pawabase_server.routes.data import ai as ai_routes
     from pawabase_server.routes.data import hooks, invoke, storage
     from pawabase_server.routes.identity import admin as identity_admin
     from pawabase_server.routes.identity import directory as identity_directory
     from pawabase_server.routes.platform import (
         agent,
+        ai,
         automation,
         backups,
         dashboards,
@@ -52,6 +54,7 @@ def register_routes(
     management = Router(prefix="/platform/v1")
     for module in (
         agent,
+        ai,
         environments,
         definitions,
         realtime_channels,
@@ -84,6 +87,7 @@ def register_routes(
     app.mount_router(management)
 
     storage.register(app, platform)
+    ai_routes.register(app, platform)
     invoke.register(app, platform)
     hooks.register(app, platform)
     identity.register_routes(app, accounts)

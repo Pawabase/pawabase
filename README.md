@@ -52,6 +52,14 @@ a small team can move like a big one.
   outside your app (on PostgreSQL and SQLite).
 - **Typed clients, generated for you.** TypeScript and Python types that match your data, always up to date.
 
+### AI, built in
+
+- **One gateway for every model.** Connect OpenAI, Anthropic, Gemini, Mistral, Groq or any OpenAI-compatible server once,
+  then call them by name. Keys stay on the server, every call is logged with its tokens and cost, and a model can fall back to another.
+- **Search by meaning.** A vector field on any table, filled in for you each time a record is saved, finds records by
+  what they say rather than which words they use.
+- **Answer from your own data.** Workflow blocks to ask a model, embed text, search by meaning and answer a question from your records.
+
 ### Files and live moments
 
 - **Files without the fuss.** Upload, store and share files with expiring links, and resize images on the fly.

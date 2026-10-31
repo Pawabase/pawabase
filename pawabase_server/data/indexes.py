@@ -25,6 +25,9 @@ MAX_COLUMNS = 8
 MAX_CONDITIONS = 4
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 PREFIX = "pbx_"
+#: Nearest-neighbour indexes for ``vector`` columns (pgvector), and the operator class each distance metric needs.
+VECTOR_METHODS = ("hnsw", "ivfflat")
+VECTOR_OPCLASS = {"cosine": "vector_cosine_ops", "l2": "vector_l2_ops", "ip": "vector_ip_ops"}
 OPERATORS = {"=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
 NULL_OPERATORS = {"is_null": "IS NULL", "not_null": "IS NOT NULL"}
 #: What each database can build. MySQL has no partial indexes; Hash and BRIN are PostgreSQL's.
@@ -32,7 +35,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     "sqlite": {"partial": True, "methods": ["btree"], "descending": True, "concurrent": False},
     "postgres": {
         "partial": True,
-        "methods": ["btree", "hash", "brin"],
+        "methods": ["btree", "hash", "brin", "hnsw", "ivfflat"],
         "descending": True,
         "concurrent": True,
     },
@@ -68,6 +71,8 @@ class Declared:
     method: str = "btree"
     concurrent: bool = False
     note: str = ""
+    #: The distance an hnsw or ivfflat index serves: ``cosine``, ``l2`` or ``ip``.
+    metric: str = "cosine"
 
     def fingerprint(self) -> str:
         """Six characters that change when anything about the index's shape does."""
@@ -99,6 +104,8 @@ class Declared:
             out["where"] = self.where
         if self.method != "btree":
             out["method"] = self.method
+        if self.method in VECTOR_METHODS:
+            out["metric"] = self.metric
         if self.concurrent:
             out["concurrent"] = True
         if self.note:
@@ -107,12 +114,14 @@ class Declared:
 
     def signature(self) -> tuple:
         """What makes two indexes the same index: columns and order, uniqueness, condition and method."""
-        return (
+        shape = (
             tuple((c["name"], bool(c.get("desc"))) for c in self.columns),
             self.unique,
             tuple((w["column"], w["op"], repr(w.get("value"))) for w in self.where),
             self.method,
         )
+        # Only a vector index has a metric, so every other index keeps the name it already has.
+        return (*shape, self.metric) if self.method in VECTOR_METHODS else shape
 
 
 def clean(
@@ -217,9 +226,17 @@ def clean(
             problems.append(f"{where} may have at most {MAX_CONDITIONS} conditions")
             continue
         method = item.get("method", "btree")
-        if method not in ("btree", "hash", "brin"):
-            problems.append(f"{where}: method must be btree, hash or brin")
+        if method not in ("btree", "hash", "brin", *VECTOR_METHODS):
+            problems.append(f"{where}: method must be btree, hash, brin, hnsw or ivfflat")
             continue
+        metric = item.get("metric", "cosine")
+        if method in VECTOR_METHODS:
+            if metric not in VECTOR_OPCLASS:
+                problems.append(f"{where}: metric must be cosine, l2 or ip")
+                continue
+            if len(cols) != 1 or cols[0].get("desc"):
+                problems.append(f"{where}: a {method} index covers one vector column")
+                continue
         unique = bool(item.get("unique"))
         if method != "btree" and unique:
             problems.append(f"{where}: only a btree index can be unique")
@@ -244,6 +261,7 @@ def clean(
             method=method,
             concurrent=bool(item.get("concurrent")) and bool(caps and caps["concurrent"]),
             note=str(item.get("note") or "")[:200],
+            metric=metric if method in VECTOR_METHODS else "cosine",
         )
         shape = declared.signature()
         if shape in seen_shapes:
@@ -285,7 +303,9 @@ def create_sql(dialect: str, table: str, index: Declared) -> str:
     exists = "" if dialect == "mysql" else "IF NOT EXISTS "
     using = f" USING {index.method}" if dialect == "postgres" and index.method != "btree" else ""
     columns = ", ".join(
-        quote(dialect, c["name"]) + (" DESC" if c.get("desc") and index.method == "btree" else "")
+        quote(dialect, c["name"])
+        + (" DESC" if c.get("desc") and index.method == "btree" else "")
+        + (f" {VECTOR_OPCLASS[index.metric]}" if index.method in VECTOR_METHODS else "")
         for c in index.columns
     )
     statement = (

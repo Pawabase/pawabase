@@ -35,6 +35,7 @@ from pawabase_server.data.sql import (
     is_parked,
     now_value,
 )
+from pawabase_server.data.vectors import _Distance, nearest
 
 MAX_PAGE_SIZE = 200
 FILTER_OPERATORS = (
@@ -280,6 +281,7 @@ class ResourceStore:
         count: bool = True,
         search: str | None = None,
         search_fields: Sequence[str] = (),
+        near: Mapping[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], int | None]:
         """Records matching *filters*, and the total when *count*.
 
@@ -289,6 +291,10 @@ class ResourceStore:
             search: A ``?q=`` full-text query over *search_fields* (see
                 ``data/search.py``). On PostgreSQL, an explicit *sort*
                 overrides relevance ranking.
+            near: A nearest-neighbour search (see ``data/vectors.py``):
+                ``{"field", "vector", "metric", "max_distance"}``. Records come
+                back closest first with a ``distance``; an explicit *sort*
+                overrides the order.
         """
         limit = max(1, min(int(limit), MAX_PAGE_SIZE))
         offset = max(0, int(offset))
@@ -299,12 +305,33 @@ class ResourceStore:
                 self.spec, self.table, self.source.dialect, search, search_fields
             )
         columns = [self._column(name) for name in select] if select else [Star()]
+        distance = None
+        if near is not None:
+            _, distance = nearest(
+                self.spec,
+                self.table,
+                self.source.dialect,
+                near.get("field"),
+                near["vector"],
+                near.get("metric"),
+            )
+            columns.append(distance)
         query = self._where(qc.from_(self.table).select(*columns), filters)
         if criterion is not None:
             query = query.where(criterion)
+        if distance is not None and near.get("max_distance") is not None:
+            query = query.where(
+                _Distance(distance.args[0], distance.args[1].value, distance.operator)
+                <= float(near["max_distance"])
+            )
         if rank is not None and not sort:
             query = query.orderby(rank, order=Order.desc)
-        for column, descending in sort or [(self.spec.primary_key, False)]:
+        if distance is not None and not sort:
+            query = query.orderby(
+                _Distance(distance.args[0], distance.args[1].value, distance.operator),
+                order=Order.asc,
+            )
+        for column, descending in sort or ([] if distance is not None else [(self.spec.primary_key, False)]):
             query = query.orderby(
                 self._column(column), order=Order.desc if descending else Order.asc
             )
@@ -321,6 +348,11 @@ class ResourceStore:
             )
             if criterion is not None:
                 count_query = count_query.where(criterion)
+            if distance is not None and near.get("max_distance") is not None:
+                count_query = count_query.where(
+                    _Distance(distance.args[0], distance.args[1].value, distance.operator)
+                    <= float(near["max_distance"])
+                )
             sql, params = count_query.get_parameterized_sql()
             result = await self.source.fetch(sql, params)
             total = int(result[0]["total"]) if result else 0

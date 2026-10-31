@@ -113,6 +113,31 @@ class DataPlane:
             ) from error
         finally:
             await connection.close()
+        # Best effort and idempotent, so a re-assert also upgrades a database made before vectors existed.
+        await self.enable_vectors(database)
+
+    async def enable_vectors(self, database: str) -> bool:
+        """Turn on ``pgvector`` in a project's database. Only a superuser may (the extension is not trusted), which is why the agent does it.
+
+        Returns whether the extension is there afterwards. A data plane whose Postgres was built without pgvector answers ``False``; vector
+        fields then refuse with a message that says so, and nothing else is affected.
+        """
+        if not self.has_database:
+            return False
+        _check("x", database)
+        try:
+            connection = await asyncpg.connect(
+                self.admin_url, database=database, timeout=15, command_timeout=60
+            )
+        except (OSError, asyncpg.PostgresError, TimeoutError):
+            return False
+        try:
+            await connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            return True
+        except asyncpg.PostgresError:
+            return False
+        finally:
+            await connection.close()
 
     async def drop_database(self, *, role: str, database: str) -> None:
         if not self.has_database:
@@ -290,9 +315,14 @@ class DataPlane:
                 connection = await self.connect()
                 try:
                     await connection.fetchval("SELECT 1")
+                    vectors = bool(
+                        await connection.fetchval(
+                            "SELECT 1 FROM pg_available_extensions WHERE name = 'vector'"
+                        )
+                    )
                 finally:
                     await connection.close()
-                report["database"] = {"configured": True, "ok": True}
+                report["database"] = {"configured": True, "ok": True, "vectors": vectors}
             except AgentError as error:
                 report["database"] = {"configured": True, "ok": False, "error": error.message}
         else:

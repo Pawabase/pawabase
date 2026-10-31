@@ -16,14 +16,16 @@ and the documentation.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, Field, create_model, model_validator
 from sillo import HttpContext, Query, no_content
 from sillo import json as json_response
 from sillo.exceptions import HTTPException
 from sillo.helpers.strings import pascal_case
 
+from pawabase_server.ai import embedding
+from pawabase_server.ai.embedding import vector_fields
 from pawabase_server.compiler.common import PLAN_SCOPE_KEY, PlanGate, cache_key
 from pawabase_server.compiler.errors import (
     FORBIDDEN,
@@ -38,6 +40,7 @@ from pawabase_server.core.schemas import compile_model
 from pawabase_server.core.telemetry import note
 from pawabase_server.data.presentation import present_record
 from pawabase_server.data.resources import after_write, resource_tag
+from pawabase_server.data.sql import SqlError
 from pawabase_server.data.store import (
     MAX_PAGE_SIZE,
     Filter,
@@ -45,6 +48,8 @@ from pawabase_server.data.store import (
     parse_filters,
     parse_sort,
 )
+from pawabase_server.data.vectors import MAX_RESULTS
+from pawabase_server.data.vectors import check_field as check_vector_field
 from pawabase_server.policies import build_policy_context
 from pawabase_server.projects import quotas
 
@@ -55,6 +60,23 @@ if TYPE_CHECKING:
 
 OPERATIONS = ("list", "get", "create", "update", "delete")
 DEFAULT_POLICY = "authenticated"
+
+
+class SimilarBody(BaseModel):
+    """What a similarity search is asked: a ``vector``, or ``text`` for the field's own embedding model to turn into one."""
+
+    text: str | None = Field(default=None, max_length=8000, description="Text to embed and search with")
+    vector: list[float] | None = Field(default=None, max_length=16000, description="A query vector")
+    field: str | None = Field(default=None, description="The vector field; optional when there is one")
+    metric: Literal["cosine", "l2", "ip"] = "cosine"
+    limit: int = Field(default=10, ge=1, le=MAX_RESULTS)
+    max_distance: float | None = Field(default=None, description="Leave out records further away than this")
+
+    @model_validator(mode="after")
+    def _one_query(self) -> SimilarBody:
+        if (self.text is None) == (self.vector is None):
+            raise ValueError("send either text or vector")
+        return self
 
 
 def operation_settings(resource: Any, operation: str) -> dict[str, Any] | None:
@@ -183,7 +205,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
     registry = state.compiled_schemas
     read_model = compile_model(
         f"{title}",
-        spec.fields
+        # Vector fields stay out of the read shape: they are left out of responses unless asked for, and a null would read as "no vector".
+        [f for f in spec.fields if f.get("type") != "vector"]
         + [
             {
                 "name": spec.primary_key,
@@ -278,6 +301,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                     rows,
                     [name.strip() for name in expand.split(",") if name.strip()],
                 )
+            if not columns:
+                embedding.strip(rows, spec)
             if columns:
                 # Validate projection even for an empty result set.
                 for column in columns:
@@ -312,6 +337,76 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
         )
         registered.append(f"GET {base}")
 
+    # ── similar ──────────────────────────────────────────────────────────
+    # Search by meaning: part of reading, so it takes the list operation's policy and the same pushdown.
+    settings = operation_settings(resource, "list")
+    if settings and vector_fields(spec):
+
+        async def similar_records(ctx: HttpContext, body):
+            plan = ctx.scope[PLAN_SCOPE_KEY]
+            store = await state.store(resource.name)
+            try:
+                column = check_vector_field(spec, body.field)
+                query = body.vector
+                if query is None:
+                    config = column.get("embed")
+                    if not config:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"{column['name']} has no embed model to turn text into a vector; send a vector",
+                        )
+                    (query,) = await embedding.embed_texts(
+                        platform, state.env_name, config["model"], [body.text], source="query"
+                    )
+                    embedding.check_width(column, query)
+                filters = parse_filters(ctx.query_params, spec)
+                filters += [Filter(c, "eq", v) for c, v in plan.filters.items()]
+                rows, _ = await store.list(
+                    filters=filters,
+                    limit=body.limit,
+                    count=False,
+                    near={
+                        "field": column["name"],
+                        "vector": query,
+                        "metric": body.metric,
+                        "max_distance": body.max_distance,
+                    },
+                )
+            except SqlError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if plan.residual is not None:
+                context = build_policy_context(ctx)
+                rows = [
+                    row
+                    for row in rows
+                    if await state.engine.row_allowed(plan, {**context, "record": row})
+                ]
+            distances = [row.get("distance") for row in rows]
+            embedding.strip(rows, spec)
+            presented = await _present(state, resource, ctx, rows)
+            if isinstance(presented, list) and len(presented) == len(distances):
+                for item, distance in zip(presented, distances, strict=True):
+                    if isinstance(item, dict):
+                        item["distance"] = distance
+            return {"data": presented, "metric": body.metric or "cosine", "count": len(rows)}
+
+        app.post(
+            f"{base}/similar",
+            handler=similar_records,
+            name=f"{resource.name}.similar",
+            summary=f"Find {resource.name} records closest in meaning",
+            description=(
+                "Send `text` (embedded with the field's model) or a `vector`. Records come back closest first, "
+                "each with a `distance` (smaller is closer)."
+            ),
+            tags=tags,
+            request_model=SimilarBody,
+            auth=gate("list", settings),
+            responses=responses(UNAUTHENTICATED, FORBIDDEN, UNPROCESSABLE),
+            middleware=limits,
+        )
+        registered.append(f"POST {base}/similar")
+
     # ── get ──────────────────────────────────────────────────────────────
     settings = operation_settings(resource, "get")
     if settings:
@@ -320,6 +415,9 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             ctx: HttpContext,
             id: str,
             expand=Query(None, type=str, description="Comma-separated relations to include"),
+            vectors=Query(
+                None, type=str, description="true to include vector fields, left out by default"
+            ),
         ):
             plan = ctx.scope[PLAN_SCOPE_KEY]
             record_id = _coerce_id(spec, id)
@@ -345,6 +443,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                     [record],
                     [name.strip() for name in expand.split(",") if name.strip()],
                 )
+            if (vectors or "").lower() != "true":
+                embedding.strip([record], spec)
             body = await _present(state, resource, ctx, record)
             if key:
                 await platform.cache_set(
@@ -389,8 +489,10 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             if not decision:
                 raise HTTPException(status_code=403, detail=decision.reason)
             await quotas.check_database(state)
+            await embedding.fill(platform, state.env_name, spec, data)
             store = await state.store(resource.name)
             record = await store.create(data)
+            embedding.strip([record], spec)
             await after_write(
                 platform,
                 state,
@@ -447,7 +549,9 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 raise HTTPException(
                     status_code=404 if not _auth_actor(ctx) else 403, detail=decision.reason
                 )
+            await embedding.fill(platform, state.env_name, spec, data, existing=existing)
             record = await store.update(record_id, data)
+            embedding.strip([record], spec)
             await after_write(
                 platform,
                 state,
