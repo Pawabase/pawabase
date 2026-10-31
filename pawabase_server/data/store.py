@@ -38,6 +38,8 @@ from pawabase_server.data.sql import (
 from pawabase_server.data.vectors import _Distance, nearest
 
 MAX_PAGE_SIZE = 200
+#: Most records one unpaginated list may return.
+MAX_UNPAGINATED = 5000
 FILTER_OPERATORS = (
     "eq",
     "neq",
@@ -282,10 +284,12 @@ class ResourceStore:
         search: str | None = None,
         search_fields: Sequence[str] = (),
         near: Mapping[str, Any] | None = None,
+        cap: int = MAX_PAGE_SIZE,
     ) -> tuple[list[dict[str, Any]], int | None]:
         """Records matching *filters*, and the total when *count*.
 
         Args:
+            cap: Most records one call may return (a page by default).
             sort: ``(column, descending)`` pairs.
             select: Columns to return (all when omitted).
             search: A ``?q=`` full-text query over *search_fields* (see
@@ -296,7 +300,7 @@ class ResourceStore:
                 back closest first with a ``distance``; an explicit *sort*
                 overrides the order.
         """
-        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        limit = max(1, min(int(limit), cap))
         offset = max(0, int(offset))
         qc = self.source.query_class
         criterion, rank = (None, None)

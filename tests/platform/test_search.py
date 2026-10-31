@@ -253,3 +253,16 @@ async def test_searching_a_name_column(api):
     # The Studio browser endpoint finds the same row.
     studio = await api.studio.get(f"{ENV}/database/tables/people/rows", params={"q": "ada"})
     assert [row["name"] for row in studio["data"]] == ["Ada Lovelace"]
+
+
+async def test_list_is_paginated_unless_asked_not_to(blog):
+    anon = blog.context_headers("development")
+    paged = (await blog.http.get("/rest/v1/posts?per_page=2", headers=anon)).json()
+    assert len(paged["data"]) == 2 and paged["page"] == 1 and paged["per_page"] == 2 and paged["total"] == 3
+
+    whole = (await blog.http.get("/rest/v1/posts?paginate=false", headers=anon)).json()
+    assert len(whole["data"]) == 3 and whole["page"] is None and whole["per_page"] is None
+    assert whole["total"] == 3
+
+    narrowed = (await blog.http.get("/rest/v1/posts?paginate=false&q=search", headers=anon)).json()
+    assert [p["title"] for p in narrowed["data"]] == ["Search deep dive"]

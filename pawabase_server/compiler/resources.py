@@ -43,6 +43,7 @@ from pawabase_server.data.resources import after_write, resource_tag
 from pawabase_server.data.sql import SqlError
 from pawabase_server.data.store import (
     MAX_PAGE_SIZE,
+    MAX_UNPAGINATED,
     Filter,
     ResourceSpec,
     parse_filters,
@@ -237,8 +238,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 f"{title}Page",
                 __base__=BaseModel,
                 data=(list[read_model], ...),
-                page=(int, ...),
-                per_page=(int, ...),
+                page=(int | None, None),
+                per_page=(int | None, None),
                 total=(int | None, None),
             )
 
@@ -246,6 +247,11 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             ctx: HttpContext,
             page=Query(1, type=int, ge=1, description="Page number, from 1"),
             per_page=Query(20, type=int, ge=1, le=MAX_PAGE_SIZE, description="Records per page"),
+            paginate=Query(
+                True,
+                type=bool,
+                description=f"Set false to get every match in one response (up to {MAX_UNPAGINATED})",
+            ),
             sort=Query(
                 None, type=str, description="Comma-separated fields; prefix with - for descending"
             ),
@@ -275,16 +281,25 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 cached = await platform.cache_get(state, key)
                 if cached is not None:
                     return cached
+            if not paginate:
+                page = per_page = None
             rows, total = await store.list(
                 filters=filters,
                 sort=parse_sort(sort, spec),
-                limit=per_page,
-                offset=(page - 1) * per_page,
+                # One more than allowed, to tell "exactly the cap" from "more than the cap".
+                limit=per_page or MAX_UNPAGINATED + 1,
+                offset=(page - 1) * per_page if page else 0,
+                cap=MAX_PAGE_SIZE if page else MAX_UNPAGINATED + 1,
                 # Policies and expansions may need columns omitted by select.
                 select=None,
                 search=q,
                 search_fields=search_fields,
             )
+            if page is None and len(rows) > MAX_UNPAGINATED:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"more than {MAX_UNPAGINATED} records match; narrow with filters or use pagination",
+                )
             if plan.residual is not None:
                 context = build_policy_context(ctx)
                 rows = [
