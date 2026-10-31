@@ -271,6 +271,11 @@ List operations support filtering (`?filter[status]=eq.active`), sorting (`?sort
 pagination (`?page=2&per_page=50`). Policies that compare record fields with auth values are
 pushed down into SQL, so pagination stays correct.
 
+List operations can also enable **full-text search** (`operations.list.search.fields`, then
+`?q=`): the match compiles into the same SQL as the filters and the policy pushdown. PostgreSQL
+gets `websearch_to_tsquery` matching with `ts_rank` relevance ordering; SQLite and MySQL get
+case-insensitive substring matching. See `data/search.py`.
+
 ---
 
 ## 6. Flows and blocks

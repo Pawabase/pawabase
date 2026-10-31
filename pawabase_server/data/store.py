@@ -21,6 +21,7 @@ from tortoise.exceptions import IntegrityError
 from pawabase_server.core.errors import PawabaseError
 from pawabase_server.core.ids import new_ulid
 from pawabase_server.data import inspect as db_inspect
+from pawabase_server.data.search import search_query
 from pawabase_server.data.source import DataSource, timed
 from pawabase_server.data.sql import (
     TIMESTAMP_FIELDS,
@@ -277,18 +278,32 @@ class ResourceStore:
         offset: int = 0,
         select: Sequence[str] | None = None,
         count: bool = True,
+        search: str | None = None,
+        search_fields: Sequence[str] = (),
     ) -> tuple[list[dict[str, Any]], int | None]:
         """Records matching *filters*, and the total when *count*.
 
         Args:
             sort: ``(column, descending)`` pairs.
             select: Columns to return (all when omitted).
+            search: A ``?q=`` full-text query over *search_fields* (see
+                ``data/search.py``). On PostgreSQL, an explicit *sort*
+                overrides relevance ranking.
         """
         limit = max(1, min(int(limit), MAX_PAGE_SIZE))
         offset = max(0, int(offset))
         qc = self.source.query_class
+        criterion, rank = (None, None)
+        if search:
+            criterion, rank = search_query(
+                self.spec, self.table, self.source.dialect, search, search_fields
+            )
         columns = [self._column(name) for name in select] if select else [Star()]
         query = self._where(qc.from_(self.table).select(*columns), filters)
+        if criterion is not None:
+            query = query.where(criterion)
+        if rank is not None and not sort:
+            query = query.orderby(rank, order=Order.desc)
         for column, descending in sort or [(self.spec.primary_key, False)]:
             query = query.orderby(
                 self._column(column), order=Order.desc if descending else Order.asc
@@ -304,6 +319,8 @@ class ResourceStore:
             count_query = self._where(
                 qc.from_(self.table).select(Count(Star()).as_("total")), filters
             )
+            if criterion is not None:
+                count_query = count_query.where(criterion)
             sql, params = count_query.get_parameterized_sql()
             result = await self.source.fetch(sql, params)
             total = int(result[0]["total"]) if result else 0

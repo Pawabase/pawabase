@@ -25,6 +25,7 @@ from pawabase_server.core.transformers import TransformerError, validate_transfo
 from pawabase_server.data import cdc
 from pawabase_server.data import indexes as declared_indexes
 from pawabase_server.data import schema as table_schema
+from pawabase_server.data import search as resource_search
 from pawabase_server.data.sql import SqlError
 from pawabase_server.data.store import ResourceSpec
 from pawabase_server.db.models import (
@@ -84,9 +85,16 @@ class PolicyBody(BaseModel):
     condition: Any
 
 
+class SearchSettings(BaseModel):
+    #: The text fields ``?q=`` on the list route matches against (see ``data/search.py``).
+    fields: list[str] = Field(min_length=1, max_length=10)
+
+
 class OperationSettings(BaseModel):
     enabled: bool = False
     policy: Any = None
+    #: Full-text search configuration; only meaningful on ``list``.
+    search: SearchSettings | None = None
 
 
 class ResourceBody(BaseModel):
@@ -304,6 +312,24 @@ async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]
         names |= {"created_at", "updated_at"}
     if body.owner_field:
         names.add(body.owner_field)
+    for operation, settings in body.operations.items():
+        if settings.search is None:
+            continue
+        if operation != "list":
+            raise _invalid(f"operations.{operation}.search: search is a list-operation setting")
+        spec = ResourceSpec(
+            name=body.name,
+            table=body.table or body.name,
+            primary_key=body.primary_key,
+            id_type=body.id_type,
+            fields=body.fields,
+            timestamps=body.timestamps,
+            owner_field=body.owner_field,
+        )
+        try:
+            resource_search.check_fields(spec, settings.search.fields)
+        except SqlError as exc:
+            raise _invalid(f"operations.list.search: {exc}") from exc
     try:
         dialect = (await (await platform.state(env)).source()).dialect
     except Exception:  # an environment whose database cannot be reached still accepts a definition

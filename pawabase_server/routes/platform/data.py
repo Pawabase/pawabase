@@ -26,6 +26,7 @@ from pawabase_server.data.console import (
 from pawabase_server.data.inspect import is_read_only, removes_data
 from pawabase_server.data.isolation import developer_source
 from pawabase_server.data.resources import after_write, resource_tag
+from pawabase_server.data.search import raw_search
 from pawabase_server.data.sql import PARKED, SqlError, decode_value, drop_table_sql
 from pawabase_server.data.store import Filter, parse_filters, parse_sort
 from pawabase_server.db.models import SavedQuery
@@ -407,15 +408,46 @@ def register(r: Router, platform: Platform) -> None:
                     status_code=400, detail="filter_op must be eq, contains, null or not_null"
                 )
         order = ""
+        order_args: list[Any] = []
         if sort := q.get("sort", ""):
             if sort not in columns:
                 raise HTTPException(status_code=400, detail=f"no column {sort!r}")
             direction = "DESC" if q.get("order", "asc").lower() == "desc" else "ASC"
             order = f" ORDER BY {_quoted(dialect, sort)} {direction}"
-        n = len(args)
+        if query := q.get("q", "").strip():
+            resource = next(
+                (model for model in state.resources.values() if model.table == table), None
+            )
+            search = (
+                ((resource.operations or {}).get("list") or {}).get("search") if resource else None
+            )
+            fields = (search or {}).get("fields") or []
+            if not fields:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{table} does not support search; set operations.list.search.fields",
+                )
+            try:
+                condition, condition_args, relevance, order_args = raw_search(
+                    dialect,
+                    [_quoted(dialect, name) for name in fields],
+                    query,
+                    param,
+                    start=len(args) + 1,
+                )
+            except SqlError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if condition:
+                where = f"{where} AND ({condition})" if where else f" WHERE ({condition})"
+                args += condition_args
+                if not order:
+                    order = relevance
+                else:
+                    order_args = []
+        n = len(args) + len(order_args)
         rows = await source.fetch(
             f"SELECT * FROM {_quoted(dialect, table)}{where}{order} LIMIT {param(n + 1)} OFFSET {param(n + 2)}",
-            [*args, limit, offset],
+            [*args, *order_args, limit, offset],
         )
         total = None
         if where:

@@ -120,7 +120,7 @@ MODELS: dict[str, dict[str, str]] = {
         "primary_key": "The primary key column.",
         "id_type": "How record ids are generated: `ulid` (sortable, default), `uuid`, or `integer` (auto-increment).",
         "fields": "The columns: each `{name, type, required, unique, indexed, default, ...}`.",
-        "operations": "Which of `list`, `get`, `create`, `update`, `delete` are exposed, each `{enabled, policy}`.",
+        "operations": "Which of `list`, `get`, `create`, `update`, `delete` are exposed, each `{enabled, policy}`. `list` also takes `search: {fields}` to enable `?q=` full-text search over those text fields.",
         "relations": "Links to other tables that `?expand=` can load, each `{name, resource, field, type}`.",
         "transformer": "A transformer applied to every record this table returns.",
         "cache_ttl": "Seconds to cache read responses. `0` turns caching off.",

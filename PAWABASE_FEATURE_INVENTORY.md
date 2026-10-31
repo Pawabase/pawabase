@@ -269,6 +269,16 @@ Definitions can be edited directly, versioned through releases, exported in blue
 - Limit remembered devices and evict least-recently-used records.
 - Let users and administrators list or forget devices.
 
+### 4.9a Machine identities (services and AI agents)
+
+- Create `service` and `agent` machines with their own roles and permissions, optionally inside an organization.
+- Give each machine several `pbm_` keys, each with optional scopes (which only narrow) and an expiry.
+- Sign in with the OAuth `client_credentials` grant (`POST /auth/v1/token`) for a short-lived token, or send the key as a bearer credential.
+- Mark every token with `actor = {type: "machine", kind, name}`; policies read `$auth.actor_type` and `$auth.actor`.
+- Refuse machine tokens on routes meant for people (profile, sessions, MFA, devices, personal keys).
+- Limit machines per environment, keys per machine, key lifetime and token lifetime through `directory.machines`.
+- Disable a machine to stop all its keys; revoke keys one by one; emit `machine.*` events.
+
 ### 4.10 Identity transfer
 
 - Export identity data for backup or migration.
@@ -356,6 +366,11 @@ Definitions can be edited directly, versioned through releases, exported in blue
 - Filter fields with `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `in`, `nin`, `is`, and `isnot`.
 - Treat a bare filter value as equality.
 - Sort on multiple fields and use a leading `-` for descending order.
+- Search configured text fields with `?q=` when `operations.list.search.fields` is set; asking for search on a resource without it is a 400.
+- Match on PostgreSQL with `to_tsvector`/`websearch_to_tsquery` over the concatenated fields (phrases, `AND`/`OR`, negation), ordered by `ts_rank` relevance unless an explicit sort is given.
+- Match on SQLite and MySQL with case-insensitive substring search: every term (quotes keep a phrase together) must appear in at least one searchable field, with LIKE wildcards escaped.
+- Push the search match into the same SQL as filters and policy pushdown, so permissions, pagination, and totals stay correct with no separate index to synchronize.
+- Reject unknown or non-text search fields, search on non-list operations, and over-long queries at definition or request time.
 - Project selected fields.
 - Expand permitted relations.
 - Read one record by primary key.
@@ -392,6 +407,7 @@ Definitions can be edited directly, versioned through releases, exported in blue
 - List managed and unmanaged tables.
 - Inspect table columns, keys, and indexes.
 - Browse resource or raw table rows.
+- Search rows from the table browser over the resource's configured search fields (the same `?q=` match as the public list route), and configure those fields on the table's Access tab.
 - Insert, edit, and delete rows.
 - Export rows.
 - Import records.
@@ -991,6 +1007,7 @@ Usage includes gauge-style measurements (for current bytes/counts) and period co
 
 ## 22. Explicit boundaries and non-features
 
+- **Search is dialect-native, with no separate index.** PostgreSQL gets ranked full-text search; SQLite and MySQL get case-insensitive substring matching. There is no typo tolerance, highlight snippets, or external search engine integration yet.
 - **Stored object bytes are not part of environment backups.** Back up the underlying local/S3 storage separately.
 - **Secrets and raw API-key values are intentionally excluded from backups and blueprints.** They must be re-provisioned.
 - **Dashboards do not bypass resource policies.** A public dashboard is only as public as the resources it reads and writes.

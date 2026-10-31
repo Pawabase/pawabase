@@ -2,7 +2,7 @@
 
 For a Resource ``posts`` with operations enabled, this registers::
 
-    GET    /posts           list    (filter, sort, paginate, expand, select)
+    GET    /posts           list    (filter, sort, paginate, expand, select, search)
     GET    /posts/{id}      get
     POST   /posts           create  (request_model from the fields)
     PATCH  /posts/{id}      update  (partial request_model)
@@ -206,6 +206,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
     # ── list ─────────────────────────────────────────────────────────────
     settings = operation_settings(resource, "list")
     if settings:
+        # Captured now: ``settings`` is reassigned for the operations below.
+        search_fields = (settings.get("search") or {}).get("fields") or ()
         page_model = None
         if not resource.transformer:
             page_model = create_model(
@@ -226,11 +228,21 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             ),
             select=Query(None, type=str, description="Comma-separated fields to return"),
             expand=Query(None, type=str, description="Comma-separated relations to include"),
+            q=Query(
+                None,
+                type=str,
+                description="Full-text search over the resource's configured search fields",
+            ),
         ):
             plan = ctx.scope[PLAN_SCOPE_KEY]
             store = await state.store(resource.name)
             filters = parse_filters(ctx.query_params, spec)
             filters += [Filter(column, "eq", value) for column, value in plan.filters.items()]
+            if q and q.strip() and not search_fields:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{resource.name} does not support search; set operations.list.search.fields",
+                )
             columns = [c.strip() for c in select.split(",") if c.strip()] if select else None
             if columns and spec.primary_key not in columns:
                 columns.append(spec.primary_key)
@@ -247,6 +259,8 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 offset=(page - 1) * per_page,
                 # Policies and expansions may need columns omitted by select.
                 select=None,
+                search=q,
+                search_fields=search_fields,
             )
             if plan.residual is not None:
                 context = build_policy_context(ctx)

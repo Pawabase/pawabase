@@ -43,7 +43,7 @@ a small team can move like a big one.
 
 ### Your data
 
-- **Create a table and use it straight away.** Searching, sorting, filtering and relations work from the start.
+- **Create a table and use it straight away.** Full-text search, sorting, filtering and relations work from the start.
 - **Works with the database you already have.** Bring your own, or start fresh in minutes.
 - **A real SQL editor.** Write queries with suggestions, save the useful ones, share them with your team.
 - **Rules you can read.** Say who can see and change what in plain conditions. The same rules protect your data,
