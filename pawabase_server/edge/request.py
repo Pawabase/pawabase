@@ -57,10 +57,15 @@ class Request:
         return self.headers.get("user-agent", "")
 
     def api_key(self) -> str | None:
-        """The key the caller sent: a header, or ``?apikey=`` for browser navigations and WebSockets."""
+        """The key the caller sent: a header, bearer MCP credential, or browser query parameter."""
         for name in KEY_HEADERS:
             if self.headers.get(name):
                 return self.headers[name]
+        authorization = self.headers.get("authorization", "")
+        if self.path in ("/mcp/v1", "/mcp/v1/") and authorization.startswith("Bearer "):
+            token = authorization[7:].strip()
+            if token.startswith(("pb_sk_", "pb_pk_", "sk_", "pk_")):
+                return token
         for name, value in self.query:
             if name == "apikey" and value:
                 return value

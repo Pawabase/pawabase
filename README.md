@@ -59,6 +59,8 @@ a small team can move like a big one.
 - **Search by meaning.** A vector field on any table, filled in for you each time a record is saved, finds records by
   what they say rather than which words they use.
 - **Answer from your own data.** Workflow blocks to ask a model, embed text, search by meaning and answer a question from your records.
+- **Manage Pawabase with AI.** Connect ChatGPT, Codex or Claude through MCP to inspect and change environments, resources,
+  records, SQL, flows, secrets and operations through the same validated management API. [Connection guide](docs/mcp.md).
 
 ### Files and live moments
 
@@ -111,6 +113,7 @@ To run the runtime directly on Linux without Docker, use the [systemd deployment
 | [Documentation](https://github.com/Pawabase/pawabase-docs) | Guides, tutorials and reference |
 | [Python library](https://github.com/Pawabase/pawabase-python) | For Python apps and scripts |
 | [TypeScript client](https://github.com/Pawabase/pawabase-js) | For web and mobile apps |
+| [MCP connection guide](docs/mcp.md) | Manage Pawabase from ChatGPT, Codex, Claude, and Docker |
 | [Upgrading](docs/upgrading.md) | Moving an older installation forward |
 | [Architecture](ARCHITECTURE.md) | How it is built, for contributors |
 | [Deploying to API planes](#deploying-pawabase-to-api-planes) | Tag-driven releases across regions (this repository is private, so the operations docs live here) |

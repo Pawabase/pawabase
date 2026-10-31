@@ -38,8 +38,8 @@ OPEN_PREFIXES = ("/assets/",)
 ENV_UNDER = {"platform": "envs", "auth": "envs"}
 ENV_FIRST = {"realtime", "telemetry", "gateway", "object"}
 #: Platform paths that are the same for everyone and carry no tenant data (the flow editor's block catalogue), plus the runtime listing, which
-#: the bridge filters to the project.
-PLATFORM_OPEN = {"blocks", "runtime"}
+#: the bridge filters to the project. ``key-scopes`` is the fixed list of scopes an API key can hold, which the API-keys page needs.
+PLATFORM_OPEN = {"blocks", "runtime", "key-scopes"}
 #: Path segments under an environment that reach into another environment.
 FORBIDDEN_SEGMENTS = {"promote", "previews"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}

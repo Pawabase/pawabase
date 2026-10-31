@@ -46,8 +46,9 @@ Cloud's web app, and manages a project through the server's Studio API (`/studio
 | **Server** | `pawabase_server` (`python -m pawabase_server`) | The application (`pawabase_server.app.create_app`) and its public entry point (`create_public`: the application behind the edge). It serves the public listener on `:8080` and, from the same process, the application itself on an internal listener, `:8001`. |
 | **Studio API** | `pawabase_server.studio_api` | What Studio in the browser calls to manage one project, on the public listener under `/studio`. Off unless `PAWABASE_STUDIO_API_SECRET` is set. Every request carries a token Pawabase Cloud signed for one project (HS256, 15 minutes at most); the server checks it, holds the call to that project's environments (`studio_api.scope`, an allow-list that fails closed) and runs it against its own management API in-process. Nothing is kept between requests. |
 | **Agent service** | `pawabase_server.agent.service` (`pawabase-server agent serve`) | A Sillo application of its own, one container (`agent`, `:8090`), outside the request path. Pawabase Cloud (or an operator's tooling) calls it with an API key made on the command line (`agent key create`; stored as a hash, `admin` or `read`). It creates and removes projects: the Postgres role and database (password derived from `PAWABASE_AGENT_SECRET_SEED`), the bucket, the project record, its binding and its first environment, each step repeatable. It reports metrics under `/agent/v1/metrics`: projects, database and storage use, requests and error rates per project, jobs, flows, webhooks and workers, host CPU, memory and disk, and a Prometheus text view. `agent credentials` generates the seed and the SQL for the Postgres administrator role; `agent check` tests the data plane. |
+| **MCP** | `pawabase_server.mcp` | AI clients manage Pawabase through Model Context Protocol over Streamable HTTP (`/mcp/v1`, secret API keys) or local stdio (`pawabase-server mcp`). One stateless JSON-RPC handler exposes 27 tools, including a constrained generic management request. Tools call `/platform/v1` in-process through `ServiceClient`, retaining its validation, side effects and audit trail. HTTP can be disabled with `PAWABASE_MCP_ENABLED=false`; see `docs/mcp.md`. |
 
-The image has the commands `serve`, `worker`, `scheduler` and `agent serve`.
+The image has the commands `serve`, `worker`, `scheduler`, `mcp` and `agent serve`.
 
 ### Why the internal listener exists
 
@@ -79,6 +80,7 @@ The package is organised by what a module is for, not by which part of the produ
 | `flows/`, `policies/` | the flow engine and its blocks; the policy engine |
 | `infra/` | `mail`, `outbound`, `storage/` (Sillo storage and an S3-compatible driver) |
 | `routes/` | HTTP routes: `platform`, `data`, `identity`, `realtime`, `public` |
+| `mcp/` | shared JSON-RPC protocol, 27 management tools, Streamable HTTP routes, and the stdio transport |
 
 The public Kit and CLI (`pawabase`) live in Pawabase/pawabase-python and are a dependency, which is
 why the package is not called `pawabase`.
@@ -101,12 +103,13 @@ One origin. Nothing about the inside leaks into client code:
 | `/realtime/v1/*` | realtime (HTTP and WebSocket) |
 | `/docs/v1/*` | Atlas documentation for an environment |
 | `/platform/v1/*` | the management plane (CLI, automation; the Studio API uses it in-process) |
+| `/mcp/v1` | Model Context Protocol for AI clients, over the same management plane |
 | `/`, `/health`, `/status`, `/v1/status` | the edge itself |
 
 ### 2.2 Credentials
 
-* **API keys.** Keys come in two roles: `publishable` (`pk_…`, safe in browsers, anonymous
-  role, subject to policies) and `secret` (`sk_…`, server-side, the `service` role). A key belongs to one
+* **API keys.** Keys come in two roles: `publishable` (`pb_pk_…`, safe in browsers, anonymous
+  role, subject to policies) and `secret` (`pb_sk_…`, server-side, the `service` role). A key belongs to one
   **environment**, carries optional scopes and expiry, and is revocable. Keys are
   generated and hashed with Sillo's `sillo.auth.apikey.generate_api_key` / `hash_api_key`.
 * **User access tokens.** Issued by identity to your application's users. Each environment
@@ -137,8 +140,8 @@ Parts of the server call each other as Python, not HTTP: identity reads an envir
 settings, sends mail and publishes events through `Platform`; realtime reads channel rules and
 forwards publications to flows through it; the management plane reads and writes roles and
 identity backups through `rbac` and `identity_backup`; the edge looks keys up through
-`key_resolver`. The Studio API is the exception on purpose: it is a client of the management API, in
-the same process (`ServiceClient(app=...)`, an ASGI transport with no socket), so what it can
+`key_resolver`. The Studio API and MCP are exceptions on purpose: they are clients of the management API, in
+the same process (`ServiceClient(app=...)`, an ASGI transport with no socket), so what they can
 do is exactly what the API allows.
 
 ---

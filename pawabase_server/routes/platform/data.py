@@ -109,10 +109,14 @@ def register(r: Router, platform: Platform) -> None:
         q = ctx.query_params
         page = max(1, int(q.get("page", 1)))
         per_page = max(1, min(int(q.get("per_page", 50)), 200))
+        resource = state.resources[name]
+        search = ((resource.operations or {}).get("list") or {}).get("search") or {}
         try:
             rows, total = await store.list(
                 filters=parse_filters(q, store.spec),
                 sort=parse_sort(q.get("sort"), store.spec),
+                search=q.get("q"),
+                search_fields=search.get("fields") or [],
                 limit=per_page,
                 offset=(page - 1) * per_page,
             )
@@ -479,7 +483,9 @@ def register(r: Router, platform: Platform) -> None:
             parked = PARKED.match(table)
             managed_tables = {spec.table for spec in state.specs.values()}
             if not (parked and parked.group(3) not in managed_tables):
-                raise HTTPException(status_code=403, detail=f"table {table!r} is managed by Pawabase")
+                raise HTTPException(
+                    status_code=403, detail=f"table {table!r} is managed by Pawabase"
+                )
         if table not in await db_inspect.list_tables(source):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
         managed = {spec.table: name for name, spec in state.specs.items()}

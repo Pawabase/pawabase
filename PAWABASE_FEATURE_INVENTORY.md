@@ -2,7 +2,7 @@
 
 > Code-audited reference for the Pawabase server and Studio. This is an implementation inventory, not a marketing feature list.
 
-**Audit date:** 23 October 2026  
+**Audit date:** 31 October 2026
 **Repository:** `pawabase`  
 **Scope:** public APIs, management APIs, Studio workflows, runtime services, deployment controls, and important limits/exclusions.
 
@@ -287,7 +287,17 @@ Definitions can be edited directly, versioned through releases, exported in blue
 - Transfer password hashes, roles, linked providers, MFA state, organization/team memberships, and related identity records.
 - Keep runtime sessions and secret API-key values outside identity transfer.
 
-## AI gateway and vector search
+## AI gateway, MCP, and vector search
+
+### Model Context Protocol (MCP)
+
+- Manage Pawabase from ChatGPT, Codex, Claude, and other MCP clients through Streamable HTTP at `/mcp/v1` or local stdio with `pawabase-server mcp`.
+- Support MCP `initialize`, `ping`, `tools/list`, `tools/call`, notifications, protocol-version negotiation, JSON responses, and read-only/destructive tool annotations; HTTP is stateless and deliberately has no SSE stream or server-managed session.
+- Expose 27 tools for environments, resource definitions and migrations, records and bulk import, full-text search, tables and SQL, all declarative definition kinds, flows, policies, users, API keys, and arbitrary management endpoints.
+- Route every tool through the existing management API in-process rather than duplicating its validation, migration, quota, side-effect, or audit behavior.
+- Authenticate HTTP with an environment-scoped secret API key in `apikey` or `Authorization: Bearer`; refuse publishable keys, cross-environment access, and generic-request escapes. Local stdio has trusted installation authority like the administrative CLI.
+- Validate HTTP protocol versions and browser origins. Disable HTTP MCP with `PAWABASE_MCP_ENABLED=false`; explicitly launched stdio remains available.
+- Provide production/development container commands and client setup in `docs/mcp.md`.
 
 ### AI gateway
 

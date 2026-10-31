@@ -10,6 +10,7 @@ check      validate the configuration and exit non-zero when something is wrong
 agent      ``agent serve|key|credentials|check``: the agent service (projects and metrics behind an API key). Alone, the poll-based runtime agent: it applies provisioning instructions and is not in the request path (``agent once`` takes one round)
 project    manage projects and their databases from this machine (``project --help``); ``env`` manages a project's environments
 copy-data  copy every environment's resource data from another database (e.g. SQLite files) into the configured one
+mcp        serve the Model Context Protocol on stdin/stdout for local AI clients (Claude Desktop, Codex)
 version    print the version
 =========  ==============================================================================
 """
@@ -46,7 +47,11 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(migrate(args))
         return 0
 
-    if command == "agent" and args[:1] and args[0] in ("serve", "key", "credentials", "check", "--json"):
+    if (
+        command == "agent"
+        and args[:1]
+        and args[0] in ("serve", "key", "credentials", "check", "--json")
+    ):
         from pawabase_server.agent.service.cli import main as agent_service
 
         return agent_service(args, Settings())
@@ -79,6 +84,23 @@ def main(argv: list[str] | None = None) -> int:
 
         return asyncio.run(copy_data(args, Settings()))
 
+    if command == "mcp":
+        import logging
+
+        from pawabase_server.mcp.stdio import run as run_mcp
+
+        settings = Settings()
+        # stdout is the protocol channel; logs belong on stderr.
+        logging.basicConfig(
+            level=settings.log_level.upper(),
+            format="%(levelname)s %(name)s: %(message)s",
+            stream=sys.stderr,
+        )
+        try:
+            return asyncio.run(run_mcp(settings))
+        except KeyboardInterrupt:
+            return 0
+
     if command in ("worker", "scheduler"):
         import logging
 
@@ -110,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print(
-        f"usage: pawabase-server [serve|worker|scheduler|agent|project|env|migrate|copy-data|check|version] (got {command!r})",
+        f"usage: pawabase-server [serve|worker|scheduler|agent|project|env|migrate|copy-data|mcp|check|version] (got {command!r})",
         file=sys.stderr,
     )
     return 64

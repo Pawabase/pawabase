@@ -19,6 +19,8 @@ x-pawabase: &pawabase
     # Runtime mode and service topology.
     PAWABASE_APP_ENV: production
     PAWABASE_WORKER_MODE: external
+    # Remote AI clients connect to the public :8080/mcp/v1 endpoint.
+    PAWABASE_MCP_ENABLED: ${PAWABASE_MCP_ENABLED:-true}
     # Required security material. These must be identical across API replicas.
     PAWABASE_INTERNAL_SECRET: ${PAWABASE_INTERNAL_SECRET:?set PAWABASE_INTERNAL_SECRET in .env}
     PAWABASE_JWT_MASTER_SECRET: ${PAWABASE_JWT_MASTER_SECRET:?set PAWABASE_JWT_MASTER_SECRET in .env}

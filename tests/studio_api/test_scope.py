@@ -13,6 +13,7 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/envs/main/flows/new", "GET"),
         ("/studio/api/platform/envs/main/resources", "POST"),
         ("/studio/api/platform/runtime", "GET"),
+        ("/studio/api/platform/key-scopes", "GET"),  # the fixed list the API-keys page offers
         ("/studio/api/project/usage", "GET"),
         ("/studio/api/platform/usage", "GET"),
         ("/studio/api/gateway/usage", "GET"),
@@ -35,6 +36,7 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/studio/api/platform/envs/main/promote", "POST"),
         ("/studio/api/platform/workers", "GET"),
         ("/studio/api/platform/runtime", "POST"),
+        ("/studio/api/platform/key-scopes", "POST"),
         ("/studio/api/platform/envs/../envs/other-prod/keys", "GET"),
         ("/studio/api/auth/envs/other-prod/users", "GET"),
         ("/studio/api/auth/users", "GET"),

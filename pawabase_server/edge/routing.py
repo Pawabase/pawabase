@@ -50,10 +50,14 @@ ROUTES: tuple[Upstream, ...] = (
     # The management plane takes a secret API key (the Functions CLI, automation). Studio never comes through here: it reaches the
     # management plane in-process with a service token.
     Upstream("/platform/v1/", "management"),
+    # AI clients (MCP): a secret API key, pinned to its own environment by the endpoint.
+    Upstream("/mcp/v1/", "management"),
 )
 
 #: What the public entry point answers itself, with no key: the landing page, liveness and the status page.
-OPEN_PATHS = frozenset({"/", "/health", "/health/ready", "/status", "/v1/status", "/pawabase-runtime.png"})
+OPEN_PATHS = frozenset(
+    {"/", "/health", "/health/ready", "/status", "/v1/status", "/pawabase-runtime.png"}
+)
 OPEN_PREFIXES = ("/status/",)
 
 #: Never exposed publicly, whatever the prefix table says.

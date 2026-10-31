@@ -93,3 +93,7 @@ def register_routes(
     identity.register_routes(app, accounts)
     realtime_routes.register_routes(app, realtime)
     public.register_routes(app, platform.settings)
+    if platform.settings.mcp_enabled:
+        from pawabase_server.mcp import routes as mcp_routes
+
+        mcp_routes.register(app, platform)

@@ -21,6 +21,7 @@ x-pawabase: &pawabase
     PAWABASE_APP_ENV: local
     # The worker and the scheduler are containers of their own below; the server starts neither.
     PAWABASE_WORKER_MODE: external
+    PAWABASE_MCP_ENABLED: ${PAWABASE_MCP_ENABLED:-true}
     PAWABASE_HOST: 0.0.0.0
     PAWABASE_INTERNAL_HOST: 0.0.0.0
     # Fast Linux event loop and HTTP parser. Set either to `auto` to let Uvicorn select a portable fallback.

@@ -181,6 +181,11 @@ class Settings(Config):
     #: The browser origins that may call ``/studio`` (comma-separated; ``*`` for any). The token is the credential, not a cookie.
     studio_origins: str = "*"
 
+    # ── MCP (AI clients managing this installation) ─────────────────────
+    #: Serve the Model Context Protocol at ``/mcp/v1`` (secret API keys) and
+    #: over stdio (``pawabase-server mcp``). Off removes the HTTP endpoint.
+    mcp_enabled: bool = True
+
     # ── runtime agent (Cloud-managed deployments only) ───────────────────
     #: Where this runtime's agent polls for provisioning jobs. Empty: no agent runs here.
     agent_url: str = ""

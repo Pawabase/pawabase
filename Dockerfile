@@ -1,7 +1,7 @@
-# One image, three commands. `serve` is the Pawabase server: one process with identity, the management plane, the data plane, storage,
-# flows, realtime and the public entry point. `worker` and `scheduler` are the queue worker and the scheduler, each a process of its own (`serve` also starts and
-# supervises them as children unless PAWABASE_WORKER_MODE=external). Production
-# Compose runs the three commands against managed platform services.
+# One image for serving, background work and MCP. `serve` is the Pawabase server: one process with identity, the management plane, the data plane, storage,
+# flows, realtime, the MCP HTTP endpoint and the public entry point. `worker` and `scheduler` run separately (`serve` also supervises them
+# unless PAWABASE_WORKER_MODE=external). `mcp` serves AI clients on stdin/stdout.
+# Production Compose runs the service commands against managed platform services.
 
 # ── Python dependencies and the package ────────────────────────────────────
 FROM python:3.11-slim AS build
