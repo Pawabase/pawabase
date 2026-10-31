@@ -19,10 +19,6 @@ concurrency:
   group: image-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  packages: write
-
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
@@ -31,6 +27,9 @@ jobs:
     name: Build and push
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,8 +64,19 @@ jobs:
             org.opencontainers.image.version=${{ env.TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: GitHub release
-        env:
+
+  release:
+    # A failure here never undoes the image: it is already published.
+    name: GitHub release
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
