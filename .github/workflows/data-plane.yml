@@ -1,0 +1,59 @@
+name: Data plane
+
+# Changes to a cell's data server: the stateful half, so deliberately NOT triggered by tags. Runs in the `<cell>-data` environment, whose required
+# reviewers are the approval step. A backup is taken first by default.
+on:
+  workflow_dispatch:
+    inputs:
+      cell:
+        description: The cell code from deploy/topology.yml
+        required: true
+      action:
+        description: What to do
+        type: choice
+        options: [apply-config, backup]
+        default: apply-config
+      backup_first:
+        description: Take a backup before changing anything
+        type: boolean
+        default: true
+      dry_run:
+        description: Show what would happen, change nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-plane-${{ inputs.cell }}
+  cancel-in-progress: false
+
+jobs:
+  data:
+    name: ${{ inputs.action }} on ${{ inputs.cell }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.cell }}-data
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyyaml && sudo apt-get install -y --no-install-recommends sshpass >/dev/null
+      - name: Run
+        env:
+          DATA_SSH_PASSWORD: ${{ secrets.DATA_SSH_PASSWORD }}
+          DATA_SSH_KNOWN_HOSTS: ${{ secrets.DATA_SSH_KNOWN_HOSTS }}
+          DP_PG_ADMIN_PASSWORD: ${{ secrets.DP_PG_ADMIN_PASSWORD }}
+          DP_PGBOUNCER_PASSWORD: ${{ secrets.DP_PGBOUNCER_PASSWORD }}
+          DP_MINIO_ROOT_PASSWORD: ${{ secrets.DP_MINIO_ROOT_PASSWORD }}
+          DP_REDIS_PASSWORD: ${{ secrets.DP_REDIS_PASSWORD }}
+          CORE_DB_PASSWORD: ${{ secrets.CORE_DB_PASSWORD }}
+          AGENT_ADMIN_PASSWORD: ${{ secrets.AGENT_ADMIN_PASSWORD }}
+        run: |
+          flags=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
+          if [ "${{ inputs.action }}" = "backup" ]; then
+            deploy/bin/bootstrap-data.sh "${{ inputs.cell }}" --backup-only
+          else
+            if [ "${{ inputs.backup_first }}" = "true" ]; then flags+=(--backup-first); fi
+            deploy/bin/bootstrap-data.sh "${{ inputs.cell }}" --apply-config-only "${flags[@]}"
+          fi

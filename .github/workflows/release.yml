@@ -1,0 +1,203 @@
+name: Release
+
+# Push a tag to ship it:   git tag v1.4.0 && git push origin v1.4.0
+#
+#   1. build ONE image for the tag and push it (nothing is built on the servers)
+#   2. plan: which cells get it (deploy/topology.yml)
+#   3. canary cell first: preflight, deploy, verify (rolls itself back on failure)
+#   4. the rest, two at a time, only if the canary was healthy
+#   5. create the GitHub release
+#
+# v1.4.0 goes to every cell. v1.4.0-rc.1 builds the image and goes only to cells marked `prerelease: true` (staging).
+# Mark a release that contains a destructive migration with "[destructive-migration]" in the tag message or the tagged commit: it is never
+# rolled back automatically.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing release tag to build (if missing) and deploy
+        required: true
+      cells:
+        description: Cell codes, comma separated, or all
+        default: all
+      dry_run:
+        description: Preflight only, change nothing
+        type: boolean
+        default: false
+      allow_secret_change:
+        description: Let a deploy change the agent seed or master key (almost never)
+        type: boolean
+        default: false
+      rebuild:
+        description: Build the image again even if the tag already exists in the registry
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  guard:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      destructive: ${{ steps.mark.outputs.destructive }}
+      prerelease: ${{ steps.mark.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - run: pip install --quiet pyyaml
+      - name: Topology is valid
+        run: python3 deploy/lib/topology.py validate
+      - name: Stable tags must be on main
+        run: |
+          case "$TAG" in *-*) exit 0 ;; esac
+          git fetch origin main --quiet
+          git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main || { echo "::error::$TAG is not on main. Merge first, then tag."; exit 1; }
+      - id: mark
+        name: Destructive migration marker, prerelease flag
+        run: |
+          message="$(git tag -l --format='%(contents)' "$TAG"; git log -1 --format=%B)"
+          if printf '%s' "$message" | grep -qi '\[destructive-migration\]'; then echo "destructive=true" >> "$GITHUB_OUTPUT"; else echo "destructive=false" >> "$GITHUB_OUTPUT"; fi
+          case "$TAG" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+
+  build:
+    name: Build the image
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      image: ${{ steps.img.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - run: pip install --quiet pyyaml
+      - id: img
+        name: Image name
+        run: |
+          registry="$(python3 deploy/lib/topology.py registry)"
+          image="${registry:-ghcr.io/${GITHUB_REPOSITORY}}"
+          echo "image=$(printf '%s' "$image" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: exists
+        name: Is the image already built?
+        run: |
+          if docker buildx imagetools inspect "${{ steps.img.outputs.image }}:${TAG}" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - id: tags
+        name: Tags
+        run: |
+          tags="${{ steps.img.outputs.image }}:${TAG}"
+          case "$TAG" in *-*) ;; *) tags="$tags"$'\n'"${{ steps.img.outputs.image }}:latest" ;; esac
+          { echo "list<<EOF"; echo "$tags"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+      - if: steps.exists.outputs.exists != 'true' || github.event.inputs.rebuild == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.pawabase.destructive-migration=${{ needs.guard.outputs.destructive }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  plan:
+    name: Plan the rollout
+    needs: guard
+    runs-on: ubuntu-latest
+    outputs:
+      canary: ${{ steps.matrix.outputs.canary }}
+      rest: ${{ steps.matrix.outputs.rest }}
+      has_canary: ${{ steps.matrix.outputs.has_canary }}
+      has_rest: ${{ steps.matrix.outputs.has_rest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - run: pip install --quiet pyyaml
+      - id: matrix
+        run: |
+          json="$(python3 deploy/lib/topology.py matrix --tag "$TAG" --cells "${{ github.event.inputs.cells || 'all' }}")"
+          echo "$json" | python3 -c '
+          import json, sys
+          m = json.load(sys.stdin)
+          out = {"canary": json.dumps(m["canary"]), "rest": json.dumps(m["rest"]), "has_canary": str(m["has_canary"]).lower(), "has_rest": str(m["has_rest"]).lower()}
+          print("\n".join(f"{k}={v}" for k, v in out.items()))
+          ' >> "$GITHUB_OUTPUT"
+          {
+            echo "### Rollout plan for \`$TAG\`"
+            echo "$json" | python3 -c 'import json,sys; m=json.load(sys.stdin); print("- canary:", ", ".join(c["cell"] for c in m["canary"]["include"]) or "none"); print("- then:", ", ".join(c["cell"] for c in m["rest"]["include"]) or "none")'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  canary:
+    name: Canary ${{ matrix.cell }}
+    needs: [build, plan]
+    if: needs.plan.outputs.has_canary == 'true'
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.plan.outputs.canary) }}
+    uses: ./.github/workflows/deploy-cell.yml
+    secrets: inherit
+    with:
+      cell: ${{ matrix.cell }}
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+      image_repo: ${{ needs.build.outputs.image }}
+      dry_run: ${{ github.event.inputs.dry_run == 'true' }}
+      allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
+
+  rollout:
+    name: Roll out ${{ matrix.cell }}
+    needs: [build, plan, canary]
+    if: needs.plan.outputs.has_rest == 'true' && needs.canary.result == 'success'
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.rest) }}
+    uses: ./.github/workflows/deploy-cell.yml
+    secrets: inherit
+    with:
+      cell: ${{ matrix.cell }}
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+      image_repo: ${{ needs.build.outputs.image }}
+      dry_run: ${{ github.event.inputs.dry_run == 'true' }}
+      allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
+
+  release:
+    name: GitHub release
+    needs: [guard, canary, rollout]
+    if: >-
+      always() && github.event.inputs.dry_run != 'true' && needs.canary.result == 'success' &&
+      (needs.rollout.result == 'success' || needs.rollout.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "release $TAG already exists"; exit 0; fi
+          flags=(); if [ "${{ needs.guard.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --generate-notes "${flags[@]}"

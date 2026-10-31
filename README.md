@@ -116,19 +116,19 @@ To run the runtime directly on Linux without Docker, use the [systemd deployment
 | [MCP connection guide](docs/mcp.md) | Manage Pawabase from ChatGPT, Codex, Claude, and Docker |
 | [Upgrading](docs/upgrading.md) | Moving an older installation forward |
 | [Architecture](ARCHITECTURE.md) | How it is built, for contributors |
-| [Releasing the image](#releasing-the-image) | Tag-driven image builds to the GitHub container registry |
+| [Releasing and deploying](#releasing-and-deploying) | Tag-driven image build and deploy to every API plane |
 
-## Releasing the image
+## Releasing and deploying
 
-Push a version tag and [`image.yml`](.github/workflows/image.yml) builds the Docker image and pushes it to the GitHub container registry:
+Push a version tag and [`release.yml`](.github/workflows/release.yml) builds the image (`ghcr.io/<owner>/<repo>:<tag>`), deploys it to every API plane
+listed in [`deploy/topology.yml`](deploy/topology.yml) over SSH (canary first, with automatic rollback) and creates the GitHub release:
 
 ```sh
 git checkout main && git pull
 git tag v0.3.0 && git push origin v0.3.0
 ```
 
-The image is `ghcr.io/<owner>/<repo>:<tag>`. Stable tags (`v1.2.3`) also move `latest`; pre-release tags (`v1.2.3-rc.1`) do not. Deploy it with whatever
-runs your servers: point `PAWABASE_IMAGE` at the tag and run [`docker-compose.yml`](docker-compose.yml) (`docker compose pull && docker compose up -d`).
+Each plane's SSH password and secrets are GitHub environment secrets: see [`deploy/README.md`](deploy/README.md) for setup.
 
 ## License
 

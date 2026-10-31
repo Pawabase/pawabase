@@ -1,0 +1,87 @@
+name: Bootstrap a cell
+
+# A new region: set up its data server, then its API server. Run once per cell, by hand. Safe to run again (nothing that exists is recreated).
+# Before running: add the cell to deploy/topology.yml, create the GitHub Environments `<cell>` and `<cell>-data` with their secrets (deploy/README.md),
+# and give `<cell>-data` required reviewers.
+on:
+  workflow_dispatch:
+    inputs:
+      cell:
+        description: The cell code from deploy/topology.yml
+        required: true
+      parts:
+        description: What to set up
+        type: choice
+        options: [both, data, api]
+        default: both
+      tag:
+        description: The release tag to start the API server with (e.g. v1.4.0)
+        required: true
+      dry_run:
+        description: Show what would happen, change nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  data:
+    name: Data server
+    if: inputs.parts != 'api'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.cell }}-data
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - run: pip install --quiet pyyaml && sudo apt-get install -y --no-install-recommends sshpass >/dev/null
+      - name: Set up the data server
+        env:
+          DATA_SSH_PASSWORD: ${{ secrets.DATA_SSH_PASSWORD }}
+          DATA_SSH_KNOWN_HOSTS: ${{ secrets.DATA_SSH_KNOWN_HOSTS }}
+          DP_PG_ADMIN_PASSWORD: ${{ secrets.DP_PG_ADMIN_PASSWORD }}
+          DP_PGBOUNCER_PASSWORD: ${{ secrets.DP_PGBOUNCER_PASSWORD }}
+          DP_MINIO_ROOT_PASSWORD: ${{ secrets.DP_MINIO_ROOT_PASSWORD }}
+          DP_REDIS_PASSWORD: ${{ secrets.DP_REDIS_PASSWORD }}
+          CORE_DB_PASSWORD: ${{ secrets.CORE_DB_PASSWORD }}
+          AGENT_ADMIN_PASSWORD: ${{ secrets.AGENT_ADMIN_PASSWORD }}
+        run: |
+          flags=(); if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
+          deploy/bin/bootstrap-data.sh "${{ inputs.cell }}" "${flags[@]}" | tee bootstrap.log
+          if grep -q '^DP_CA_B64=' bootstrap.log; then
+            {
+              echo "### Store this as the \`DP_CA_B64\` secret of the \`${{ inputs.cell }}\` environment (it is the data server's public certificate)"
+              echo '```'; grep '^DP_CA_B64=' bootstrap.log | cut -d= -f2-; echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  image:
+    name: Image name
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.img.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - run: pip install --quiet pyyaml
+      - id: img
+        run: |
+          registry="$(python3 deploy/lib/topology.py registry)"
+          image="${registry:-ghcr.io/${GITHUB_REPOSITORY}}"
+          echo "image=$(printf '%s' "$image" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+  api:
+    name: API server
+    if: inputs.parts != 'data' && !cancelled() && (needs.data.result == 'success' || needs.data.result == 'skipped')
+    needs: [data, image]
+    uses: ./.github/workflows/deploy-cell.yml
+    secrets: inherit
+    with:
+      cell: ${{ inputs.cell }}
+      tag: ${{ inputs.tag }}
+      image_repo: ${{ needs.image.outputs.image }}
+      dry_run: ${{ inputs.dry_run }}

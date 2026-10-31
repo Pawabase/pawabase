@@ -1,0 +1,36 @@
+# The deployment topology: every region ("cell") is one API server paired with its own data server.
+# Hosts, ports and names live here (reviewed in pull requests); passwords and keys live in GitHub Environments, one per cell,
+# named like the cell code. See deploy/README.md for the secret names.
+#
+# Replace the example hosts below with your own, then run:  python3 deploy/lib/topology.py validate
+
+# Where the release workflow pushes the image. Empty: ghcr.io/<owner>/<repo>, lower-cased.
+registry: ""
+
+cells:
+  eu-1:                               # the plane code registered in Cloud (`pawacloud planes:add eu-1 ...`)
+    name: Frankfurt                   # what customers see as the region
+    api:
+      host: api-1.example.com         # the SSH address of the API server
+      user: deploy
+      port: 22
+      dir: /opt/pawabase
+      url: https://api-1.example.com
+      agent_url: https://agent-1.example.com
+      studio_origin: https://cloud.example.com
+      workers: 2
+      canary: true                    # deployed first; the rest follow once it is healthy
+      prerelease: false               # true: also receives -rc tags (a staging plane)
+      gateway_port: 8080              # published on 127.0.0.1 only; Caddy fronts it
+      agent_port: 8090
+    data:
+      host: 10.0.0.5                  # the address this cell's API server uses to reach its data server
+      ssh_host: data-1.example.com    # how the bootstrap workflow reaches it (defaults to host)
+      user: deploy
+      port: 22
+      dir: /opt/pawabase-data
+      allow_from: [10.0.0.4]          # who may reach the data server: this cell's API server and nothing else
+      pgbouncer_port: 6432
+      postgres_port: 5432
+      s3_port: 9000
+      redis_port: 6379

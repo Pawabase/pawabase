@@ -1,0 +1,61 @@
+name: Deploy one cell
+
+# Called by Release and Bootstrap: deploy a release tag to one cell's API server. The cell is a GitHub Environment of the same name,
+# which holds that cell's secrets (deploy/README.md lists them), so a key can only reach its own cell.
+on:
+  workflow_call:
+    inputs:
+      cell: { type: string, required: true }
+      tag: { type: string, required: true }
+      image_repo: { type: string, required: true }
+      dry_run: { type: boolean, default: false }
+      allow_secret_change: { type: boolean, default: false }
+
+jobs:
+  deploy:
+    name: ${{ inputs.cell }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.cell }}
+    steps:
+      # The compose file and scripts of the tag being deployed, not of whatever main is today.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - run: pip install --quiet pyyaml && sudo apt-get install -y --no-install-recommends sshpass >/dev/null
+      - name: Deploy ${{ inputs.tag }} to ${{ inputs.cell }}
+        env:
+          IMAGE_REPO: ${{ inputs.image_repo }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          PLANE_INTERNAL_SECRET: ${{ secrets.PLANE_INTERNAL_SECRET }}
+          PLANE_JWT_SECRET: ${{ secrets.PLANE_JWT_SECRET }}
+          PLANE_MASTER_KEY: ${{ secrets.PLANE_MASTER_KEY }}
+          STUDIO_SECRET: ${{ secrets.STUDIO_SECRET }}
+          AGENT_SEED: ${{ secrets.AGENT_SEED }}
+          AGENT_ADMIN_PASSWORD: ${{ secrets.AGENT_ADMIN_PASSWORD }}
+          CORE_DB_PASSWORD: ${{ secrets.CORE_DB_PASSWORD }}
+          DP_REDIS_PASSWORD: ${{ secrets.DP_REDIS_PASSWORD }}
+          DP_MINIO_ROOT_PASSWORD: ${{ secrets.DP_MINIO_ROOT_PASSWORD }}
+          DP_CA_B64: ${{ secrets.DP_CA_B64 }}
+          MAIL_HOST: ${{ secrets.MAIL_HOST }}
+          MAIL_PORT: ${{ secrets.MAIL_PORT }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          flags=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
+          if [ "${{ inputs.allow_secret_change }}" = "true" ]; then flags+=(--allow-secret-change); fi
+          deploy/bin/deploy-cell.sh "${{ inputs.cell }}" "${{ inputs.tag }}" "${flags[@]}"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ inputs.cell }}"
+            echo "- release: \`${{ inputs.tag }}\`"
+            echo "- result: **${{ job.status }}**"
+            if [ "${{ inputs.dry_run }}" = "true" ]; then echo "- dry run: nothing was changed"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
