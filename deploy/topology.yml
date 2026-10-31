@@ -21,7 +21,7 @@ cells:
       workers: 2
       canary: true                    # deployed first; the rest follow once it is healthy
       prerelease: false               # true: also receives -rc tags (a staging plane)
-      gateway_port: 8080              # published on 127.0.0.1 only; Caddy fronts it
+      gateway_port: 8080              # the edge, published on 127.0.0.1 only; Caddy fronts it
       agent_port: 8090
     data:
       host: 10.0.0.5                  # the address this cell's API server uses to reach its data server

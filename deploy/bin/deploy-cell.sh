@@ -8,7 +8,8 @@
 #   TOPOLOGY             path of the topology file (default deploy/topology.yml)
 #   the cell's secrets   see deploy/README.md; SSH_PASSWORD and SSH_KNOWN_HOSTS are the connection
 #   SSH_KEY_FILE / SSH_KNOWN_HOSTS_FILE   use a key file / known_hosts file instead of the two secrets above (tests)
-#   COMPOSE_FILE_SRC     the docker-compose.yml to ship (default: the one in the checked-out tag)
+#   PAWABASE_DRAIN       seconds the old gateway keeps running after traffic moved (default 10)
+#   COMPOSE_FILE_SRC     the docker-compose.yml to ship (default: deploy/remote/docker-compose.yml of the checked-out tag)
 set -Eeuo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -19,6 +20,7 @@ topo() { python3 "$DEPLOY/lib/topology.py" --file "$TOPOLOGY" "$@"; }
 
 CELL=${1:?usage: deploy-cell.sh <cell> <tag> [flags]}; TAG=${2:?usage: deploy-cell.sh <cell> <tag> [flags]}; shift 2
 REMOTE_FLAGS=() PUBLIC_CHECK=1
+[ -z "${PAWABASE_DRAIN:-}" ] || REMOTE_FLAGS+=(--drain "$PAWABASE_DRAIN")   # seconds the old gateway keeps running after traffic moved
 for flag in "$@"; do
   case "$flag" in
     --dry-run|--allow-secret-change) REMOTE_FLAGS+=("$flag") ;;
@@ -69,10 +71,9 @@ else
 fi
 REMOTE="$USER_@$HOST"
 
-# the bundle: the compose file of THIS tag, the override, the rendered .env and the server-side script
+# the bundle: the blue/green compose file, the rendered .env and the server-side script
 BUNDLE="$SCRATCH/bundle"; mkdir -p "$BUNDLE"
-cp "${COMPOSE_FILE_SRC:-$ROOT/docker-compose.yml}" "$BUNDLE/docker-compose.yml"
-cp "$DEPLOY/remote/docker-compose.override.yml" "$BUNDLE/"
+cp "${COMPOSE_FILE_SRC:-$DEPLOY/remote/docker-compose.yml}" "$BUNDLE/docker-compose.yml"
 cp "$DEPLOY/remote/deploy-plane.sh" "$BUNDLE/"
 ( umask 077; topo render-env "$CELL" > "$BUNDLE/.env" )
 chmod 600 "$BUNDLE/.env"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end test of the deploy path with Docker, no cloud needed:
-#   a local registry, two fake API servers (sshd + the host's Docker), a fake Pawabase image, and the real scripts
+# End-to-end test of the (blue/green) deploy path with Docker, no cloud needed:
+#   a local registry, two fake API servers (sshd + the host's Docker; their app directory is mounted at the same path as on the host, because the
+#   edge's configuration is bind-mounted by the host's Docker), a fake Pawabase image, and the real scripts
 #   (deploy/bin/deploy-cell.sh -> ssh -> deploy/remote/deploy-plane.sh) driven exactly as the release workflow drives them.
 #
 #   deploy/tests/run.sh            run everything, clean up afterwards
@@ -9,7 +10,7 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 DEPLOY=$(cd "$HERE/.." && pwd)
-WORK=$(mktemp -d)
+WORK=$(cd "$(mktemp -d)" && pwd -P)
 REG_PORT=${REG_PORT:-5055}
 REPO="localhost:$REG_PORT/pawabase"
 PASS=0 FAIL=0
@@ -47,7 +48,8 @@ docker build -q -t fake-server "$HERE/fake-server" >/dev/null
 sshport() { case $1 in eu-1) echo 2201 ;; ng-1) echo 2202 ;; esac; }
 for cell in eu-1 ng-1; do
   docker rm -f "fake-server-$cell" >/dev/null 2>&1 || true
-  docker run -d --name "fake-server-$cell" --network deploy-test -p "127.0.0.1:$(sshport "$cell"):22" \
+  mkdir -p "$WORK/app-$cell" && chmod 777 "$WORK/app-$cell"
+  docker run -d --name "fake-server-$cell" --network deploy-test -p "127.0.0.1:$(sshport "$cell"):22" -v "$WORK/app-$cell:$WORK/app-$cell" \
     -v /var/run/docker.sock:/var/run/docker.sock -e DEPLOY_PASSWORD="$TEST_PASSWORD" fake-server >/dev/null
 done
 sleep 2
@@ -72,7 +74,7 @@ cells:
     api:
       host: 127.0.0.1
       port: 2201
-      dir: /opt/pawabase
+      dir: $WORK/app-eu-1
       url: https://api-1.example.test
       agent_url: https://agent-1.example.test
       studio_origin: https://cloud.example.test
@@ -87,7 +89,7 @@ cells:
     api:
       host: 127.0.0.1
       port: 2202
-      dir: /opt/pawabase
+      dir: $WORK/app-ng-1
       url: https://api-2.example.test
       agent_url: https://agent-2.example.test
       studio_origin: https://cloud.example.test
@@ -105,12 +107,19 @@ export PLANE_INTERNAL_SECRET=INTERNAL-sekret-111 PLANE_JWT_SECRET=JWT-sekret-222
 export AGENT_SEED=SEED-sekret-555 AGENT_ADMIN_PASSWORD=ADMINPW-sekret-666 CORE_DB_PASSWORD=COREPW-sekret-777 DP_REDIS_PASSWORD=REDISPW-sekret-888 DP_MINIO_ROOT_PASSWORD=MINIOPW-sekret-999
 export DP_PG_ADMIN_PASSWORD=PGADMIN-sekret-101 DP_PGBOUNCER_PASSWORD=PGB-sekret-202 DATA_SSH_PASSWORD="$TEST_PASSWORD" DATA_SSH_KNOWN_HOSTS_FILE="$WORK/known_hosts"
 SECRETS_RE='sekret-'
+export PAWABASE_DRAIN=2
 
 deploy() { "$DEPLOY/bin/deploy-cell.sh" "$@" --no-public-check 2>&1; }
 remote() { local cell=$1; shift; SSHPASS="$TEST_PASSWORD" sshpass -e ssh -p "$(sshport "$cell")" -o UserKnownHostsFile="$WORK/known_hosts" -o PubkeyAuthentication=no deploy@127.0.0.1 "$@"; }
-current() { remote "$1" 'cat /opt/pawabase/.deploy/current 2>/dev/null' || true; }
-running_tag() { docker inspect --format '{{.Config.Image}}' "pawabase-$1-pawabase-1" 2>/dev/null | sed 's/.*://'; }
-health() { docker inspect --format '{{.State.Health.Status}}' "pawabase-$1-pawabase-1" 2>/dev/null; }
+appdir() { echo "$WORK/app-$1"; }
+current() { remote "$1" "cat '$(appdir "$1")/.deploy/current' 2>/dev/null" || true; }
+live_slot() { remote "$1" "cat '$(appdir "$1")/.deploy/slot' 2>/dev/null" || true; }
+gw() { echo "pawabase-$1-gateway-$2-1"; }
+running_tag() { docker inspect --format '{{.Config.Image}}' "$(gw "$1" "$(live_slot "$1")")" 2>/dev/null | sed 's/.*://'; }
+health() { docker inspect --format '{{.State.Health.Status}}' "$(gw "$1" "$(live_slot "$1")")" 2>/dev/null; }
+port_of() { case $1 in eu-1) echo 18080 ;; ng-1) echo 28080 ;; esac; }
+served_slot() { curl -s -D - -o /dev/null --max-time 3 "http://127.0.0.1:$(port_of "$1")/health" | tr -d '\r' | awk 'tolower($1)=="x-pawabase-slot:" {print $2}'; }
+running() { docker ps --filter "name=^$1$" -q | wc -l | tr -d ' '; }
 
 # ── A. the topology tooling ────────────────────────────────────────────────
 say "A. topology and matrix"
@@ -135,20 +144,28 @@ out=$(deploy eu-1 v1.0.0); rc=$?; expect_eq "first deploy exits 0" "$rc" "0"; [ 
 expect_eq "current is v1.0.0" "$(current eu-1)" "v1.0.0"
 expect_eq "the container runs v1.0.0" "$(running_tag eu-1)" "v1.0.0"
 expect_eq "and is healthy" "$(health eu-1)" "healthy"
+expect_eq "the first release lives in the blue slot" "$(live_slot eu-1)" "blue"
+expect_eq "and is what the edge serves" "$(served_slot eu-1)" "blue"
 expect_eq "two workers run" "$(docker ps --filter label=com.docker.compose.project=pawabase-eu-1 --filter label=com.docker.compose.service=worker -q | wc -l | tr -d ' ')" "2"
 expect_absent "no secret value reaches the log" "$out" "$SECRETS_RE"
 out=$(deploy eu-1 v1.1.0); expect_eq "upgrade exits 0" "$?" "0"
 expect_eq "current is v1.1.0" "$(current eu-1)" "v1.1.0"
 expect_eq "the container runs v1.1.0" "$(running_tag eu-1)" "v1.1.0"
+expect_eq "the new release took the other slot" "$(live_slot eu-1)/$(served_slot eu-1)" "green/green"
+expect_eq "the old slot was stopped" "$(running "$(gw eu-1 blue)")" "0"
+expect_eq "the edge is a single container that was not restarted" "$(running pawabase-eu-1-edge-1)" "1"
 out=$(deploy eu-1 v1.1.0); expect_eq "deploying the same tag again is fine" "$?" "0"
+expect_eq "and alternates back to blue" "$(live_slot eu-1)/$(served_slot eu-1)" "blue/blue"
 
 # ── C. a bad release rolls back ────────────────────────────────────────────
 say "C. an unhealthy release is rolled back"
 out=$(deploy eu-1 v1.2.0); expect_eq "exit 1: failed, previous restored" "$?" "1"
-expect_contains "it says it rolled back" "$out" "restored v1.1.0"
+expect_contains "it says the previous release is still serving" "$out" "v1.1.0 is still serving"
 expect_eq "current is still v1.1.0" "$(current eu-1)" "v1.1.0"
 expect_eq "the container runs v1.1.0 again" "$(running_tag eu-1)" "v1.1.0"
 expect_eq "and is healthy" "$(health eu-1)" "healthy"
+expect_eq "the edge never left the live slot" "$(served_slot eu-1)" "$(live_slot eu-1)"
+expect_eq "the failed slot is gone" "$(running "$(gw eu-1 "$([ "$(live_slot eu-1)" = blue ] && echo green || echo blue)")")" "0"
 
 # ── D. dry run ─────────────────────────────────────────────────────────────
 say "D. dry run"
@@ -172,12 +189,12 @@ expect_absent "and prints no value" "$out" "A-DIFFERENT"
 expect_eq "nothing changed" "$(current eu-1)" "v1.1.0"
 out=$(PLANE_MASTER_KEY=A-DIFFERENT-KEY-000 deploy eu-1 v1.3.0 --allow-secret-change); expect_eq "--allow-secret-change lets it through" "$?" "0"
 PLANE_MASTER_KEY=A-DIFFERENT-KEY-000; export PLANE_MASTER_KEY
-remote eu-1 "echo 'PAWABASE_LOG_LEVEL=debug' >> /opt/pawabase/.env"
+remote eu-1 "echo 'PAWABASE_LOG_LEVEL=debug' >> '$(appdir eu-1)/.env'"
 out=$(deploy eu-1 v1.1.0); expect_eq "a hand-edited .env is refused" "$?" "4"
 expect_contains "it explains" "$out" "edited by hand"
 expect_contains "it lists the key that changed, not the value" "$out" "PAWABASE_LOG_LEVEL"
 expect_eq "current is unchanged" "$(current eu-1)" "v1.3.0"
-remote eu-1 "cp /opt/pawabase/.deploy/env.applied /opt/pawabase/.env"
+remote eu-1 "cp '$(appdir eu-1)/.deploy/env.applied' '$(appdir eu-1)/.env'"
 out=$(deploy eu-1 v1.1.0); expect_eq "after restoring the .env the deploy works" "$?" "0"
 
 # ── G. destructive migration: no automatic rollback ────────────────────────
@@ -196,15 +213,35 @@ wait
 rc1=$(cat "$WORK/c1.rc"); rc2=$(cat "$WORK/c2.rc")
 if { [ "$rc1" = 0 ] && [ "$rc2" = 4 ]; } || { [ "$rc1" = 4 ] && [ "$rc2" = 0 ]; }; then ok "one deploy ran and the other was refused by the lock ($rc1/$rc2)"; else bad "expected one 0 and one 4, got $rc1 and $rc2"; fi
 
+# ── K. no request fails while a release goes live ─────────────────────────
+say "K. zero downtime: the edge answers every probe during a deploy"
+rm -f "$WORK/stop" "$WORK/probe"
+( n=0; f=0; while [ ! -f "$WORK/stop" ]; do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$(port_of eu-1)/health"); n=$((n+1)); [ "$code" = 200 ] || f=$((f+1)); sleep 0.05; done; echo "$n $f" > "$WORK/probe" ) &
+probe_pid=$!
+sleep 1
+before=$(live_slot eu-1); deploy eu-1 v1.1.0 >/dev/null; deploy eu-1 v1.3.0 >/dev/null; deploy eu-1 v1.2.0 >/dev/null   # two good releases and one that is rolled back
+touch "$WORK/stop"; wait "$probe_pid"
+read -r probes failed < "$WORK/probe"
+[ "$probes" -gt 50 ] && ok "the probe made $probes requests across the deploys" || bad "the probe made only $probes requests"
+expect_eq "and none of them failed" "$failed" "0"
+expect_eq "the plane ends on v1.3.0" "$(current eu-1)/$(running_tag eu-1)" "v1.3.0/v1.3.0"
+
 # ── I. cells are independent ───────────────────────────────────────────────
 say "I. the second cell is independent"
-out=$(deploy ng-1 v1.1.0); expect_eq "ng-1 first deploy exits 0" "$?" "0"
+# a plane from before blue/green: one gateway named `pawabase` on the gateway port
+docker pull -q "$REPO:v1.0.0" >/dev/null
+docker run -d --name legacy-ng-1 --network deploy-test -p 127.0.0.1:28080:8080 \
+  --label com.docker.compose.project=pawabase-ng-1 --label com.docker.compose.service=pawabase "$REPO:v1.0.0" serve >/dev/null
+sleep 2
+out=$(deploy ng-1 v1.1.0); rc=$?; expect_eq "ng-1 first deploy (over a single-gateway plane) exits 0" "$rc" "0"; [ "$rc" = 0 ] || sed 's/^/    | /' <<<"$out"
+expect_eq "the old single gateway is gone" "$(running legacy-ng-1)" "0"
+expect_eq "the edge now serves the blue slot on its port" "$(served_slot ng-1)" "blue"
 expect_eq "ng-1 runs v1.1.0, one worker" "$(running_tag ng-1)/$(docker ps --filter label=com.docker.compose.project=pawabase-ng-1 --filter label=com.docker.compose.service=worker -q | wc -l | tr -d ' ')" "v1.1.0/1"
 before=$(running_tag ng-1)
 deploy eu-1 v1.2.0 >/dev/null; expect_eq "a failed eu-1 release leaves ng-1 untouched" "$(running_tag ng-1)/$(health ng-1)" "$before/healthy"
 expect_eq "ng-1 keeps its own current" "$(current ng-1)" "v1.1.0"
-expect_contains "ng-1's .env points at ng-1's data server" "$(remote ng-1 'cat /opt/pawabase/.env')" "@10.9.1.5:6432"
-expect_absent "and not at eu-1's" "$(remote ng-1 'cat /opt/pawabase/.env')" "10.9.0.5"
+expect_contains "ng-1's .env points at ng-1's data server" "$(remote ng-1 "cat '$(appdir ng-1)/.env'")" "@10.9.1.5:6432"
+expect_absent "and not at eu-1's" "$(remote ng-1 "cat '$(appdir ng-1)/.env'")" "10.9.0.5"
 
 # ── J. the data server: rendering, derived firewall list, dry-run ───────────
 say "J. data server (render and dry-run; the real bootstrap needs a host with systemd and iptables)"

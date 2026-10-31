@@ -1,7 +1,7 @@
 # Deploying Pawabase to API planes
 
-Push a tag and every API plane gets the release. One image is built in CI; each plane pulls it, checks it can reach **its own** data plane,
-starts it, verifies it and rolls back by itself if anything is wrong.
+Push a tag and every API plane gets the release, **blue/green, without dropping a request**. One image is built in CI; each plane pulls it, checks it can
+reach **its own** data plane, starts it next to the running version, moves traffic over only once it is healthy, and goes back by itself if anything is wrong.
 
 ```
 git tag v1.4.0 && git push origin v1.4.0
@@ -23,7 +23,8 @@ cells. `deploy/topology.yml` lists them; the cell code is the plane code you reg
 | `topology.yml` | hosts, ports, URLs, which cell is the canary or a staging cell. No secrets. |
 | `lib/topology.py` | validates the topology, plans the rollout, renders each server's `.env` from topology + secrets |
 | `bin/deploy-cell.sh` | **what a tag runs**: bundle → ssh → the on-server script |
-| `remote/deploy-plane.sh` | on the API server: lock, guards, pull, preflight, start, verify, roll back |
+| `remote/deploy-plane.sh` | on the API server: lock, guards, pull, preflight, start the idle slot, switch the edge, verify, roll back |
+| `remote/docker-compose.yml` | the API plane as deployed: edge, `gateway-blue`, `gateway-green`, worker, scheduler, agent |
 | `bin/bootstrap-data.sh`, `data-plane/` | the data server: files, certificate, firewall, roles, bucket, backups. Never run by a tag. |
 | `.github/workflows/release.yml` | tag → build → canary → rest → release |
 | `.github/workflows/deploy-cell.yml` | one cell's deploy (reused by Release and Bootstrap) |
@@ -33,18 +34,34 @@ cells. `deploy/topology.yml` lists them; the cell code is the plane code you reg
 
 ## What a deploy does, and refuses to do
 
+Each API server runs an **edge** (nginx on `127.0.0.1:<gateway_port>`, the address Caddy or Openship points at) and two gateway slots, `blue` and
+`green`. One slot is live; a deploy builds the other.
+
 1. **Lock** (one deploy per server at a time).
 2. **Guards on `.env`:** it will not change `PAWABASE_AGENT_SECRET_SEED`, `PAWABASE_MASTER_KEY`, `PAWABASE_JWT_MASTER_SECRET` or
    `PAWABASE_INTERNAL_SECRET` on a plane that already has them (they derive or encrypt what projects hold), and it will not overwrite a `.env`
    someone edited by hand. Messages name the keys, never the values. The first deploy to a plane built by hand adopts its `.env`, keeping a copy.
 3. **Pull** the tag. **Preflight:** run the *new image* once with the plane's real configuration and `agent check`, which tests Postgres and S3 on
    this cell's data server. If it fails, nothing has been touched.
-4. **Install** the compose file of that tag and the rendered `.env`, **start** (gateway first, then workers, scheduler, agent), wait until every
-   container is running and healthy, then run `agent check` again inside the running agent.
-5. **On failure** the previous version is restored, unless the release is marked destructive.
+4. **Start the idle slot** on the new image, beside the live one, and wait until it is healthy and answers `/health`. Users are still on the old slot.
+5. **Move traffic:** the edge's config is rewritten, tested (`nginx -t`) and reloaded. nginx drains in-flight requests on the old slot; new ones go to the new
+   slot. The deploy checks the answer really comes from the new slot (`X-Pawabase-Slot` response header).
+6. **Switch worker, scheduler and agent** to the new image and check the agent can reach the data plane.
+7. **Drain and stop the old slot** (10 s by default, `PAWABASE_DRAIN`). Until this point it is still running, so going back is instant.
+8. **On failure** before step 5 the old slot never stopped serving and the new slot is removed. After step 5 the edge is pointed back at the old slot and
+   the other services get their previous image, unless the release is marked destructive.
 
-Exit codes of `deploy-cell.sh`: `0` deployed · `1` failed, previous version restored · `2` failed and the restore failed (act now) · `3` left for a
-person (destructive migration, or no previous version) · `4` refused before anything changed.
+**Migrations must work for two releases at once.** The new gateway migrates the database while the old one is serving, and the old workers run until
+step 6. Write migrations expand-then-contract: add columns/tables in one release, stop using the old ones, drop them in a later release. A release that
+cannot do that must carry `[destructive-migration]` (see Shipping); it is never rolled back automatically.
+
+Long-lived connections (WebSocket, SSE) on the old slot are closed when it stops; clients reconnect to the new one.
+
+The first deploy onto a plane built before blue/green (one gateway called `pawabase`) cannot be seamless: that gateway stops a few seconds before the edge
+starts, to hand over the port. Every deploy after that is.
+
+Exit codes of `deploy-cell.sh`: `0` deployed · `1` failed, previous version still serving or restored · `2` failed and the restore failed (act now) ·
+`3` left for a person (destructive migration, or no live previous version) · `4` refused before anything changed.
 
 ## One-time setup
 
@@ -106,7 +123,7 @@ the first deploy adopts its `.env`; its secrets in GitHub must equal the ones it
 ### 5. Finish the cell
 On the API server: `docker compose exec agent python -m pawabase_server agent key create cloud` (shown once), then register the cell in Cloud:
 `pawacloud planes:add eu-1 --name Frankfurt --region eu --url https://api-1... --agent-url https://agent-1... --prompt --check`.
-Put Caddy in front as in `PAWABASE_DEPLOYMENT.md`.
+Put Caddy in front as in `PAWABASE_DEPLOYMENT.md`, pointing at `127.0.0.1:<gateway_port>` (the edge); it never needs to know about blue or green.
 
 ## Shipping
 - `git tag v1.4.0 && git push origin v1.4.0` (stable tags must be on `main`).
