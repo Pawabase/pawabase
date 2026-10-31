@@ -11,10 +11,14 @@ Everything is optional: an environment that sets none of this behaves as it alwa
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from typing import Any
 
-#: ``section -> key -> (kind, default, low, high)``. ``kind`` is ``bool``, ``int`` or ``choice`` (``low`` then lists the choices).
+#: A storage bucket's name, as the bucket definitions accept it.
+BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+
+#: ``section -> key -> (kind, default, low, high)``. ``kind`` is ``bool``, ``int``, ``bucket`` (a bucket name) or ``choice`` (``low`` then lists the choices).
 SCHEMA: dict[str, dict[str, tuple[str, Any, Any, Any]]] = {
     "passwords": {
         "max_length": ("int", 128, 16, 1024),
@@ -41,6 +45,11 @@ SCHEMA: dict[str, dict[str, tuple[str, Any, Any, Any]]] = {
         "max_per_user": ("int", 10, 1, 100),
         "max_days": ("int", 365, 0, 3650),
         "scoped": ("bool", True, None, None),
+    },
+    "avatars": {
+        "enabled": ("bool", True, None, None),
+        "bucket": ("bucket", "avatars", None, None),
+        "max_kb": ("int", 2048, 16, 10240),
     },
     "machines": {
         "enabled": ("bool", False, None, None),
@@ -97,6 +106,11 @@ def clean(raw: Any, *, strict: bool = False) -> dict[str, dict[str, Any]]:
                     kept[key] = value
                 else:
                     problems.append(f"{section}.{key} must be a whole number from {low} to {high}")
+            elif kind == "bucket":
+                if isinstance(value, str) and BUCKET_NAME.fullmatch(value):
+                    kept[key] = value
+                else:
+                    problems.append(f"{section}.{key} must be a bucket name: lowercase letters, digits and dashes")
             elif value in low:
                 kept[key] = value
             else:

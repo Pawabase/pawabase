@@ -31,9 +31,9 @@ from pawabase_server.db.models import (
 )
 from pawabase_server.db.models.framework import JWTToken
 from pawabase_server.db.models.orgs import ORG_ROLES, Invitation
+from pawabase_server.identity import avatars, mfa, privacy, rbac
 from pawabase_server.identity import backup as backup
 from pawabase_server.identity import invitations as invites
-from pawabase_server.identity import mfa, privacy, rbac
 from pawabase_server.identity.accounts import (
     Accounts,
     create_account,
@@ -43,6 +43,7 @@ from pawabase_server.identity.accounts import (
 )
 from pawabase_server.identity.environment import load_config
 from pawabase_server.identity.sessions import list_sessions, revoke_all, revoke_session
+from pawabase_server.routes.data.storage import _body_stream
 
 
 class AdminUserCreate(BaseModel):
@@ -271,6 +272,31 @@ def register(
                 {"user_id": str(user.id)},
                 actor="admin",
             )
+        return await user_view(user, admin=True)
+
+    async def set_user_avatar(ctx: HttpContext, env: str, user_id: str):
+        user = await user_or_404(env, user_id)
+        config = await load_config(accounts, env)
+        stream, declared = await _body_stream(ctx)
+        try:
+            await avatars.store(accounts.platform, config, user, stream, declared)
+        except avatars.AvatarError as error:
+            raise HTTPException(status_code=error.status, detail=error.message) from error
+        return await user_view(user, admin=True)
+
+    r.put(
+        f"{base}/users/{{user_id}}/avatar",
+        handler=set_user_avatar,
+        auth=gate,
+        tags=[tag],
+        summary="Upload a user's picture (raw body or multipart 'file')",
+    )
+    r.post(f"{base}/users/{{user_id}}/avatar", handler=set_user_avatar, auth=gate, tags=[tag], exclude_from_schema=True)
+
+    @r.delete(f"{base}/users/{{user_id}}/avatar", auth=gate, tags=[tag], summary="Remove a user's picture")
+    async def delete_user_avatar(ctx: HttpContext, env: str, user_id: str):
+        user = await user_or_404(env, user_id)
+        await avatars.remove(accounts.platform, await load_config(accounts, env), user)
         return await user_view(user, admin=True)
 
     @r.delete(f"{base}/users/{{user_id}}", auth=gate, tags=[tag], summary="Delete a user")

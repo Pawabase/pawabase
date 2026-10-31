@@ -550,6 +550,22 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
             return failure_response(exc, "storage")
         return JSONResponse(result.get("body"), status_code=result["status"])
 
+    @app.put("/studio/api/avatar/{env}/{user_id}", exclude_from_schema=True)
+    async def avatar_upload(ctx: HttpContext, env: str, user_id: str):
+        """Set a user's picture as Studio: the image goes to the directory's admin route, which stores it in the avatar bucket."""
+        try:
+            result = await core.request_raw(
+                "PUT",
+                f"/admin/v1/envs/{env}/users/{user_id}/avatar",
+                content=await ctx.body,
+                headers={"content-type": ctx.headers.get("content-type", "application/octet-stream")},
+            )
+        except ServiceError as exc:
+            return error_response(exc)
+        except Exception as exc:
+            return failure_response(exc, "auth")
+        return JSONResponse(result.get("body"), status_code=result["status"])
+
     async def bridge(ctx: HttpContext, target: str, path: str):
         if target not in BRIDGE:
             return JSONResponse({"detail": "unknown service"}, status_code=404)

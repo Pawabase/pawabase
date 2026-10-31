@@ -13,6 +13,7 @@ from pawabase_server.core.principal import Principal
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser
 from pawabase_server.identity import (
+    avatars,
     devices,
     legal,
     links,
@@ -47,6 +48,7 @@ from pawabase_server.identity.sessions import (
     revoke_session,
     start_session,
 )
+from pawabase_server.routes.data.storage import _body_stream
 
 
 class SignUp(BaseModel):
@@ -371,6 +373,36 @@ def register(r: Router, accounts: Accounts) -> None:
             "aal": principal.claims.get("aal"),
             "session_id": principal.claims.get("sid"),
         }
+
+    async def set_avatar(ctx: HttpContext):
+        user, _ = await signed_in_user(ctx)
+        config = await load_config(accounts, user.env)
+        stream, declared = await _body_stream(ctx)
+        try:
+            await avatars.store(accounts.platform, config, user, stream, declared)
+        except avatars.AvatarError as error:
+            raise HTTPException(status_code=error.status, detail=error.message) from error
+        await accounts.emit(
+            user.env, "user.updated", {"user_id": str(user.id), "changed": ["avatar_url"]}, actor=str(user.id)
+        )
+        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        return await user_view(user)
+
+    r.put(
+        "/user/avatar",
+        handler=set_avatar,
+        middleware=limits,
+        summary="Upload the signed-in user's picture (raw body or multipart 'file')",
+    )
+    r.post("/user/avatar", handler=set_avatar, middleware=limits, exclude_from_schema=True)
+
+    @r.delete("/user/avatar", summary="Remove the signed-in user's picture")
+    async def delete_avatar(ctx: HttpContext):
+        user, _ = await signed_in_user(ctx)
+        config = await load_config(accounts, user.env)
+        await avatars.remove(accounts.platform, config, user)
+        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        return await user_view(user)
 
     @r.patch("/user", request_model=UserUpdate, summary="Update the signed-in user")
     async def update_me(ctx: HttpContext, body: UserUpdate):
