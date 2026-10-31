@@ -58,6 +58,7 @@ entrypoint processing does not run here.
 | `pawabase.service` | Public API on loopback port 8080; internal API on loopback port 8001 |
 | `pawabase-worker@1.service` | Queue worker; additional numbered instances can be enabled |
 | `pawabase-scheduler.service` | Scheduler; keep exactly one across the deployment |
+| `pawabase-agent.service` | Agent service for Pawabase Cloud (makes and removes projects, reports metrics) on loopback port 8090; keep one per plane |
 
 The API, workers and scheduler require a successful migration unit before they
 start. A failed migration blocks them. The migration unit remains active after
@@ -81,10 +82,11 @@ access, change `PAWABASE_HOST` and configure host firewall rules and
 ## Operate
 
 ```sh
-sudo systemctl status pawabase.service pawabase-worker@1.service pawabase-scheduler.service
-sudo journalctl -u pawabase.service -u pawabase-worker@1.service -u pawabase-scheduler.service -f
+sudo systemctl status pawabase.service pawabase-worker@1.service pawabase-scheduler.service pawabase-agent.service
+sudo journalctl -u pawabase.service -u pawabase-worker@1.service -u pawabase-scheduler.service -u pawabase-agent.service -f
 curl --fail http://127.0.0.1:8080/health
 curl --fail http://127.0.0.1:8080/health/ready
+curl --fail http://127.0.0.1:8090/health            # the agent
 
 # Add queue capacity; do not add another scheduler.
 sudo systemctl enable --now pawabase-worker@2.service
