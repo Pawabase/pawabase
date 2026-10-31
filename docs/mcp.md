@@ -117,10 +117,10 @@ Other clients can use the same URL and headers. Select **Streamable HTTP**, not 
 
 ## 3. Docker
 
-The normal `serve` container already exposes MCP on its public listener. Rebuild or recreate it with the updated image, then connect to `http://localhost:8080/mcp/v1` locally or `https://<host>/mcp/v1` remotely:
+The normal `serve` container already exposes MCP on its public listener. Pull the new image and recreate it, then connect to `http://localhost:8080/mcp/v1` locally or `https://<host>/mcp/v1` remotely:
 
 ```sh
-docker compose up -d --build pawabase
+docker compose pull && docker compose up -d pawabase
 # Development override:
 docker compose -f docker-compose.dev.yml up -d --build pawabase
 ```
@@ -148,7 +148,7 @@ For a local MCP client that launches stdio inside the running production contain
 For the development Compose file, insert `"-f", "docker-compose.dev.yml"` after `"compose"`. Keep `-i`: stdin is the protocol channel. `docker compose exec` without `-T` is intentional; do not allocate a terminal for clients that require clean newline-delimited JSON. A standalone container works too:
 
 ```sh
-docker run -i --rm --env-file .env pawabase:local mcp
+docker run -i --rm --env-file .env ghcr.io/pawabase/pawabase:latest mcp
 ```
 
 The stdio command has installation authority, like the administrative CLI. Protect the host/container accordingly. `PAWABASE_MCP_ENABLED=false` disables only HTTP, not this explicitly launched local command.

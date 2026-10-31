@@ -11,7 +11,7 @@
 
 # Shared settings for the API, queue worker, and singleton scheduler.
 x-pawabase: &pawabase
-  image: ${PAWABASE_IMAGE:-pawabase:local}
+  image: ${PAWABASE_IMAGE:-ghcr.io/pawabase/pawabase:latest}
   init: true
   restart: unless-stopped
   env_file: .env
@@ -38,7 +38,6 @@ x-pawabase: &pawabase
 services:
   pawabase:
     <<: *pawabase
-    build: .
     ports:
       - "${PAWABASE_GATEWAY_PORT:-8080}:8080"
 
