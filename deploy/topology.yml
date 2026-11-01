@@ -14,6 +14,7 @@ cells:
       studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address
       workers: 1                      # 1 is right for 4 GB of RAM
       canary: true
+      deploy: false                   # a tag only builds the image; this plane is deployed with `make api-plane`. Remove this line to have tags deploy it through GitHub Actions
     data:
       host: 203.0.113.20              # the data server, as the API server reaches it: its private IP, or a name (use the public IP if there is no private network)
       user: ubuntu
