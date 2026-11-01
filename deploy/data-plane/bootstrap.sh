@@ -39,8 +39,10 @@ if [ ! -f "$DIR/certs/server.crt" ]; then
   log "creating the PgBouncer certificate for $DATA_PLANE_CERT_NAME"
   san="DNS:$DATA_PLANE_CERT_NAME"; printf '%s' "$DATA_PLANE_CERT_NAME" | grep -Eq '^[0-9.]+$|:' && san="IP:$DATA_PLANE_CERT_NAME"
   run openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -keyout "$DIR/certs/server.key" -out "$DIR/certs/server.crt" -subj /CN=pawabase-data -addext "subjectAltName=$san"
-  run sudo chown 70:70 "$DIR/certs/server.key"; run chmod 600 "$DIR/certs/server.key"
 fi
+# PgBouncer runs as uid 70 inside its container and must be able to read the key. Done on every run, not only when the certificate is made, so a run that stopped
+# half way is repaired by the next one. (The mode is set first: once the file belongs to uid 70 this user can no longer change it.)
+if [ -f "$DIR/certs/server.key" ]; then run sudo chmod 600 "$DIR/certs/server.key"; run sudo chown 70:70 "$DIR/certs/server.key"; fi
 
 log "starting the data plane"
 run compose up -d --build
