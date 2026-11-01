@@ -11,11 +11,12 @@ DIR=${PAWABASE_CI_SSH_DIR:?run deploy/ci/ssh-setup.sh first}
 
 port="" target="" cmd=()
 while [ $# -gt 0 ]; do
+  if [ -n "$target" ]; then cmd+=("$1"); shift; continue; fi   # after the target, everything is the command, untouched (it may contain -s, --, -c ...)
   case "$1" in
     -p) port=$2; shift 2 ;;
     -o|-i|-J|-F|-l|-L|-R|-D|-W|-b|-c|-m|-E|-S) shift 2 ;;
     -[A-Za-z]*) shift ;;
-    *) if [ -z "$target" ]; then target=$1; else cmd+=("$1"); fi; shift ;;
+    *) target=$1; shift ;;
   esac
 done
 host=${target#*@}
