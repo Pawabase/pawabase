@@ -39,6 +39,9 @@ URL=$(topo get "$CELL" api.url)
 SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT
 chmod 700 "$SCRATCH"
 
+# SSH_LOCAL=1 (set by up.sh): connect as the person running this, with their own ssh keys and agent, instead of with GitHub-held passwords
+[ "${SSH_LOCAL:-}" != 1 ] || export SSH_PASSWORD=${SSH_PASSWORD:-unused} SSH_KNOWN_HOSTS=${SSH_KNOWN_HOSTS:-unused}
+
 # the secrets this side needs: name every missing one at once instead of failing on the first (the SSH pair may come from files)
 if ! topo secrets "$CELL" --side api >"$SCRATCH/secrets.json"; then
   MISSING=$(python3 - "$SCRATCH/secrets.json" "${SSH_KEY_FILE:+k}${SSH_KNOWN_HOSTS_FILE:+h}" <<'PY'
@@ -53,6 +56,9 @@ PY
   [ -z "$MISSING" ] || { echo "::error::missing secrets for $CELL: $MISSING" >&2; exit 4; }
 fi
 
+if [ "${SSH_LOCAL:-}" = 1 ]; then
+  SSH=(ssh -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15)
+else
 # ssh connection: the user's password (a GitHub environment secret) and a pinned host key, never trust-on-first-use.
 # sshpass reads the password from the SSHPASS variable, so it never appears in a process list or a log.
 KEY=${SSH_KEY_FILE:-}; KNOWN=${SSH_KNOWN_HOSTS_FILE:-}
@@ -69,12 +75,13 @@ else
   export SSHPASS="$SSH_PASSWORD"
   SSH=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 "${SSH_OPTS[@]}")
 fi
+fi
 REMOTE="$USER_@$HOST"
 
 # the bundle: the blue/green compose file, the rendered .env and the server-side script
 BUNDLE="$SCRATCH/bundle"; mkdir -p "$BUNDLE"
 cp "${COMPOSE_FILE_SRC:-$DEPLOY/remote/docker-compose.yml}" "$BUNDLE/docker-compose.yml"
-cp "$DEPLOY/remote/deploy-plane.sh" "$BUNDLE/"
+cp "$DEPLOY/remote/deploy-plane.sh" "$DEPLOY/remote/Makefile" "$BUNDLE/"
 ( umask 077; topo render-env "$CELL" > "$BUNDLE/.env" )
 chmod 600 "$BUNDLE/.env"
 tar -C "$BUNDLE" -czf "$SCRATCH/bundle.tgz" .

@@ -28,6 +28,10 @@ done
 topo validate >/dev/null
 HOST=$(topo get "$CELL" data.ssh_host); USER_=$(topo get "$CELL" data.user); PORT=$(topo get "$CELL" data.port); REMOTE_DIR=$(topo get "$CELL" data.dir)
 VIA=$(topo get "$CELL" data.ssh_via 2>/dev/null || true)
+# SSH_LOCAL=1 (set by up.sh): connect as the person running this, with their own ssh keys and agent, instead of with GitHub-held passwords
+if [ "${SSH_LOCAL:-}" = 1 ]; then
+  export DATA_SSH_PASSWORD=${DATA_SSH_PASSWORD:-unused} DATA_SSH_KNOWN_HOSTS=${DATA_SSH_KNOWN_HOSTS:-unused} JUMP_SSH_PASSWORD=${JUMP_SSH_PASSWORD:-unused} JUMP_SSH_KNOWN_HOSTS=${JUMP_SSH_KNOWN_HOSTS:-unused}
+fi
 SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT; chmod 700 "$SCRATCH"
 
 if ! topo secrets "$CELL" --side data >"$SCRATCH/secrets.json"; then
@@ -41,6 +45,10 @@ PY
 )
   [ -z "$MISSING" ] || { echo "::error::missing secrets for the $CELL data server: $MISSING" >&2; exit 4; }
 fi
+if [ "${SSH_LOCAL:-}" = 1 ]; then
+  LOCAL_JUMP=(); [ "$VIA" != api ] || LOCAL_JUMP=(-J "$(topo get "$CELL" api.user)@$(topo get "$CELL" api.host):$(topo get "$CELL" api.port)")
+  SSH=(ssh -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 ${LOCAL_JUMP[@]+"${LOCAL_JUMP[@]}"})
+else
 KEY=${DATA_SSH_KEY_FILE:-}; KNOWN=${DATA_SSH_KNOWN_HOSTS_FILE:-}
 [ -n "$KNOWN" ] || { KNOWN="$SCRATCH/known_hosts"; printf '%s\n' "${DATA_SSH_KNOWN_HOSTS:?DATA_SSH_KNOWN_HOSTS is not set (ssh-keyscan -H $HOST)}" > "$KNOWN"; }
 JUMP=()
@@ -63,6 +71,7 @@ else
   command -v sshpass >/dev/null || { echo "sshpass is not installed on this runner" >&2; exit 4; }
   export SSHPASS="$DATA_SSH_PASSWORD"
   SSH=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 "${SSH_OPTS[@]}")
+fi
 fi
 REMOTE="$USER_@$HOST"
 

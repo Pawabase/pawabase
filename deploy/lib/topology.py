@@ -53,6 +53,7 @@ DATA_DEFAULTS = {
     "postgres_port": 5432,
     "s3_port": 9000,
     "redis_port": 6379,
+    "allow_from": "auto",  # the API server's address as the data server sees it; "auto": up.sh finds it
     "ssh_via": "",  # "api": the data server has no public address; GitHub's runner reaches it through the cell's API server (a jump host)
     "core_database": "pawabase_core",
     "core_role": "plane_core",
@@ -68,7 +69,7 @@ DATA_DEFAULTS = {
     "bind": "",
 }
 API_REQUIRED = ("host", "url", "agent_url", "studio_origin")
-DATA_REQUIRED = ("host", "allow_from")
+DATA_REQUIRED = ("host",)
 
 # Secret names. API side: what a tag deploy needs. Data side: only the bootstrap and data-plane workflows.
 API_SECRETS = [
@@ -192,10 +193,9 @@ def normalise(raw: dict) -> dict:
                 problems.append(
                     f"{where}.api.{key} must start with https:// (or http:// for a local plane)"
                 )
-        if not isinstance(data.get("allow_from"), list) or not all(
-            isinstance(x, str) and x for x in data.get("allow_from") or []
-        ):
-            problems.append(f"{where}.data.allow_from must be a list of addresses")
+        allow = data.get("allow_from", "auto")
+        if allow != "auto" and (not isinstance(allow, list) or not all(isinstance(x, str) and x for x in allow)):
+            problems.append(f"{where}.data.allow_from must be a list of addresses, or `auto` (up.sh finds the API server's address itself)")
         if not isinstance(api.get("env"), dict):
             problems.append(f"{where}.api.env must be a map of extra environment variables")
         if int(api["workers"]) < 1:
@@ -427,7 +427,10 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 "# the servers allowed to reach this data server: its own API server and nothing else"
             )
-            print("\n".join(pick(topology, args.cell)["data"]["allow_from"]))
+            allowed = pick(topology, args.cell)["data"]["allow_from"]
+            if not isinstance(allowed, list):
+                raise TopologyError("data.allow_from is `auto`: run this through deploy/bin/up.sh, which finds the API server's address and fills it in")
+            print("\n".join(allowed))
         elif args.cmd == "generated":
             pick(topology, args.cell)
             print(json.dumps(generated(args.cell)))

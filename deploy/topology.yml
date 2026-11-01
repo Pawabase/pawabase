@@ -1,42 +1,24 @@
-# The deployment topology: every region ("cell") is one API server paired with its own data server.
-# Hosts, ports and names live here (reviewed in pull requests); passwords and keys live in GitHub Environments, one per cell,
-# named like the cell code. See deploy/README.md for the secret names.
-#
-# Check it with:  python3 deploy/lib/topology.py validate
+# Where your planes run. One "cell" is one API server plus its own data server.
+# The values below are examples: put your own in. Then:  make data-plane   and   make api-plane      (see deploy/QUICKSTART.md)
 
-# Where the release workflow pushes the image. Empty: ghcr.io/<owner>/<repo>, lower-cased.
 registry: ""
 
 cells:
-  ng-lagos-1:                         # the plane code registered in Cloud (planes.yml); also the name of the GitHub Environments
-    name: Lagos                       # what customers see as the region
+  ng-lagos-1:                         # a short name for this plane (also its name in Cloud's planes.yml)
+    name: Lagos                       # what customers see
     api:
-      host: 102.209.47.224            # pb-pool-1 (host-1): the SSH address of the API server. 4 vCPU, 4 GB RAM, 50 GB
-      user: deploy
-      port: 22
-      dir: /opt/pawabase
-      project: pawabase-ng-lagos-1    # the docker compose project name on the server
-      url: https://ng-lagos-1.pawabase.cloud
-      agent_url: https://agent-ng-lagos-1.pawabase.cloud
-      studio_origin: https://cloud.pawabase.cloud     # TO CONFIRM: the Cloud dashboard's address
-      workers: 1                      # 4 GB RAM: the new gateway runs beside the old one for a moment during a deploy
-      canary: true                    # deployed first; the rest follow once it is healthy
-      prerelease: false               # true: also receives -rc tags (a staging plane)
-      gateway_port: 8080              # the edge, published on 127.0.0.1 only; Caddy or Openship fronts it
-      agent_port: 8090
+      host: 203.0.113.10              # the API server's public IP (the one you SSH to)
+      user: ubuntu                    # the login your provider gave you; it needs sudo
+      url: https://ng-lagos-1.pawabase.cloud               # where customers reach the API (DNS points at the API server)
+      agent_url: https://agent-ng-lagos-1.pawabase.cloud   # where Cloud reaches the plane's agent (DNS points at the API server)
+      studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address
+      workers: 1                      # 1 is right for 4 GB of RAM
+      canary: true
     data:
-      host: 102.209.47.176            # pb-pool-1 (db): the address the API server uses to reach it. 4 vCPU, 4 GB RAM, 100 GB
-                                      # TO CONFIRM: if both servers share a private network, use the db server's private address here instead
-      user: deploy
-      port: 22
-      dir: /opt/pawabase-data
-      allow_from: [102.209.47.224]    # who may reach the data server: the API server and nothing else (TO CONFIRM: its address as the db server sees it)
-      pgbouncer_port: 6432
-      postgres_port: 5432
-      s3_port: 9000
-      redis_port: 6379
-      # sized for 4 GB shared with PgBouncer, MinIO and Redis (the defaults); raise them on a bigger server
-      pg_shared_buffers: 768MB
-      pg_effective_cache_size: 2GB
-      pg_memory_limit: 2560m
-      redis_maxmemory: 512mb
+      host: 203.0.113.20              # the data server, as the API server reaches it: its private IP, or a name (use the public IP if there is no private network)
+      user: ubuntu
+      # ssh_host: 198.51.100.20       # only if you SSH to it at a different address than `host`
+      # ssh_via: api                  # only if the data server has no public address: it is reached through the API server
+      # the two network details below are found automatically; set them only if that goes wrong:
+      # bind: 10.0.0.20               # the address the data services listen on
+      # allow_from: [10.0.0.10]       # the API server, as the data server sees it

@@ -19,3 +19,6 @@ services/studio/static/build/
 .DS_Store
 .dev/
 .deployments/
+
+# the passwords and keys deploy/bin/up.sh makes for a cell: private, never committed
+deploy/.secrets/

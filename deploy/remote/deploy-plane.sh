@@ -306,6 +306,8 @@ if [ -n "$ACTIVE" ]; then
   sleep "$DRAIN"
   stop_slot "$ACTIVE"
 fi
+printf '%s\n' "$PROJECT" > "$STATE/project"
+[ ! -f "$INCOMING/Makefile" ] || install -m 644 "$INCOMING/Makefile" "$DIR/Makefile"   # the plane's controls: `make help` in this directory
 printf '%s\n' "$TAG" > "$STATE/current"
 printf '%s %s (was %s)\n' "$STAMP" "$TAG" "${PREVIOUS:-none}" >> "$STATE/history"
 # keep the images of the last $KEEP deployed tags, drop the rest of this repository's local images
