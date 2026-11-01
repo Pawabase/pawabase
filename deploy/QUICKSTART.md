@@ -23,7 +23,7 @@ It installs Docker on the data server, makes all the passwords (kept in `deploy/
 make api-plane
 ```
 
-It installs Docker on the API server, pulls the image, starts the plane (gateway, worker, scheduler, agent), waits until it is healthy, and checks it can reach the data plane. If the image is private, run `export REGISTRY_TOKEN=<a GitHub token with read:packages>` first, or make the package public on GitHub.
+It installs Docker and git on the API server, **fetches the git tag from GitHub and builds it there** (no image registry), starts the plane (gateway, worker, scheduler, agent), waits until it is healthy, and checks it can reach the data plane. If the repository is private it needs a read-only token: set `APP_ID` and `APP_PRIVATE_KEY_FILE` (your GitHub App) for a one-hour token, or `GIT_TOKEN`; otherwise it falls back to your `gh` login. The tag defaults to your newest stable tag (`--tag`/`TAG=` to choose).
 
 ## 4. HTTPS
 

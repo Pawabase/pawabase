@@ -4,7 +4,9 @@
 #   deploy/bin/deploy-cell.sh <cell> <tag> [--dry-run] [--allow-secret-change] [--no-public-check]
 #
 # Environment:
-#   IMAGE_REPO           where the image lives, without the tag (ghcr.io/pawabase/pawabase)
+#   GIT_REPO             owner/name of the GitHub repository: the plane fetches the TAG of it and builds the image itself (no registry, no image pull)
+#   GIT_TOKEN            a short-lived read-only token for that repository (a GitHub App installation token); only for a private repository
+#   IMAGE_REPO           the local name of the image built (default pawabase), or, without GIT_REPO, where a ready-made image lives (ghcr.io/pawabase/pawabase)
 #   TOPOLOGY             path of the topology file (default deploy/topology.yml)
 #   the cell's secrets   see deploy/README.md; SSH_PASSWORD and SSH_KNOWN_HOSTS are the connection
 #   SSH_KEY_FILE / SSH_KNOWN_HOSTS_FILE   use a key file / known_hosts file instead of the two secrets above (tests)
@@ -31,7 +33,8 @@ done
 
 topo validate >/dev/null
 IMAGE_REPO=${IMAGE_REPO:-$(topo get "$CELL" registry 2>/dev/null || true)}
-[ -n "$IMAGE_REPO" ] || { echo "IMAGE_REPO is not set" >&2; exit 4; }
+[ -n "$IMAGE_REPO" ] || { [ -z "${GIT_REPO:-}" ] || IMAGE_REPO=pawabase; }
+[ -n "$IMAGE_REPO" ] || { echo "IMAGE_REPO is not set (or set GIT_REPO to build from a tag)" >&2; exit 4; }
 HOST=$(topo get "$CELL" api.host); USER_=$(topo get "$CELL" api.user); PORT=$(topo get "$CELL" api.port)
 REMOTE_DIR=$(topo get "$CELL" api.dir); WORKERS=$(topo get "$CELL" api.workers); PROJECT=$(topo get "$CELL" api.project)
 URL=$(topo get "$CELL" api.url)
@@ -78,12 +81,13 @@ fi
 fi
 REMOTE="$USER_@$HOST"
 
-# the bundle: the blue/green compose file, the rendered .env and the server-side script
+# the bundle: the blue/green compose file, the rendered .env, the server-side script and (private repository) the short-lived token for fetching the tag
 BUNDLE="$SCRATCH/bundle"; mkdir -p "$BUNDLE"
 cp "${COMPOSE_FILE_SRC:-$DEPLOY/remote/docker-compose.yml}" "$BUNDLE/docker-compose.yml"
 cp "$DEPLOY/remote/deploy-plane.sh" "$DEPLOY/remote/Makefile" "$BUNDLE/"
 ( umask 077; topo render-env "$CELL" > "$BUNDLE/.env" )
 chmod 600 "$BUNDLE/.env"
+if [ -n "${GIT_REPO:-}" ] && [ -n "${GIT_TOKEN:-}" ]; then ( umask 077; printf '%s' "$GIT_TOKEN" > "$BUNDLE/git-token" ); fi
 tar -C "$BUNDLE" -czf "$SCRATCH/bundle.tgz" .
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
@@ -96,7 +100,7 @@ REMOTE_ENV=""
 [ -n "${REGISTRY_TOKEN:-}" ] && REMOTE_ENV="REGISTRY_USER='${REGISTRY_USER:-token}' REGISTRY_TOKEN='${REGISTRY_TOKEN}' "
 
 set +e
-"${SSH[@]}" "$REMOTE" "${REMOTE_ENV}bash '$REMOTE_BUNDLE/deploy-plane.sh' --dir '$REMOTE_DIR' --bundle '$REMOTE_BUNDLE' --project '$PROJECT' --image '$IMAGE_REPO' --tag '$TAG' --workers '$WORKERS' ${REMOTE_FLAGS[*]:-}"
+"${SSH[@]}" "$REMOTE" "${REMOTE_ENV}bash '$REMOTE_BUNDLE/deploy-plane.sh' --dir '$REMOTE_DIR' --bundle '$REMOTE_BUNDLE' --project '$PROJECT' --image '$IMAGE_REPO' ${GIT_REPO:+--repo '$GIT_REPO'} ${GIT_URL:+--git-url '$GIT_URL'} --tag '$TAG' --workers '$WORKERS' ${GIT_REPO:+${PAWABASE_NO_PRUNE:---prune-cache}} ${REMOTE_FLAGS[*]:-}"
 STATUS=$?
 set -e
 "${SSH[@]}" "$REMOTE" "rm -rf '$REMOTE_BUNDLE'" || true

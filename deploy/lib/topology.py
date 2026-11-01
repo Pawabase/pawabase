@@ -54,6 +54,7 @@ DATA_DEFAULTS = {
     "s3_port": 9000,
     "redis_port": 6379,
     "allow_from": "auto",  # the API server's address as the data server sees it; "auto": up.sh finds it
+    "ssh_key_on_api": "",  # with ssh_via: api, the private key ON THE API SERVER that logs in to the data server (for example ~/keypair.pem)
     "ssh_via": "",  # "api": the data server has no public address; GitHub's runner reaches it through the cell's API server (a jump host)
     "core_database": "pawabase_core",
     "core_role": "plane_core",

@@ -9,7 +9,7 @@ echo "==> preparing $TARGET (Docker, packages, directories)"
 set -Eeuo pipefail
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
 $SUDO true 2>/dev/null || { echo "this user needs passwordless sudo (Ubuntu cloud images have it for the default user)" >&2; exit 1; }
-need=""; for p in curl iptables rsync; do command -v "$p" >/dev/null 2>&1 || need="$need $p"; done
+need=""; for p in curl iptables rsync git; do command -v "$p" >/dev/null 2>&1 || need="$need $p"; done
 if [ -n "$need" ]; then $SUDO apt-get update -qq && DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq $need >/dev/null; fi
 if ! command -v docker >/dev/null 2>&1; then curl -fsSL https://get.docker.com | $SUDO sh >/dev/null 2>&1; fi
 $SUDO systemctl enable --now docker >/dev/null 2>&1 || true

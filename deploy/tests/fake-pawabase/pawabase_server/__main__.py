@@ -13,10 +13,18 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
+def health_file() -> str:
+    """A release built from source carries its health in /app/health (see deploy/tests/source.sh)."""
+    try:
+        return open("/app/health").read().strip()
+    except OSError:
+        return ""
+
+
 def serve(port: int) -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            bad = os.environ.get("FAKE_HEALTH") == "bad"
+            bad = (os.environ.get("FAKE_HEALTH") or health_file()) == "bad"
             self.send_response(500 if bad else 200)
             self.end_headers()
             self.wfile.write(b'{"status":"bad"}' if bad else b'{"status":"ok"}')

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs ON an API server, started over SSH by deploy/bin/deploy-cell.sh. It never builds: it pulls the image for a tag and moves the plane to it
+# Runs ON an API server, started over SSH by deploy/bin/deploy-cell.sh. With --repo it fetches the git TAG of the repository (a short-lived token, if the repo is
+# private, comes in the bundle), builds the image from it here and moves the plane to it; without --repo it pulls a ready-made image for the tag
 # blue/green: the new gateway starts next to the live one, takes traffic only once it is healthy, and the old one stops after that.
 #
 #   deploy-plane.sh --image ghcr.io/pawabase/pawabase --tag v1.4.0 [--dir /opt/pawabase] [--bundle PATH] [--project pawabase] [--workers 2]
@@ -21,7 +22,7 @@
 #              4 refused before anything changed (lock held, guard tripped, image missing, preflight failed)
 set -Eeuo pipefail
 
-DIR=/opt/pawabase BUNDLE="" PROJECT=pawabase IMAGE="" TAG="" WORKERS=2 VERIFY_TIMEOUT=240 DRAIN=10 KEEP=3 DRY_RUN=0 ALLOW_SECRET_CHANGE=0
+DIR=/opt/pawabase BUNDLE="" PROJECT=pawabase IMAGE="" TAG="" REPO="" GIT_URL="" PRUNE_CACHE=0 WORKERS=2 VERIFY_TIMEOUT=240 DRAIN=10 KEEP=3 DRY_RUN=0 ALLOW_SECRET_CHANGE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR=$2; shift 2 ;;
@@ -29,10 +30,13 @@ while [ $# -gt 0 ]; do
     --project) PROJECT=$2; shift 2 ;;
     --image) IMAGE=$2; shift 2 ;;
     --tag) TAG=$2; shift 2 ;;
+    --repo) REPO=$2; shift 2 ;;       # build from this GitHub repository's tag (owner/name) instead of pulling an image
+    --git-url) GIT_URL=$2; shift 2 ;; # where to fetch from instead of https://github.com/<repo>.git (tests)
     --workers) WORKERS=$2; shift 2 ;;
     --verify-timeout) VERIFY_TIMEOUT=$2; shift 2 ;;
     --drain) DRAIN=$2; shift 2 ;;
     --keep) KEEP=$2; shift 2 ;;
+    --prune-cache) PRUNE_CACHE=1; shift ;;   # afterwards, drop Docker build cache older than a week
     --dry-run) DRY_RUN=1; shift ;;
     --allow-secret-change) ALLOW_SECRET_CHANGE=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 4 ;;
@@ -192,12 +196,37 @@ if [ -f "$DIR/.env" ]; then
 fi
 
 # ── the image ──────────────────────────────────────────────────────────────
-if [ -n "${REGISTRY_TOKEN:-}" ]; then
-  printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "${REGISTRY_USER:-token}" --password-stdin >/dev/null 2>&1 || die 4 "registry login failed"
+if [ -n "$REPO" ]; then
+  # Pull the TAG, not an image: fetch exactly that tag of the repository and build here. A token (short-lived, read-only) is only needed for a private repository;
+  # it arrives as a file in the bundle and is handed to git through GIT_ASKPASS, so it is never in a command line, a URL or .git/config, and it is deleted after the fetch.
+  SRC="$STATE/src/$TAG"
+  log "fetching tag $TAG of $REPO"
+  rm -rf "$SRC"; mkdir -p "$SRC"; git init -q "$SRC"
+  ASKPASS=$(mktemp "$STATE/askpass.XXXXXX"); chmod 700 "$ASKPASS"
+  cat > "$ASKPASS" <<ASK
+#!/bin/sh
+case "\$1" in *sername*) echo x-access-token ;; *) cat "$INCOMING/git-token" 2>/dev/null ;; esac
+ASK
+  if ! GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS" git -C "$SRC" -c credential.helper= fetch -q --depth 1 "${GIT_URL:-https://github.com/$REPO.git}" "+refs/tags/$TAG:refs/tags/$TAG" 2>"$STATE/fetch.err"; then
+    rm -f "$ASKPASS" "$INCOMING/git-token"
+    die 4 "cannot fetch tag $TAG of $REPO: $(sed 's/[Tt]oken[^ ]*//g' "$STATE/fetch.err" | head -c 300). Does the tag exist, and is there a token for a private repository?"
+  fi
+  rm -f "$ASKPASS" "$INCOMING/git-token" "$STATE/fetch.err"
+  git -C "$SRC" -c advice.detachedHead=false checkout -q "tags/$TAG"
+  # (read into a variable first: `grep -q` ends a pipe early, which pipefail would count as "not found")
+  NOTES="$(git -C "$SRC" tag -l --format='%(contents)' "$TAG"; git -C "$SRC" log -1 --format=%B)"
+  if grep -qi '\[destructive-migration\]' <<<"$NOTES"; then DESTRUCTIVE=true; else DESTRUCTIVE=false; fi
+  log "building $REF from the tag (this takes a few minutes)"
+  docker build -q -t "$REF" --label "org.opencontainers.image.version=$TAG" --label "org.pawabase.destructive-migration=$DESTRUCTIVE" "$SRC" >/dev/null \
+    || die 4 "building $TAG failed. Nothing was changed."
+else
+  if [ -n "${REGISTRY_TOKEN:-}" ]; then
+    printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "${REGISTRY_USER:-token}" --password-stdin >/dev/null 2>&1 || die 4 "registry login failed"
+  fi
+  log "pulling $REF"
+  docker pull -q "$REF" >/dev/null || die 4 "cannot pull $REF (is the tag built and the registry reachable?)"
+  DESTRUCTIVE=$(docker image inspect --format '{{ index .Config.Labels "org.pawabase.destructive-migration" }}' "$REF" 2>/dev/null || true)
 fi
-log "pulling $REF"
-docker pull -q "$REF" >/dev/null || die 4 "cannot pull $REF (is the tag built and the registry reachable?)"
-DESTRUCTIVE=$(docker image inspect --format '{{ index .Config.Labels "org.pawabase.destructive-migration" }}' "$REF" 2>/dev/null || true)
 
 # ── preflight: the NEW image, this plane's real configuration, nothing touched yet ──
 log "preflight: can $TAG reach this plane's data plane?"
@@ -312,8 +341,14 @@ printf '%s\n' "$TAG" > "$STATE/current"
 printf '%s %s (was %s)\n' "$STAMP" "$TAG" "${PREVIOUS:-none}" >> "$STATE/history"
 # keep the images of the last $KEEP deployed tags, drop the rest of this repository's local images
 mapfile -t KEEP_TAGS < <(tail -n "$KEEP" "$STATE/history" | awk '{print $2}' | sort -u)
-for old in $(docker images --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | grep -v '<none>' || true); do
+# only images this tool built (they carry its label) are ever removed: an unrelated image that happens to share the name is left alone
+for old in $(docker images --filter "label=org.pawabase.destructive-migration" --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | grep -v '<none>' || true); do
   keep=0; for t in "${KEEP_TAGS[@]}"; do [ "$old" = "$IMAGE:$t" ] && keep=1; done
   [ "$keep" = 1 ] || docker rmi "$old" >/dev/null 2>&1 || true
 done
+for old in $(ls "$STATE/src" 2>/dev/null || true); do
+  keep=0; for t in "${KEEP_TAGS[@]}"; do [ "$old" = "$t" ] && keep=1; done
+  [ "$keep" = 1 ] || rm -rf "$STATE/src/$old"
+done
+[ "$PRUNE_CACHE" = 0 ] || docker builder prune -f --filter until=168h >/dev/null 2>&1 || true   # build cache older than a week (only when this deploy built something)
 log "deployed $TAG (previous: ${PREVIOUS:-none})"

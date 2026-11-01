@@ -13,22 +13,21 @@ TARGET="$(topo get "$CELL" api.user)@$(topo get "$CELL" api.host)"; PORT=$(topo 
 GATEWAY=$(topo get "$CELL" api.gateway_port); AGENT=$(topo get "$CELL" api.agent_port)
 CADDYFILE=$(python3 "$HERE/caddyfile.py" "$API_URL" "$AGENT_URL" "$GATEWAY" "$AGENT")
 SSH=(ssh -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20)
-SCP=(scp -P "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -q)
 echo "==> HTTPS on $TARGET"
 printf '%s\n' "$CADDYFILE" | sed 's/^/    /'
 # the ports the Caddyfile listens on, for the server's own firewall
 PORTS=$(printf '%s\n' "$CADDYFILE" | python3 -c 'import re,sys; print(" ".join(sorted({m or "443" for m in re.findall(r"^(?:https://)?[^ {:]+(?::(\d+))? \{", sys.stdin.read(), re.M)} | {"80"})))')
-TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT; printf '%s\n' "$CADDYFILE" > "$TMP"
-"${SCP[@]}" "$TMP" "$TARGET:/tmp/pawabase-Caddyfile"
-"${SSH[@]}" "$TARGET" bash -s -- $PORTS <<'REMOTE'
+CADDY_B64=$(printf '%s\n' "$CADDYFILE" | base64 | tr -d '\n')
+"${SSH[@]}" "$TARGET" bash -s -- "$CADDY_B64" $PORTS <<'REMOTE'
 set -Eeuo pipefail
+CADDY_B64=$1; shift
 if ! command -v caddy >/dev/null 2>&1; then
   sudo -n apt-get update -qq && sudo -n apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg curl >/dev/null
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo -n gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo -n tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
   sudo -n apt-get update -qq && sudo -n apt-get install -y -qq caddy >/dev/null
 fi
-sudo -n install -m 644 /tmp/pawabase-Caddyfile /etc/caddy/Caddyfile && rm -f /tmp/pawabase-Caddyfile
+printf %s "$CADDY_B64" | base64 -d | sudo -n tee /etc/caddy/Caddyfile >/dev/null
 sudo -n caddy validate --config /etc/caddy/Caddyfile >/dev/null
 sudo -n systemctl enable --now caddy >/dev/null 2>&1
 sudo -n systemctl reload caddy

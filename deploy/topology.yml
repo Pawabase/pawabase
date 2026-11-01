@@ -1,25 +1,26 @@
 # Where your planes run. One "cell" is one API server plus its own data server.
-# The values below are examples: put your own in. Then:  make data-plane   and   make api-plane      (see deploy/QUICKSTART.md)
+# Deploy with `make plane-up` from a laptop, or with the Bootstrap workflow in GitHub (Actions); see deploy/QUICKSTART.md.
 
 registry: ""
 
 cells:
-  ng-lagos-1:                         # a short name for this plane (also its name in Cloud's planes.yml)
+  ng-lagos-1:                         # a short name for this plane (also its name in Cloud's planes.yml and its GitHub Environments)
     name: Lagos                       # what customers see
     api:
-      host: 203.0.113.10              # the API server's public IP (the one you SSH to)
-      user: ubuntu                    # the login your provider gave you; it needs sudo
-      url: https://ng-lagos-1.pawabase.cloud               # where customers reach the API (DNS points at the API server)
-      agent_url: https://agent-ng-lagos-1.pawabase.cloud   # where Cloud reaches the plane's agent (DNS points at the API server)
-      studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address
-      workers: 1                      # 1 is right for 4 GB of RAM
-      canary: true
-      deploy: false                   # a tag only builds the image; this plane is deployed with `make api-plane`. Remove this line to have tags deploy it through GitHub Actions
-    data:
-      host: 203.0.113.20              # the data server, as the API server reaches it: its private IP, or a name (use the public IP if there is no private network)
+      host: 102.209.46.204            # the API server's public IP (the one you SSH to)
       user: ubuntu
-      # ssh_host: 198.51.100.20       # only if you SSH to it at a different address than `host`
-      # ssh_via: api                  # only if the data server has no public address: it is reached through the API server
-      # the two network details below are found automatically; set them only if that goes wrong:
-      # bind: 10.0.0.20               # the address the data services listen on
-      # allow_from: [10.0.0.10]       # the API server, as the data server sees it
+      # no domain yet: the API is served by Caddy on this IP with Caddy's own certificate (use curl -k). When a domain points here, change these two
+      # to https://api.example.com and https://agent.example.com and deploy again (HTTPS becomes real certificates).
+      url: https://102.209.46.204
+      agent_url: https://102.209.46.204:8443
+      studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address (change when you know it)
+      workers: 2                      # queue workers; 2 fits 4 GB of RAM, raise it with more memory
+      canary: true
+    data:
+      host: 10.0.0.10                 # the data server's private address, as the API server reaches it
+      user: ubuntu
+      ssh_via: api                    # it has no public address: it is reached through the API server...
+      ssh_key_on_api: ~/keypair.pem   # ...using this private key, which is stored ON the API server
+      # found automatically; set them only if that goes wrong:
+      # bind: 10.0.0.10               # the address the data services listen on
+      # allow_from: [10.0.0.4]        # the API server, as the data server sees it

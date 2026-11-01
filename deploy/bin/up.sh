@@ -9,7 +9,11 @@
 #   https   Caddy on the API server for the hostnames in the topology
 #   all     the three, in that order
 # The cell may be left out when the topology has only one. The tag defaults to the newest stable tag of this repository (the image must exist).
-# REGISTRY_TOKEN=<a token with read:packages> if the image is private (or make the package public on GitHub).
+# The API server FETCHES THE TAG from GitHub and builds it there (no image registry). If the repository is private it needs a read-only token, found in this order:
+#   GIT_TOKEN                          one you provide;
+#   APP_ID + APP_PRIVATE_KEY_FILE      a one-hour token made from your GitHub App (the .pem), limited to this repository, contents read;
+#   gh auth token                      your own `gh` login (broader than needed: only used when nothing above is set).
+# GIT_REPO=owner/name overrides the repository (default: this checkout's origin).
 set -Eeuo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -97,7 +101,19 @@ work_out_addresses() {
 
 # ── secrets, on this machine ────────────────────────────────────────────
 SECRETS_FILE="$DEPLOY/.secrets/$CELL.env"
-"$HERE/local-secrets.sh" "$CELL"
+if [ "${UP_SECRETS_FROM_ENV:-}" = 1 ]; then
+  # CI: the passwords already exist as GitHub environment secrets (made by the Bootstrap workflow) and arrive as environment variables. Only the ones this
+  # step's server uses are needed: the data environment holds the data server's, the cell's environment the API server's.
+  SECRETS_FILE="$TMP/secrets.env"; ( umask 077; : > "$SECRETS_FILE" ); missing=""
+  case "$STEP" in data) want="$CELL-data" ;; *) want="$CELL" ;; esac
+  for name in $(topo generated "$CELL" | WANT="$want" python3 -c 'import json,os,sys; print(" ".join(r["name"] for r in json.load(sys.stdin) if os.environ["WANT"] in r["environments"]))'); do
+    if [ -n "${!name:-}" ]; then printf '%s=%s\n' "$name" "${!name}" >> "$SECRETS_FILE"; else missing="$missing $name"; fi
+  done
+  [ -z "${DP_CA_B64:-}" ] || printf 'DP_CA_B64=%s\n' "$DP_CA_B64" >> "$SECRETS_FILE"
+  [ -z "$missing" ] || { echo "these secrets are not set for $want:$missing  (run the Bootstrap workflow: its first job makes them)" >&2; exit 1; }
+else
+  "$HERE/local-secrets.sh" "$CELL"
+fi
 load_secrets() { set -a; . "$SECRETS_FILE"; set +a; }
 
 # ── the steps ────────────────────────────────────────────────────────────
@@ -114,7 +130,28 @@ step_data() {
     sed -i.bak '/^DP_CA_B64=/d' "$SECRETS_FILE" && rm -f "$SECRETS_FILE.bak"
     printf 'DP_CA_B64=%s\n' "$ca" >> "$SECRETS_FILE"
     echo "    data plane is up; its certificate is saved with the secrets"
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "ca=$ca" >> "$GITHUB_OUTPUT"   # the workflow stores it for the API servers
   fi
+}
+
+# which repository the server fetches the tag from, and the short-lived token it needs for that (none for a public repository)
+git_access() {
+  if [ -z "${GIT_REPO:-}" ]; then
+    GIT_REPO=$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##' || true)
+    [ -n "$GIT_REPO" ] || GIT_REPO=Pawabase/pawabase
+  fi
+  export GIT_REPO
+  if [ -n "${GIT_TOKEN:-}" ]; then echo "    the server fetches $TAG of $GIT_REPO with the token you gave"; return 0; fi
+  if [ -n "${APP_ID:-}" ] && [ -n "${APP_PRIVATE_KEY_FILE:-}${APP_PRIVATE_KEY:-}" ]; then
+    local key=${APP_PRIVATE_KEY:-}; [ -n "$key" ] || key=$(cat "$APP_PRIVATE_KEY_FILE")
+    GIT_TOKEN=$(APP_ID="$APP_ID" APP_PRIVATE_KEY="$key" REPOSITORY="$GIT_REPO" REPOSITORIES="${GIT_REPO#*/}" PERMISSIONS="contents=read" "$ROOT/.github/actions/app-token/token.sh" generate 2>/dev/null) \
+      || { echo "could not make a token from the GitHub App (APP_ID / key file)" >&2; exit 1; }
+    echo "    the server fetches $TAG of $GIT_REPO with a one-hour token from your GitHub App (read-only, this repository)"; return 0
+  fi
+  if command -v gh >/dev/null 2>&1 && GIT_TOKEN=$(gh auth token 2>/dev/null) && [ -n "$GIT_TOKEN" ]; then
+    echo "    the server fetches $TAG of $GIT_REPO with your gh login's token (set APP_ID and APP_PRIVATE_KEY_FILE to use a one-hour App token instead)"; return 0
+  fi
+  GIT_TOKEN=""; echo "    no token: the repository must be public"
 }
 
 step_api() {
@@ -124,10 +161,11 @@ step_api() {
     TAG=$(git -C "$ROOT" tag --list 'v[0-9]*' | grep -v -- '-' | sort -V | tail -1 || true)
     [ -n "$TAG" ] || { echo "no release tag found; pass --tag vX.Y.Z" >&2; exit 2; }
   fi
-  echo "    release $TAG"
+  echo "    release $TAG (fetched from GitHub and built on the server)"
   [ "$PREPARE" = 0 ] || "$HERE/prepare-server.sh" "$API_TARGET" "$API_PORT" "$(get api.dir)"
   load_secrets
-  IMAGE_REPO=${IMAGE_REPO:-ghcr.io/pawabase/pawabase} "$HERE/deploy-cell.sh" "$CELL" "$TAG" ${DRY[@]+"${DRY[@]}"} --no-public-check
+  git_access
+  GIT_REPO="$GIT_REPO" GIT_TOKEN="${GIT_TOKEN:-}" IMAGE_REPO=${IMAGE_REPO:-pawabase} "$HERE/deploy-cell.sh" "$CELL" "$TAG" ${DRY[@]+"${DRY[@]}"} --no-public-check
 }
 
 step_https() {

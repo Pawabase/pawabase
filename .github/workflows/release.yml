@@ -2,13 +2,14 @@ name: Release
 
 # Push a tag to ship it:   git tag v1.4.0 && git push origin v1.4.0
 #
-#   1. build ONE image for the tag and push it (nothing is built on the servers)
+#   1. check the tag (on main, topology valid)
 #   2. plan: which cells get it (deploy/topology.yml)
-#   3. canary cell first: preflight, deploy, verify (rolls itself back on failure)
+#   3. canary cell first: the server FETCHES THE TAG from this repository with a short-lived GitHub App token, builds it, preflights it, switches blue/green
+#      and verifies (it rolls itself back on failure). No image registry is involved.
 #   4. the rest, two at a time, only if the canary was healthy
 #   5. create the GitHub release
 #
-# v1.4.0 goes to every cell. v1.4.0-rc.1 builds the image and goes only to cells marked `prerelease: true` (staging).
+# v1.4.0 goes to every cell. v1.4.0-rc.1 goes only to cells marked `prerelease: true` (staging).
 # Mark a release that contains a destructive migration with "[destructive-migration]" in the tag message or the tagged commit: it is never
 # rolled back automatically.
 on:
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: An existing release tag to build (if missing) and deploy
+        description: An existing release tag to deploy (an older one rolls back)
         required: true
       cells:
         description: Cell codes, comma separated, or all
@@ -32,10 +33,6 @@ on:
         description: Let a deploy change the agent seed or master key (almost never)
         type: boolean
         default: false
-      rebuild:
-        description: Build the image again even if the tag already exists in the registry
-        type: boolean
-        default: false
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -43,7 +40,6 @@ concurrency:
 
 permissions:
   contents: write
-  packages: write
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -75,54 +71,6 @@ jobs:
           if printf '%s' "$message" | grep -qi '\[destructive-migration\]'; then echo "destructive=true" >> "$GITHUB_OUTPUT"; else echo "destructive=false" >> "$GITHUB_OUTPUT"; fi
           case "$TAG" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
 
-  build:
-    name: Build the image
-    needs: guard
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    outputs:
-      image: ${{ steps.img.outputs.image }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-      - run: pip install --quiet pyyaml
-      - id: img
-        name: Image name
-        run: |
-          registry="$(python3 deploy/lib/topology.py registry)"
-          image="${registry:-ghcr.io/${GITHUB_REPOSITORY}}"
-          echo "image=$(printf '%s' "$image" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: exists
-        name: Is the image already built?
-        run: |
-          if docker buildx imagetools inspect "${{ steps.img.outputs.image }}:${TAG}" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
-      - id: tags
-        name: Tags
-        run: |
-          tags="${{ steps.img.outputs.image }}:${TAG}"
-          case "$TAG" in *-*) ;; *) tags="$tags"$'\n'"${{ steps.img.outputs.image }}:latest" ;; esac
-          { echo "list<<EOF"; echo "$tags"; echo "EOF"; } >> "$GITHUB_OUTPUT"
-      - if: steps.exists.outputs.exists != 'true' || github.event.inputs.rebuild == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.tags.outputs.list }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ env.TAG }}
-            org.pawabase.destructive-migration=${{ needs.guard.outputs.destructive }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
   plan:
     name: Plan the rollout
     needs: guard
@@ -153,7 +101,7 @@ jobs:
 
   canary:
     name: Canary ${{ matrix.cell }}
-    needs: [build, plan]
+    needs: [plan]
     if: needs.plan.outputs.has_canary == 'true'
     strategy:
       fail-fast: true
@@ -163,13 +111,12 @@ jobs:
     with:
       cell: ${{ matrix.cell }}
       tag: ${{ github.event.inputs.tag || github.ref_name }}
-      image_repo: ${{ needs.build.outputs.image }}
       dry_run: ${{ github.event.inputs.dry_run == 'true' }}
       allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
 
   rollout:
     name: Roll out ${{ matrix.cell }}
-    needs: [build, plan, canary]
+    needs: [plan, canary]
     if: needs.plan.outputs.has_rest == 'true' && needs.canary.result == 'success'
     strategy:
       fail-fast: true
@@ -180,7 +127,6 @@ jobs:
     with:
       cell: ${{ matrix.cell }}
       tag: ${{ github.event.inputs.tag || github.ref_name }}
-      image_repo: ${{ needs.build.outputs.image }}
       dry_run: ${{ github.event.inputs.dry_run == 'true' }}
       allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
 
