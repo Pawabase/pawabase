@@ -65,7 +65,12 @@ SELECT format('CREATE DATABASE %I OWNER %I', '$DATA_PLANE_CORE_DATABASE', '$DATA
 REVOKE ALL ON DATABASE $DATA_PLANE_CORE_DATABASE FROM PUBLIC;
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L CREATEROLE CREATEDB', '$DATA_PLANE_AGENT_ROLE', '$DATA_PLANE_AGENT_PASSWORD') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$DATA_PLANE_AGENT_ROLE') \gexec
 SELECT format('ALTER ROLE %I PASSWORD %L', '$DATA_PLANE_AGENT_ROLE', '$DATA_PLANE_AGENT_PASSWORD') \gexec
+-- the init script took CONNECT on the \`postgres\` database away from everyone but PgBouncer; the agent's administrator role works through that database
+GRANT CONNECT ON DATABASE postgres TO $DATA_PLANE_AGENT_ROLE;
 SQL
+# Only a superuser can create the vector extension, and the agent's role is not one. Every database the agent makes is copied from template1, so
+# the extension is put there once, here (best effort: a Postgres built without pgvector just has no vector search).
+compose exec -T postgres psql -v ON_ERROR_STOP=1 -U pawabase_admin -d template1 -c "CREATE EXTENSION IF NOT EXISTS vector" >/dev/null 2>&1 || log "pgvector is not available in this Postgres: vector search will be off"
 
 log "the runtime's default bucket (created only if missing)"
 compose exec -T minio mc alias set local http://127.0.0.1:9000 "$DATA_PLANE_MINIO_ROOT_USER" "$DATA_PLANE_MINIO_ROOT_PASSWORD" >/dev/null
