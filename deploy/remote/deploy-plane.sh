@@ -217,7 +217,8 @@ ASK
   NOTES="$(git -C "$SRC" tag -l --format='%(contents)' "$TAG"; git -C "$SRC" log -1 --format=%B)"
   if grep -qi '\[destructive-migration\]' <<<"$NOTES"; then DESTRUCTIVE=true; else DESTRUCTIVE=false; fi
   log "building $REF from the tag (this takes a few minutes)"
-  if ! docker build --progress=plain -t "$REF" --label "org.opencontainers.image.version=$TAG" --label "org.pawabase.destructive-migration=$DESTRUCTIVE" "$SRC" >"$STATE/build.log" 2>&1; then
+  # --network host: the build uses the server's own network path, so a bridge/MTU problem cannot stall its downloads
+  if ! docker build --network host --progress=plain -t "$REF" --label "org.opencontainers.image.version=$TAG" --label "org.pawabase.destructive-migration=$DESTRUCTIVE" "$SRC" >"$STATE/build.log" 2>&1; then
     echo "---- the last lines of the build:"; tail -n 40 "$STATE/build.log" | sed 's/^/    | /'
     echo "---- free disk and memory:"; df -h / | tail -1; free -m | sed -n 2p
     die 4 "building $TAG failed (the log is $STATE/build.log). Nothing was changed."

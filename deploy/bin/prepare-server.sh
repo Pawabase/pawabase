@@ -13,6 +13,22 @@ need=""; for p in curl iptables rsync git; do command -v "$p" >/dev/null 2>&1 ||
 if [ -n "$need" ]; then $SUDO apt-get update -qq && DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq $need >/dev/null; fi
 if ! command -v docker >/dev/null 2>&1; then curl -fsSL https://get.docker.com | $SUDO sh >/dev/null 2>&1; fi
 $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
+# On many cloud networks the packet size (MTU) is below 1500, and Docker's bridge still uses 1500: small requests work, big downloads stall (apt, pip, images).
+# Make Docker's bridge no larger than the server's network. The daemon restarts only when something has to change and nothing is running.
+nic=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+hostmtu=$(cat "/sys/class/net/$nic/mtu" 2>/dev/null || echo 1500)
+echo "network: $nic, MTU $hostmtu"
+if [ "$hostmtu" -lt 1500 ] && ! grep -q '"mtu"' /etc/docker/daemon.json 2>/dev/null; then
+  $SUDO python3 - "$hostmtu" <<'PY'
+import json, os, sys
+path = "/etc/docker/daemon.json"
+config = json.load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
+config["mtu"] = int(sys.argv[1])
+os.makedirs("/etc/docker", exist_ok=True)
+json.dump(config, open(path, "w"), indent=2)
+PY
+  if [ -z "$(docker ps -q 2>/dev/null)" ]; then $SUDO systemctl restart docker && echo "Docker's network MTU set to $hostmtu"; else echo "Docker's MTU is set to $hostmtu in /etc/docker/daemon.json; restart Docker when nothing is running for it to apply"; fi
+fi
 [ "$(id -u)" = 0 ] || $SUDO usermod -aG docker "$(id -un)"
 for dir in "$@"; do $SUDO install -d -o "$(id -un)" -g "$(id -gn)" "$dir"; done
 docker --version
