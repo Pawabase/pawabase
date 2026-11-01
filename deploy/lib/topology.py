@@ -292,11 +292,11 @@ def render_env(topology: dict, code: str) -> str:
         raise TopologyError(
             "data.sslmode is verify-full but DP_CA_B64 (the data server's certificate, base64) is not set"
         )
-    core = f"postgres://{data['core_role']}:{q(secret('CORE_DB_PASSWORD'))}@{host}:{data['pgbouncer_port']}/{data['core_database']}?sslmode={ssl}"
+    core = f"postgres://{data['core_role']}:{q(secret('CORE_DB_PASSWORD'))}@{host}:{data['pgbouncer_port']}/{data['core_database']}?ssl={ssl}"
     admin = f"postgres://{data['agent_role']}:{q(secret('AGENT_ADMIN_PASSWORD'))}@{host}:{data['postgres_port']}/postgres"
     projects = json.dumps(
         {
-            "data": f"postgres://{{role}}:{{password}}@{host}:{data['pgbouncer_port']}/{{database}}?sslmode={ssl}"
+            "data": f"postgres://{{role}}:{{password}}@{host}:{data['pgbouncer_port']}/{{database}}?ssl={ssl}"
         },
         separators=(",", ":"),
     )
