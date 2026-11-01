@@ -153,6 +153,7 @@ jobs:
           sparse-checkout: .github/actions
       - id: app
         if: env.HAS_APP == 'true'
+        continue-on-error: true   # if the App is not allowed to write contents, the built-in token makes the release
         uses: ./ci-tools/.github/actions/app-token
         with:
           app-id: ${{ secrets.APP_ID }}
