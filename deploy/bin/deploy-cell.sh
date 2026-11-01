@@ -114,10 +114,11 @@ if [ $STATUS -ne 0 ]; then
   exit $STATUS
 fi
 
-# a last look from outside: does the public address answer (through Caddy and any CDN)?
+# a last look from outside: does the public address answer (through Caddy and any CDN)? A bare IP is served with Caddy's own certificate, which curl cannot verify.
+INSECURE=""; case "$URL" in https://[0-9]*) INSECURE="-k" ;; esac
 if [ "$PUBLIC_CHECK" = 1 ] && [[ ! " ${REMOTE_FLAGS[*]:-} " =~ " --dry-run " ]]; then
   for _ in 1 2 3 4 5 6; do
-    if curl -fsS --max-time 10 -o /dev/null "$URL/health"; then echo "==> public check ok: $URL/health"; exit 0; fi
+    if curl -fsS $INSECURE --max-time 10 -o /dev/null "$URL/health/ready"; then echo "==> public check ok: $URL/health"; exit 0; fi
     sleep 5
   done
   echo "::warning::$CELL: deployed, but $URL/health did not answer from the runner (check Caddy / DNS / the CDN)"
