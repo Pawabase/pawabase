@@ -9,10 +9,9 @@ cells:
     api:
       host: 102.209.46.204            # the API server's public IP (the one you SSH to)
       user: ubuntu
-      # no domain yet: the API is served by Caddy on this IP with Caddy's own certificate (use curl -k). When a domain points here, change these two
-      # to https://api.example.com and https://agent.example.com and deploy again (HTTPS becomes real certificates).
-      url: https://102.209.46.204
-      agent_url: https://102.209.46.204:8443
+      # The API and the agent each have a name, both pointing at this server; Caddy gets real certificates for them (ports 80 and 443 must be open).
+      url: https://ng-lagos-1.pawabase.cloud
+      agent_url: https://agent-ng-lagos-1.pawabase.cloud
       studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address (change when you know it)
       workers: 2                      # queue workers; 2 fits 4 GB of RAM, raise it with more memory
       canary: true
