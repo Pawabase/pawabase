@@ -2,35 +2,41 @@
 # Hosts, ports and names live here (reviewed in pull requests); passwords and keys live in GitHub Environments, one per cell,
 # named like the cell code. See deploy/README.md for the secret names.
 #
-# Replace the example hosts below with your own, then run:  python3 deploy/lib/topology.py validate
+# Check it with:  python3 deploy/lib/topology.py validate
 
 # Where the release workflow pushes the image. Empty: ghcr.io/<owner>/<repo>, lower-cased.
 registry: ""
 
 cells:
-  eu-1:                               # the plane code registered in Cloud (`pawacloud planes:add eu-1 ...`)
-    name: Frankfurt                   # what customers see as the region
+  ng-lagos-1:                         # the plane code registered in Cloud (planes.yml); also the name of the GitHub Environments
+    name: Lagos                       # what customers see as the region
     api:
-      host: api-1.example.com         # the SSH address of the API server
+      host: 102.209.47.224            # pb-pool-1 (host-1): the SSH address of the API server. 4 vCPU, 4 GB RAM, 50 GB
       user: deploy
       port: 22
       dir: /opt/pawabase
-      url: https://api-1.example.com
-      agent_url: https://agent-1.example.com
-      studio_origin: https://cloud.example.com
-      workers: 2
+      project: pawabase-ng-lagos-1    # the docker compose project name on the server
+      url: https://ng-lagos-1.pawabase.cloud
+      agent_url: https://agent-ng-lagos-1.pawabase.cloud
+      studio_origin: https://cloud.pawabase.cloud     # TO CONFIRM: the Cloud dashboard's address
+      workers: 1                      # 4 GB RAM: the new gateway runs beside the old one for a moment during a deploy
       canary: true                    # deployed first; the rest follow once it is healthy
       prerelease: false               # true: also receives -rc tags (a staging plane)
-      gateway_port: 8080              # the edge, published on 127.0.0.1 only; Caddy fronts it
+      gateway_port: 8080              # the edge, published on 127.0.0.1 only; Caddy or Openship fronts it
       agent_port: 8090
     data:
-      host: 10.0.0.5                  # the address this cell's API server uses to reach its data server
-      ssh_host: data-1.example.com    # how the bootstrap workflow reaches it (defaults to host)
+      host: 102.209.47.176            # pb-pool-1 (db): the address the API server uses to reach it. 4 vCPU, 4 GB RAM, 100 GB
+                                      # TO CONFIRM: if both servers share a private network, use the db server's private address here instead
       user: deploy
       port: 22
       dir: /opt/pawabase-data
-      allow_from: [10.0.0.4]          # who may reach the data server: this cell's API server and nothing else
+      allow_from: [102.209.47.224]    # who may reach the data server: the API server and nothing else (TO CONFIRM: its address as the db server sees it)
       pgbouncer_port: 6432
       postgres_port: 5432
       s3_port: 9000
       redis_port: 6379
+      # sized for 4 GB shared with PgBouncer, MinIO and Redis (the defaults); raise them on a bigger server
+      pg_shared_buffers: 768MB
+      pg_effective_cache_size: 2GB
+      pg_memory_limit: 2560m
+      redis_maxmemory: 512mb

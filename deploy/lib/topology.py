@@ -56,6 +56,11 @@ DATA_DEFAULTS = {
     "core_database": "pawabase_core",
     "core_role": "plane_core",
     "core_bucket": "pawabase-core",
+    # sized for a 4 GB server shared with PgBouncer, MinIO and Redis; raise them on a bigger one (about a quarter of the RAM for the first)
+    "pg_shared_buffers": "768MB",
+    "pg_effective_cache_size": "2GB",
+    "pg_memory_limit": "2560m",
+    "redis_maxmemory": "512mb",
     "agent_role": "pawabase_agent",
     "s3_user": "pawabase",
     "sslmode": "verify-full",
@@ -367,6 +372,10 @@ def render_data_env(topology: dict, code: str) -> str:
                 f"DATA_PLANE_AGENT_ROLE={data['agent_role']}",
                 f"DATA_PLANE_AGENT_PASSWORD={secret('AGENT_ADMIN_PASSWORD')}",
                 f"DATA_PLANE_CERT_NAME={data['host']}",
+                f"DATA_PLANE_PG_SHARED_BUFFERS={data['pg_shared_buffers']}",
+                f"DATA_PLANE_PG_EFFECTIVE_CACHE_SIZE={data['pg_effective_cache_size']}",
+                f"DATA_PLANE_PG_MEMORY_LIMIT={data['pg_memory_limit']}",
+                f"DATA_PLANE_REDIS_MAXMEMORY={data['redis_maxmemory']}",
             ]
         )
         + "\n"
