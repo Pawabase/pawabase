@@ -6,7 +6,7 @@
 # ── Python dependencies and the package ────────────────────────────────────
 FROM python:3.11-slim AS build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv
-# git: the Pawabase kit is installed from its repository (see [tool.uv.sources]).
+# git: kept for dependencies that may be installed from a repository.
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir "uv>=0.8,<0.9"

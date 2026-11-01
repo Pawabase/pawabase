@@ -217,8 +217,12 @@ ASK
   NOTES="$(git -C "$SRC" tag -l --format='%(contents)' "$TAG"; git -C "$SRC" log -1 --format=%B)"
   if grep -qi '\[destructive-migration\]' <<<"$NOTES"; then DESTRUCTIVE=true; else DESTRUCTIVE=false; fi
   log "building $REF from the tag (this takes a few minutes)"
-  docker build -q -t "$REF" --label "org.opencontainers.image.version=$TAG" --label "org.pawabase.destructive-migration=$DESTRUCTIVE" "$SRC" >/dev/null \
-    || die 4 "building $TAG failed. Nothing was changed."
+  if ! docker build --progress=plain -t "$REF" --label "org.opencontainers.image.version=$TAG" --label "org.pawabase.destructive-migration=$DESTRUCTIVE" "$SRC" >"$STATE/build.log" 2>&1; then
+    echo "---- the last lines of the build:"; tail -n 40 "$STATE/build.log" | sed 's/^/    | /'
+    echo "---- free disk and memory:"; df -h / | tail -1; free -m | sed -n 2p
+    die 4 "building $TAG failed (the log is $STATE/build.log). Nothing was changed."
+  fi
+  rm -f "$STATE/build.log"
 else
   if [ -n "${REGISTRY_TOKEN:-}" ]; then
     printf '%s' "$REGISTRY_TOKEN" | docker login "${IMAGE%%/*}" -u "${REGISTRY_USER:-token}" --password-stdin >/dev/null 2>&1 || die 4 "registry login failed"
