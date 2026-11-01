@@ -231,7 +231,11 @@ fi
 # ── preflight: the NEW image, this plane's real configuration, nothing touched yet ──
 log "preflight: can $TAG reach this plane's data plane?"
 if ! timeout 120 docker run --rm --env-file "$INCOMING/.env" "$REF" agent check; then
-  die 4 "preflight failed: the new image cannot reach the data plane with this configuration. Nothing was changed."
+  if [ "$DRY_RUN" = 1 ]; then
+    log "preflight would fail right now (is the data plane up yet?). A dry run goes on; a real deploy would stop here and change nothing."
+  else
+    die 4 "preflight failed: the new image cannot reach the data plane with this configuration. Nothing was changed."
+  fi
 fi
 if [ "$DRY_RUN" = 1 ]; then
   log "dry run: would start $REF in the $TARGET slot next to ${ACTIVE:-nothing} (live: ${PREVIOUS:-nothing}), then switch, with $WORKERS worker(s). Nothing was changed."

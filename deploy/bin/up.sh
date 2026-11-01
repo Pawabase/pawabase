@@ -164,6 +164,8 @@ step_api() {
   echo "    release $TAG (fetched from GitHub and built on the server)"
   [ "$PREPARE" = 0 ] || "$HERE/prepare-server.sh" "$API_TARGET" "$API_PORT" "$(get api.dir)"
   load_secrets
+  # a dry run before the data plane exists has no certificate to render with: a placeholder lets it check everything else (the fetch, the build)
+  if [ ${#DRY[@]} -gt 0 ] && [ -z "${DP_CA_B64:-}" ]; then export DP_CA_B64=ZHJ5LXJ1bg==; fi
   git_access
   GIT_REPO="$GIT_REPO" GIT_TOKEN="${GIT_TOKEN:-}" IMAGE_REPO=${IMAGE_REPO:-pawabase} "$HERE/deploy-cell.sh" "$CELL" "$TAG" ${DRY[@]+"${DRY[@]}"} --no-public-check
 }
