@@ -92,6 +92,8 @@ jobs:
         env:
           DATA_SSH_PASSWORD: ${{ secrets.DATA_SSH_PASSWORD }}
           DATA_SSH_KNOWN_HOSTS: ${{ secrets.DATA_SSH_KNOWN_HOSTS }}
+          JUMP_SSH_PASSWORD: ${{ secrets.JUMP_SSH_PASSWORD }}
+          JUMP_SSH_KNOWN_HOSTS: ${{ secrets.JUMP_SSH_KNOWN_HOSTS }}
           DP_PG_ADMIN_PASSWORD: ${{ secrets.DP_PG_ADMIN_PASSWORD }}
           DP_PGBOUNCER_PASSWORD: ${{ secrets.DP_PGBOUNCER_PASSWORD }}
           DP_MINIO_ROOT_PASSWORD: ${{ secrets.DP_MINIO_ROOT_PASSWORD }}

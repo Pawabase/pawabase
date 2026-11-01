@@ -53,6 +53,7 @@ DATA_DEFAULTS = {
     "postgres_port": 5432,
     "s3_port": 9000,
     "redis_port": 6379,
+    "ssh_via": "",  # "api": the data server has no public address; GitHub's runner reaches it through the cell's API server (a jump host)
     "core_database": "pawabase_core",
     "core_role": "plane_core",
     "core_bucket": "pawabase-core",
@@ -93,6 +94,8 @@ API_OPTIONAL = [
     "REGISTRY_USER",
     "REGISTRY_TOKEN",
 ]
+#: Needed on the data side only when the data server is reached through the API server (data.ssh_via: api): the API server's own login.
+JUMP_SECRETS = ["JUMP_SSH_PASSWORD", "JUMP_SSH_KNOWN_HOSTS"]
 DATA_SECRETS = [
     "DATA_SSH_PASSWORD",
     "DATA_SSH_KNOWN_HOSTS",
@@ -182,6 +185,8 @@ def normalise(raw: dict) -> dict:
                     problems.append(
                         f"{where}.{side}.{hostkey}: {block[hostkey]!r} is not a host name or address"
                     )
+        if data.get("ssh_via") not in ("", "api", None):
+            problems.append(f"{where}.data.ssh_via must be empty or `api` (reach the data server through the API server)")
         for key in ("url", "agent_url", "studio_origin"):
             if api.get(key) and not str(api[key]).startswith(("https://", "http://")):
                 problems.append(
@@ -429,6 +434,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "secrets":
             pick(topology, args.cell)
             names = API_SECRETS if args.side == "api" else DATA_SECRETS
+            if args.side == "data" and pick(topology, args.cell)["data"].get("ssh_via"):
+                names = [*names, *JUMP_SECRETS]
             gone = missing(names)
             print(json.dumps({"required": names, "missing": gone}))
             return 1 if gone else 0

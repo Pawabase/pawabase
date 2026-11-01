@@ -129,6 +129,9 @@ or by hand: `APP_ID=... APP_PRIVATE_KEY="$(cat app.pem)" REPOSITORY=owner/name .
 
 Check the pull on the first cell with **Actions → Release → Run workflow → dry_run**: the dry run pulls the image with the token before it stops. GitHub documents installation tokens for its REST API and for `GITHUB_TOKEN`; if the container registry refuses an App's token for you, set `REGISTRY_TOKEN` (a `read:packages` token) in that cell's environment and it is used instead.
 
+### 2c. A data server with no public address
+Set `data.ssh_via: api` and `data.ssh_host` to an address the API server can reach (its private IP or a name that resolves there). The bootstrap and data-plane workflows then connect to the API server first and carry the connection on to the data server (an SSH jump host, `ProxyCommand ... -W`). Two more secrets go in the **data** environment, because that job cannot see the API environment's: `JUMP_SSH_PASSWORD` (the API server's deploy password) and `JUMP_SSH_KNOWN_HOSTS`. Scan the data server's host key through the API server with the exact `ssh_host` string: `ssh deploy@<api> 'ssh-keyscan -H <ssh_host>'` → `DATA_SSH_KNOWN_HOSTS`. `deploy/tests/jump.sh` tests the hop in Docker, with a data server the client has no direct route to.
+
 ### 3. The topology
 Edit `deploy/topology.yml`: the cell code, hosts, URLs, `canary: true` on the first cell, `prerelease: true` on a staging cell. Check it:
 

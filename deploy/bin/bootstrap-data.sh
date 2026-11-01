@@ -5,6 +5,8 @@
 #
 # Secrets: DATA_SSH_PASSWORD and DATA_SSH_KNOWN_HOSTS (or DATA_SSH_KEY_FILE / DATA_SSH_KNOWN_HOSTS_FILE for tests), and the data-side secrets
 # listed by `topology.py secrets <cell> --side data`.
+# When the data server has no public address (data.ssh_via: api), the connection goes through the cell's API server as a jump host. That needs the
+# API server's own login in JUMP_SSH_PASSWORD and JUMP_SSH_KNOWN_HOSTS; the known_hosts used then holds both servers' host keys.
 set -Eeuo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -25,6 +27,7 @@ done
 
 topo validate >/dev/null
 HOST=$(topo get "$CELL" data.ssh_host); USER_=$(topo get "$CELL" data.user); PORT=$(topo get "$CELL" data.port); REMOTE_DIR=$(topo get "$CELL" data.dir)
+VIA=$(topo get "$CELL" data.ssh_via 2>/dev/null || true)
 SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT; chmod 700 "$SCRATCH"
 
 if ! topo secrets "$CELL" --side data >"$SCRATCH/secrets.json"; then
@@ -40,7 +43,19 @@ PY
 fi
 KEY=${DATA_SSH_KEY_FILE:-}; KNOWN=${DATA_SSH_KNOWN_HOSTS_FILE:-}
 [ -n "$KNOWN" ] || { KNOWN="$SCRATCH/known_hosts"; printf '%s\n' "${DATA_SSH_KNOWN_HOSTS:?DATA_SSH_KNOWN_HOSTS is not set (ssh-keyscan -H $HOST)}" > "$KNOWN"; }
-SSH_OPTS=(-p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN" -o ConnectTimeout=20 -o ServerAliveInterval=15)
+JUMP=()
+if [ "$VIA" = api ]; then
+  # a data server that cannot be reached directly: the first hop is the API server, then -W carries the connection on to the data server's address
+  # (resolved on the API server, so a private address or a name that only resolves there works)
+  JHOST=$(topo get "$CELL" api.host); JUSER=$(topo get "$CELL" api.user); JPORT=$(topo get "$CELL" api.port)
+  : "${JUMP_SSH_PASSWORD:?JUMP_SSH_PASSWORD is not set (the deploy password of the API server, needed to reach the data server through it)}"
+  : "${JUMP_SSH_KNOWN_HOSTS:?JUMP_SSH_KNOWN_HOSTS is not set (ssh-keyscan -H $JHOST)}"
+  command -v sshpass >/dev/null || { echo "sshpass is not installed on this runner" >&2; exit 4; }
+  cp "$KNOWN" "$SCRATCH/known_hosts.both"; printf '%s\n' "$JUMP_SSH_KNOWN_HOSTS" >> "$SCRATCH/known_hosts.both"; KNOWN="$SCRATCH/known_hosts.both"
+  ( umask 077; printf '%s' "$JUMP_SSH_PASSWORD" > "$SCRATCH/jump.pw" )   # a file, so the password is not in any process list
+  JUMP=(-o "ProxyCommand=sshpass -f $SCRATCH/jump.pw ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=20 -p $JPORT -W %h:%p $JUSER@$JHOST")
+fi
+SSH_OPTS=(-p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN" -o ConnectTimeout=20 -o ServerAliveInterval=15 ${JUMP[@]+"${JUMP[@]}"})
 if [ -n "$KEY" ]; then
   SSH=(ssh -i "$KEY" -o BatchMode=yes -o IdentitiesOnly=yes "${SSH_OPTS[@]}")
 else
