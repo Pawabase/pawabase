@@ -1,8 +1,10 @@
 name: Bootstrap a cell
 
 # A new region: set up its data server, then its API server. Run once per cell, by hand. Safe to run again (nothing that exists is recreated).
-# Before running: add the cell to deploy/topology.yml, create the GitHub Environments `<cell>` and `<cell>-data` with their secrets (deploy/README.md),
-# and give `<cell>-data` required reviewers.
+# Before running: add the cell to deploy/topology.yml, create the (empty) GitHub Environments `<cell>` and `<cell>-data`, give `<cell>-data` required
+# reviewers, and put in them only what a person knows: the servers' SSH passwords and host keys (deploy/README.md). Every other secret (database,
+# Redis and MinIO passwords, the plane's keys, the agent seed, the Studio secret) is made by the first job and stored by the GitHub App, and the data
+# server's certificate is stored once the data server has made it.
 on:
   workflow_dispatch:
     inputs:
@@ -18,27 +20,75 @@ on:
         description: The release tag to start the API server with (e.g. v1.4.0)
         required: true
       dry_run:
-        description: Show what would happen, change nothing
+        description: "Show what would happen to the servers, change nothing there (missing secrets are still made; that is harmless and repeatable)"
         type: boolean
         default: false
+      make_secrets:
+        description: "Make the cell's missing secrets (needs the GitHub App with Secrets write permission); untick if you entered them yourself"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
   packages: read
 
 jobs:
+  secrets:
+    name: Make the secrets
+    if: inputs.make_secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_APP: ${{ secrets.APP_ID != '' && secrets.APP_PRIVATE_KEY != '' }}
+    steps:
+      - name: The GitHub App is configured
+        if: env.HAS_APP != 'true'
+        run: |
+          echo "::error::Making secrets needs the GitHub App: add the repository secrets APP_ID and APP_PRIVATE_KEY (deploy/README.md, 2b), or untick make_secrets and enter the secrets yourself."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - run: pip install --quiet pyyaml
+      # the helper from the default branch, so any tag can be bootstrapped
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: ci-tools
+          sparse-checkout: .github/actions
+      - id: app
+        uses: ./ci-tools/.github/actions/app-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permissions: secrets=write
+          repositories: ${{ github.event.repository.name }}
+      - name: Make what is missing
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: deploy/bin/generate-secrets.sh "${{ inputs.cell }}"
+      - name: Revoke the token now instead of waiting for it to expire
+        if: always() && steps.app.outputs.token != ''
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: ci-tools/.github/actions/app-token/token.sh revoke
+
   data:
     name: Data server
-    if: inputs.parts != 'api'
+    if: inputs.parts != 'api' && !cancelled() && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped')
+    needs: [secrets]
     runs-on: ubuntu-latest
     environment: ${{ inputs.cell }}-data
     timeout-minutes: 45
+    outputs:
+      ca: ${{ steps.setup.outputs.ca }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
       - run: pip install --quiet pyyaml && sudo apt-get install -y --no-install-recommends sshpass >/dev/null
-      - name: Set up the data server
+      - id: setup
+        name: Set up the data server
         env:
           DATA_SSH_PASSWORD: ${{ secrets.DATA_SSH_PASSWORD }}
           DATA_SSH_KNOWN_HOSTS: ${{ secrets.DATA_SSH_KNOWN_HOSTS }}
@@ -52,11 +102,38 @@ jobs:
           flags=(); if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
           deploy/bin/bootstrap-data.sh "${{ inputs.cell }}" "${flags[@]}" | tee bootstrap.log
           if grep -q '^DP_CA_B64=' bootstrap.log; then
-            {
-              echo "### Store this as the \`DP_CA_B64\` secret of the \`${{ inputs.cell }}\` environment (it is the data server's public certificate)"
-              echo '```'; grep '^DP_CA_B64=' bootstrap.log | cut -d= -f2-; echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            # the data server's public certificate: not a secret, and the next job stores it for the API servers
+            echo "ca=$(grep '^DP_CA_B64=' bootstrap.log | cut -d= -f2-)" >> "$GITHUB_OUTPUT"
           fi
+
+  certificate:
+    name: Store the data server's certificate
+    if: inputs.parts != 'api' && !inputs.dry_run && needs.data.result == 'success' && needs.data.outputs.ca != ''
+    needs: [data]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/actions
+      - id: app
+        uses: ./.github/actions/app-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permissions: secrets=write
+          repositories: ${{ github.event.repository.name }}
+      - name: DP_CA_B64 for the API servers of ${{ inputs.cell }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CA: ${{ needs.data.outputs.ca }}
+        run: printf '%s' "$CA" | gh secret set DP_CA_B64 --env "${{ inputs.cell }}" --repo "$GITHUB_REPOSITORY"
+      - name: Revoke the token now instead of waiting for it to expire
+        if: always() && steps.app.outputs.token != ''
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: .github/actions/app-token/token.sh revoke
 
   image:
     name: Image name
@@ -76,8 +153,10 @@ jobs:
 
   api:
     name: API server
-    if: inputs.parts != 'data' && !cancelled() && (needs.data.result == 'success' || needs.data.result == 'skipped')
-    needs: [data, image]
+    if: >-
+      inputs.parts != 'data' && !cancelled() && (needs.data.result == 'success' || needs.data.result == 'skipped') &&
+      (needs.certificate.result == 'success' || needs.certificate.result == 'skipped')
+    needs: [data, certificate, image]
     uses: ./.github/workflows/deploy-cell.yml
     secrets: inherit
     with:

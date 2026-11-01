@@ -87,31 +87,33 @@ ssh-keyscan -H data-1.example.com > known_hosts_data
 Use a long random password (`openssl rand -base64 24`) and restrict SSH to GitHub's runner ranges or to a firewall rule you manage if you can.
 The runner passes it to `sshpass` through an environment variable, so it never appears in a command line or log.
 
-Secrets of the **`eu-1`** environment (API side, used by every tag):
+**What you enter by hand** is only what a person knows, in two empty GitHub Environments (`eu-1` and `eu-1-data`, with required reviewers on the data one):
 
-| Secret | |
-|---|---|
-| `SSH_PASSWORD`, `SSH_KNOWN_HOSTS` | the `deploy` user's password on the API server, and `known_hosts_api` (whole file contents) |
-| `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY` | `openssl rand -hex 32` each, unique per cell. **Back up the master key.** |
-| `STUDIO_SECRET` | `openssl rand -hex 32`; the same value goes into Cloud (the plane's `studio_secret` in `planes.yml`, best as `${...}` from `.env`) |
-| `AGENT_SEED` | `openssl rand -hex 24`. **Never changes once a project exists.** Keep a second copy elsewhere. |
-| `AGENT_ADMIN_PASSWORD`, `CORE_DB_PASSWORD` | `openssl rand -hex 20` |
-| `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD` | `openssl rand -hex 32` |
-| `DP_CA_B64` | the data server's certificate: printed by the bootstrap (step 4) |
-| `MAIL_*`, `REGISTRY_USER`, `REGISTRY_TOKEN` | optional |
+| Environment | Secret | |
+|---|---|---|
+| `eu-1` | `SSH_PASSWORD`, `SSH_KNOWN_HOSTS` | the `deploy` user's password on the API server, and `known_hosts_api` (whole file contents) |
+| `eu-1-data` | `DATA_SSH_PASSWORD`, `DATA_SSH_KNOWN_HOSTS` | the same for the data server |
+| either | `MAIL_*`, `REGISTRY_USER`, `REGISTRY_TOKEN` | optional |
 
-Secrets of the **`eu-1-data`** environment (data side, only for bootstrap and data-plane changes): `DATA_SSH_PASSWORD`, `DATA_SSH_KNOWN_HOSTS`
-(the data server's `deploy` password and `known_hosts_data`), and **the same values** of `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD`,
-`CORE_DB_PASSWORD`, `AGENT_ADMIN_PASSWORD`, plus `DP_PG_ADMIN_PASSWORD` and `DP_PGBOUNCER_PASSWORD` (`openssl rand -hex 32`).
+**Everything else is made by the pipeline.** The Bootstrap workflow's first job (`deploy/bin/generate-secrets.sh`) creates the random values and stores them as environment secrets through the GitHub App, so nobody types, sees or copies them:
 
-The data password lives only in `eu-1-data`, so a tag deploy can never reach a database server.
+| Made for | Secrets | Size |
+|---|---|---|
+| `eu-1` only | `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY`, `STUDIO_SECRET`, `AGENT_SEED` | 32 bytes (`AGENT_SEED` 24), as hex |
+| `eu-1` and `eu-1-data`, the **same value** in both | `CORE_DB_PASSWORD`, `AGENT_ADMIN_PASSWORD`, `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD` | 20 to 32 bytes, as hex |
+| `eu-1-data` only | `DP_PG_ADMIN_PASSWORD`, `DP_PGBOUNCER_PASSWORD` | 32 bytes, as hex |
+| `eu-1`, after the data server has made it | `DP_CA_B64` (its public certificate) | |
+
+It is safe to run again: a secret that exists is **never** replaced (changing the master key or agent seed would lock projects out of their data). A value shared by the two servers is made once and written to both. If it exists in only one (GitHub never shows a value, so it cannot be copied), the job says which and stops. Untick `make_secrets` to enter them yourself instead.
+
+**GitHub will not show a secret's value again.** The servers keep what they use: the `.env` on the API server (`/opt/pawabase/.env`) and the data server's. **Back up the master key and the agent seed from there** (`sudo grep -E 'MASTER_KEY|AGENT_SECRET_SEED' /opt/pawabase/.env`), and read the Studio secret from it when you add the plane to Cloud (`PAWABASE_STUDIO_API_SECRET`).
 
 ### 2b. Short-lived GitHub tokens from a GitHub App (instead of stored personal tokens)
 The workflows can make their own token for each run from a GitHub App: it lasts an hour at most, is limited to this repository and to the permissions the step asks for, and is revoked when the job ends. Only the App's private key is stored.
 
-1. GitHub → Settings → Developer settings → GitHub Apps → New. Repository permissions: **Contents** read & write (the release), **Packages** read (the servers pull the image), **Metadata** read. Untick webhooks. Install it on this repository only.
+1. GitHub → Settings → Developer settings → GitHub Apps → New. Repository permissions: **Contents** read & write (the release), **Packages** read (the servers pull the image), **Secrets** read & write (the pipeline stores the secrets it makes), **Metadata** read. Untick webhooks. Install it on this repository only.
 2. Generate a private key (a `.pem`). Add two **repository** secrets (the release job has no environment): `APP_ID` (the App's id) and `APP_PRIVATE_KEY` (the whole `.pem`, `BEGIN` and `END` lines included). A cell's environment may hold its own pair instead.
-3. That is all: when both secrets exist, `release.yml` makes the GitHub release as the App, and each cell deploy makes a read-only token and hands it to the server for pulling a private image (`REGISTRY_TOKEN` is used instead when you have set one). Without the secrets nothing changes.
+3. That is all: when both secrets exist, the Bootstrap workflow makes the cell's secrets (above), `release.yml` makes the GitHub release as the App, and each cell deploy makes a read-only token and hands it to the server for pulling a private image (`REGISTRY_TOKEN` is used instead when you have set one). Without the secrets nothing changes.
 
 The generator is [`.github/actions/app-token/token.sh`](../.github/actions/app-token/token.sh) (a composite action wraps it). Use it from any step:
 

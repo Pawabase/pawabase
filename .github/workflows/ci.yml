@@ -67,6 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: .github/actions/app-token/test.sh
+      - run: pip install --quiet pyyaml && deploy/tests/secrets.sh
 
   deploy:
     # The release path end to end with Docker: a local registry, two fake API servers over SSH, a fake image that can be healthy, unhealthy or

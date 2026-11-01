@@ -99,6 +99,25 @@ DATA_SECRETS = [
     "AGENT_ADMIN_PASSWORD",
 ]
 
+#: The secrets the pipeline makes itself (deploy/bin/generate-secrets.sh): name -> random bytes (hex, so twice as many characters). Anything not here
+#: is something only a person can know (the servers' SSH passwords and host keys, the mail credentials).
+GENERATED = {
+    "PLANE_INTERNAL_SECRET": 32, "PLANE_JWT_SECRET": 32, "PLANE_MASTER_KEY": 32, "STUDIO_SECRET": 32, "AGENT_SEED": 24,
+    "AGENT_ADMIN_PASSWORD": 20, "CORE_DB_PASSWORD": 20, "DP_REDIS_PASSWORD": 32, "DP_MINIO_ROOT_PASSWORD": 32,
+    "DP_PG_ADMIN_PASSWORD": 32, "DP_PGBOUNCER_PASSWORD": 32,
+}
+
+
+def generated(cell: str) -> list[dict]:
+    """What to generate for a cell and where each value goes: the API environment ``<cell>``, the data environment ``<cell>-data``, or both (the
+    database, Redis and MinIO passwords must be the same on the two servers)."""
+    found = []
+    for name, size in GENERATED.items():
+        envs = [env for env, names in ((cell, API_SECRETS), (f"{cell}-data", DATA_SECRETS)) if name in names]
+        if envs:
+            found.append({"name": name, "bytes": size, "environments": envs})
+    return found
+
 
 class TopologyError(Exception):
     pass
@@ -369,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("render-env").add_argument("cell")
     sub.add_parser("render-data-env").add_argument("cell")
     sub.add_parser("allowed-sources").add_argument("cell")
+    sub.add_parser("generated").add_argument("cell")
     s = sub.add_parser("secrets")
     s.add_argument("cell")
     s.add_argument("--side", choices=["api", "data"], required=True)
@@ -394,6 +414,9 @@ def main(argv: list[str] | None = None) -> int:
                 "# the servers allowed to reach this data server: its own API server and nothing else"
             )
             print("\n".join(pick(topology, args.cell)["data"]["allow_from"]))
+        elif args.cmd == "generated":
+            pick(topology, args.cell)
+            print(json.dumps(generated(args.cell)))
         elif args.cmd == "secrets":
             pick(topology, args.cell)
             names = API_SECRETS if args.side == "api" else DATA_SECRETS
