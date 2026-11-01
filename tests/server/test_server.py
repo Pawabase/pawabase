@@ -5,7 +5,7 @@ import pytest
 
 async def test_the_public_entry_point_answers_for_itself(running):
     landing = await running.public.get("/")
-    assert landing.status_code == 200 and "API plane healthy" in landing.text
+    assert landing.status_code == 200 and "Nothing to see here" in landing.text and "<img" not in landing.text
     assert (await running.public.get("/health")).json()["status"] == "ok"
     status = (await running.public.get("/v1/status")).json()
     assert status["ok"] is True and set(status["services"]) == {"api", "auth", "realtime"}

@@ -5578,12 +5578,6 @@
   },
   "observed": 0
  },
- "GET /pawabase-runtime.png": {
-  "responses": {
-   "200": {}
-  },
-  "observed": 0
- },
  "GET /platform/v1/audit": {
   "responses": {
    "200": {
