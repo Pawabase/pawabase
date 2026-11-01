@@ -93,7 +93,7 @@ Secrets of the **`eu-1`** environment (API side, used by every tag):
 |---|---|
 | `SSH_PASSWORD`, `SSH_KNOWN_HOSTS` | the `deploy` user's password on the API server, and `known_hosts_api` (whole file contents) |
 | `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY` | `openssl rand -hex 32` each, unique per cell. **Back up the master key.** |
-| `STUDIO_SECRET` | `openssl rand -hex 32`; the same value goes into Cloud (`pawacloud planes:credentials`) |
+| `STUDIO_SECRET` | `openssl rand -hex 32`; the same value goes into Cloud (the plane's `studio_secret` in `planes.yml`, best as `${...}` from `.env`) |
 | `AGENT_SEED` | `openssl rand -hex 24`. **Never changes once a project exists.** Keep a second copy elsewhere. |
 | `AGENT_ADMIN_PASSWORD`, `CORE_DB_PASSWORD` | `openssl rand -hex 20` |
 | `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD` | `openssl rand -hex 32` |
@@ -105,6 +105,27 @@ Secrets of the **`eu-1-data`** environment (data side, only for bootstrap and da
 `CORE_DB_PASSWORD`, `AGENT_ADMIN_PASSWORD`, plus `DP_PG_ADMIN_PASSWORD` and `DP_PGBOUNCER_PASSWORD` (`openssl rand -hex 32`).
 
 The data password lives only in `eu-1-data`, so a tag deploy can never reach a database server.
+
+### 2b. Short-lived GitHub tokens from a GitHub App (instead of stored personal tokens)
+The workflows can make their own token for each run from a GitHub App: it lasts an hour at most, is limited to this repository and to the permissions the step asks for, and is revoked when the job ends. Only the App's private key is stored.
+
+1. GitHub → Settings → Developer settings → GitHub Apps → New. Repository permissions: **Contents** read & write (the release), **Packages** read (the servers pull the image), **Metadata** read. Untick webhooks. Install it on this repository only.
+2. Generate a private key (a `.pem`). Add two **repository** secrets (the release job has no environment): `APP_ID` (the App's id) and `APP_PRIVATE_KEY` (the whole `.pem`, `BEGIN` and `END` lines included). A cell's environment may hold its own pair instead.
+3. That is all: when both secrets exist, `release.yml` makes the GitHub release as the App, and each cell deploy makes a read-only token and hands it to the server for pulling a private image (`REGISTRY_TOKEN` is used instead when you have set one). Without the secrets nothing changes.
+
+The generator is [`.github/actions/app-token/token.sh`](../.github/actions/app-token/token.sh) (a composite action wraps it). Use it from any step:
+
+```yaml
+- id: app
+  uses: ./.github/actions/app-token
+  with: { app-id: "${{ secrets.APP_ID }}", private-key: "${{ secrets.APP_PRIVATE_KEY }}", permissions: "contents=read", repositories: "pawabase" }
+- run: gh api repos/${{ github.repository }}/releases
+  env: { GH_TOKEN: "${{ steps.app.outputs.token }}" }
+```
+
+or by hand: `APP_ID=... APP_PRIVATE_KEY="$(cat app.pem)" REPOSITORY=owner/name .github/actions/app-token/token.sh` prints a token. Add a last step with `if: always()` running `token.sh revoke` (with `APP_TOKEN`) to invalidate it early. `test.sh` next to it runs in CI against a stand-in for GitHub's API with a real key.
+
+Check the pull on the first cell with **Actions → Release → Run workflow → dry_run**: the dry run pulls the image with the token before it stops. GitHub documents installation tokens for its REST API and for `GITHUB_TOKEN`; if the container registry refuses an App's token for you, set `REGISTRY_TOKEN` (a `read:packages` token) in that cell's environment and it is used instead.
 
 ### 3. The topology
 Edit `deploy/topology.yml`: the cell code, hosts, URLs, `canary: true` on the first cell, `prerelease: true` on a staging cell. Check it:

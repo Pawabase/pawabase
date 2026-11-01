@@ -191,13 +191,36 @@ jobs:
       always() && github.event.inputs.dry_run != 'true' && needs.canary.result == 'success' &&
       (needs.rollout.result == 'success' || needs.rollout.result == 'skipped')
     runs-on: ubuntu-latest
+    env:
+      HAS_APP: ${{ secrets.APP_ID != '' && secrets.APP_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+      # A release made by the GitHub App (not by GITHUB_TOKEN) can start other workflows, and the token lasts only for this job.
+      # The helper comes from the default branch, not from the tag being deployed: redeploying or rolling back to an older tag must still work.
+      - if: env.HAS_APP == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: ci-tools
+          sparse-checkout: .github/actions
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: ./ci-tools/.github/actions/app-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permissions: contents=write
+          repositories: ${{ github.event.repository.name }}
       - env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then echo "release $TAG already exists"; exit 0; fi
           flags=(); if [ "${{ needs.guard.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$TAG" --verify-tag --generate-notes "${flags[@]}"
+      - name: Revoke the token now instead of waiting for it to expire
+        if: always() && steps.app.outputs.token != ''
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: ci-tools/.github/actions/app-token/token.sh revoke

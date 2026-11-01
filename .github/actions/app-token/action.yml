@@ -1,0 +1,44 @@
+name: GitHub App token
+description: A short-lived installation token from a GitHub App (APP_ID and APP_PRIVATE_KEY), optionally limited to some repositories and permissions.
+
+inputs:
+  app-id:
+    description: The GitHub App's id (a secret or a variable)
+    required: true
+  private-key:
+    description: The GitHub App's private key (PEM)
+    required: true
+  repositories:
+    description: Comma-separated repository names the token may touch (default, every repository of the installation)
+    default: ""
+  permissions:
+    description: 'Comma-separated name=level pairs, e.g. "contents=read,packages=read" (default, everything the App has)'
+    default: ""
+  repository:
+    description: owner/name where the App is installed (default, the repository running the workflow)
+    default: ${{ github.repository }}
+  installation-id:
+    description: Skip the lookup and use this installation
+    default: ""
+
+outputs:
+  token:
+    description: The token. Masked in logs, valid for an hour; revoke it when the job is done (see README)
+    value: ${{ steps.token.outputs.token }}
+  expires-at:
+    description: When it expires
+    value: ${{ steps.token.outputs.expires_at }}
+
+runs:
+  using: composite
+  steps:
+    - id: token
+      shell: bash
+      env:
+        APP_ID: ${{ inputs.app-id }}
+        APP_PRIVATE_KEY: ${{ inputs.private-key }}
+        REPOSITORIES: ${{ inputs.repositories }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        REPOSITORY: ${{ inputs.repository }}
+        INSTALLATION_ID: ${{ inputs.installation-id }}
+      run: ${{ github.action_path }}/token.sh generate

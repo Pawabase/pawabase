@@ -60,6 +60,14 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
 
+  app-token:
+    # The GitHub App token script, against a stand-in for GitHub's API with a real RSA key.
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/actions/app-token/test.sh
+
   deploy:
     # The release path end to end with Docker: a local registry, two fake API servers over SSH, a fake image that can be healthy, unhealthy or
     # unable to reach its data plane. Exercises deploy/bin/deploy-cell.sh exactly as the Release workflow runs it.
