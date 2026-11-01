@@ -130,7 +130,10 @@ step_data() {
     sed -i.bak '/^DP_CA_B64=/d' "$SECRETS_FILE" && rm -f "$SECRETS_FILE.bak"
     printf 'DP_CA_B64=%s\n' "$ca" >> "$SECRETS_FILE"
     echo "    data plane is up; its certificate is saved with the secrets"
-    [ -z "${GITHUB_OUTPUT:-}" ] || echo "ca=$ca" >> "$GITHUB_OUTPUT"   # the workflow stores it for the API servers
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then
+      echo "ca=$ca" >> "$GITHUB_OUTPUT"   # the workflow stores it for the API servers
+      echo "data server certificate (public, not a secret) DP_CA_B64=$ca"   # also in the log: if the App cannot store it, `gh secret set DP_CA_B64` can
+    fi
   fi
 }
 
