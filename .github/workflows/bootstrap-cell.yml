@@ -18,7 +18,7 @@ on:
       parts:
         description: What to set up
         type: choice
-        options: [both, data, api]
+        options: [both, data, api, https]
         default: both
       tag:
         description: The release tag to run (for example v0.3.0); the server fetches it from this repository and builds it
@@ -72,7 +72,7 @@ jobs:
 
   data:
     name: Data plane
-    if: inputs.parts != 'api' && !cancelled() && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped')
+    if: inputs.parts != 'api' && inputs.parts != 'https' && !cancelled() && (needs.secrets.result == 'success' || needs.secrets.result == 'skipped')
     needs: [secrets]
     runs-on: ubuntu-latest
     environment: ${{ inputs.cell }}
@@ -107,7 +107,7 @@ jobs:
   certificate:
     name: Store the data server's certificate
     continue-on-error: true   # needs the App's Secrets permission; later releases read it from the stored secret, so fix the permission before the first tag deploy
-    if: inputs.parts != 'api' && !inputs.dry_run && needs.data.result == 'success' && needs.data.outputs.ca != ''
+    if: inputs.parts != 'api' && inputs.parts != 'https' && !inputs.dry_run && needs.data.result == 'success' && needs.data.outputs.ca != ''
     needs: [data]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -178,7 +178,7 @@ jobs:
           DP_CA_B64: ${{ needs.data.outputs.ca || secrets.DP_CA_B64 }}   # straight from the data job when both ran; otherwise the stored secret
         run: |
           flags=(); if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
-          deploy/bin/up.sh "${{ inputs.cell }}" api --tag "${{ inputs.tag }}" ${flags[@]+"${flags[@]}"}
+          if [ "${{ inputs.parts }}" != "https" ]; then deploy/bin/up.sh "${{ inputs.cell }}" api --tag "${{ inputs.tag }}" ${flags[@]+"${flags[@]}"}; fi
           if [ "${{ inputs.dry_run }}" != "true" ]; then deploy/bin/up.sh "${{ inputs.cell }}" https; fi
       - name: Revoke the token now instead of waiting for it to expire
         if: always() && steps.app.outputs.token != ''

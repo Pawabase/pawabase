@@ -36,6 +36,10 @@ def block(label: str, ip: bool, upstream: str, stream: bool) -> str:
     return "\n".join(lines)
 
 
+if api_ip or agent_ip:
+    # A client that connects by IP sends no host name, so Caddy falls back to the address the connection ARRIVED on. Behind NAT (a public IP forwarded to the
+    # server's private one) that is the private address, for which there is no certificate: the handshake fails ("internal error"). default_sni names the one to use.
+    print("{\n\tdefault_sni " + (urlsplit(api_url).hostname if api_ip else urlsplit(agent_url).hostname) + "\n}\n")
 print(block(api_site, api_ip, f"127.0.0.1:{gateway}", True))
 print()
 print(block(agent_site, agent_ip, f"127.0.0.1:{agent}", False))
