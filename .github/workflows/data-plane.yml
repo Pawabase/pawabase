@@ -33,7 +33,7 @@ jobs:
   data:
     name: ${{ inputs.action }} on ${{ inputs.cell }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.cell }}-data
+    environment: ${{ inputs.cell }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

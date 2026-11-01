@@ -68,71 +68,34 @@ Exit codes of `deploy-cell.sh`: `0` deployed · `1` failed, previous version sti
 
 ## One-time setup
 
-### 1. The repository
-- Nothing is pushed to or pulled from a container registry. The server fetches the tag with git; for a private repository it needs the GitHub App (section 2b), whose read-only token is handed to the server for that fetch only.
-- Settings → Environments: for **each cell** create two environments, `eu-1` (the API side) and `eu-1-data` (the data side). Put **required
-  reviewers** on `eu-1-data`.
-
-### 2. Per cell: the server login and secrets
-The workflow logs in over SSH with a **password**, kept as a GitHub environment secret (never in the repo). Use a non-root `deploy` user in the
-`docker` group, never your provider's root login, and pin the server's host key so a fake server cannot collect the password:
-
-```sh
-# on each server, once
-adduser deploy && usermod -aG docker deploy && passwd deploy      # the password you put in SSH_PASSWORD
-# sshd must allow passwords for it: PasswordAuthentication yes (or a Match User deploy block)
-# from your machine
-ssh-keyscan -H api-1.example.com  > known_hosts_api
-ssh-keyscan -H data-1.example.com > known_hosts_data
-```
-
-Use a long random password (`openssl rand -base64 24`) and restrict SSH to GitHub's runner ranges or to a firewall rule you manage if you can.
-The runner passes it to `sshpass` through an environment variable, so it never appears in a command line or log.
-
-**What you enter by hand** is only what a person knows, in two empty GitHub Environments (`eu-1` and `eu-1-data`, with required reviewers on the data one):
-
-| Environment | Secret | |
+### 1. GitHub (once)
+| What | Where | |
 |---|---|---|
-| `eu-1` | `SSH_PASSWORD`, `SSH_KNOWN_HOSTS` | the `deploy` user's password on the API server, and `known_hosts_api` (whole file contents) |
-| `eu-1-data` | `DATA_SSH_PASSWORD`, `DATA_SSH_KNOWN_HOSTS` | the same for the data server |
-| either | `MAIL_*` | optional |
+| `APP_ID`, `APP_PRIVATE_KEY` | repository secrets | your GitHub App (below): it makes the one-hour tokens |
+| `PRIVATE_SSH_KEY` | repository secret | the private key that logs in to the API server (the whole file, `BEGIN` and `END` lines included) |
+| `SSH_KNOWN_HOSTS` | repository secret, optional | `ssh-keyscan -H <api host>`: pins the server's host key. Without it the first key seen is trusted (a warning says so) |
+| one **environment** named like the cell (`ng-lagos-1`) | Settings → Environments | empty: every generated secret of the cell is stored in it |
 
-**Everything else is made by the pipeline.** The Bootstrap workflow's first job (`deploy/bin/generate-secrets.sh`) creates the random values and stores them as environment secrets through the GitHub App, so nobody types, sees or copies them:
+The GitHub App: Settings → Developer settings → GitHub Apps → New. Repository permissions **Contents** read (the servers fetch tags with it; **write** if you also want the Release workflow to create GitHub releases), **Secrets** read & write (the pipeline stores the passwords it makes), **Metadata** read. No webhook. Install it on this repository only, generate a private key, and store the id and key as the two secrets above.
 
-| Made for | Secrets | Size |
-|---|---|---|
-| `eu-1` only | `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY`, `STUDIO_SECRET`, `AGENT_SEED` | 32 bytes (`AGENT_SEED` 24), as hex |
-| `eu-1` and `eu-1-data`, the **same value** in both | `CORE_DB_PASSWORD`, `AGENT_ADMIN_PASSWORD`, `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD` | 20 to 32 bytes, as hex |
-| `eu-1-data` only | `DP_PG_ADMIN_PASSWORD`, `DP_PGBOUNCER_PASSWORD` | 32 bytes, as hex |
-| `eu-1`, after the data server has made it | `DP_CA_B64` (its public certificate) | |
+### 2. The servers
+Each server needs a login with `sudo` (on Ubuntu cloud images that is `ubuntu`) that `PRIVATE_SSH_KEY` can log in to. The pipeline installs Docker, git and Caddy itself and creates its directories.
 
-It is safe to run again: a secret that exists is **never** replaced (changing the master key or agent seed would lock projects out of their data). A value shared by the two servers is made once and written to both. If it exists in only one (GitHub never shows a value, so it cannot be copied), the job says which and stops. Untick `make_secrets` to enter them yourself instead.
+A data server **with no public address** is reached through the API server: set `data.ssh_via: api` and `data.ssh_key_on_api` (the private key that is stored on the API server and logs in to the data server, for example `~/keypair.pem`). GitHub's runner logs in to the API server, and that server runs the connection to the data server (`deploy/ci/ssh-setup.sh` and an `ssh` stand-in do this, so the other scripts need no changes). `deploy/tests/ci-ssh.sh` tests it in Docker with real keys. The data server needs outbound internet once, to install Docker.
 
-**GitHub will not show a secret's value again.** The servers keep what they use: the `.env` on the API server (`/opt/pawabase/.env`) and the data server's. **Back up the master key and the agent seed from there** (`sudo grep -E 'MASTER_KEY|AGENT_SECRET_SEED' /opt/pawabase/.env`), and read the Studio secret from it when you add the plane to Cloud (`PAWABASE_STUDIO_API_SECRET`).
+### 3. What the pipeline makes for you
+The Bootstrap workflow's first job (`deploy/bin/generate-secrets.sh`) creates the random values and stores them as secrets **of the cell's one environment**, through the GitHub App. Nobody types, sees or copies them:
 
-### 2b. Short-lived GitHub tokens from a GitHub App (instead of stored personal tokens)
-The workflows can make their own token for each run from a GitHub App: it lasts an hour at most, is limited to this repository and to the permissions the step asks for, and is revoked when the job ends. Only the App's private key is stored.
+| Secrets | Size |
+|---|---|
+| `PLANE_INTERNAL_SECRET`, `PLANE_JWT_SECRET`, `PLANE_MASTER_KEY`, `STUDIO_SECRET` | 32 bytes, as hex |
+| `AGENT_SEED` | 24 bytes |
+| `CORE_DB_PASSWORD`, `AGENT_ADMIN_PASSWORD`, `DP_REDIS_PASSWORD`, `DP_MINIO_ROOT_PASSWORD`, `DP_PG_ADMIN_PASSWORD`, `DP_PGBOUNCER_PASSWORD` | 20 to 32 bytes |
+| `DP_CA_B64` (the data server's public certificate) | stored after the data server has made it |
 
-1. GitHub → Settings → Developer settings → GitHub Apps → New. Repository permissions: **Contents** read & write (the release), **Secrets** read & write (the pipeline stores the secrets it makes), **Metadata** read. Untick webhooks. Install it on this repository only.
-2. Generate a private key (a `.pem`). Add two **repository** secrets (the release job has no environment): `APP_ID` (the App's id) and `APP_PRIVATE_KEY` (the whole `.pem`, `BEGIN` and `END` lines included). A cell's environment may hold its own pair instead.
-3. That is all: when both secrets exist, the Bootstrap workflow makes the cell's secrets (above), `release.yml` makes the GitHub release as the App, and each cell deploy makes a one-hour, read-only (`contents: read`) token and hands it to the server to fetch the tag. Without the secrets, a public repository still deploys (no token needed).
+It is safe to run again: a secret that exists is **never** replaced (changing the master key or agent seed would lock projects out of their data). Untick `make_secrets` to enter them yourself.
 
-The generator is [`.github/actions/app-token/token.sh`](../.github/actions/app-token/token.sh) (a composite action wraps it). Use it from any step:
-
-```yaml
-- id: app
-  uses: ./.github/actions/app-token
-  with: { app-id: "${{ secrets.APP_ID }}", private-key: "${{ secrets.APP_PRIVATE_KEY }}", permissions: "contents=read", repositories: "pawabase" }
-- run: gh api repos/${{ github.repository }}/releases
-  env: { GH_TOKEN: "${{ steps.app.outputs.token }}" }
-```
-
-or by hand: `APP_ID=... APP_PRIVATE_KEY="$(cat app.pem)" REPOSITORY=owner/name .github/actions/app-token/token.sh` prints a token. Add a last step with `if: always()` running `token.sh revoke` (with `APP_TOKEN`) to invalidate it early. `test.sh` next to it runs in CI against a stand-in for GitHub's API with a real key.
-
-Check the fetch on the first cell with **Actions → Release → Run workflow → dry_run**: the dry run fetches the tag and builds it before it stops, so a token problem or a build problem shows up there without changing anything. The token goes to git through `GIT_ASKPASS` from a file in the deploy bundle: it never appears in a command line, a URL or `.git/config`, and the file is deleted after the fetch.
-
-### 2c. A data server with no public address
-Set `data.ssh_via: api` and `data.ssh_host` to an address the API server can reach (its private IP or a name that resolves there). The bootstrap and data-plane workflows then connect to the API server first and carry the connection on to the data server (an SSH jump host, `ProxyCommand ... -W`). Two more secrets go in the **data** environment, because that job cannot see the API environment's: `JUMP_SSH_PASSWORD` (the API server's deploy password) and `JUMP_SSH_KNOWN_HOSTS`. Scan the data server's host key through the API server with the exact `ssh_host` string: `ssh deploy@<api> 'ssh-keyscan -H <ssh_host>'` → `DATA_SSH_KNOWN_HOSTS`. `deploy/tests/jump.sh` tests the hop in Docker, with a data server the client has no direct route to.
+**GitHub will not show a secret's value again.** The servers keep what they use (`/opt/pawabase/.env` on the API server). **Back up the master key and the agent seed from there** (`make plane-env-backup HOST=<api> SSH_USER=ubuntu`), and read the Studio secret from it when you add the plane to Cloud (`make agent-credentials` on the server).
 
 ### 3. The topology
 Edit `deploy/topology.yml`: the cell code, hosts, URLs, `canary: true` on the first cell, `prerelease: true` on a staging cell. Check it:

@@ -119,13 +119,13 @@ GENERATED = {
 
 
 def generated(cell: str) -> list[dict]:
-    """What to generate for a cell and where each value goes: the API environment ``<cell>``, the data environment ``<cell>-data``, or both (the
-    database, Redis and MinIO passwords must be the same on the two servers)."""
+    """What to generate for a cell. All of a cell's secrets live in ONE GitHub environment (named like the cell); ``sides`` says which server uses each
+    (``api``, ``data`` or both: the database, Redis and MinIO passwords must be the same on the two servers)."""
     found = []
     for name, size in GENERATED.items():
-        envs = [env for env, names in ((cell, API_SECRETS), (f"{cell}-data", DATA_SECRETS)) if name in names]
-        if envs:
-            found.append({"name": name, "bytes": size, "environments": envs})
+        sides = [side for side, names in (("api", API_SECRETS), ("data", DATA_SECRETS)) if name in names]
+        if sides:
+            found.append({"name": name, "bytes": size, "environments": [cell], "sides": sides})
     return found
 
 

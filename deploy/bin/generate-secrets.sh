@@ -4,12 +4,12 @@
 #
 #   deploy/bin/generate-secrets.sh <cell> [--dry-run]
 #
-# Safe to run again: a secret that already exists is never touched (changing the master key or the agent seed would lock projects out of their data),
-# and a value shared by two servers is created once and written to both environments, so the two always agree. The environments `<cell>` and
-# `<cell>-data` must exist (Settings -> Environments). Needs `gh`, `openssl`, python3 and GH_TOKEN with permission to write secrets (the GitHub App's
-# token: permissions secrets=write). The values are piped straight into `gh secret set` and are never printed.
+# Safe to run again: a secret that already exists is never touched (changing the master key or the agent seed would lock projects out of their data).
+# All of a cell's secrets go in ONE GitHub environment, named like the cell; it must exist (Settings -> Environments). Needs `gh`, `openssl`, python3 and
+# GH_TOKEN with permission to write secrets (the GitHub App's token: permissions secrets=write). The values are piped straight into `gh secret set` and are
+# never printed.
 #
-# What it cannot make: the servers' SSH passwords and host keys (SSH_PASSWORD, SSH_KNOWN_HOSTS and the DATA_ pair) and optional mail settings.
+# What it cannot make: anything only a person knows, such as the optional mail settings. (The SSH key is the repository secret PRIVATE_SSH_KEY.)
 set -Eeuo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

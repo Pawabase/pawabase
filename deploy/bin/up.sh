@@ -102,15 +102,15 @@ work_out_addresses() {
 # ── secrets, on this machine ────────────────────────────────────────────
 SECRETS_FILE="$DEPLOY/.secrets/$CELL.env"
 if [ "${UP_SECRETS_FROM_ENV:-}" = 1 ]; then
-  # CI: the passwords already exist as GitHub environment secrets (made by the Bootstrap workflow) and arrive as environment variables. Only the ones this
-  # step's server uses are needed: the data environment holds the data server's, the cell's environment the API server's.
+  # CI: the passwords already exist as secrets of the cell's GitHub environment (made by the Bootstrap workflow) and arrive as environment variables. Only the ones
+  # this step's server uses are needed.
   SECRETS_FILE="$TMP/secrets.env"; ( umask 077; : > "$SECRETS_FILE" ); missing=""
-  case "$STEP" in data) want="$CELL-data" ;; *) want="$CELL" ;; esac
-  for name in $(topo generated "$CELL" | WANT="$want" python3 -c 'import json,os,sys; print(" ".join(r["name"] for r in json.load(sys.stdin) if os.environ["WANT"] in r["environments"]))'); do
+  case "$STEP" in data) want="data" ;; api) want="api" ;; https) want="" ;; *) want="api data" ;; esac
+  for name in $(topo generated "$CELL" | WANT="$want" python3 -c 'import json,os,sys; w=os.environ["WANT"].split(); print(" ".join(r["name"] for r in json.load(sys.stdin) if set(w) & set(r["sides"])))'); do
     if [ -n "${!name:-}" ]; then printf '%s=%s\n' "$name" "${!name}" >> "$SECRETS_FILE"; else missing="$missing $name"; fi
   done
   [ -z "${DP_CA_B64:-}" ] || printf 'DP_CA_B64=%s\n' "$DP_CA_B64" >> "$SECRETS_FILE"
-  [ -z "$missing" ] || { echo "these secrets are not set for $want:$missing  (run the Bootstrap workflow: its first job makes them)" >&2; exit 1; }
+  [ -z "$missing" ] || { echo "these secrets are not set in the environment $CELL:$missing  (run the Bootstrap workflow: its first job makes them)" >&2; exit 1; }
 else
   "$HERE/local-secrets.sh" "$CELL"
 fi
