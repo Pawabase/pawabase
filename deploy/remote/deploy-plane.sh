@@ -4,9 +4,13 @@
 # blue/green: the new gateway starts next to the live one, takes traffic only once it is healthy, and the old one stops after that.
 #
 #   deploy-plane.sh --image ghcr.io/pawabase/pawabase --tag v1.4.0 [--dir /opt/pawabase] [--bundle PATH] [--project pawabase] [--workers 2]
-#                   [--verify-timeout 240] [--drain 10] [--keep 3] [--dry-run] [--allow-secret-change]
+#                   [--verify-timeout 240] [--drain 10] [--keep 3] [--dry-run] [--allow-secret-change] [--sync-env]
 #
 # The bundle it deploys is in --bundle (default <dir>/.deploy/incoming): docker-compose.yml and .env (rendered from the topology).
+#
+# THE SERVER'S .env IS NEVER REPLACED. Once a plane has a .env it belongs to the server: a release keeps every value in it, adds only the keys it does not have yet
+# (so a new version can start), and logs, by name, where the topology would have set something different. Editing the file by hand is allowed and survives every
+# release. `--sync-env` is the explicit opt-in to replace it with the rendered one (a backup is kept). The first deploy of a plane installs the rendered .env.
 #
 # Order: lock -> guards on .env -> pull -> PREFLIGHT (the new image checks this plane's own data plane) -> install -> start the idle slot ->
 #        wait until it is healthy -> point the edge at it -> switch worker, scheduler and agent -> drain and stop the old slot -> clean up.
@@ -22,7 +26,7 @@
 #              4 refused before anything changed (lock held, guard tripped, image missing, preflight failed)
 set -Eeuo pipefail
 
-DIR=/opt/pawabase BUNDLE="" PROJECT=pawabase IMAGE="" TAG="" REPO="" GIT_URL="" PRUNE_CACHE=0 WORKERS=2 VERIFY_TIMEOUT=240 DRAIN=10 KEEP=3 DRY_RUN=0 ALLOW_SECRET_CHANGE=0
+DIR=/opt/pawabase BUNDLE="" PROJECT=pawabase IMAGE="" TAG="" REPO="" GIT_URL="" PRUNE_CACHE=0 WORKERS=2 VERIFY_TIMEOUT=240 DRAIN=10 KEEP=3 DRY_RUN=0 ALLOW_SECRET_CHANGE=0 SYNC_ENV=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR=$2; shift 2 ;;
@@ -39,6 +43,7 @@ while [ $# -gt 0 ]; do
     --prune-cache) PRUNE_CACHE=1; shift ;;   # afterwards, drop Docker build cache older than a week
     --dry-run) DRY_RUN=1; shift ;;
     --allow-secret-change) ALLOW_SECRET_CHANGE=1; shift ;;
+    --sync-env) SYNC_ENV=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 4 ;;
   esac
 done
@@ -75,6 +80,18 @@ env_keys_diff() { # key names only: values never reach the log
   done
   for key in $(cut -d= -f1 "$old" | grep -E '^[A-Z]' | sort -u); do
     grep -q "^$key=" "$new" || echo "  - $key"
+  done
+}
+# The server's .env plus the keys it does not have yet (values from the rendered one). Existing lines are copied as they are, in order: nothing is changed or removed.
+merge_env() { # existing rendered out
+  local existing=$1 rendered=$2 out=$3 key added=0
+  cp -p "$existing" "$out"
+  [ -n "$(tail -c1 "$out")" ] && printf '\n' >> "$out"
+  for key in $(cut -d= -f1 "$rendered" | grep -E '^[A-Z]' | sort -u); do
+    if ! grep -q "^$key=" "$existing"; then
+      if [ "$added" = 0 ]; then printf '# added by a release (%s): the keys this version needs that were not here yet\n' "$(date -u +%Y-%m-%d)" >> "$out"; added=1; fi
+      grep -m1 "^$key=" "$rendered" >> "$out"
+    fi
   done
 }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -176,23 +193,22 @@ case "$ACTIVE" in blue|green) TARGET=$(other_slot "$ACTIVE") ;; *) ACTIVE=""; TA
 # a plane deployed before blue/green runs one gateway named `pawabase` that owns the gateway port
 LEGACY=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=pawabase" | head -n1)
 
-# ── guards on the configuration ────────────────────────────────────────────
-if [ -f "$DIR/.env" ]; then
+# ── the configuration: the server's .env is kept ───────────────────────────────────────────────────────
+ENV_SOURCE="$INCOMING/.env"   # a first deploy (or --sync-env) installs the rendered one
+if [ -f "$DIR/.env" ] && [ "$SYNC_ENV" != 1 ]; then
+  ENV_SOURCE="$STATE/env.merged"; mkdir -p "$STATE"
+  merge_env "$DIR/.env" "$INCOMING/.env" "$ENV_SOURCE"
+  log "keeping this server's .env (never replaced). Where this release would have set something different (key names only; + is added, ~ differs and was kept, - is only here):"
+  env_keys_diff "$DIR/.env" "$INCOMING/.env" || true
+elif [ -f "$DIR/.env" ]; then
   for key in $IMMUTABLE; do
     old=$(env_get "$DIR/.env" "$key"); new=$(env_get "$INCOMING/.env" "$key")
     if [ -n "$old" ] && [ "$old" != "$new" ] && [ "$ALLOW_SECRET_CHANGE" != 1 ]; then
       die 4 "$key differs from the one this plane already uses. Changing it would lock projects out of their data. Refusing (use --allow-secret-change only if you know why)."
     fi
   done
-  if [ -f "$STATE/env.sha256" ]; then
-    if [ "$(sha "$DIR/.env")" != "$(cat "$STATE/env.sha256")" ]; then
-      echo "the .env on this server was edited by hand since the last deploy:"; env_keys_diff "$STATE/env.applied" "$DIR/.env" || true
-      die 4 "refusing to overwrite a hand-edited .env. Put the change in deploy/topology.yml (or the cell's secrets), or restore $STATE/env.applied."
-    fi
-  else
-    log "adopting the existing .env (first deploy by this workflow); a copy is kept in $STATE/backup. Differences from the rendered one:"
-    env_keys_diff "$DIR/.env" "$INCOMING/.env" || true
-  fi
+  log "--sync-env: replacing this server's .env with the rendered one (a backup is kept). Differences:"
+  env_keys_diff "$DIR/.env" "$INCOMING/.env" || true
 fi
 
 # ── the image ──────────────────────────────────────────────────────────────
@@ -235,7 +251,7 @@ fi
 
 # ── preflight: the NEW image, this plane's real configuration, nothing touched yet ──
 log "preflight: can $TAG reach this plane's data plane?"
-if ! timeout 120 docker run --rm --env-file "$INCOMING/.env" "$REF" agent check; then
+if ! timeout 120 docker run --rm --env-file "$ENV_SOURCE" "$REF" agent check; then
   if [ "$DRY_RUN" = 1 ]; then
     log "preflight would fail right now (is the data plane up yet?). A dry run goes on; a real deploy would stop here and change nothing."
   else
@@ -253,7 +269,9 @@ BACKUP="$STATE/backup/$STAMP"
 mkdir -p "$BACKUP" "$EDGE_DIR"
 for f in docker-compose.yml .env; do [ -f "$DIR/$f" ] && cp -p "$DIR/$f" "$BACKUP/$f"; done
 for f in image.env slots.env; do [ -f "$STATE/$f" ] && cp -p "$STATE/$f" "$BACKUP/$f"; done
-for f in docker-compose.yml .env; do install -m 600 "$INCOMING/$f" "$DIR/$f"; done
+install -m 600 "$INCOMING/docker-compose.yml" "$DIR/docker-compose.yml"
+install -m 600 "$ENV_SOURCE" "$DIR/.env"   # the server's own .env plus any keys it lacked (see above), or the rendered one on a first deploy / --sync-env
+rm -f "$STATE/env.merged"
 rm -f "$DIR/docker-compose.override.yml"
 cp -p "$DIR/.env" "$STATE/env.applied"; sha "$DIR/.env" > "$STATE/env.sha256"
 # the live slot keeps the image it runs; only the idle one is pointed at the new tag
@@ -279,7 +297,8 @@ rollback() {
   fi
   [ -n "$LEGACY" ] && [ "$SWITCHED" = 1 ] && { log "the old single gateway was already replaced; this one needs a person"; return 3; }
   stop_slot "$TARGET"
-  for f in docker-compose.yml .env; do [ -f "$BACKUP/$f" ] && install -m 600 "$BACKUP/$f" "$DIR/$f"; done
+  [ -f "$BACKUP/docker-compose.yml" ] && install -m 600 "$BACKUP/docker-compose.yml" "$DIR/docker-compose.yml"
+  [ "$SYNC_ENV" = 1 ] && [ -f "$BACKUP/.env" ] && install -m 600 "$BACKUP/.env" "$DIR/.env"   # only a --sync-env replaced it; otherwise the .env is as the server had it plus added keys
   for f in image.env slots.env; do [ -f "$BACKUP/$f" ] && cp -p "$BACKUP/$f" "$STATE/$f"; done
   cp -p "$DIR/.env" "$STATE/env.applied"; sha "$DIR/.env" > "$STATE/env.sha256"
   if [ "$SWITCHED" = 1 ]; then

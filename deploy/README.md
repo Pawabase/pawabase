@@ -41,9 +41,12 @@ Each API server runs an **edge** (nginx on `127.0.0.1:<gateway_port>`, the addre
 `green`. One slot is live; a deploy builds the other.
 
 1. **Lock** (one deploy per server at a time).
-2. **Guards on `.env`:** it will not change `PAWABASE_AGENT_SECRET_SEED`, `PAWABASE_MASTER_KEY`, `PAWABASE_JWT_MASTER_SECRET` or
-   `PAWABASE_INTERNAL_SECRET` on a plane that already has them (they derive or encrypt what projects hold), and it will not overwrite a `.env`
-   someone edited by hand. Messages name the keys, never the values. The first deploy to a plane built by hand adopts its `.env`, keeping a copy.
+2. **The server's `.env` is never replaced.** Once a plane has a `.env`, it belongs to the server: a release keeps every value in it, adds only the keys it does
+   not have yet (so a new version can start), and lists by name, never by value, where the topology would have set something different (`+` added, `~` kept
+   as it was). Edits made on the server therefore survive every release; to change something durably, edit the server's file, or put non-secret settings in
+   `topology.yml` and secrets in GitHub and run the release with `sync_env` ticked (the explicit opt-in: it replaces the file with the rendered one, a backup is
+   kept, and it still refuses to change `PAWABASE_AGENT_SECRET_SEED`, `PAWABASE_MASTER_KEY`, `PAWABASE_JWT_MASTER_SECRET` or `PAWABASE_INTERNAL_SECRET`
+   unless `allow_secret_change` is ticked too). The first deploy of a plane installs the rendered `.env` (or adopts one built by hand, keeping a copy).
 3. **Fetch the tag** from GitHub (git; a one-hour read-only token from your GitHub App if the repository is private) and **build the image on the server**. **Preflight:** run the *new image* once with the plane's real configuration and `agent check`, which tests Postgres and S3 on
    this cell's data server. If it fails, nothing has been touched.
 4. **Start the idle slot** on the new image, beside the live one, and wait until it is healthy and answers `/health`. Users are still on the old slot.
@@ -126,7 +129,7 @@ Put Caddy in front as in `PAWABASE_DEPLOYMENT.md`, pointing at `127.0.0.1:<gatew
 ## Tests
 `deploy/tests/run.sh` (needs Docker and `sshpass`): 70 checks over a local registry (the older image-pull mode), two fake API servers reached over SSH with a password, and a stand-in image. It covers
 the topology and rollout planning, first deploy and upgrade, an unhealthy release rolling back, dry run, preflight refusal, the secret and
-hand-edit guards, a destructive release, two deploys at once, independent cells, and the data-server render and dry run.
+the rule that the server's `.env` is never replaced (`tests/envkeep.sh` checks it without Docker), a destructive release, two deploys at once, independent cells, and the data-server render and dry run.
 What it cannot cover: a real Postgres/MinIO/Redis behind a real PgBouncer, systemd and iptables on a data server, Cloudflare, and GitHub itself
 (the workflows pass `actionlint` and their steps call the tested scripts). Run **Bootstrap with dry_run** and a **Release dry run** on your first
 cell before relying on them.

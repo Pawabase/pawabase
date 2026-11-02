@@ -33,6 +33,10 @@ on:
         description: Let a deploy change the agent seed or master key (almost never)
         type: boolean
         default: false
+      sync_env:
+        description: Replace the server's .env with the one rendered from the topology (a release never replaces it otherwise; a backup is kept)
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -113,6 +117,7 @@ jobs:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
       dry_run: ${{ github.event.inputs.dry_run == 'true' }}
       allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
+      sync_env: ${{ github.event.inputs.sync_env == 'true' }}
 
   rollout:
     name: Roll out ${{ matrix.cell }}
@@ -129,6 +134,7 @@ jobs:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
       dry_run: ${{ github.event.inputs.dry_run == 'true' }}
       allow_secret_change: ${{ github.event.inputs.allow_secret_change == 'true' }}
+      sync_env: ${{ github.event.inputs.sync_env == 'true' }}
 
   release:
     name: GitHub release

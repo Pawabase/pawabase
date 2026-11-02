@@ -9,6 +9,7 @@ on:
       tag: { type: string, required: true }
       dry_run: { type: boolean, default: false }
       allow_secret_change: { type: boolean, default: false }
+      sync_env: { type: boolean, default: false }   # replace the server's .env with the rendered one (otherwise it is never replaced)
 
 jobs:
   deploy:
@@ -73,6 +74,7 @@ jobs:
           flags=()
           if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi
           if [ "${{ inputs.allow_secret_change }}" = "true" ]; then flags+=(--allow-secret-change); fi
+          if [ "${{ inputs.sync_env }}" = "true" ]; then flags+=(--sync-env); fi
           deploy/bin/deploy-cell.sh "${{ inputs.cell }}" "${{ inputs.tag }}" ${flags[@]+"${flags[@]}"}
       - name: Revoke the token now instead of waiting for it to expire
         if: always() && steps.app.outputs.token != ''

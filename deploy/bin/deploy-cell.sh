@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploy one release tag to one cell's API server. The workflow calls this; so do the tests, so what is tested is what runs.
 #
-#   deploy/bin/deploy-cell.sh <cell> <tag> [--dry-run] [--allow-secret-change] [--no-public-check]
+#   deploy/bin/deploy-cell.sh <cell> <tag> [--dry-run] [--allow-secret-change] [--sync-env] [--no-public-check]
+#   (the server's .env is never replaced unless --sync-env: see remote/deploy-plane.sh)
 #
 # Environment:
 #   GIT_REPO             owner/name of the GitHub repository: the plane fetches the TAG of it and builds the image itself (no registry, no image pull)
@@ -25,7 +26,7 @@ REMOTE_FLAGS=() PUBLIC_CHECK=1
 [ -z "${PAWABASE_DRAIN:-}" ] || REMOTE_FLAGS+=(--drain "$PAWABASE_DRAIN")   # seconds the old gateway keeps running after traffic moved
 for flag in "$@"; do
   case "$flag" in
-    --dry-run|--allow-secret-change) REMOTE_FLAGS+=("$flag") ;;
+    --dry-run|--allow-secret-change|--sync-env) REMOTE_FLAGS+=("$flag") ;;
     --no-public-check) PUBLIC_CHECK=0 ;;
     *) echo "unknown flag $flag" >&2; exit 4 ;;
   esac

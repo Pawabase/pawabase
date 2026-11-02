@@ -182,20 +182,22 @@ expect_eq "current is unchanged" "$(current eu-1)" "v1.1.0"
 expect_eq "the running container is unchanged and healthy" "$(running_tag eu-1)/$(health eu-1)" "v1.1.0/healthy"
 
 # ── F. guards ──────────────────────────────────────────────────────────────
-say "F. secrets that must not change, and hand edits"
-out=$(PLANE_MASTER_KEY=A-DIFFERENT-KEY-000 deploy eu-1 v1.3.0); expect_eq "changing the master key is refused" "$?" "4"
-expect_contains "it names the key" "$out" "PAWABASE_MASTER_KEY"
+say "F. the server's .env is never replaced"
+# a secret changed in GitHub does not reach the server: the release keeps what the server has and names the key
+out=$(PLANE_MASTER_KEY=A-DIFFERENT-KEY-000 deploy eu-1 v1.3.0); expect_eq "a changed secret is kept, not applied" "$?" "0"
+expect_contains "it names the key it kept" "$out" "PAWABASE_MASTER_KEY"
 expect_absent "and prints no value" "$out" "A-DIFFERENT"
-expect_eq "nothing changed" "$(current eu-1)" "v1.1.0"
-out=$(PLANE_MASTER_KEY=A-DIFFERENT-KEY-000 deploy eu-1 v1.3.0 --allow-secret-change); expect_eq "--allow-secret-change lets it through" "$?" "0"
-PLANE_MASTER_KEY=A-DIFFERENT-KEY-000; export PLANE_MASTER_KEY
+expect_eq "the server still has its own master key" "$(remote eu-1 "grep -c 'A-DIFFERENT' '$(appdir eu-1)/.env'" || true)" "0"
+# a hand edit survives the next release
 remote eu-1 "echo 'PAWABASE_LOG_LEVEL=debug' >> '$(appdir eu-1)/.env'"
-out=$(deploy eu-1 v1.1.0); expect_eq "a hand-edited .env is refused" "$?" "4"
-expect_contains "it explains" "$out" "edited by hand"
-expect_contains "it lists the key that changed, not the value" "$out" "PAWABASE_LOG_LEVEL"
-expect_eq "current is unchanged" "$(current eu-1)" "v1.3.0"
-remote eu-1 "cp '$(appdir eu-1)/.deploy/env.applied' '$(appdir eu-1)/.env'"
-out=$(deploy eu-1 v1.1.0); expect_eq "after restoring the .env the deploy works" "$?" "0"
+out=$(deploy eu-1 v1.1.0); expect_eq "a hand-edited .env no longer blocks a release" "$?" "0"
+expect_eq "and the edit is still there" "$(remote eu-1 "grep -c '^PAWABASE_LOG_LEVEL=debug' '$(appdir eu-1)/.env'" || true)" "1"
+# --sync-env is the explicit opt-in to replace it; it still guards the master key
+out=$(PLANE_MASTER_KEY=A-DIFFERENT-KEY-000 deploy eu-1 v1.3.0 --sync-env); expect_eq "--sync-env refuses to change the master key" "$?" "4"
+expect_eq "nothing changed" "$(current eu-1)" "v1.1.0"
+out=$(deploy eu-1 v1.3.0 --sync-env); expect_eq "--sync-env with the same secrets replaces the .env" "$?" "0"
+expect_eq "and the hand edit is gone (the rendered one was installed)" "$(remote eu-1 "grep -c '^PAWABASE_LOG_LEVEL=debug' '$(appdir eu-1)/.env'" || true)" "0"
+out=$(deploy eu-1 v1.1.0); expect_eq "back to v1.1.0 for the next section" "$?" "0"
 
 # ── G. destructive migration: no automatic rollback ────────────────────────
 say "G. a release marked destructive is left for a person"
