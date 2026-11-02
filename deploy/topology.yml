@@ -12,7 +12,7 @@ cells:
       # The API and the agent each have a name, both pointing at this server; Caddy gets real certificates for them (ports 80 and 443 must be open).
       url: https://ng-lagos-1.pawabase.cloud
       agent_url: https://agent-ng-lagos-1.pawabase.cloud
-      studio_origin: https://cloud.pawabase.cloud          # the Cloud dashboard's address (change when you know it)
+      studio_origin: https://dashboard.pawabase.com        # the Cloud dashboard's address: the only website allowed to call this plane's Studio API
       workers: 2                      # queue workers; 2 fits 4 GB of RAM, raise it with more memory
       canary: true
     data:
