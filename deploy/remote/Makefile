@@ -23,16 +23,19 @@ health: ## do the gateway and the agent answer?
 slot: ## which release is live, and in which slot (blue/green)
 	@echo "release: $$(cat .deploy/current 2>/dev/null || echo none)   slot: $$(cat .deploy/slot 2>/dev/null || echo none)"
 
+# `exec` starts a new process that does not go through the container's start-up script, so the data server's certificate has to be named again
+AGENT_CLI = $(COMPOSE) exec -T agent sh -c '[ -f /tmp/ca-bundle.pem ] && export SSL_CERT_FILE=/tmp/ca-bundle.pem; exec python -m pawabase_server agent "$$@"' agent
+
 .PHONY: agent-key agent-keys agent-revoke agent-check agent-credentials
 agent-key: ## make an API key for Pawabase Cloud (shown ONCE, copy it): make agent-key [NAME=cloud]
-	@$(COMPOSE) exec -T agent python -m pawabase_server agent key create $(NAME)
+	@$(AGENT_CLI) key create $(NAME)
 agent-keys: ## list the agent's keys
-	@$(COMPOSE) exec -T agent python -m pawabase_server agent key list
+	@$(AGENT_CLI) key list
 agent-revoke: ## revoke a key: make agent-revoke REF=<id>
 	@test -n "$(REF)" || { echo "REF is required (see make agent-keys)"; exit 1; }
-	@$(COMPOSE) exec -T agent python -m pawabase_server agent key revoke $(REF)
+	@$(AGENT_CLI) key revoke $(REF)
 agent-check: ## can the agent reach the database and storage?
-	@$(COMPOSE) exec -T agent python -m pawabase_server agent check
+	@$(AGENT_CLI) check
 agent-credentials: ## the Studio secret to give Pawabase Cloud (printed here once, on request)
 	@grep '^PAWABASE_STUDIO_API_SECRET=' .env | sed 's/^PAWABASE_STUDIO_API_SECRET=/studio_secret: /'
 
