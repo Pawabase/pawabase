@@ -67,6 +67,10 @@ SELECT format('CREATE ROLE %I LOGIN PASSWORD %L CREATEROLE CREATEDB', '$DATA_PLA
 SELECT format('ALTER ROLE %I PASSWORD %L', '$DATA_PLANE_AGENT_ROLE', '$DATA_PLANE_AGENT_PASSWORD') \gexec
 -- the init script took CONNECT on the \`postgres\` database away from everyone but PgBouncer; the agent's administrator role works through that database
 GRANT CONNECT ON DATABASE postgres TO $DATA_PLANE_AGENT_ROLE;
+-- Postgres 16: a CREATEROLE role may create roles but cannot hand a database to them (CREATE DATABASE ... OWNER) unless it can also SET ROLE to them.
+-- New project roles get that automatically with this setting; roles the agent made before it was set (p_*) are granted it here.
+SELECT format('ALTER ROLE %I SET createrole_self_grant = %L', '$DATA_PLANE_AGENT_ROLE', 'set, inherit') \gexec
+SELECT format('GRANT %I TO %I WITH SET TRUE, INHERIT TRUE', rolname, '$DATA_PLANE_AGENT_ROLE') FROM pg_roles WHERE rolname LIKE 'p\_%' \gexec
 SQL
 # Only a superuser can create the vector extension, and the agent's role is not one. Every database the agent makes is copied from template1, so
 # the extension is put there once, here (best effort: a Postgres built without pgvector just has no vector search).
