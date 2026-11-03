@@ -1,4 +1,4 @@
-"""Alarms, the public status page, backup snapshots and schedules, custom domains and firewall rules."""
+"""Alarms, the public status page, backup snapshots and schedules, and custom domains."""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ class Domain(Model):
 
 
 class FirewallRule(Model):
-    """An ordered rule the gateway checks before a request reaches anything (see ``core/firewall.py``)."""
+    """A stored firewall rule. The gateway no longer evaluates these."""
 
     id = ulid_pk()
     env = fields.CharField(max_length=63, db_index=True)
@@ -204,7 +204,7 @@ class FirewallConfig(Model):
     """An environment's managed rule sets and automatic bans."""
 
     env = fields.CharField(max_length=63, primary_key=True)
-    #: ``{set: "off" | "log" | "block"}`` (``core/firewall.py`` ``MANAGED``).
+    #: ``{set: "off" | "log" | "block"}``. The gateway no longer reads this.
     managed = AnyJSONField(default=dict)
     #: ``{enabled, threshold, window_seconds, ban_seconds, statuses, exempt}``.
     auto_ban = AnyJSONField(default=dict)

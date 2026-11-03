@@ -1,4 +1,4 @@
-"""Hostnames, custom domains and the firewall: what Studio stores and the edge reads.
+"""Hostnames and custom domains: what Studio stores and the edge reads.
 
 A hostname can serve one environment: through the ``PAWABASE_HOSTS`` mapping or a custom domain. An API key already belongs to one
 environment, so a mapping adds no new way in. It does two things: a key used on the wrong environment's hostname is refused, and the

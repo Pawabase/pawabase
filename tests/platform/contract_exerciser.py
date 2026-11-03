@@ -103,16 +103,6 @@ BODIES: dict[str, Any] = {
         "recipients": ["ops@example.com"],
     },
     f"POST {E}/domains": {"hostname": "api.example.com"},
-    f"POST {E}/firewall": {
-        "name": "block-bad-bots",
-        "action": "block",
-        "conditions": [{"field": "user_agent", "op": "contains", "value": "badbot"}],
-    },
-    f"POST {E}/firewall-bans": {
-        "ip": "203.0.113.7",
-        "reason": "Credential stuffing",
-        "seconds": 3600,
-    },
     f"POST {E}/versions": {"from_env": "development", "name": "v2", "notes": "Second API version"},
     f"POST {E}/secrets": {
         "name": "STRIPE_KEY",

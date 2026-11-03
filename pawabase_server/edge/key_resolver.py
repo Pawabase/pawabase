@@ -24,7 +24,7 @@ from sillo.cache import BaseCache, MemoryCache
 from sillo.cache import base as cache_base
 
 from pawabase_server.core.context import PlatformContext
-from pawabase_server.db.models import ApiKey, FirewallRule
+from pawabase_server.db.models import ApiKey
 
 logger = logging.getLogger("pawabase.edge.keys")
 
@@ -80,10 +80,6 @@ async def lookup_key(raw: str, env: str | None = None) -> dict[str, Any]:
         "cors_origins": settings.get("cors_origins", []),
         "ip_allowlist": settings.get("ip_allowlist", []),
         "maintenance": settings.get("maintenance") or {},
-        "firewall": [
-            {"id": r.id, "name": r.name, "action": r.action, "match": r.match or {}}
-            for r in await FirewallRule.filter(env=environment.name, enabled=True)
-        ],
         "expires_at": key.expires_at.isoformat() if key.expires_at else None,
     }
 

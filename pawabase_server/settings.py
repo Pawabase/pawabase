@@ -223,8 +223,7 @@ class Settings(Config):
     #: Seconds a loaded environment (and which release an API version serves) is trusted before the database is asked again. A change made
     #: through this server applies at once; one made by another process within this many seconds. 0 asks on every request.
     env_state_ttl: float = 1.0
-    #: The header a trusted proxy in front sets to the client's country (``cf-ipcountry`` behind Cloudflare), for firewall rules on
-    #: ``country``. Empty: country is not known. Read only from proxies listed in ``trusted_proxies``.
+    #: Unused. Kept so an existing configuration still loads.
     firewall_country_header: str = ""
     #: Days firewall events are kept.
     firewall_event_retention_days: int = 14

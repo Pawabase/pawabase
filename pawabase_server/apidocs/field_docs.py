@@ -396,47 +396,6 @@ MODELS: dict[str, dict[str, str]] = {
     "DomainBody": {
         "hostname": "A host name you control, such as `api.example.com`. Point its DNS at the gateway, then verify."
     },
-    "RuleBody": {
-        "name": "A label for the rule.",
-        "action": "`block` refuses, `allow` skips later rules, `log` records only, `rate_limit` applies `rate_limit`.",
-        "mode": "`simulate` records what the rule would do without enforcing it.",
-        "match": "Simple matchers: `ips`, `paths`, `methods`, `user_agents`.",
-        "conditions": "Advanced conditions, each `{field, op, value}`.",
-        "logic": "`all` conditions must match, or `any`.",
-        "rate_limit": "Limit for the `rate_limit` action.",
-        "expires_at": "Stop applying the rule at this time.",
-    },
-    "RulePatch": {
-        "name": "A label for the rule.",
-        "action": "What the rule does.",
-        "mode": "`enforce` or `simulate`.",
-        "match": "Simple matchers.",
-        "conditions": "Advanced conditions.",
-        "logic": "`all` or `any`.",
-        "rate_limit": "Limit for the `rate_limit` action.",
-        "expires_at": "Stop applying the rule at this time.",
-        "clear_expiry": "Remove the expiry.",
-    },
-    "Order": {"ids": "Every rule id of the environment, in the order they should run."},
-    "ConfigBody": {
-        "managed": "Switch built-in rule sets on or off.",
-        "auto_ban": "Automatic banning of abusive addresses.",
-    },
-    "BanBody": {
-        "ip": "An IP address or CIDR range.",
-        "reason": "Why it is blocked.",
-        "seconds": "How long to block. `0` means until removed.",
-    },
-    "Probe": {
-        "ip": "Client address to test.",
-        "path": "Request path.",
-        "method": "HTTP method.",
-        "user_agent": "User-Agent header.",
-        "query": "Query string.",
-        "headers": "Other headers.",
-        "country": "Two-letter country code.",
-        "role": "Credential of the request: none, `anon` (publishable) or `service` (secret).",
-    },
     "DropIndexBody": {
         "confirm": "The table name, to confirm.",
         "irreversible": "Acknowledge the index cannot be restored.",

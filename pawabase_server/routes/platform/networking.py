@@ -1,4 +1,4 @@
-"""Studio's side of networking: the domains an environment answers on. The firewall is ``routes/platform/firewall.py``."""
+"""Custom domains: the hostnames an environment answers on."""
 
 from __future__ import annotations
 

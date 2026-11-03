@@ -11,7 +11,6 @@ import ipaddress
 from collections.abc import Mapping
 from typing import Any
 
-from pawabase_server.core import firewall
 from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.edge.errors import WS_FORBIDDEN, WS_MAINTENANCE, Refusal
 from pawabase_server.edge.request import Request
@@ -65,26 +64,6 @@ def check_key(method: str, path: str, client_ip: str, info: Mapping[str, Any]) -
             if rule_method in ("*", method) and fnmatch.fnmatchcase(path, pattern):
                 return None
         return "route_not_allowed"
-    return None
-
-
-def check_firewall(request: Request, info: Mapping[str, Any]) -> Refusal | None:
-    """Studio's firewall rules, first match wins; only a ``block`` refuses."""
-    rules = info.get("firewall") or []
-    if not rules:
-        return None
-    hit = firewall.evaluate(
-        rules,
-        ip=request.client_ip,
-        path=request.path,
-        method=request.method,
-        user_agent=request.user_agent,
-    )
-    if hit and hit.get("action") == "block":
-        name = str(hit.get("name") or "rule")
-        return Refusal(
-            403, "firewall_blocked", f"This request was blocked by a firewall rule ({name})."
-        )
     return None
 
 
@@ -144,8 +123,6 @@ def evaluate(
         return refusal
     if (denied := check_key(request.method, request.path, request.client_ip, info)) is not None:
         return Refusal(403, denied, "This API key is not allowed for this request.")
-    if (refusal := check_firewall(request, info)) is not None:
-        return refusal
     if (refusal := check_host(served, context)) is not None:
         return refusal
     if (gate := environment_gate(request.client_ip, context, info)) is not None:

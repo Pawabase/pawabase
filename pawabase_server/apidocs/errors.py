@@ -2,7 +2,7 @@
 
 Four shapes reach a caller, depending on who refused the request:
 
-* **Gateway envelope** ``{"error": code, "message": ...}``: the gateway (bad key, firewall, quota, rate limit) and the data plane's own
+* **Gateway envelope** ``{"error": code, "message": ...}``: the gateway (bad key, quota, rate limit) and the data plane's own
   failures (unknown filter field, unique violation, a flow's ``error.raise``).
 * **Bare string**: a framework ``HTTPException`` (``"Not found"``, ``"Authentication required"``).
 * **Validation array**: a request body that failed validation (422), one entry per field.
@@ -22,9 +22,6 @@ GATEWAY_CODES: dict[str, str] = {
     "key_service_unavailable": "Keys could not be checked just now. Retry shortly.",
     "origin_not_allowed": "The key does not allow requests from this browser origin.",
     "host_environment_mismatch": "The key belongs to a different environment than this address serves.",
-    "firewall_blocked": "A firewall rule blocked the request.",
-    "ip_banned": "The caller's address is temporarily blocked.",
-    "firewall_rate_limited": "A firewall rate rule was exceeded.",
     "rate_limit_exceeded": "The key or route rate limit was exceeded. Wait `retry_after` seconds.",
     "request_quota_exceeded": "The plan's request quota is used up.",
     "bandwidth_quota_exceeded": "The plan's monthly bandwidth is used up.",
