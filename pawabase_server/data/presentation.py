@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from pawabase_server.core.transformers import apply_transformer
-
-
 def _value(value: Any, spec: dict, schemas: dict) -> Any:
     kind = spec.get("type")
     if kind == "array" and isinstance(value, list):
@@ -70,16 +67,10 @@ def public_record(state: Any, resource: Any, data: Any) -> Any:
         name = relation["name"]
         target = state.resources.get(relation["resource"])
         if name in data and target is not None:
-            # Expanded rows have already been authorized and presented. Keep
-            # transformed shapes, which need not resemble the original schema.
+            # Expanded rows have already been authorized and presented.
             result[name] = data[name]
     return result
 
 
 async def present_record(state: Any, resource: Any, data: Any, context: dict) -> Any:
-    data = public_record(state, resource, data)
-    if resource.transformer:
-        return await apply_transformer(
-            data, resource.transformer, context=context, registry=state.transformers
-        )
-    return data
+    return public_record(state, resource, data)

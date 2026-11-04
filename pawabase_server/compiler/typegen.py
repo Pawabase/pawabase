@@ -13,7 +13,6 @@ Rules, matching what the API enforces (``core.schemas.compile_model``):
   accepted on create.
 * An **update** is a PATCH: every writable column, all optional.
 * A column accepts null when it is declared ``nullable``, or when it is not ``required`` (the API's own default).
-* A resource with a response ``transformer`` shapes its own responses, so its row is left open (``Record<string, unknown>``).
 """
 
 from __future__ import annotations
@@ -70,7 +69,6 @@ class Column:
 class Resource:
     name: str
     columns: list[Column]
-    shaped: bool = False
     realtime: bool = False
 
 
@@ -92,7 +90,6 @@ def resources_of(state: Any) -> list[Resource]:
             Resource(
                 name=name,
                 columns=columns,
-                shaped=bool(definition.transformer),
                 realtime=bool(definition.realtime),
             )
         )
@@ -169,7 +166,7 @@ def typescript(state: Any, *, name: str = "Database", source: str | None = None)
                 f"  {_ts_key(c.name)}: {base}{'' if c.guaranteed_on_read or base == 'unknown' else ' | null'};"
             )
         out.append(f"export interface {type_name}Row {{")
-        out.extend(["  [column: string]: unknown;"] if r.shaped else row)
+        out.extend(row)
         out += ["}", ""]
         insert, update = [], []
         for c in r.columns:
@@ -287,19 +284,15 @@ def python(state: Any, *, source: str | None = None) -> str:
     for r in resources:
         type_name = pascal(r.name)
         names.append(r.name)
-        if r.shaped:
-            row_entries: list[tuple[str, str, bool]] = []
-            row = f"{type_name}Row = dict[str, Any]\n"
-        else:
-            row_entries = []
-            for c in r.columns:
-                if not c.readable:
-                    continue
-                annotation = builder.annotation(c.spec, type_name + pascal(c.name))
-                if not c.guaranteed_on_read and annotation != "Any":
-                    annotation += " | None"
-                row_entries.append((c.name, annotation, True))
-            row = _typed_dict(f"{type_name}Row", row_entries)
+        row_entries = []
+        for c in r.columns:
+            if not c.readable:
+                continue
+            annotation = builder.annotation(c.spec, type_name + pascal(c.name))
+            if not c.guaranteed_on_read and annotation != "Any":
+                annotation += " | None"
+            row_entries.append((c.name, annotation, True))
+        row = _typed_dict(f"{type_name}Row", row_entries)
         insert, update = [], []
         for c in r.columns:
             if not c.writable:

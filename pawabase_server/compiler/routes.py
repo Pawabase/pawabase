@@ -24,7 +24,6 @@ from pawabase_server.compiler.errors import FORBIDDEN, UNAUTHENTICATED, UNPROCES
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.core.schemas import compile_model
 from pawabase_server.core.telemetry import note
-from pawabase_server.core.transformers import apply_transformer
 from pawabase_server.flows import FlowError
 from pawabase_server.policies import build_policy_context
 
@@ -62,9 +61,7 @@ def register_route(app: SilloApp, state: EnvironmentState, route: Any) -> str:
         elif route.input_schema:
             request_model = state.compiled_schemas.get(route.input_schema)
     response_model = (
-        state.compiled_schemas.get(route.response_schema)
-        if route.response_schema and not route.transformer
-        else None
+        state.compiled_schemas.get(route.response_schema) if route.response_schema else None
     )
     limits = rate_limit_middleware(
         route.rate_limit,
@@ -136,10 +133,6 @@ def register_route(app: SilloApp, state: EnvironmentState, route: Any) -> str:
         else:
             result = run.result()
         note("handler", f"{route.handler_type}:{route.handler}")
-        if route.transformer:
-            result = await apply_transformer(
-                result, route.transformer, context=context, registry=state.transformers
-            )
         if key and status < 400:
             await platform.cache_set(
                 state,

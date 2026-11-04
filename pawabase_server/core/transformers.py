@@ -1,7 +1,6 @@
-"""Reusable response transformers.
+"""Inline and Python transformers used by flow blocks.
 
-A transformer turns stored data into what a consumer should see. Declarative
-transformers are data, so Studio edits them::
+A transformer turns a value into what the next step should see::
 
     {
         "pick": ["id", "title", "author_id", "created_at"],

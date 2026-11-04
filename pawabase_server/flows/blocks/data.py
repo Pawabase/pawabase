@@ -20,7 +20,7 @@ from pawabase_server.policies.engine import evaluate, lookup, validate_condition
 
 
 class Transform(Block):
-    """Applies a transformer (inline, stored, or Python) to a value."""
+    """Applies an inline or Python transformer to a value."""
 
     key = "transform.map"
     title = "Transform"
@@ -31,7 +31,7 @@ class Transform(Block):
             "name": "transformer",
             "type": "json",
             "required": True,
-            "description": "Definition or transformer name",
+            "description": "Inline definition or a Python transformer name",
         },
     ]
 

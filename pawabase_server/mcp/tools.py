@@ -330,7 +330,6 @@ async def delete_environment(client: ServiceClient, env: str, args: dict[str, An
             "type": "string",
             "enum": [
                 "schemas",
-                "transformers",
                 "policies",
                 "resources",
                 "routes",

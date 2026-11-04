@@ -108,7 +108,7 @@ MODELS: dict[str, dict[str, str]] = {
         "fields": "The schema's fields, each `{name, type, required, ...}`.",
     },
     "TransformerBody": {
-        "definition": "The transformer steps that reshape a record on its way out, such as hiding or renaming fields."
+        "definition": "Unused. Kept so an existing definition still loads."
     },
     "PolicyBody": {
         "name": "Policy name. Reference it from a table operation, route or bucket.",
@@ -122,7 +122,7 @@ MODELS: dict[str, dict[str, str]] = {
         "fields": "The columns: each `{name, type, required, unique, indexed, default, ...}`.",
         "operations": "Which of `list`, `get`, `create`, `update`, `delete` are exposed, each `{enabled, policy}`. `list` also takes `search: {fields}` to enable `?q=` full-text search over those text fields.",
         "relations": "Links to other tables that `?expand=` can load, each `{name, resource, field, type}`.",
-        "transformer": "A transformer applied to every record this table returns.",
+        "transformer": "Unused. Kept so an existing table definition still loads.",
         "cache_ttl": "Seconds to cache read responses. `0` turns caching off.",
         "rate_limit": "Per-caller rate limit for this table, `{limit, window}` (window in seconds).",
         "events": "Emit `<table>.created|updated|deleted` events on writes.",
@@ -141,7 +141,7 @@ MODELS: dict[str, dict[str, str]] = {
         "input_fields": "The request body's fields, each `{name, type, required}`. Use this or `input_schema`.",
         "input_schema": "Name of a schema that validates the request body.",
         "response_schema": "Name of a schema that documents (and filters) the response.",
-        "transformer": "A transformer applied to the response.",
+        "transformer": "Unused. Kept so an existing route still loads.",
         "handler_type": "What runs: a `flow`.",
         "handler": "Name of the flow to run.",
         "rate_limit": "Per-caller rate limit, `{limit, window}`.",

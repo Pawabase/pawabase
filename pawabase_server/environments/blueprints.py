@@ -7,7 +7,7 @@ overwrite anyone's live definitions or data.
 
 What a blueprint carries:
 
-* every definition (schemas, transformers, policies, resources, mail templates,
+* every definition (schemas, policies, resources, mail templates,
   flows, routes, buckets, subscriptions, webhooks, inbound hooks, schedules);
 * the environment's roles and their permissions (from Accounts);
 * the non-sensitive parts of the auth settings and environment settings;
@@ -47,7 +47,6 @@ VERSION = 1
 #: the resources and buckets that name them, schemas and flows before routes.
 ORDER = (
     "schemas",
-    "transformers",
     "policies",
     "resources",
     "mail-templates",
@@ -199,6 +198,7 @@ def parse(document: Any) -> Blueprint:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "blueprint"
         raise BlueprintError(where, first["msg"]) from exc
+    blueprint.definitions.pop("transformers", None)
     unknown = set(blueprint.definitions) - set(ORDER)
     if unknown:
         raise BlueprintError("definitions", f"unknown kinds: {', '.join(sorted(unknown))}")

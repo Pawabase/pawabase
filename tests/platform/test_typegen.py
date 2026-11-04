@@ -118,17 +118,6 @@ async def test_the_nested_object_gets_its_own_typed_dict(posts):
     assert seo.__required_keys__ == {"slug"}
 
 
-async def test_a_transformed_resource_has_an_open_row(api):
-    body = {**POSTS, "name": "shaped", "transformer": {"pick": ["title"]}}
-    try:
-        await api.studio.post(f"{ENV}/resources", json=body)
-    except ServiceError:
-        pytest.skip("this transformer shape is not accepted")
-    text = await api.studio.get(f"{ENV}/types")
-    row = text.split("export interface ShapedRow {")[1].split("\n}\n")[0]
-    assert "[column: string]: unknown;" in row
-
-
 async def test_download_and_name_and_bad_language(posts):
     text = await posts.studio.get(f"{ENV}/types", params={"name": "Schema"})
     assert "export interface Schema {" in text and "Schema[" in text

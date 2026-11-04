@@ -38,7 +38,6 @@ from pawabase_server.db.models import (
     Schedule,
     SchemaDef,
     Secret,
-    TransformerDef,
     WebhookEndpoint,
 )
 from pawabase_server.policies import Policy, PolicyEngine, python_policies
@@ -263,7 +262,6 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
         routes,
         flows,
         schemas,
-        transformers,
         policies,
         buckets,
         templates,
@@ -277,7 +275,6 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
         RouteDef.filter(environment_id=env_id, enabled=True).all(),
         Flow.filter(environment_id=env_id).all(),
         SchemaDef.filter(environment_id=env_id).all(),
-        TransformerDef.filter(environment_id=env_id).all(),
         PolicyDef.filter(environment_id=env_id).all(),
         Bucket.filter(environment_id=env_id).all(),
         MailTemplate.filter(environment_id=env_id).all(),
@@ -292,7 +289,7 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
     state.routes = list(routes)
     state.flows = {f.name: f for f in flows}
     state.schemas = {s.name: list(s.fields_ or []) for s in schemas}
-    state.transformers = {t.name: dict(t.definition or {}) for t in transformers}
+    state.transformers = {}
     state.policies = {p.name: Policy(p.name, p.condition, p.description) for p in policies}
     state.buckets = {b.name: b for b in buckets}
     state.mail_templates = {t.name: t for t in templates}

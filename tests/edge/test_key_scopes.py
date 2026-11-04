@@ -79,7 +79,7 @@ def test_the_edge_refuses_a_request_outside_the_keys_scopes():
 
 
 DEFINITION_KINDS = (
-    "schemas", "transformers", "policies", "resources", "flows", "buckets", "mail-templates", "routes", "subscriptions",
+    "schemas", "policies", "resources", "flows", "buckets", "mail-templates", "routes", "subscriptions",
     "webhooks", "inbound-hooks", "schedules", "auth/roles",
 )  # fmt: skip
 

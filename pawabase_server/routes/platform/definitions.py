@@ -21,7 +21,6 @@ from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ids import is_ulid
 from pawabase_server.core.schemas import SchemaError, validate_fields
-from pawabase_server.core.transformers import TransformerError, validate_transformer
 from pawabase_server.data import cdc
 from pawabase_server.data import indexes as declared_indexes
 from pawabase_server.data import schema as table_schema
@@ -39,7 +38,6 @@ from pawabase_server.db.models import (
     RouteDef,
     Schedule,
     SchemaDef,
-    TransformerDef,
     WebhookEndpoint,
 )
 from pawabase_server.flows import validate_flow
@@ -71,12 +69,6 @@ class SchemaBody(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,62}$")
     description: str = ""
     fields: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class TransformerBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    definition: dict[str, Any]
 
 
 class PolicyBody(BaseModel):
@@ -267,14 +259,6 @@ async def validate_schema(platform, env, body: SchemaBody) -> dict[str, Any]:
     return {"name": body.name, "description": body.description, "fields_": body.fields}
 
 
-async def validate_transformer_body(platform, env, body: TransformerBody) -> dict[str, Any]:
-    try:
-        validate_transformer(body.definition)
-    except TransformerError as exc:
-        raise _invalid(str(exc)) from exc
-    return body.model_dump()
-
-
 async def validate_policy(platform, env, body: PolicyBody) -> dict[str, Any]:
     try:
         validate_condition(body.condition)
@@ -293,11 +277,6 @@ async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]
     engine = await _engine(platform, env)
     for operation, settings in body.operations.items():
         _check_policy_ref(engine, settings.policy, f"operations.{operation}.policy")
-    if isinstance(body.transformer, dict):
-        try:
-            validate_transformer(body.transformer)
-        except TransformerError as exc:
-            raise _invalid(f"transformer: {exc}") from exc
     for index, relation in enumerate(body.relations):
         if not {"name", "resource", "field"} <= set(relation):
             raise _invalid(f"relations[{index}] needs name, resource and field")
@@ -503,12 +482,6 @@ def resource_view(item: Any) -> dict[str, Any]:
 
 KINDS: list[dict[str, Any]] = [
     {"path": "schemas", "model": SchemaDef, "body": SchemaBody, "validate": validate_schema},
-    {
-        "path": "transformers",
-        "model": TransformerDef,
-        "body": TransformerBody,
-        "validate": validate_transformer_body,
-    },
     {"path": "policies", "model": PolicyDef, "body": PolicyBody, "validate": validate_policy},
     {
         "path": "resources",
