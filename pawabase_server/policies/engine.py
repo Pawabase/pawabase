@@ -460,7 +460,11 @@ class PolicyEngine:
         """
         if lookup(context, "credential.is_service"):
             return Decision(True, "service", "service credential bypasses policies")
-        policy = self.resolve_ref(ref)
+        try:
+            policy = self.resolve_ref(ref)
+        except PolicyError as exc:
+            # A reference to a policy that no longer exists must close the door, not 500.
+            return Decision(False, str(ref), str(exc))
         if policy.handler is not None:
             result = policy.handler(dict(context))
             if inspect.isawaitable(result):
@@ -476,7 +480,10 @@ class PolicyEngine:
         """Decide a list operation before reading rows. See the module docstring."""
         if lookup(context, "credential.is_service"):
             return ListPlan(True, policy="service")
-        policy = self.resolve_ref(ref)
+        try:
+            policy = self.resolve_ref(ref)
+        except PolicyError:
+            return ListPlan(False, policy=str(ref))
         if policy.handler is not None:
             # Python policies see each row; nothing can be pushed down.
             return ListPlan(True, residual=policy, policy=policy.name)
@@ -505,3 +512,21 @@ def policy_from_definition(name: str, definition: Mapping[str, Any]) -> Policy:
     condition = definition.get("condition", definition.get("rules", True))
     validate_condition(condition)
     return Policy(name=name, condition=condition, description=definition.get("description", ""))
+
+
+def record_columns(condition: Any) -> set[str]:
+    """Record columns a policy condition depends on (``owner`` and ``$record.<col>``)."""
+    found: set[str] = set()
+    if isinstance(condition, str):
+        if condition.startswith("$record."):
+            found.add(condition[len("$record.") :].split(".")[0])
+    elif isinstance(condition, Mapping):
+        for key, value in condition.items():
+            if key == "owner":
+                found.add(value if isinstance(value, str) else "owner_id")
+            else:
+                found |= record_columns(value)
+    elif isinstance(condition, (list, tuple)):
+        for item in condition:
+            found |= record_columns(item)
+    return found

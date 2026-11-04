@@ -52,6 +52,7 @@ from pawabase_server.data.store import (
 from pawabase_server.data.vectors import MAX_RESULTS
 from pawabase_server.data.vectors import check_field as check_vector_field
 from pawabase_server.policies import build_policy_context
+from pawabase_server.policies.engine import record_columns
 from pawabase_server.projects import quotas
 
 if TYPE_CHECKING:
@@ -117,6 +118,19 @@ def _request_id(ctx: HttpContext) -> str | None:
         return ctx.headers.get("x-request-id")
 
 
+def _refuse_hidden_columns(ctx: HttpContext, spec: Any, filters: list, sort: str | None) -> None:
+    """Write-only columns are never returned, so they must not be probed by filtering or sorting."""
+    if _is_service(ctx):
+        return
+    hidden = {name for name, field in spec.field_map.items() if field.get("write_only")}
+    used = {f.column for f in filters}
+    for part in (sort or "").split(","):
+        used.add(part.strip().lstrip("-+"))
+    bad = sorted(used & hidden)
+    if bad:
+        raise HTTPException(status_code=400, detail=f"cannot filter or sort on write-only field {bad[0]!r}")
+
+
 async def _present(state: EnvironmentState, resource: Any, ctx: HttpContext, data: Any) -> Any:
     return await present_record(state, resource, data, build_policy_context(ctx))
 
@@ -127,7 +141,7 @@ async def _readable(
     """The related rows the caller could read directly, shaped as a direct read would be.
 
     An expansion is a read of another resource, so it answers to that
-    resource's own read policy (``get``, else ``list``) and transformer. Without this, a relation
+    resource's own read policy (``get``, else ``list``). Without this, a relation
     was a side door: ``invoices?expand=payments`` returned the payments
     ledger to callers the ``payments`` policy refuses.
     """
@@ -158,8 +172,8 @@ async def _expand(
 ) -> None:
     """Attach ``belongs_to`` and ``has_many`` relations requested with ``?expand=``.
 
-    Related rows are filtered by the related resource's read policy and shaped
-    by its transformer (see :func:`_readable`).
+    Related rows are filtered by the related resource's read policy
+    (see :func:`_readable`).
     """
     relations = {relation["name"]: relation for relation in spec.relations}
     for name in names:
@@ -232,16 +246,14 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
     if settings:
         # Captured now: ``settings`` is reassigned for the operations below.
         search_fields = (settings.get("search") or {}).get("fields") or ()
-        page_model = None
-        if not resource.transformer:
-            page_model = create_model(
-                f"{title}Page",
-                __base__=BaseModel,
-                data=(list[read_model], ...),
-                page=(int | None, None),
-                per_page=(int | None, None),
-                total=(int | None, None),
-            )
+        page_model = create_model(
+            f"{title}Page",
+            __base__=BaseModel,
+            data=(list[read_model], ...),
+            page=(int | None, None),
+            per_page=(int | None, None),
+            total=(int | None, None),
+        )
 
         async def list_records(
             ctx: HttpContext,
@@ -266,6 +278,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             plan = ctx.scope[PLAN_SCOPE_KEY]
             store = await state.store(resource.name)
             filters = parse_filters(ctx.query_params, spec)
+            _refuse_hidden_columns(ctx, spec, filters, sort)
             filters += [Filter(column, "eq", value) for column, value in plan.filters.items()]
             if q and q.strip() and not search_fields:
                 raise HTTPException(
@@ -375,6 +388,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                     )
                     embedding.check_width(column, query)
                 filters = parse_filters(ctx.query_params, spec)
+                _refuse_hidden_columns(ctx, spec, filters, None)
                 filters += [Filter(c, "eq", v) for c, v in plan.filters.items()]
                 rows, _ = await store.list(
                     filters=filters,
@@ -474,7 +488,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             summary=f"Get one {resource.name} record",
             tags=tags,
             auth=gate("get", settings),
-            response_model=None if resource.transformer else read_model,
+            response_model=read_model,
             responses=responses(UNAUTHENTICATED, FORBIDDEN, NOT_FOUND),
             middleware=limits,
         )
@@ -531,7 +545,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             # 201, not 200 — so this goes through `responses=` rather than
             # `response_model=`, which always documents its schema under 200.
             responses=responses(
-                {201: read_model} if not resource.transformer else {},
+                {201: read_model},
                 UNAUTHENTICATED,
                 FORBIDDEN,
                 UNPROCESSABLE,
@@ -564,6 +578,16 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 raise HTTPException(
                     status_code=404 if not _auth_actor(ctx) else 403, detail=decision.reason
                 )
+            if not _is_service(ctx):
+                policy = state.engine.resolve_ref(update_policy)
+                moved = record_columns(policy.condition) & {
+                    k for k, v in data.items() if existing.get(k) != v
+                }
+                if moved:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"{', '.join(sorted(moved))} decides who may change this record and cannot be changed",
+                    )
             await embedding.fill(platform, state.env_name, spec, data, existing=existing)
             record = await store.update(record_id, data)
             embedding.strip([record], spec)
@@ -587,7 +611,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                 tags=tags,
                 request_model=update_model,
                 auth=gate("update", settings),
-                response_model=None if resource.transformer else read_model,
+                response_model=read_model,
                 responses=responses(UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, UNPROCESSABLE),
                 middleware=limits,
                 exclude_from_schema=method == "put",

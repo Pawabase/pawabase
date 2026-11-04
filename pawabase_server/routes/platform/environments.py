@@ -544,9 +544,7 @@ def register(r: Router, platform: Platform) -> None:
             skip_resources=await deleted_resource_names(source),
         )
         await bump(preview.id)
-        copied["tables"] = await promotion.create_tables(
-            platform, preview, actor=actor(ctx), source_environment=source
-        )
+        copied["tables"] = await promotion.create_tables(platform, preview, actor=actor(ctx))
         await audit(
             ctx,
             "preview.created",
