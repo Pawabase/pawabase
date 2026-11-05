@@ -49,7 +49,8 @@ has "it ran on the data server" "$out" "would run"
 
 echo "the secrets"
 [ -f "$SECRETS" ] && ok "a secrets file was made" || bad "no secrets file"
-eq "it is private (mode 600)" "$(stat -f %Lp "$SECRETS" 2>/dev/null || stat -c %a "$SECRETS")" "600"
+# GNU stat first: on Linux `stat -f` means "file system status" and prints that before failing
+eq "it is private (mode 600)" "$(stat -c %a "$SECRETS" 2>/dev/null || stat -f %Lp "$SECRETS")" "600"
 eq "11 different secrets" "$(grep -c '=' "$SECRETS")" "11"
 has "the database password is in it" "$(cut -d= -f1 "$SECRETS")" "CORE_DB_PASSWORD"
 lacks "no secret value reached the output" "$out" "$(grep '^PLANE_MASTER_KEY=' "$SECRETS" | cut -d= -f2)"
