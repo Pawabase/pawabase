@@ -1,11 +1,13 @@
 """The Model Context Protocol, served without an SDK dependency.
 
-Only what an AI client managing a Pawabase environment needs: ``initialize``,
-``ping``, ``tools/list`` and ``tools/call`` over JSON-RPC 2.0. The server is
-stateless — no session ids, no SSE streams, no subscriptions — so the
-Streamable HTTP transport is a single POST endpoint that answers
-``application/json``, and the stdio transport is newline-delimited JSON-RPC
-on stdin/stdout. Both transports share :class:`MCPSession`.
+What an AI client managing a Pawabase environment needs, over JSON-RPC 2.0:
+``initialize`` and ``ping``; ``tools/list`` and ``tools/call``;
+``resources/list``, ``resources/templates/list`` and ``resources/read``; and
+``prompts/list`` and ``prompts/get``. The server is stateless — no session
+ids, no SSE streams, no subscriptions — so the Streamable HTTP transport is a
+single POST endpoint that answers ``application/json``, and the stdio
+transport is newline-delimited JSON-RPC on stdin/stdout. Both transports share
+:class:`MCPSession`.
 
 Tool calls do not re-implement the management plane: every tool is one call
 to it through an in-process :class:`~pawabase_server.core.clients.ServiceClient`
@@ -26,26 +28,30 @@ PROTOCOL_VERSION = "2025-06-18"
 KNOWN_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 INSTRUCTIONS = """\
-Manage one Pawabase installation: environments, table/resource definitions,
-schema migrations, records, read-only SQL, flows, policies and users.
+Build and run one Pawabase system: tables and their APIs, access policies,
+flows, schedules, storage, email, webhooks, secrets, logs and promotion
+between environments. Read pawabase://guide once; read
+pawabase://{env}/overview to see what an environment holds.
 
 Working on a table is a three-step sequence: create or update the resource
-definition, apply it with migrate_resource (or get_schema_changes to preview
-the SQL), then read and write records. Definitions are validated on save, so
-an invalid definition is refused with the reason, never half-applied. Columns
-are never dropped or retyped automatically; a type change is a migration you
-make deliberately.
+definition, preview the SQL with get_schema_changes, apply it with
+migrate_resource, then read and write records. Definitions are validated on
+save, so an invalid definition is refused with the reason, never
+half-applied. Columns are never dropped or retyped automatically.
 
-Full-text search is available on list_records with the q argument once the
-resource's operations.list.search.fields names text fields. run_sql is
-read-only unless allow_write is explicitly set; writes still go through the
-platform's normal side effects only when made through record tools, so prefer
-them over SQL writes.
+Calls that can't be undone (deleting, revoking, replacing a secret, sending
+email, writing SQL, promoting for real) refuse to run until they repeat a
+value in confirm. When one asks, check with the user, then call again with
+exactly the value the message names. Never fill it in on your own.
 
-Every tool acts with the authority of the credential presented to this
-server: a secret API key manages its own environment only. A 403 or an
-environment mismatch is a permission boundary, not a bug — say which
-permission is missing instead of retrying.
+Prefer record tools over SQL writes: they run the platform's policies, flows
+and webhooks. run_sql is read-only unless allow_write is set.
+
+Every tool acts as the API key presented to this server and is held to its
+environment and scopes; tools the key can't use are not listed. A refusal
+that names a scope is a permission boundary, not a bug: tell the user which
+scope is missing instead of retrying. Every call is recorded in the audit log
+under the key.
 """
 
 # JSON-RPC error codes.
@@ -54,6 +60,7 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+RESOURCE_NOT_FOUND = -32002
 
 
 def rpc_error(message_id: Any, code: int, message: str, data: Any = None) -> dict[str, Any]:
@@ -74,14 +81,28 @@ class ToolError(Exception):
 class MCPSession:
     """One stateless protocol handler. *call_tool* runs a tool by name."""
 
-    def __init__(self, tools: Any, call_tool: Callable[[str, dict[str, Any]], Awaitable[Any]]):
+    def __init__(
+        self,
+        tools: Any,
+        call_tool: Callable[[str, dict[str, Any]], Awaitable[Any]],
+        *,
+        resources: Any = None,
+        prompts: Any = None,
+    ):
         self.tools = tools
         self.call_tool = call_tool
+        self.resources = resources
+        self.prompts = prompts
 
     def initialize_result(self, requested: str | None = None) -> dict[str, Any]:
+        capabilities: dict[str, Any] = {"tools": {"listChanged": False}}
+        if self.resources is not None:
+            capabilities["resources"] = {"subscribe": False, "listChanged": False}
+        if self.prompts is not None:
+            capabilities["prompts"] = {"listChanged": False}
         return {
             "protocolVersion": requested if requested in KNOWN_VERSIONS else PROTOCOL_VERSION,
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": capabilities,
             "serverInfo": {"name": "pawabase", "version": __version__},
             "instructions": INSTRUCTIONS,
         }
@@ -121,6 +142,45 @@ class MCPSession:
             except KeyError:
                 return rpc_error(message_id, INVALID_PARAMS, f"no tool {name!r}")
             return _result(message_id, _tool_content(output))
+        if not isinstance(method, str):
+            return rpc_error(message_id, INVALID_REQUEST, "a request needs a method")
+        if method.startswith("resources/") and self.resources is not None:
+            return await self._resources(message_id, method, params)
+        if method.startswith("prompts/") and self.prompts is not None:
+            return self._prompts(message_id, method, params)
+        return rpc_error(message_id, METHOD_NOT_FOUND, f"no method {method!r}")
+
+    async def _resources(
+        self, message_id: Any, method: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        if method == "resources/list":
+            return _result(message_id, {"resources": self.resources.listing()})
+        if method == "resources/templates/list":
+            return _result(message_id, {"resourceTemplates": self.resources.templates()})
+        if method == "resources/read":
+            uri = params.get("uri")
+            if not isinstance(uri, str):
+                return rpc_error(message_id, INVALID_PARAMS, "resources/read needs a uri")
+            try:
+                return _result(message_id, await self.resources.read(uri))
+            except ToolError as exc:
+                return rpc_error(message_id, RESOURCE_NOT_FOUND, str(exc), {"uri": uri})
+        return rpc_error(message_id, METHOD_NOT_FOUND, f"no method {method!r}")
+
+    def _prompts(self, message_id: Any, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "prompts/list":
+            return _result(message_id, {"prompts": self.prompts.listing()})
+        if method == "prompts/get":
+            name = params.get("name")
+            arguments = params.get("arguments") or {}
+            if not isinstance(name, str) or not isinstance(arguments, dict):
+                return rpc_error(message_id, INVALID_PARAMS, "prompts/get needs a name")
+            try:
+                return _result(message_id, self.prompts.get(name, arguments))
+            except KeyError:
+                return rpc_error(message_id, INVALID_PARAMS, f"no prompt {name!r}")
+            except ToolError as exc:
+                return rpc_error(message_id, INVALID_PARAMS, str(exc))
         return rpc_error(message_id, METHOD_NOT_FOUND, f"no method {method!r}")
 
 

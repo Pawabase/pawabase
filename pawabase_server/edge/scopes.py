@@ -17,6 +17,7 @@ from typing import Any
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 ENV = "/platform/v1/envs/*/"
+MCP = "/mcp/v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,6 +300,7 @@ FAMILIES: tuple[Family, ...] = (
             "dashboards",
             "openapi",
             "status",
+            "mcp",
         ),
         True,
         "Read logs, metrics and usage",
@@ -390,6 +392,42 @@ PRESETS: tuple[dict[str, Any], ...] = (
         ],
     },
     {
+        "id": "ai-read",
+        "label": "AI assistant (read-only)",
+        "description": "For an AI tool over MCP: it can look at tables, flows, runs, logs and usage, and change nothing.",
+        "scopes": [
+            "resources:read",
+            "database:read",
+            "roles:read",
+            "flowdefs:read",
+            "events:read",
+            "buckets:read",
+            "templates:read",
+            "mail:read",
+            "webhooks:read",
+            "aimodels:read",
+            "monitoring:read",
+        ],
+    },
+    {
+        "id": "ai-build",
+        "label": "AI builder",
+        "description": "For an AI tool over MCP: it can build tables, rows, flows, templates, buckets and webhooks with you, but can't touch users, keys or secrets.",
+        "scopes": [
+            "resources:*",
+            "database:read",
+            "roles:read",
+            "flowdefs:*",
+            "events:*",
+            "buckets:*",
+            "templates:*",
+            "mail:read",
+            "webhooks:*",
+            "aimodels:read",
+            "monitoring:read",
+        ],
+    },
+    {
         "id": "admin",
         "label": "Administrator",
         "description": "Manage the whole infrastructure.",
@@ -439,6 +477,9 @@ def allows(scopes: list[str] | tuple[str, ...], method: str, path: str) -> bool:
         return True
     if path == "/health/v1" or path.startswith("/health/v1/"):
         return True  # proving the key resolves needs no scope
+    if path == MCP or path.startswith(f"{MCP}/"):
+        # The MCP server holds every tool call to these same scopes; reaching it needs any management scope.
+        return any(family.management for scope in scopes for family, _ in _grants(scope))
     reading = method.upper() in READ_METHODS
     for scope in scopes:
         for family, kind in _grants(scope):

@@ -16,6 +16,7 @@ from tortoise.functions import Count
 
 from pawabase_server.db.models import (
     ApiKey,
+    AuditEntry,
     Environment,
     EventLog,
     FailedJobRecord,
@@ -885,6 +886,23 @@ def register(r: Router, platform: Platform) -> None:
             ) from exc
         return {
             "data": [dump(row) for row in await query.order_by("-id").offset(offset).limit(limit)]
+        }
+
+    @r.get(
+        f"{base}/mcp/activity",
+        auth=MANAGE,
+        tags=["observability"],
+        summary="What AI clients did over MCP in this environment",
+    )
+    async def mcp_activity(ctx: HttpContext, env: str):
+        """Tool calls made over MCP, newest first: the tool, the key that made it, and whether it worked. Argument values are never kept."""
+        await get_environment(env)
+        limit, offset = page_params(ctx)
+        rows = AuditEntry.filter(env=env, action="mcp.tool")
+        if ctx.query_params.get("actor"):
+            rows = rows.filter(actor=ctx.query_params["actor"])
+        return {
+            "data": [dump(row) for row in await rows.order_by("-id").offset(offset).limit(limit)]
         }
 
     @r.get(

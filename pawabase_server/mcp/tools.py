@@ -8,9 +8,11 @@ same 422 Studio would get, and every change lands in the audit log.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pawabase_server.core.clients import ServiceClient, ServiceError
+from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.mcp.protocol import ToolError
 
 ENV = {
@@ -45,28 +47,80 @@ def _schema(properties: dict[str, Any], required: list[str] | None = None) -> di
     }
 
 
+CONFIRM = {
+    "confirm": {
+        "type": "string",
+        "description": "Required when the call can't be undone: repeat the value the error message asks for, after checking with the user.",
+    }
+}
+
+
 class Tool:
-    def __init__(self, name: str, description: str, schema: dict[str, Any], run: Any):
+    """One tool: its schema, how it runs, what it may change, and the management call that decides who may use it.
+
+    ``probe`` is that call, ``(method, path)`` relative to ``/platform/v1`` with ``{placeholders}``: a key with scopes sees and runs
+    the tool only when its scopes cover the probe (every call the tool makes is checked again when it runs). A tool without a probe
+    is for unrestricted keys only. ``confirm`` returns the value a call must repeat in ``confirm`` before it runs, or ``None``.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        description: str,
+        schema: dict[str, Any],
+        run: Any,
+        *,
+        title: str | None = None,
+        probe: tuple[str, str] | None = None,
+        read_only: bool | None = None,
+        destructive: bool | None = None,
+        idempotent: bool | None = None,
+        open_world: bool = False,
+        confirm: Any = None,
+    ):
         self.name = name
         self.description = description
         self.inputSchema = schema
         self.run = run
+        self.title = title or name.replace("_", " ").capitalize()
+        self.probe = probe
+        #: Several calls, any of which makes the tool worth showing: each call it makes is still checked on its own.
+        self.probes: list[tuple[str, str]] = []
+        self.read_only = (
+            read_only
+            if read_only is not None
+            else name.startswith(("list_", "get_", "describe_", "search_"))
+        )
+        self.destructive = (
+            destructive
+            if destructive is not None
+            else not self.read_only
+            and (
+                name.startswith(("delete_", "revoke_"))
+                or name in {"manage_definition", "request_platform", "run_sql"}
+            )
+        )
+        self.idempotent = idempotent if idempotent is not None else self.read_only
+        self.open_world = open_world
+        self.set_confirm(confirm)
+
+    def set_confirm(self, confirm: Any) -> None:
+        self.confirm = confirm
+        if confirm is not None:
+            self.inputSchema["properties"].update(CONFIRM)
 
     def view(self) -> dict[str, Any]:
-        readonly = self.name.startswith(("list_", "get_", "describe_"))
-        destructive = self.name.startswith(("delete_", "revoke_")) or self.name in {
-            "manage_definition",
-            "request_platform",
-            "run_sql",
-        }
         return {
             "name": self.name,
+            "title": self.title,
             "description": self.description,
             "inputSchema": self.inputSchema,
             "annotations": {
-                "readOnlyHint": readonly,
-                "destructiveHint": destructive if not readonly else False,
-                "openWorldHint": False,
+                "title": self.title,
+                "readOnlyHint": self.read_only,
+                "destructiveHint": self.destructive,
+                "idempotentHint": self.idempotent,
+                "openWorldHint": self.open_world,
             },
         }
 
@@ -75,10 +129,14 @@ TOOLS: list[Tool] = []
 
 
 def tool(
-    name: str, description: str, properties: dict[str, Any], required: list[str] | None = None
+    name: str,
+    description: str,
+    properties: dict[str, Any],
+    required: list[str] | None = None,
+    **options: Any,
 ):
     def register(run: Any) -> Any:
-        TOOLS.append(Tool(name, description, _schema(properties, required), run))
+        TOOLS.append(Tool(name, description, _schema(dict(properties), required), run, **options))
         return run
 
     return register
@@ -501,15 +559,657 @@ async def request_platform(client: ServiceClient, env: str, args: dict[str, Any]
     )
 
 
+# ── the environment at a glance ──────────────────────────────────────────────
+
+LIMIT = {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+
+
+@tool(
+    "get_overview",
+    "The environment at a glance: what it holds, how it's doing and what happened lately. A good first call.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/overview"),
+)
+async def get_overview(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/overview")
+
+
+@tool(
+    "get_advice",
+    "The advisor's findings for this environment, each with what to change: missing indexes, wide-open access, unused definitions.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/advisor"),
+)
+async def get_advice(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/advisor")
+
+
+@tool(
+    "get_api_document",
+    "The environment's generated OpenAPI document: every endpoint its tables and routes serve.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/openapi"),
+)
+async def get_api_document(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/openapi")
+
+
+@tool(
+    "list_routes",
+    "List the environment's custom routes and what each one runs.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/routes"),
+)
+async def list_routes(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/routes")
+
+
+@tool(
+    "list_roles",
+    "List the app's roles and the permissions each one grants.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/auth/roles"),
+)
+async def list_roles(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/auth/roles")
+
+
+@tool(
+    "list_api_keys",
+    "List the environment's API keys with their roles, scopes and limits. Key values are never shown.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/keys"),
+)
+async def list_api_keys(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/keys")
+
+
+# ── flows, runs, schedules and jobs ──────────────────────────────────────────
+
+
+@tool(
+    "get_flow",
+    "Get one flow: its trigger, steps and how they connect.",
+    {**ENV, "name": {"type": "string", "description": "The flow's name."}},
+    ["name"],
+    probe=("GET", "/envs/{env}/flows/{name}"),
+)
+async def get_flow(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/flows/{args['name']}")
+
+
+@tool(
+    "list_flow_runs",
+    "Recent flow runs, newest first: which flow, how it ended and how long it took.",
+    {
+        **ENV,
+        "flow": {"type": "string", "description": "Only this flow's runs."},
+        "status": {
+            "type": "string",
+            "description": "Only runs that ended this way, e.g. 'failed'.",
+        },
+    },
+    probe=("GET", "/envs/{env}/flow-runs"),
+)
+async def list_flow_runs(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(
+        f"/envs/{env}/flow-runs", params={"flow": args.get("flow"), "status": args.get("status")}
+    )
+
+
+@tool(
+    "get_flow_run",
+    "One flow run with its full trace: each step's input, output and error. Use it to find why a run failed.",
+    {**ENV, "run_id": {"type": "string"}},
+    ["run_id"],
+    probe=("GET", "/envs/{env}/flow-runs/{run_id}"),
+)
+async def get_flow_run(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/flow-runs/{args['run_id']}")
+
+
+@tool(
+    "list_schedules",
+    "List the environment's schedules: what runs, and when.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/schedules"),
+)
+async def list_schedules(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/schedules")
+
+
+@tool(
+    "run_schedule",
+    "Fire a schedule now, outside its timetable.",
+    {**ENV, "name": {"type": "string", "description": "The schedule's name."}},
+    ["name"],
+    probe=("POST", "/envs/{env}/schedules/{name}/run"),
+)
+async def run_schedule(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(f"/envs/{env}/schedules/{args['name']}/run")
+
+
+@tool(
+    "list_jobs",
+    "Background jobs, newest first, with their state and attempts.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/jobs"),
+)
+async def list_jobs(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/jobs")
+
+
+@tool(
+    "list_failed_jobs",
+    "Jobs that ran out of retries, with the error each one ended on.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/failed-jobs"),
+)
+async def list_failed_jobs(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/failed-jobs")
+
+
+@tool(
+    "retry_job",
+    "Queue a job again from its record.",
+    {**ENV, "job_id": {"type": "string"}},
+    ["job_id"],
+    probe=("POST", "/envs/{env}/jobs/{job_id}/retry"),
+)
+async def retry_job(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(f"/envs/{env}/jobs/{args['job_id']}/retry")
+
+
+# ── storage ──────────────────────────────────────────────────────────────────
+
+BUCKET = {"bucket": {"type": "string", "description": "The bucket's name."}}
+
+
+@tool(
+    "list_buckets",
+    "List the environment's storage buckets and their access settings.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/buckets"),
+)
+async def list_buckets(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/buckets")
+
+
+@tool(
+    "create_bucket",
+    "Create a storage bucket. Private unless public is set; limit what it accepts with accepts (content types) and max_bytes.",
+    {
+        **ENV,
+        "name": {"type": "string", "description": "Lowercase name, e.g. 'avatars'."},
+        "description": {"type": "string"},
+        "public": {"type": "boolean", "default": False},
+        "accepts": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Allowed content types, e.g. ['image/*'].",
+        },
+        "max_bytes": {"type": "integer", "minimum": 1},
+    },
+    ["name"],
+    probe=("POST", "/envs/{env}/buckets"),
+)
+async def create_bucket(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/buckets", json={key: value for key, value in args.items() if key != "env"}
+    )
+
+
+@tool(
+    "list_objects",
+    "List the files in a bucket, optionally under a folder prefix.",
+    {
+        **ENV,
+        **BUCKET,
+        "prefix": {
+            "type": "string",
+            "description": "Only files under this path, e.g. 'invoices/2026/'.",
+        },
+        **LIMIT,
+        "cursor": {"type": "string", "description": "From the previous page's next cursor."},
+    },
+    ["bucket"],
+    probe=("GET", "/envs/{env}/buckets/{bucket}/objects"),
+)
+async def list_objects(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(
+        f"/envs/{env}/buckets/{args['bucket']}/objects",
+        params={key: args.get(key) for key in ("prefix", "limit", "cursor")},
+    )
+
+
+@tool(
+    "create_share_link",
+    "A temporary link to one file that anyone holding it can open, for as long as you choose.",
+    {
+        **ENV,
+        **BUCKET,
+        "key": {"type": "string", "description": "The file's path in the bucket."},
+        "expires_in": {
+            "type": "integer",
+            "minimum": 60,
+            "description": "Seconds until the link stops working.",
+        },
+        "permissions": {"type": "string", "enum": ["view", "download", "both"]},
+        "label": {"type": "string"},
+    },
+    ["bucket", "key"],
+    probe=("POST", "/envs/{env}/buckets/{bucket}/shares"),
+)
+async def create_share_link(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/buckets/{args['bucket']}/shares",
+        json={
+            key: args[key] for key in ("key", "expires_in", "permissions", "label") if key in args
+        },
+    )
+
+
+# ── mail ─────────────────────────────────────────────────────────────────────
+
+
+@tool(
+    "list_mail_templates",
+    "List the environment's email templates and whether each is published.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/mail-templates"),
+)
+async def list_mail_templates(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/mail-templates")
+
+
+@tool(
+    "get_mail_template",
+    "Get one email template: subject, content and the values it expects.",
+    {**ENV, "name": {"type": "string", "description": "The template's name."}},
+    ["name"],
+    probe=("GET", "/envs/{env}/mail-templates/{name}"),
+)
+async def get_mail_template(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/mail-templates/{args['name']}")
+
+
+@tool(
+    "send_email",
+    "Send an email through the environment's mail provider, from a template (with data) or with a subject and body. Real mail goes out: confirm with 'send'.",
+    {
+        **ENV,
+        "to": {"type": "array", "items": {"type": "string"}, "description": "Recipient addresses."},
+        "template": {"type": "string", "description": "A published template's name."},
+        "data": {"type": "object", "description": "Values the template uses."},
+        "subject": {"type": "string"},
+        "html": {"type": "string"},
+        "text": {"type": "string"},
+    },
+    ["to"],
+    probe=("POST", "/envs/{env}/mail/send"),
+    destructive=False,
+    open_world=True,
+    confirm=lambda args: "send",
+)
+async def send_email(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/mail/send",
+        json={
+            key: args[key]
+            for key in ("to", "template", "data", "subject", "html", "text")
+            if key in args
+        },
+    )
+
+
+@tool(
+    "list_mail_log",
+    "Messages sent, scheduled or suppressed, newest first.",
+    {
+        **ENV,
+        "q": {"type": "string", "description": "Search recipients and subjects."},
+        "status": {"type": "string", "description": "e.g. 'failed' or 'sent'."},
+        "template": {"type": "string"},
+    },
+    probe=("GET", "/envs/{env}/mail/log"),
+)
+async def list_mail_log(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(
+        f"/envs/{env}/mail/log", params={key: args.get(key) for key in ("q", "status", "template")}
+    )
+
+
+@tool(
+    "retry_email",
+    "Send a logged message again, e.g. one that failed.",
+    {**ENV, "id": {"type": "string", "description": "The message's id from the mail log."}},
+    ["id"],
+    probe=("POST", "/envs/{env}/mail/log/{id}/retry"),
+    open_world=True,
+)
+async def retry_email(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(f"/envs/{env}/mail/log/{args['id']}/retry")
+
+
+# ── webhooks ─────────────────────────────────────────────────────────────────
+
+
+@tool(
+    "list_webhooks",
+    "List the outgoing webhooks: where events go and which events.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/webhooks"),
+)
+async def list_webhooks(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/webhooks")
+
+
+@tool(
+    "list_webhook_deliveries",
+    "Recent webhook deliveries and how each receiver answered.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/webhook-deliveries"),
+)
+async def list_webhook_deliveries(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/webhook-deliveries")
+
+
+@tool(
+    "list_inbound_hooks",
+    "List the incoming webhook endpoints other services call, and the flow each one starts.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/inbound-hooks"),
+)
+async def list_inbound_hooks(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/inbound-hooks")
+
+
+# ── what happened ────────────────────────────────────────────────────────────
+
+
+@tool(
+    "list_requests",
+    "Recent API requests with status, timing and correlation ids. Filters are passed through, e.g. {status: '500'}.",
+    {**ENV, "filters": {"type": "object", "description": "Query filters for the request history."}},
+    probe=("GET", "/envs/{env}/requests"),
+)
+async def list_requests(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/requests", params=args.get("filters") or None)
+
+
+@tool(
+    "get_request",
+    "One API request in full: who made it, what ran and how it ended.",
+    {**ENV, "request_id": {"type": "string"}},
+    ["request_id"],
+    probe=("GET", "/envs/{env}/requests/{request_id}"),
+)
+async def get_request(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/requests/{args['request_id']}")
+
+
+@tool(
+    "search_logs",
+    "Search the environment's application and access logs.",
+    {
+        **ENV,
+        "q": {"type": "string", "description": "Text to look for."},
+        "minutes": {"type": "integer", "minimum": 1, "description": "How far back to look."},
+        **LIMIT,
+    },
+    probe=("GET", "/envs/{env}/logs"),
+)
+async def search_logs(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(
+        f"/envs/{env}/logs", params={key: args.get(key) for key in ("q", "minutes", "limit")}
+    )
+
+
+@tool(
+    "list_errors",
+    "Failures grouped by what went wrong and where, with counts.",
+    {**ENV, "days": {"type": "integer", "minimum": 1, "maximum": 90, "default": 7}},
+    probe=("GET", "/envs/{env}/observability/errors"),
+)
+async def list_errors(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/observability/errors", params={"days": args.get("days")})
+
+
+@tool(
+    "list_alarms",
+    "List the alarms watching this environment and whether any is firing.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/alarms"),
+)
+async def list_alarms(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/alarms")
+
+
+# ── secrets ──────────────────────────────────────────────────────────────────
+
+
+@tool(
+    "list_secrets",
+    "List the environment's secrets by name. Values are never returned.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/secrets"),
+)
+async def list_secrets(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/secrets")
+
+
+@tool(
+    "set_secret",
+    "Set a secret's value, encrypted at rest; flows read it by name. It may replace a value in use: confirm with the secret's name.",
+    {
+        **ENV,
+        "name": {"type": "string", "description": "e.g. 'STRIPE_KEY'."},
+        "value": {"type": "string"},
+        "description": {"type": "string"},
+    },
+    ["name", "value"],
+    probe=("PUT", "/envs/{env}/secrets/{name}"),
+    destructive=True,
+    idempotent=True,
+    confirm=lambda args: args["name"],
+)
+async def set_secret(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.put(
+        f"/envs/{env}/secrets/{args['name']}",
+        json={key: args[key] for key in ("value", "description") if key in args},
+    )
+
+
+# ── shipping and safety nets ─────────────────────────────────────────────────
+
+
+@tool(
+    "promote_environment",
+    "Copy this environment's definitions to another one. Runs as a dry run unless dry_run is false: read the plan, then confirm with the target's name.",
+    {
+        **ENV,
+        "to": {
+            "type": "string",
+            "description": "The environment to promote to, e.g. 'production'.",
+        },
+        "dry_run": {"type": "boolean", "default": True},
+        "include": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Only these kinds of definition.",
+        },
+    },
+    ["to"],
+    probe=("POST", "/envs/{env}/promote"),
+    destructive=True,
+    confirm=lambda args: None if args.get("dry_run", True) else args["to"],
+)
+async def promote_environment(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    body: dict[str, Any] = {"to": args["to"], "dry_run": args.get("dry_run", True)}
+    if "include" in args:
+        body["include"] = args["include"]
+    return await client.post(f"/envs/{env}/promote", json=body)
+
+
+@tool(
+    "list_versions",
+    "The live API and every version served next to it.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/versions"),
+)
+async def list_versions(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/versions")
+
+
+@tool(
+    "list_snapshots",
+    "List the environment's snapshots: name, note and when each was taken.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/snapshots"),
+)
+async def list_snapshots(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/snapshots")
+
+
+@tool(
+    "create_snapshot",
+    "Take a snapshot of the environment now, e.g. before a big change.",
+    {**ENV, "name": {"type": "string"}, "note": {"type": "string"}},
+    probe=("POST", "/envs/{env}/snapshots"),
+    destructive=False,
+)
+async def create_snapshot(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/snapshots", json={key: args[key] for key in ("name", "note") if key in args}
+    )
+
+
+# ── AI ───────────────────────────────────────────────────────────────────────
+
+
+@tool(
+    "list_ai_models",
+    "List the AI models the environment can use, by alias, with their provider.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/ai/models"),
+)
+async def list_ai_models(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/ai/models")
+
+
+@tool(
+    "search_by_meaning",
+    "Find a resource's records closest in meaning to some text, using its vector field.",
+    {
+        **ENV,
+        "resource": {"type": "string", "description": "The resource to search."},
+        "text": {"type": "string", "description": "What to look for, in plain words."},
+        "field": {
+            "type": "string",
+            "description": "The vector field, if the resource has more than one.",
+        },
+        **LIMIT,
+    },
+    ["resource", "text"],
+    probe=("POST", "/envs/{env}/ai/search/{resource}"),
+    read_only=True,
+    open_world=True,
+)
+async def search_by_meaning(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/ai/search/{args['resource']}",
+        json={key: args[key] for key in ("text", "field", "limit") if key in args},
+    )
+
+
+# The tools defined first, before probes and confirmations existed: what each one calls, and which can't be undone.
+_EARLIER: dict[str, tuple[str, str]] = {
+    "list_environments": ("GET", "/envs"),
+    "list_resources": ("GET", "/envs/{env}/resources"),
+    "get_resource": ("GET", "/envs/{env}/resources/{name}"),
+    "create_resource": ("POST", "/envs/{env}/resources"),
+    "update_resource": ("PUT", "/envs/{env}/resources/{name}"),
+    "delete_resource": ("DELETE", "/envs/{env}/resources/{name}"),
+    "migrate_resource": ("POST", "/envs/{env}/resources/{name}/migrate"),
+    "get_schema_changes": ("GET", "/envs/{env}/resources/{name}/schema"),
+    "list_records": ("GET", "/envs/{env}/resources/{name}/records"),
+    "create_record": ("POST", "/envs/{env}/resources/{name}/records"),
+    "update_record": ("PATCH", "/envs/{env}/resources/{name}/records/{id}"),
+    "delete_record": ("DELETE", "/envs/{env}/resources/{name}/records/{id}"),
+    "import_records": ("POST", "/envs/{env}/resources/{name}/import"),
+    "list_tables": ("GET", "/envs/{env}/database"),
+    "describe_table": ("GET", "/envs/{env}/database/tables/{table}"),
+    "run_sql": ("POST", "/envs/{env}/database/query"),
+    "update_environment": ("PATCH", "/envs/{env}"),
+    "delete_environment": ("DELETE", "/envs/{env}"),
+    "run_flow": ("POST", "/envs/{env}/flows/{name}/run"),
+    "list_flows": ("GET", "/envs/{env}/flows"),
+    "list_policies": ("GET", "/envs/{env}/policies"),
+    "list_users": ("GET", "/envs/{env}/auth/users"),
+    "create_api_key": ("POST", "/envs/{env}/keys"),
+    "revoke_api_key": ("POST", "/envs/{env}/keys/{key_id}/revoke"),
+}
+_CONFIRMATIONS: dict[str, Any] = {
+    "delete_resource": lambda args: args["name"],
+    "delete_record": lambda args: args["id"],
+    "delete_environment": lambda args: args["env"],
+    "revoke_api_key": lambda args: args["key_id"],
+    "run_sql": lambda args: "write" if args.get("allow_write") else None,
+    "manage_definition": lambda args: args.get("key") if args["action"] == "delete" else None,
+    "request_platform": lambda args: args["path"] if args["method"] == "DELETE" else None,
+}
+
 BY_NAME = {item.name: item for item in TOOLS}
+for _name, _probe in _EARLIER.items():
+    BY_NAME[_name].probe = _probe
+for _name, _confirm in _CONFIRMATIONS.items():
+    BY_NAME[_name].set_confirm(_confirm)
+DEFINITION_KINDS = BY_NAME["manage_definition"].inputSchema["properties"]["kind"]["enum"]
+BY_NAME["manage_definition"].probes = [
+    ("GET", f"/envs/{{env}}/{kind}") for kind in DEFINITION_KINDS
+]
+# The escape hatch is shown to any key: every path it requests is held to the key's scopes like any other call.
+BY_NAME["request_platform"].probes = [
+    ("GET", "/envs/{env}/" + kind) for kind in DEFINITION_KINDS
+] + [("GET", "/envs/{env}/overview")]
 
 
-def tool_views() -> list[dict[str, Any]]:
-    return [item.view() for item in TOOLS]
+def tool_views(tools: list[Tool] | None = None) -> list[dict[str, Any]]:
+    return [item.view() for item in (TOOLS if tools is None else tools)]
+
+
+def usable(item: Tool, scopes: tuple[str, ...] | list[str], env: str) -> bool:
+    """Whether a key holding *scopes* may use *item* at all: no scopes or an administrator's means every tool."""
+    if not scopes or "*" in scopes or "admin:*" in scopes:
+        return True
+    probes = item.probes or ([item.probe] if item.probe else [])
+    for method, path in probes:
+        concrete = re.sub(r"\{[a-z_]+\}", "x", path.replace("{env}", env))
+        if key_scopes.allows(scopes, method, f"/platform/v1{concrete}"):
+            return True
+    return False
+
+
+def needs_confirmation(item: Tool, arguments: dict[str, Any]) -> None:
+    """Refuse a call that can't be undone until it repeats the value asked for, after the user has agreed."""
+    if item.confirm is None:
+        return
+    expected = item.confirm(arguments)
+    if expected is None or arguments.get("confirm") == expected:
+        return
+    raise ToolError(
+        f"{item.title} can't be undone. Check with the user first, then call it again with "
+        f"confirm set to {expected!r}."
+    )
 
 
 _TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
-_PATH_ARGUMENTS = {"env", "id", "key", "key_id", "table"}
+_PATH_ARGUMENTS = {
+    "env", "id", "key", "key_id", "table", "bucket", "run_id", "job_id", "request_id", "resource",
+}  # fmt: skip
+# Tools whose ``name`` or ``key`` goes in a request body, not a URL: an object key may hold slashes.
+_BODY_NAMES = {"create_api_key", "create_environment", "create_bucket", "create_snapshot"}
+_BODY_KEYS = {"create_share_link"}
 
 
 def validate_arguments(item: Tool, arguments: dict[str, Any]) -> None:
@@ -529,8 +1229,8 @@ def validate_arguments(item: Tool, arguments: dict[str, Any]) -> None:
             raise ToolError(f"argument {name!r} must be {kind}")
         if "enum" in expected and value not in expected["enum"]:
             raise ToolError(f"argument {name!r} must be one of {expected['enum']}")
-        is_path = name in _PATH_ARGUMENTS or (
-            name == "name" and item.name not in {"create_api_key", "create_environment"}
+        is_path = (name in _PATH_ARGUMENTS and not (name == "key" and item.name in _BODY_KEYS)) or (
+            name == "name" and item.name not in _BODY_NAMES
         )
         if (
             is_path
@@ -547,6 +1247,7 @@ async def call_tool(
     item = BY_NAME[name]
     validate_arguments(item, arguments)
     env = arguments.get("env") or default_env
+    needs_confirmation(item, {**arguments, "env": env})
     try:
         return await item.run(client, env, arguments)
     except ServiceError as exc:

@@ -3,9 +3,9 @@
 Stateless: one JSON-RPC message per POST, answered with ``application/json``;
 notifications get 202. No SSE stream (GET) and no sessions (DELETE), which the
 spec allows a server to refuse. Authentication is the management plane's: a
-secret API key through the edge (its environment pins every tool call) or a
-service token in-process. Disable the whole surface with
-``PAWABASE_MCP_ENABLED=false``.
+secret API key through the edge (its environment and scopes hold every tool
+call, and every call is audited under the key) or a service token in-process.
+Disable the whole surface with ``PAWABASE_MCP_ENABLED=false``.
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from sillo.exceptions import HTTPException
 from pawabase_server.core.clients import ServiceClient
 from pawabase_server.core.context import current_context
 from pawabase_server.mcp.protocol import KNOWN_VERSIONS, PARSE_ERROR, rpc_error
-from pawabase_server.mcp.service import make_session
+from pawabase_server.mcp.service import make_session, tool_call_details
 from pawabase_server.platform import Platform
-from pawabase_server.routes.common import MANAGE
+from pawabase_server.routes.common import MANAGE, audit
 
 
 def register(app: Any, platform: Platform) -> None:
@@ -31,7 +31,7 @@ def register(app: Any, platform: Platform) -> None:
     @r.post(
         "",
         auth=MANAGE,
-        summary="Model Context Protocol: initialize, tools/list and tools/call",
+        summary="Model Context Protocol: tools, resources and prompts",
         exclude_from_schema=True,
     )
     async def endpoint(ctx: HttpContext):
@@ -61,10 +61,14 @@ def register(app: Any, platform: Platform) -> None:
             issuer="mcp",
             app=platform.app,
         )
-        try:
-            session = make_session(
-                client, default_env, restrict_env=context.env if context else None
+
+        async def record(tool: str, env: str, arguments: dict[str, Any], error: str | None) -> None:
+            await audit(
+                ctx, "mcp.tool", env=env, target=tool, details=tool_call_details(arguments, error)
             )
+
+        try:
+            session = make_session(client, default_env, context=context, record=record)
             response = await session.handle(message)
         finally:
             await client.close()

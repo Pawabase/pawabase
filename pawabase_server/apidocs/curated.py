@@ -393,6 +393,23 @@ CURATED: dict[str, dict[str, Any]] = {
             "created_at": NOW,
         },
     ),
+    "GET /platform/v1/envs/{env}/mcp/activity": one(
+        200,
+        {
+            "data": [
+                {
+                    "id": "01JC8Z4K3M6TQ2W9RX5B7N1VHD",
+                    "env": "development",
+                    "actor": "key:01JC8YQW2PD5S6M3K8T4V0ZR1A",
+                    "action": "mcp.tool",
+                    "target": "create_resource",
+                    "details": {"ok": True, "arguments": ["fields", "name"]},
+                    "created_at": NOW,
+                    "updated_at": NOW,
+                }
+            ]
+        },
+    ),
     "GET /platform/v1/audit/export": one(
         200, "id,env,actor,action,target,details,created_at\n", media="text/csv"
     ),

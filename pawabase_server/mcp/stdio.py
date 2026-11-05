@@ -12,10 +12,12 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from typing import Any
 
 from pawabase_server.core.clients import ServiceClient
+from pawabase_server.db.models import AuditEntry
 from pawabase_server.mcp.protocol import PARSE_ERROR, rpc_error
-from pawabase_server.mcp.service import make_session
+from pawabase_server.mcp.service import make_session, tool_call_details
 from pawabase_server.settings import Settings
 
 
@@ -27,7 +29,17 @@ async def run(settings: Settings) -> int:
     client = ServiceClient(
         "http://mcp.stdio", secret=settings.internal_secret, issuer="mcp", app=app
     )
-    session = make_session(client, "development")
+
+    async def record(tool: str, env: str, arguments: dict[str, Any], error: str | None) -> None:
+        await AuditEntry.create(
+            env=env,
+            actor="mcp:stdio",
+            action="mcp.tool",
+            target=tool,
+            details=tool_call_details(arguments, error),
+        )
+
+    session = make_session(client, "development", record=record)
     loop = asyncio.get_running_loop()
     try:
         while True:

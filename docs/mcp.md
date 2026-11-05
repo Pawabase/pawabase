@@ -1,6 +1,6 @@
 # Connect AI clients with MCP
 
-Pawabase includes a Model Context Protocol (MCP) server for managing a backend with ChatGPT, Codex, Claude, or another MCP client. It can inspect and change environments, definitions, tables, records, users, flows, keys, secrets, SQL, code, jobs, logs, backups, and operational settings.
+Pawabase includes a Model Context Protocol (MCP) server for building and running a system with ChatGPT, Codex, Claude, or another MCP client. It offers 66 tools, readable resources and ready-made prompts covering environments, tables, records, policies, flows, schedules, jobs, storage, mail, webhooks, secrets, logs, snapshots, AI models and promotion between environments.
 
 No extra MCP package or container is required. The same Pawabase image provides both transports:
 
@@ -30,6 +30,30 @@ Authorization: Bearer pb_sk_...
 ```
 
 Bearer authentication is enabled only for `/mcp/v1`; it does not change the other Pawabase APIs. The key is pinned to its own environment. It cannot create another environment or use `request_platform` to escape that boundary. Restrict its routes/IP addresses and rotate or revoke it like any other secret key.
+
+### Give the AI only what it needs
+
+A key with **scopes** reaches MCP as long as it holds at least one management scope. The server then:
+
+- lists only the tools those scopes cover, so the client never sees what it can't use;
+- checks every management call a tool makes against the scopes again, including `request_platform`;
+- refuses with the scope that is missing (for example `needs 'keys:read'`), so the AI can tell you instead of retrying.
+
+Two presets are made for AI clients:
+
+| Preset | What the AI can do |
+|---|---|
+| `ai-read` — AI assistant (read-only) | Look at tables, policies, flows and runs, schedules and jobs, buckets, templates, mail logs, webhooks, AI models, logs, errors and usage. It changes nothing. |
+| `ai-build` — AI builder | Everything above, plus build tables and rows, flows, schedules, templates, buckets and webhooks. No users, API keys, secrets, snapshots or promotion. |
+
+```sh
+curl -X POST 'https://backend.example.com/platform/v1/envs/development/keys' \
+  -H 'apikey: pb_sk_existing_management_key' \
+  -H 'content-type: application/json' \
+  -d '{"name":"Claude (read-only)","role":"secret","scopes":["resources:read","database:read","roles:read","flowdefs:read","events:read","buckets:read","templates:read","mail:read","webhooks:read","aimodels:read","monitoring:read"]}'
+```
+
+An unscoped secret key gets every tool for its environment.
 
 For a hosted connector, the server must have a public **HTTPS** URL. Do not expose the internal port 8001.
 
@@ -155,31 +179,67 @@ The stdio command has installation authority, like the administrative CLI. Prote
 
 ## 4. What the AI can use
 
-There are 27 tools. Each typed tool calls the existing `/platform/v1` management API in-process; it does not bypass validation, migrations, policies, audit entries, events, realtime notifications, or quotas.
+There are 66 tools. Each one calls the existing `/platform/v1` management API in-process; nothing bypasses validation, migrations, policies, audit entries, events, realtime notifications, or quotas.
 
 | Area | Tools |
 |---|---|
-| Environments | `list_environments`, `create_environment`, `update_environment`, `delete_environment` |
+| Environments | `list_environments`, `create_environment`, `update_environment`, `delete_environment`, `get_overview`, `get_advice`, `get_api_document` |
 | Resources and schema | `list_resources`, `get_resource`, `create_resource`, `update_resource`, `delete_resource`, `migrate_resource`, `get_schema_changes` |
-| Records | `list_records`, `create_record`, `update_record`, `delete_record`, `import_records` |
+| Records and search | `list_records`, `create_record`, `update_record`, `delete_record`, `import_records`, `search_by_meaning` |
 | Database | `list_tables`, `describe_table`, `run_sql` |
-| Definitions and automation | `manage_definition`, `list_flows`, `run_flow`, `list_policies` |
-| Users and credentials | `list_users`, `create_api_key`, `revoke_api_key` |
-| Everything else | `request_platform` |
+| Access | `list_policies`, `list_roles`, `list_users`, `list_api_keys`, `create_api_key`, `revoke_api_key` |
+| Flows and automation | `list_flows`, `get_flow`, `run_flow`, `list_flow_runs`, `get_flow_run`, `list_schedules`, `run_schedule`, `list_jobs`, `list_failed_jobs`, `retry_job` |
+| Storage | `list_buckets`, `create_bucket`, `list_objects`, `create_share_link` |
+| Mail | `list_mail_templates`, `get_mail_template`, `send_email`, `list_mail_log`, `retry_email` |
+| Webhooks and routes | `list_webhooks`, `list_webhook_deliveries`, `list_inbound_hooks`, `list_routes` |
+| What happened | `list_requests`, `get_request`, `search_logs`, `list_errors`, `list_alarms` |
+| Secrets | `list_secrets`, `set_secret` |
+| Shipping and safety nets | `promote_environment`, `list_versions`, `list_snapshots`, `create_snapshot` |
+| AI | `list_ai_models` |
+| Definitions and everything else | `manage_definition`, `request_platform` |
 
-`manage_definition` handles `schemas`, `transformers`, `policies`, `resources`, `routes`, `flows`, `buckets`, `mail-templates`, `subscriptions`, `webhooks`, `inbound-hooks`, and `schedules`, with actions `list`, `get`, `create`, `update`, and `delete`.
+Every tool carries MCP annotations (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so clients can run lookups without asking and ask before changes.
 
-`request_platform` is the advanced escape hatch for secrets, mounted code, jobs, logs, metrics, backups, releases, storage operations, firewall settings, and the remaining management endpoints. Its path is relative to `/platform/v1`; use the literal `{env}` placeholder:
+`manage_definition` handles `schemas`, `policies`, `resources`, `routes`, `flows`, `buckets`, `mail-templates`, `subscriptions`, `webhooks`, `inbound-hooks`, and `schedules`, with actions `list`, `get`, `create`, `update`, and `delete`.
 
-```json
-{
-  "method": "PUT",
-  "path": "/envs/{env}/secrets/API_TOKEN",
-  "body": {"value": "replace-me"}
-}
-```
+`request_platform` is the escape hatch for the remaining management endpoints. Its path is relative to `/platform/v1`; use the literal `{env}` placeholder. It is held to the key's environment and scopes like every other tool.
 
-Secret values are write-only: later list calls return metadata and a masked preview, not plaintext. New API keys are the exception—their plaintext is returned once by the create operation.
+### Calls that wait for you
+
+Some calls can't be undone. They refuse to run until the client repeats a value in `confirm`, and the refusal tells the AI to check with you first:
+
+| Tool | Confirm with |
+|---|---|
+| `delete_resource`, `delete_record`, `revoke_api_key` | the name, id or key id being removed |
+| `delete_environment` | the environment's name |
+| `manage_definition` with `delete` | the definition's key |
+| `request_platform` with `DELETE` | the path |
+| `run_sql` with `allow_write` | `write` |
+| `set_secret` | the secret's name |
+| `send_email` | `send` |
+| `promote_environment` with `dry_run: false` | the target environment |
+
+`promote_environment` runs as a dry run unless told otherwise, so the first call always returns the plan.
+
+This step makes the AI stop and make a second, deliberate call, and it tells the AI to ask you. It is not a security boundary: a client that ignores the instruction can repeat the value on its own. For a hard limit, use scopes. A key without `resources:write` cannot delete a table, whatever the AI does. Keep your client's own approval prompts on for production.
+
+Secret values are write-only: later list calls return metadata, not plaintext. New API keys are the exception—their plaintext is returned once by the create operation.
+
+### Resources and prompts
+
+Clients that support MCP resources can read an environment's definitions as documents and attach them to a conversation:
+
+- `pawabase://guide`: how to build with these tools, as Markdown.
+- `pawabase://{env}/overview`, `/resources`, `/schemas`, `/policies`, `/flows`, `/routes`, `/schedules`, `/webhooks`, `/mail-templates`, `/buckets`, `/openapi`.
+- Templates for one item: `pawabase://{env}/resources/{name}`, `/flows/{name}`, `/policies/{name}`, `/flow-runs/{name}`, and the other kinds above.
+
+Resources follow the same scopes as tools: a monitoring-only key sees the overview and the API document, not the table definitions.
+
+Prompts are starting points a person picks from the client's menu: `design_data_model`, `secure_resource`, `build_flow`, `investigate_errors`, `review_environment` and `ship_changes`. Each one lays out which tools to use, in which order, and where to stop for your approval.
+
+### Every call is recorded
+
+Each tool call is written to the audit log as `mcp.tool`, with the tool name, the environment, whether it worked, the error if it didn't, and the names of the arguments (never their values). The management changes it makes are recorded too, under the same key. Filter with `GET /platform/v1/audit?action=mcp.tool`, or open the audit log in Studio.
 
 ### Useful prompts
 
@@ -209,10 +269,12 @@ curl 'https://backend.example.com/mcp/v1' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 ```
 
-Then list tools by posting:
+Then list tools, resources or prompts by posting:
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}
+{"jsonrpc":"2.0","id":4,"method":"prompts/list","params":{}}
 ```
 
 - **401/403:** use a valid, unexpired **secret** key; publishable keys cannot manage the backend. Check route/IP restrictions and environment ownership.
@@ -221,6 +283,8 @@ Then list tools by posting:
 - **400 protocol version:** use one of the three versions listed above and a current MCP client.
 - **403 Origin:** browser origins must match the request host, `PAWABASE_PUBLIC_URL`, or `PAWABASE_PUBLIC_GATEWAY_URL`. Hosted server-to-server clients normally send no Origin.
 - **`isError: true`:** the management API refused the tool. The text contains its status and validation/permission reason; this is not an MCP transport failure.
+- **A tool is missing from the list:** the key's scopes don't cover it. Add the scope the tool needs, or use an unscoped secret key.
+- **"can't be undone. Check with the user first":** the call needs `confirm`. Agree to it, and the client repeats the named value.
 - **Changes are not visible:** confirm the client and Studio are using the same environment, and run `migrate_resource` after creating or changing a resource definition.
 
 The transport details follow the [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports).
