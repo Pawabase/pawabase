@@ -644,7 +644,6 @@ async def test_apple_refuses_an_identity_token_for_another_app(akz):
         oauth.TRANSPORT = None
 
 
-
 async def test_a_server_built_without_webauthn_refuses_passkeys_politely(akz, monkeypatch):
     from pawabase_server.identity import passkeys
 

@@ -27,7 +27,12 @@ async def _machine(akz, **body):
 async def _token(akz, client_id, secret, **extra):
     return await akz.http.post(
         "/auth/v1/token",
-        json={"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret, **extra},
+        json={
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": secret,
+            **extra,
+        },
         headers=akz.headers(),
     )
 
@@ -40,8 +45,12 @@ async def test_machines_are_off_until_the_directory_turns_them_on(akz):
 
 async def test_a_machine_exchanges_its_key_for_a_token_that_says_it_is_a_machine(akz):
     _on(akz)
-    await akz.admin.put(f"{BASE}/roles", json={"name": "reader", "permissions": ["orders:read", "orders:list"]})
-    made = await _machine(akz, roles=["reader"], permissions=["reports:write"], description="Nightly report agent")
+    await akz.admin.put(
+        f"{BASE}/roles", json={"name": "reader", "permissions": ["orders:read", "orders:list"]}
+    )
+    made = await _machine(
+        akz, roles=["reader"], permissions=["reports:write"], description="Nightly report agent"
+    )
     assert made["kind"] == "agent" and made["status"] == "active"
     key = await akz.admin.post(f"{BASE}/machines/{made['id']}/keys", json={"name": "prod"})
     secret = key["key"]
@@ -51,7 +60,9 @@ async def test_a_machine_exchanges_its_key_for_a_token_that_says_it_is_a_machine
     assert answer.status_code == 200, answer.text
     body = answer.json()
     assert body["token_type"] == "Bearer" and body["expires_in"] == 15 * 60
-    claims = verify_user_token(body["access_token"], akz.settings.jwt_master_secret, env="development")
+    claims = verify_user_token(
+        body["access_token"], akz.settings.jwt_master_secret, env="development"
+    )
     assert claims["sub"] == made["id"] and claims["sid"].startswith("machine:")
     assert claims["actor"] == {"type": "machine", "kind": "agent", "name": "report-bot"}
     assert set(claims["perms"]) == {"orders:read", "orders:list", "reports:write"}
@@ -62,7 +73,8 @@ async def test_scopes_on_the_key_and_the_request_only_narrow_never_widen(akz):
     _on(akz)
     made = await _machine(akz, permissions=["orders:read", "orders:write", "files:read"])
     key = await akz.admin.post(
-        f"{BASE}/machines/{made['id']}/keys", json={"name": "ro", "scopes": ["orders:*", "files:read"]}
+        f"{BASE}/machines/{made['id']}/keys",
+        json={"name": "ro", "scopes": ["orders:*", "files:read"]},
     )
     first = (await _token(akz, made["id"], key["key"])).json()
     assert set(first["scope"].split()) == {"orders:read", "orders:write", "files:read"}
@@ -75,7 +87,11 @@ async def test_a_wrong_secret_wrong_id_or_revoked_key_gets_one_answer(akz):
     one, other = await _machine(akz, name="one"), await _machine(akz, name="two")
     key = await akz.admin.post(f"{BASE}/machines/{one['id']}/keys", json={})
     assert (await _token(akz, one["id"], key["key"])).status_code == 200
-    for client_id, secret in ((other["id"], key["key"]), (one["id"], "pbm_" + "x" * 40), (one["id"], "nope")):
+    for client_id, secret in (
+        (other["id"], key["key"]),
+        (one["id"], "pbm_" + "x" * 40),
+        (one["id"], "nope"),
+    ):
         refused = await _token(akz, client_id, secret)
         assert refused.status_code == 401 and "invalid credentials" in refused.text
     await akz.admin.delete(f"{BASE}/machines/{one['id']}/keys/{key['id']}")
@@ -118,7 +134,11 @@ async def test_names_are_unique_kinds_are_checked_and_keys_are_never_listed_in_f
     assert "kind must be" in str(kind.value)
     await akz.admin.post(f"{BASE}/machines/{made['id']}/keys", json={"name": "a"})
     shown = await akz.admin.get(f"{BASE}/machines/{made['id']}")
-    assert shown["keys"] == 1 and "key" not in shown["key_list"][0] and shown["key_list"][0]["prefix"].startswith("pbm_")
+    assert (
+        shown["keys"] == 1
+        and "key" not in shown["key_list"][0]
+        and shown["key_list"][0]["prefix"].startswith("pbm_")
+    )
     listed = (await akz.admin.get(f"{BASE}/machines"))["data"]
     assert [m["name"] for m in listed] == ["report-bot"] and listed[0]["keys"] == 1
 
@@ -144,15 +164,33 @@ async def test_a_bearer_key_mints_a_short_lived_token_like_a_persons_key(akz):
     await akz.admin.delete(f"{BASE}/machines/{made['id']}")
     with pytest.raises(machines.MachineRefused):
         await machines.mint(
-            key["key"], env="development", config=_config(akz), secret=akz.settings.jwt_master_secret
+            key["key"],
+            env="development",
+            config=_config(akz),
+            secret=akz.settings.jwt_master_secret,
         )
 
 
 def test_a_machine_reads_as_a_machine_in_policies_and_a_person_does_not():
     from pawabase_server.core.principal import Principal, policy_auth
 
-    bot = Principal("user", {"sub": "m1", "perms": ["orders:read"], "actor": {"type": "machine", "kind": "agent", "name": "bot"}})
+    bot = Principal(
+        "user",
+        {
+            "sub": "m1",
+            "perms": ["orders:read"],
+            "actor": {"type": "machine", "kind": "agent", "name": "bot"},
+        },
+    )
     person = Principal("user", {"sub": "u1", "email": "a@b.co"})
-    assert policy_auth(bot)["actor_type"] == "machine" and policy_auth(bot)["actor"]["kind"] == "agent" and bot.is_machine
-    assert policy_auth(person)["actor_type"] == "user" and policy_auth(person)["actor"] is None and not person.is_machine
+    assert (
+        policy_auth(bot)["actor_type"] == "machine"
+        and policy_auth(bot)["actor"]["kind"] == "agent"
+        and bot.is_machine
+    )
+    assert (
+        policy_auth(person)["actor_type"] == "user"
+        and policy_auth(person)["actor"] is None
+        and not person.is_machine
+    )
     assert policy_auth(None)["actor_type"] is None

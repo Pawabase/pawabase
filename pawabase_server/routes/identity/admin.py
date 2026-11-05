@@ -106,7 +106,9 @@ class AdminResend(BaseModel):
 
 
 class EraseBody(BaseModel):
-    confirm: str = Field(min_length=3, description="The user's email address, typed out, to confirm.")
+    confirm: str = Field(
+        min_length=3, description="The user's email address, typed out, to confirm."
+    )
 
 
 class GrantBody(BaseModel):
@@ -291,9 +293,17 @@ def register(
         tags=[tag],
         summary="Upload a user's picture (raw body or multipart 'file')",
     )
-    r.post(f"{base}/users/{{user_id}}/avatar", handler=set_user_avatar, auth=gate, tags=[tag], exclude_from_schema=True)
+    r.post(
+        f"{base}/users/{{user_id}}/avatar",
+        handler=set_user_avatar,
+        auth=gate,
+        tags=[tag],
+        exclude_from_schema=True,
+    )
 
-    @r.delete(f"{base}/users/{{user_id}}/avatar", auth=gate, tags=[tag], summary="Remove a user's picture")
+    @r.delete(
+        f"{base}/users/{{user_id}}/avatar", auth=gate, tags=[tag], summary="Remove a user's picture"
+    )
     async def delete_user_avatar(ctx: HttpContext, env: str, user_id: str):
         user = await user_or_404(env, user_id)
         await avatars.remove(accounts.platform, await load_config(accounts, env), user)
@@ -369,7 +379,9 @@ def register(
         """Per-day counts by kind for the last ``weeks`` weeks (at most a year), and a summary, for the activity grid."""
         user = await user_or_404(env, user_id)
         weeks = _bounded(ctx, "weeks", 53, 1, 53)
-        since = (datetime.now(UTC) - timedelta(weeks=weeks)).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = (datetime.now(UTC) - timedelta(weeks=weeks)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
         events = await _activity_events(env, user, since=since, limit=_ACTIVITY_SCAN)
         days: dict[str, dict[str, int]] = {}
         hours = [0] * 24
@@ -378,7 +390,10 @@ def register(
         by_type = {"signin": 0, "account": 0, "request": 0}
         failed = 0
         for item in events:
-            day = days.setdefault(item["at"].date().isoformat(), {"total": 0, "failed": 0, "signin": 0, "account": 0, "request": 0})
+            day = days.setdefault(
+                item["at"].date().isoformat(),
+                {"total": 0, "failed": 0, "signin": 0, "account": 0, "request": 0},
+            )
             day["total"] += 1
             day[item["type"]] += 1
             by_type[item["type"]] += 1
@@ -405,7 +420,10 @@ def register(
                 "error_rate": round(100 * failed / total, 1) if total else 0,
                 "busiest_hour": busiest,
                 "addresses": len(addresses),
-                "top_routes": [{"route": route, "count": count} for route, count in sorted(paths.items(), key=lambda kv: -kv[1])[:5]],
+                "top_routes": [
+                    {"route": route, "count": count}
+                    for route, count in sorted(paths.items(), key=lambda kv: -kv[1])[:5]
+                ],
             },
         }
 
@@ -424,14 +442,20 @@ def register(
         before = None
         if ctx.query_params.get("before"):
             try:
-                before = datetime.fromisoformat(ctx.query_params["before"].replace(" ", "+")).astimezone(UTC)  # a bare "+" in a URL arrives as a space
+                before = datetime.fromisoformat(
+                    ctx.query_params["before"].replace(" ", "+")
+                ).astimezone(UTC)  # a bare "+" in a URL arrives as a space
             except ValueError:
                 before = None
         events = await _activity_events(env, user, before=before, kind=kind, limit=limit)
         page = events[:limit]
         return {
             "data": [
-                {key: (value.isoformat() if isinstance(value, datetime) else value) for key, value in item.items() if key != "route"}
+                {
+                    key: (value.isoformat() if isinstance(value, datetime) else value)
+                    for key, value in item.items()
+                    if key != "route"
+                }
                 for item in page
             ],
             "next_before": page[-1]["at"].isoformat() if len(page) == limit else None,
@@ -439,25 +463,51 @@ def register(
 
     # ── privacy requests ─────────────────────────────────────────────────
 
-    @r.get(f"{base}/privacy/requests", auth=gate, tags=[tag], summary="Data requests handled so far")
+    @r.get(
+        f"{base}/privacy/requests", auth=gate, tags=[tag], summary="Data requests handled so far"
+    )
     async def privacy_requests(ctx: HttpContext, env: str):
         limit = _bounded(ctx, "limit", 50, 1, 200)
         rows = await PrivacyRequest.filter(env=env).order_by("-id").limit(limit)
         return {"data": [privacy.request_view(row) for row in rows]}
 
-    @r.post(f"{base}/users/{{user_id}}/privacy/export", auth=gate, tags=[tag], summary="Export everything held about a user")
+    @r.post(
+        f"{base}/users/{{user_id}}/privacy/export",
+        auth=gate,
+        tags=[tag],
+        summary="Export everything held about a user",
+    )
     async def privacy_export(ctx: HttpContext, env: str, user_id: str):
         """Returns the person's data as JSON and records that the request was handled. The export itself is not stored."""
         user = await user_or_404(env, user_id)
         data = await privacy.export_user(env, user)
         row = await privacy.record(
-            env, "export", user, requested_by="admin",
-            result={"sign_ins": len(data["sign_in_history"]), "requests": data["requests"]["total"], "sessions": len(data["sessions"]), "linked_accounts": len(data["linked_accounts"])},
+            env,
+            "export",
+            user,
+            requested_by="admin",
+            result={
+                "sign_ins": len(data["sign_in_history"]),
+                "requests": data["requests"]["total"],
+                "sessions": len(data["sessions"]),
+                "linked_accounts": len(data["linked_accounts"]),
+            },
         )
-        await accounts.emit(env, "user.data_exported", {"user_id": str(user.id), "request_id": row.id}, actor="admin")
+        await accounts.emit(
+            env,
+            "user.data_exported",
+            {"user_id": str(user.id), "request_id": row.id},
+            actor="admin",
+        )
         return {"request": privacy.request_view(row), "data": data}
 
-    @r.post(f"{base}/users/{{user_id}}/privacy/erase", auth=gate, tags=[tag], request_model=EraseBody, summary="Erase a user and what could identify them")
+    @r.post(
+        f"{base}/users/{{user_id}}/privacy/erase",
+        auth=gate,
+        tags=[tag],
+        request_model=EraseBody,
+        summary="Erase a user and what could identify them",
+    )
     async def privacy_erase(ctx: HttpContext, env: str, user_id: str, body: EraseBody):
         """Final. ``confirm`` must be the user's email address, so a wrong id cannot erase the wrong person."""
         user = await user_or_404(env, user_id)
@@ -465,8 +515,12 @@ def register(
             raise HTTPException(status_code=400, detail="confirm must be this user's email address")
         email = user.email
         removed = await privacy.erase_user(env, user)
-        row = await privacy.record(env, "erase", user, requested_by="admin", result=removed, email=email)
-        await accounts.emit(env, "user.erased", {"user_id": str(user.id), "request_id": row.id}, actor="admin")
+        row = await privacy.record(
+            env, "erase", user, requested_by="admin", result=removed, email=email
+        )
+        await accounts.emit(
+            env, "user.erased", {"user_id": str(user.id), "request_id": row.id}, actor="admin"
+        )
         return {"request": privacy.request_view(row)}
 
     @r.post(
@@ -935,10 +989,19 @@ _SIGN_IN_KINDS = {"sign_in", "sign_out", "locked", "mfa_challenge", "mfa_verify"
 _QUIET_KINDS = {"refresh"}
 _ACTIVITY_SCAN = 20000
 _TITLES = {
-    "sign_in": "Signed in", "sign_out": "Signed out", "locked": "Account locked", "mfa_challenge": "Second factor asked",
-    "mfa_verify": "Second factor checked", "mfa_enrolled": "Set up a second factor", "passkey_added": "Added a passkey",
-    "passkey_removed": "Removed a passkey", "password_changed": "Changed their password", "password_reset": "Reset their password",
-    "recovery_requested": "Asked to recover the account", "recovery": "Recovered the account", "profile_updated": "Edited their profile",
+    "sign_in": "Signed in",
+    "sign_out": "Signed out",
+    "locked": "Account locked",
+    "mfa_challenge": "Second factor asked",
+    "mfa_verify": "Second factor checked",
+    "mfa_enrolled": "Set up a second factor",
+    "passkey_added": "Added a passkey",
+    "passkey_removed": "Removed a passkey",
+    "password_changed": "Changed their password",
+    "password_reset": "Reset their password",
+    "recovery_requested": "Asked to recover the account",
+    "recovery": "Recovered the account",
+    "profile_updated": "Edited their profile",
 }
 
 
@@ -952,7 +1015,11 @@ def _bounded(ctx: HttpContext, name: str, default: int, low: int, high: int) -> 
 def _identity_item(event: LoginEvent) -> dict[str, Any]:
     kind = event.kind
     title = _TITLES.get(kind) or kind.replace("_", " ").capitalize()
-    detail = event.reason if event.reason else (f"with {event.method}" if kind == "sign_in" and event.method else None)
+    detail = (
+        event.reason
+        if event.reason
+        else (f"with {event.method}" if kind == "sign_in" and event.method else None)
+    )
     if not event.success:
         title = f"Failed: {title.lower()}"
     return {
@@ -989,7 +1056,13 @@ def _request_item(row: RequestLog) -> dict[str, Any] | None:
 
 
 async def _activity_events(
-    env: str, user: AuthUser, *, since: datetime | None = None, before: datetime | None = None, kind: str | None = None, limit: int = 50
+    env: str,
+    user: AuthUser,
+    *,
+    since: datetime | None = None,
+    before: datetime | None = None,
+    kind: str | None = None,
+    limit: int = 50,
 ) -> list[dict[str, Any]]:
     """What a user did, newest first: identity events (sign-ins, account changes) and the requests they made with their token."""
     items: list[dict[str, Any]] = []

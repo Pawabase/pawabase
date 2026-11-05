@@ -46,7 +46,10 @@ class GatewayError(Exception):
 
 def cost_of(model: AiModel, usage: Usage) -> float:
     return round(
-        (usage.get("input", 0) * (model.input_price or 0) + usage.get("output", 0) * (model.output_price or 0))
+        (
+            usage.get("input", 0) * (model.input_price or 0)
+            + usage.get("output", 0) * (model.output_price or 0)
+        )
         / 1_000_000,
         8,
     )
@@ -68,7 +71,9 @@ class Gateway:
             )
         provider = model.provider
         if not provider.enabled:
-            raise GatewayError(503, f"the provider behind {alias!r} is switched off", "provider_off")
+            raise GatewayError(
+                503, f"the provider behind {alias!r} is switched off", "provider_off"
+            )
         return model, provider
 
     async def _address(self, provider: AiProvider) -> str:
@@ -94,12 +99,17 @@ class Gateway:
         try:
             return self.platform.box.open(provider.key_ciphertext, provider.env)
         except Exception as error:  # a key sealed under another master key
-            raise GatewayError(503, f"{provider.name}'s key cannot be read; set it again", "provider_key") from error
+            raise GatewayError(
+                503, f"{provider.name}'s key cannot be read; set it again", "provider_key"
+            ) from error
 
     async def available(self, provider: AiProvider) -> list[dict[str, Any]]:
         """The models the provider offers this environment's key. Raises :class:`ProviderError` when it cannot say."""
         return await providers.list_models(
-            self.platform.outbound, provider.kind, await self._address(provider), self._key(provider)
+            self.platform.outbound,
+            provider.kind,
+            await self._address(provider),
+            self._key(provider),
         )
 
     # ── logging ──────────────────────────────────────────────────────────
@@ -151,7 +161,9 @@ class Gateway:
         params = dict(model.params or {})
         system = params.pop("system", None)
         merged = {**params, **{k: v for k, v in body.items() if v is not None}}
-        if system and not any(m.get("role") in ("system", "developer") for m in messages if isinstance(m, dict)):
+        if system and not any(
+            m.get("role") in ("system", "developer") for m in messages if isinstance(m, dict)
+        ):
             merged["messages"] = [{"role": "system", "content": str(system)}, *messages]
         return merged
 
@@ -179,15 +191,43 @@ class Gateway:
                 request,
             )
         except ProviderError as error:
-            await self.record(env, alias, model, provider, "chat", started, {}, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "chat",
+                started,
+                {},
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             if error.retryable and model.fallback and _depth < MAX_FALLBACKS:
-                return await self.chat(env, model.fallback, body, actor=actor, source=source, _depth=_depth + 1)
+                return await self.chat(
+                    env, model.fallback, body, actor=actor, source=source, _depth=_depth + 1
+                )
             raise
         except GatewayError as error:
-            await self.record(env, alias, model, provider, "chat", started, {}, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "chat",
+                started,
+                {},
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             raise
         result["model"] = alias
-        await self.record(env, alias, model, provider, "chat", started, usage, actor=actor, source=source)
+        await self.record(
+            env, alias, model, provider, "chat", started, usage, actor=actor, source=source
+        )
         return result
 
     async def chat_stream(
@@ -216,12 +256,38 @@ class Gateway:
                 usage,
             )
         except ProviderError as error:
-            await self.record(env, alias, model, provider, "chat", started, {}, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "chat",
+                started,
+                {},
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             if error.retryable and model.fallback and _depth < MAX_FALLBACKS:
-                return await self.chat_stream(env, model.fallback, body, actor=actor, source=source, _depth=_depth + 1)
+                return await self.chat_stream(
+                    env, model.fallback, body, actor=actor, source=source, _depth=_depth + 1
+                )
             raise
         except GatewayError as error:
-            await self.record(env, alias, model, provider, "chat", started, {}, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "chat",
+                started,
+                {},
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             raise
 
         async def relay() -> AsyncIterator[bytes]:
@@ -234,8 +300,17 @@ class Gateway:
                 raise
             finally:
                 await self.record(
-                    env, alias, model, provider, "chat", started, usage,
-                    status=200 if ok else 499, error="" if ok else "the client went away", actor=actor, source=source,
+                    env,
+                    alias,
+                    model,
+                    provider,
+                    "chat",
+                    started,
+                    usage,
+                    status=200 if ok else 499,
+                    error="" if ok else "the client went away",
+                    actor=actor,
+                    source=source,
                 )
 
         return relay()
@@ -276,14 +351,42 @@ class Gateway:
                 vectors.extend(got)
                 total["input"] += used["input"]
         except ProviderError as error:
-            await self.record(env, alias, model, provider, "embedding", started, total, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "embedding",
+                started,
+                total,
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             if error.retryable and model.fallback and _depth < MAX_FALLBACKS:
-                return await self.embed(env, model.fallback, texts, actor=actor, source=source, _depth=_depth + 1)
+                return await self.embed(
+                    env, model.fallback, texts, actor=actor, source=source, _depth=_depth + 1
+                )
             raise
         except GatewayError as error:
-            await self.record(env, alias, model, provider, "embedding", started, total, status=error.status, error=error.message, actor=actor, source=source)
+            await self.record(
+                env,
+                alias,
+                model,
+                provider,
+                "embedding",
+                started,
+                total,
+                status=error.status,
+                error=error.message,
+                actor=actor,
+                source=source,
+            )
             raise
-        await self.record(env, alias, model, provider, "embedding", started, total, actor=actor, source=source)
+        await self.record(
+            env, alias, model, provider, "embedding", started, total, actor=actor, source=source
+        )
         return vectors, total
 
 

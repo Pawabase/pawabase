@@ -1,6 +1,5 @@
 """Every table the server owns: platform (``pb_*``) and application identity (``akz_*``, permissions, tokens)."""
 
-from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.activity import (
     EventLog,
     FailedJobRecord,
@@ -12,6 +11,7 @@ from pawabase_server.db.models.activity import (
     WebhookDelivery,
     WorkerHeartbeat,
 )
+from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
     Bucket,
@@ -80,11 +80,11 @@ from pawabase_server.db.models.users import (
     LoginEvent,
     Machine,
     MachineKey,
-    PrivacyRequest,
     MfaFactor,
     OneTimeToken,
     Passkey,
     PasswordHistory,
+    PrivacyRequest,
     RecoveryCode,
     SessionInfo,
     UserApiKey,

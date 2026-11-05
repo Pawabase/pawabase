@@ -536,7 +536,9 @@ def _route_description(route: Any, contract: FlowContract | None) -> str:
     if getattr(route, "rate_limit", None):
         limit = route.rate_limit
         if limit.get("limit"):
-            parts.append(f"Rate limit: {limit['limit']} requests per {limit.get('window', 60)}s per caller.")
+            parts.append(
+                f"Rate limit: {limit['limit']} requests per {limit.get('window', 60)}s per caller."
+            )
     if getattr(route, "cache_ttl", 0):
         parts.append(f"GET responses are cached {route.cache_ttl}s per caller.")
     if contract and contract.notes:

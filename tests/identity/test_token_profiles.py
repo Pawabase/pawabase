@@ -178,19 +178,31 @@ async def test_admin_preview_is_unsigned_and_requires_admin(akz):
 
 async def test_org_claims_are_verified_against_current_membership(akz):
     from pawabase_server.db.models import AuthUser, Membership, Organization, SessionInfo
-    akz.api.auth = {"token_profiles": [profile(require_org=True, claims=[{"name": "role", "source": "membership.role", "required": True}])]}
+
+    akz.api.auth = {
+        "token_profiles": [
+            profile(
+                require_org=True,
+                claims=[{"name": "role", "source": "membership.role", "required": True}],
+            )
+        ]
+    }
     session = await akz.signup()
     user = await AuthUser.get(id=session["user"]["id"])
     org = await Organization.create(env="development", slug="acme", name="Acme")
     member = await Membership.create(organization=org, user=user, role="admin")
     await SessionInfo.filter(family=session["session_id"]).update(org="acme")
     headers = akz.headers(token=session["access_token"])
-    response = await akz.http.post("/auth/v1/token-profiles/issue", json={"profile": "analytics"}, headers=headers)
+    response = await akz.http.post(
+        "/auth/v1/token-profiles/issue", json={"profile": "analytics"}, headers=headers
+    )
     assert response.status_code == 200, response.text
     claims = jwt.decode(response.json()["token"], options={"verify_signature": False})
     assert claims["role"] == "admin"
     await member.delete()
-    denied = await akz.http.post("/auth/v1/token-profiles/issue", json={"profile": "analytics"}, headers=headers)
+    denied = await akz.http.post(
+        "/auth/v1/token-profiles/issue", json={"profile": "analytics"}, headers=headers
+    )
     assert denied.status_code == 422
 
 

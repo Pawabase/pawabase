@@ -54,8 +54,13 @@ async def state_from_snapshot(
     state.routes = [item for item in materialized["routes"] if item.enabled]
     state.flows = {item.name: item for item in materialized["flows"]}
     state.schemas = {item.name: list(item.fields_ or []) for item in materialized["schemas"]}
-    state.transformers = {item.name: dict(item.definition or {}) for item in materialized["transformers"]}
-    state.policies = {item.name: Policy(item.name, item.condition, item.description) for item in materialized["policies"]}
+    state.transformers = {
+        item.name: dict(item.definition or {}) for item in materialized["transformers"]
+    }
+    state.policies = {
+        item.name: Policy(item.name, item.condition, item.description)
+        for item in materialized["policies"]
+    }
     state.buckets = {item.name: item for item in materialized["buckets"]}
     state.mail_templates = {item.name: item for item in materialized["mail_templates"]}
     state.subscriptions = [item for item in materialized["subscriptions"] if item.enabled]
@@ -118,7 +123,13 @@ async def check(platform: Any, environment: Environment, snapshot: dict[str, Any
             elif change.op in ADDITIVE:
                 chosen.append(change.id)
                 report.changes.append(
-                    {"resource": spec.name, "id": change.id, "op": change.op, "column": change.column, "detail": change.detail}
+                    {
+                        "resource": spec.name,
+                        "id": change.id,
+                        "op": change.op,
+                        "column": change.column,
+                        "detail": change.detail,
+                    }
                 )
             else:
                 report.problems.append(

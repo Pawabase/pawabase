@@ -112,9 +112,17 @@ DATA_SECRETS = [
 #: The secrets the pipeline makes itself (deploy/bin/generate-secrets.sh): name -> random bytes (hex, so twice as many characters). Anything not here
 #: is something only a person can know (the servers' SSH passwords and host keys, the mail credentials).
 GENERATED = {
-    "PLANE_INTERNAL_SECRET": 32, "PLANE_JWT_SECRET": 32, "PLANE_MASTER_KEY": 32, "STUDIO_SECRET": 32, "AGENT_SEED": 24,
-    "AGENT_ADMIN_PASSWORD": 20, "CORE_DB_PASSWORD": 20, "DP_REDIS_PASSWORD": 32, "DP_MINIO_ROOT_PASSWORD": 32,
-    "DP_PG_ADMIN_PASSWORD": 32, "DP_PGBOUNCER_PASSWORD": 32,
+    "PLANE_INTERNAL_SECRET": 32,
+    "PLANE_JWT_SECRET": 32,
+    "PLANE_MASTER_KEY": 32,
+    "STUDIO_SECRET": 32,
+    "AGENT_SEED": 24,
+    "AGENT_ADMIN_PASSWORD": 20,
+    "CORE_DB_PASSWORD": 20,
+    "DP_REDIS_PASSWORD": 32,
+    "DP_MINIO_ROOT_PASSWORD": 32,
+    "DP_PG_ADMIN_PASSWORD": 32,
+    "DP_PGBOUNCER_PASSWORD": 32,
 }
 
 
@@ -123,7 +131,9 @@ def generated(cell: str) -> list[dict]:
     (``api``, ``data`` or both: the database, Redis and MinIO passwords must be the same on the two servers)."""
     found = []
     for name, size in GENERATED.items():
-        sides = [side for side, names in (("api", API_SECRETS), ("data", DATA_SECRETS)) if name in names]
+        sides = [
+            side for side, names in (("api", API_SECRETS), ("data", DATA_SECRETS)) if name in names
+        ]
         if sides:
             found.append({"name": name, "bytes": size, "environments": [cell], "sides": sides})
     return found
@@ -188,15 +198,21 @@ def normalise(raw: dict) -> dict:
                         f"{where}.{side}.{hostkey}: {block[hostkey]!r} is not a host name or address"
                     )
         if data.get("ssh_via") not in ("", "api", None):
-            problems.append(f"{where}.data.ssh_via must be empty or `api` (reach the data server through the API server)")
+            problems.append(
+                f"{where}.data.ssh_via must be empty or `api` (reach the data server through the API server)"
+            )
         for key in ("url", "agent_url", "studio_origin"):
             if api.get(key) and not str(api[key]).startswith(("https://", "http://")):
                 problems.append(
                     f"{where}.api.{key} must start with https:// (or http:// for a local plane)"
                 )
         allow = data.get("allow_from", "auto")
-        if allow != "auto" and (not isinstance(allow, list) or not all(isinstance(x, str) and x for x in allow)):
-            problems.append(f"{where}.data.allow_from must be a list of addresses, or `auto` (up.sh finds the API server's address itself)")
+        if allow != "auto" and (
+            not isinstance(allow, list) or not all(isinstance(x, str) and x for x in allow)
+        ):
+            problems.append(
+                f"{where}.data.allow_from must be a list of addresses, or `auto` (up.sh finds the API server's address itself)"
+            )
         if not isinstance(api.get("env"), dict):
             problems.append(f"{where}.api.env must be a map of extra environment variables")
         if int(api["workers"]) < 1:
@@ -430,7 +446,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             allowed = pick(topology, args.cell)["data"]["allow_from"]
             if not isinstance(allowed, list):
-                raise TopologyError("data.allow_from is `auto`: run this through deploy/bin/up.sh, which finds the API server's address and fills it in")
+                raise TopologyError(
+                    "data.allow_from is `auto`: run this through deploy/bin/up.sh, which finds the API server's address and fills it in"
+                )
             print("\n".join(allowed))
         elif args.cmd == "generated":
             pick(topology, args.cell)

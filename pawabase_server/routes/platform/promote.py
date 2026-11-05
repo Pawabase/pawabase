@@ -58,9 +58,15 @@ async def deleted_resource_names(source: Environment) -> set[str]:
     """Resources whose latest table migration deliberately dropped their table."""
     names: set[str] = set()
     for item in await Resource.filter(environment_id=source.id):
-        latest = await SchemaMigration.filter(env=source.name, resource=item.name).order_by("-number").first()
-        if latest is not None and latest.status == "applied" and any(
-            change.get("op") == "drop_table" for change in (latest.changes or [])
+        latest = (
+            await SchemaMigration.filter(env=source.name, resource=item.name)
+            .order_by("-number")
+            .first()
+        )
+        if (
+            latest is not None
+            and latest.status == "applied"
+            and any(change.get("op") == "drop_table" for change in (latest.changes or []))
         ):
             names.add(item.name)
     return names
@@ -87,7 +93,9 @@ async def create_tables(
         try:
             spec = ResourceSpec.from_model(item)
             report = await table_schema.status(target.name, source, spec)
-            initial = [change["id"] for change in report["changes"] if change["op"] == "create_table"]
+            initial = [
+                change["id"] for change in report["changes"] if change["op"] == "create_table"
+            ]
             migration = (
                 await table_schema.apply(
                     target.name,
@@ -148,7 +156,9 @@ async def diff_definitions(
                 created.append(label)
                 continue
             skip = {"secret_ciphertext", *natural}
-            if {k: v for k, v in values.items() if k not in skip} == {k: v for k, v in before.items() if k not in skip}:
+            if {k: v for k, v in values.items() if k not in skip} == {
+                k: v for k, v in before.items() if k not in skip
+            }:
                 same += 1
             else:
                 updated.append(label)

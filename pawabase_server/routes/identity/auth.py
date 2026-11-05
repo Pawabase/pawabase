@@ -383,9 +383,14 @@ def register(r: Router, accounts: Accounts) -> None:
         except avatars.AvatarError as error:
             raise HTTPException(status_code=error.status, detail=error.message) from error
         await accounts.emit(
-            user.env, "user.updated", {"user_id": str(user.id), "changed": ["avatar_url"]}, actor=str(user.id)
+            user.env,
+            "user.updated",
+            {"user_id": str(user.id), "changed": ["avatar_url"]},
+            actor=str(user.id),
         )
-        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        await log_event(
+            user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx
+        )
         return await user_view(user)
 
     r.put(
@@ -401,7 +406,9 @@ def register(r: Router, accounts: Accounts) -> None:
         user, _ = await signed_in_user(ctx)
         config = await load_config(accounts, user.env)
         await avatars.remove(accounts.platform, config, user)
-        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        await log_event(
+            user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx
+        )
         return await user_view(user)
 
     @r.patch("/user", request_model=UserUpdate, summary="Update the signed-in user")
@@ -471,7 +478,14 @@ def register(r: Router, accounts: Accounts) -> None:
         edited = [name for name in changed if name != "password"]
         if edited:
             readable = {"avatar_url": "picture", "user_metadata": "profile details"}
-            await log_event(user.env, "profile_updated", user=user, method="api", reason=", ".join(readable.get(n, n) for n in edited), ctx=ctx)
+            await log_event(
+                user.env,
+                "profile_updated",
+                user=user,
+                method="api",
+                reason=", ".join(readable.get(n, n) for n in edited),
+                ctx=ctx,
+            )
         if "password" in changed:
             await log_event(user.env, "password_changed", user=user, method="api", ctx=ctx)
         return {**await user_view(user), "changed": changed}

@@ -43,7 +43,9 @@ def project_of(token: str, secret: str) -> str | None:
         )
     except jwt.PyJWTError:
         return None
-    if claims["exp"] - time.time() > MAX_TOKEN_SECONDS:  # a token that lives for days is a key, not a session
+    if (
+        claims["exp"] - time.time() > MAX_TOKEN_SECONDS
+    ):  # a token that lives for days is a key, not a session
         return None
     project = str(claims["project"])
     return project if PROJECT.fullmatch(project) else None
@@ -85,7 +87,12 @@ class StudioTokenGate:
             return
         project = project_of(token_of(scope), self.secret)
         if project is None:
-            await self._refuse(scope, send, 401, b'{"error":"studio_token_required","message":"Open Studio again from your dashboard."}')
+            await self._refuse(
+                scope,
+                send,
+                401,
+                b'{"error":"studio_token_required","message":"Open Studio again from your dashboard."}',
+            )
             return
         scope["studio_project"] = project
         if path == SESSION:
@@ -96,8 +103,15 @@ class StudioTokenGate:
             allowed = await self.scope.guard(view, project)
             scope["studio_envs"] = view.get("studio_envs", frozenset())
         if not allowed:
-            logger.warning("Studio request outside its project refused: project=%s path=%s", project, path)
-            await self._refuse(scope, send, 403, b'{"error":"outside_project","message":"This part of Studio is not available for your project."}')
+            logger.warning(
+                "Studio request outside its project refused: project=%s path=%s", project, path
+            )
+            await self._refuse(
+                scope,
+                send,
+                403,
+                b'{"error":"outside_project","message":"This part of Studio is not available for your project."}',
+            )
             return
         await self.app(scope, receive, send)
 

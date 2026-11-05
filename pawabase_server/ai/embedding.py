@@ -100,7 +100,9 @@ async def fill(
     return data
 
 
-def strip(rows: Iterable[MutableMapping[str, Any]], spec: ResourceSpec, keep: Iterable[str] = ()) -> None:
+def strip(
+    rows: Iterable[MutableMapping[str, Any]], spec: ResourceSpec, keep: Iterable[str] = ()
+) -> None:
     """Drop vector fields from rows: a record's thousand numbers are for searching, not for reading, unless asked for."""
     drop = {f["name"] for f in vector_fields(spec)} - set(keep)
     if not drop:

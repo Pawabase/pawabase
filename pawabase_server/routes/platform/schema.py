@@ -280,7 +280,9 @@ def register(r: Router, platform: Platform) -> None:
         state = await platform.state(env)
         store = await state.store(name)
         if body.confirm != store.spec.table:
-            raise HTTPException(status_code=422, detail=f"send confirm: {store.spec.table!r} to drop the table")
+            raise HTTPException(
+                status_code=422, detail=f"send confirm: {store.spec.table!r} to drop the table"
+            )
         try:
             migration = await schema.drop_table(env, store.source, store.spec, actor=actor(ctx))
         except schema.SchemaError as exc:
@@ -293,7 +295,10 @@ def register(r: Router, platform: Platform) -> None:
             target=name,
             details={"migration": migration.id, "table": store.spec.table},
         )
-        return {"dropped": store.spec.table, "migration": {"id": migration.id, "number": migration.number}}
+        return {
+            "dropped": store.spec.table,
+            "migration": {"id": migration.id, "number": migration.number},
+        }
 
     @r.get(
         f"{base}/resources/{{name}}/migrations",

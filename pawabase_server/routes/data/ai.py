@@ -48,7 +48,9 @@ def register(app: Any, platform: Platform) -> None:
     router = Router(prefix="/ai/v1", tags=["ai"])
     gateway = platform.ai
 
-    async def allowed(ctx: HttpContext, state: Any, model: AiModel) -> tuple[bool, str, dict[str, Any]]:
+    async def allowed(
+        ctx: HttpContext, state: Any, model: AiModel
+    ) -> tuple[bool, str, dict[str, Any]]:
         policy_context = build_policy_context(ctx)
         decision = await state.engine.check(model.policy or "service", policy_context)
         return bool(decision), decision.reason, policy_context
@@ -59,7 +61,9 @@ def register(app: Any, platform: Platform) -> None:
         model, _ = await gateway.resolve(context.env, alias, kind)
         ok, reason, policy_context = await allowed(ctx, state, model)
         if not ok:
-            if not policy_context["auth"]["authenticated"] and not policy_context["credential"].get("is_service"):
+            if not policy_context["auth"]["authenticated"] and not policy_context["credential"].get(
+                "is_service"
+            ):
                 raise GatewayError(401, "sign in to use this model", "unauthenticated")
             raise GatewayError(403, reason or "you may not use this model", "forbidden")
         auth = policy_context["auth"]
@@ -73,7 +77,12 @@ def register(app: Any, platform: Platform) -> None:
         out = []
         for model in await AiModel.filter(env=context.env, enabled=True).order_by("alias"):
             if (await allowed(ctx, state, model))[0]:
-                item = {"id": model.alias, "object": "model", "kind": model.kind, "description": model.description}
+                item = {
+                    "id": model.alias,
+                    "object": "model",
+                    "kind": model.kind,
+                    "description": model.description,
+                }
                 if model.kind == "embedding" and model.dimensions:
                     item["dimensions"] = model.dimensions
                 out.append(item)
@@ -110,8 +119,14 @@ def register(app: Any, platform: Platform) -> None:
                 raise GatewayError(422, "model is required", "bad_request")
             if isinstance(inputs, str):
                 inputs = [inputs]
-            if not isinstance(inputs, list) or not all(isinstance(t, str) for t in inputs) or not inputs:
-                raise GatewayError(422, "input must be a string or a list of strings", "bad_request")
+            if (
+                not isinstance(inputs, list)
+                or not all(isinstance(t, str) for t in inputs)
+                or not inputs
+            ):
+                raise GatewayError(
+                    422, "input must be a string or a list of strings", "bad_request"
+                )
             env, actor = await authorise(ctx, alias, "embedding")
             vectors, usage = await gateway.embed(env, alias, inputs, actor=actor)
             return {

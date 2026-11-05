@@ -107,9 +107,7 @@ MODELS: dict[str, dict[str, str]] = {
         "name": "Schema name, such as `Address`. Letters, digits and `_`, starting with a letter.",
         "fields": "The schema's fields, each `{name, type, required, ...}`.",
     },
-    "TransformerBody": {
-        "definition": "Unused. Kept so an existing definition still loads."
-    },
+    "TransformerBody": {"definition": "Unused. Kept so an existing definition still loads."},
     "PolicyBody": {
         "name": "Policy name. Reference it from a table operation, route or bucket.",
         "condition": 'The rule: `true`, `false`, a role check, or a JSON expression such as `{"eq": ["$record.owner_id", "$auth.user_id"]}`.',

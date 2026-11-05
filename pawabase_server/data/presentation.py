@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+
 def _value(value: Any, spec: dict, schemas: dict) -> Any:
     kind = spec.get("type")
     if kind == "array" and isinstance(value, list):

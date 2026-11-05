@@ -558,7 +558,9 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
                 "PUT",
                 f"/admin/v1/envs/{env}/users/{user_id}/avatar",
                 content=await ctx.body,
-                headers={"content-type": ctx.headers.get("content-type", "application/octet-stream")},
+                headers={
+                    "content-type": ctx.headers.get("content-type", "application/octet-stream")
+                },
             )
         except ServiceError as exc:
             return error_response(exc)
@@ -615,7 +617,13 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
             result = await core.request(ctx.method, prefix + clean, **call)
         except ServiceError as exc:
             return error_response(exc)
-        if scope is not None and confined and target == "platform" and ctx.method == "POST" and clean == "envs":
+        if (
+            scope is not None
+            and confined
+            and target == "platform"
+            and ctx.method == "POST"
+            and clean == "envs"
+        ):
             scope.forget(confined)  # the new environment is reachable on the very next request
         if result in ({}, None, "") and ctx.method == "DELETE":
             return JSONResponse(None, status_code=204)

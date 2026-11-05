@@ -51,7 +51,9 @@ async def ensure_bucket(platform: Any, env: str, name: str, max_bytes: int) -> A
     try:
         await quotas.check_count(state, "max_buckets")
     except Exception as error:  # the plan's bucket limit
-        raise AvatarError(409, f"there is no {name!r} bucket and no room to make one: {error}") from error
+        raise AvatarError(
+            409, f"there is no {name!r} bucket and no room to make one: {error}"
+        ) from error
     await Bucket.get_or_create(
         environment=environment,
         name=name,
@@ -86,7 +88,11 @@ async def _drop(platform: Any, state: Any, bucket: str, key: str | None) -> None
         return
     try:
         await platform.storage.bucket(state, bucket, credential=SERVER).delete(key)
-    except (PolicyRefused, StorageError, UnsafeKey):  # an old picture that cannot be removed is not worth failing the new one for
+    except (
+        PolicyRefused,
+        StorageError,
+        UnsafeKey,
+    ):  # an old picture that cannot be removed is not worth failing the new one for
         return
 
 
@@ -136,7 +142,9 @@ async def remove(platform: Any, config: Any, user: AuthUser) -> None:
     """Clear *user*'s picture, deleting the object when it is one of ours."""
     bucket = settings(config)["bucket"]
     state = await platform.state(user.env)
-    previous = _own_key(platform, state, bucket, user.avatar_url) if bucket in state.buckets else None
+    previous = (
+        _own_key(platform, state, bucket, user.avatar_url) if bucket in state.buckets else None
+    )
     user.avatar_url = None
     await user.save()
     await _drop(platform, state, bucket, previous)

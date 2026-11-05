@@ -63,7 +63,9 @@ def permitted(path: str, method: str, envs: frozenset[str] | set[str]) -> bool:
         if target == "platform" and len(rest) == 1 and rest[0] in PLATFORM_OPEN and method == "GET":
             return True
         if target == "platform" and rest == ["envs"] and method == "POST":
-            return True  # a new environment in the session's own project (the bridge files it there)
+            return (
+                True  # a new environment in the session's own project (the bridge files it there)
+            )
         if target in ENV_UNDER:
             if rest[:1] != [ENV_UNDER[target]] or len(rest) < 2 or rest[1] not in envs:
                 return False

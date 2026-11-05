@@ -102,16 +102,26 @@ def validate_fields(fields: Sequence[Mapping[str, Any]], *, path: str = "fields"
             raise SchemaError(f"{where}: a ref field names a schema")
         if kind == "vector":
             dims = spec.get("dimensions")
-            if not isinstance(dims, int) or isinstance(dims, bool) or not 1 <= dims <= MAX_VECTOR_DIMENSIONS:
+            if (
+                not isinstance(dims, int)
+                or isinstance(dims, bool)
+                or not 1 <= dims <= MAX_VECTOR_DIMENSIONS
+            ):
                 raise SchemaError(
                     f"{where}: a vector field needs dimensions, a whole number from 1 to {MAX_VECTOR_DIMENSIONS}"
                 )
             embed = spec.get("embed")
             if embed is not None:
                 if not isinstance(embed, dict) or not embed.get("model"):
-                    raise SchemaError(f"{where}: embed names a model, such as {{\"model\": \"embed\", \"from\": [\"title\"]}}")
+                    raise SchemaError(
+                        f'{where}: embed names a model, such as {{"model": "embed", "from": ["title"]}}'
+                    )
                 sources = embed.get("from")
-                if not isinstance(sources, list) or not sources or not all(isinstance(f, str) for f in sources):
+                if (
+                    not isinstance(sources, list)
+                    or not sources
+                    or not all(isinstance(f, str) for f in sources)
+                ):
                     raise SchemaError(f"{where}: embed.from lists the fields to embed")
         if "pattern" in spec:
             try:

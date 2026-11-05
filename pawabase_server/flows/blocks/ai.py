@@ -28,7 +28,9 @@ def _json_of(text: str) -> Any:
     except ValueError:
         pass
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
-    for candidate in ([fenced.group(1)] if fenced else []) + [text[text.find(c) :] for c in "{[" if c in text]:
+    for candidate in ([fenced.group(1)] if fenced else []) + [
+        text[text.find(c) :] for c in "{[" if c in text
+    ]:
         try:
             return json.JSONDecoder().raw_decode(candidate.strip())[0]
         except ValueError:
@@ -67,13 +69,27 @@ class Chat(Block):
     title = "Ask a model"
     category = "ai"
     config = [
-        {"name": "model", "type": "string", "required": True, "description": "A model alias from the AI gateway"},
+        {
+            "name": "model",
+            "type": "string",
+            "required": True,
+            "description": "A model alias from the AI gateway",
+        },
         {"name": "prompt", "type": "text", "description": "What to ask. Or use messages."},
         {"name": "system", "type": "text", "description": "Instructions for the model"},
-        {"name": "messages", "type": "json", "description": "A full conversation, instead of a prompt"},
+        {
+            "name": "messages",
+            "type": "json",
+            "description": "A full conversation, instead of a prompt",
+        },
         {"name": "temperature", "type": "number"},
         {"name": "max_tokens", "type": "integer"},
-        {"name": "json", "type": "boolean", "default": False, "description": "Expect JSON back and return it as `json`"},
+        {
+            "name": "json",
+            "type": "boolean",
+            "default": False,
+            "description": "Expect JSON back and return it as `json`",
+        },
     ]
 
     async def run(self, config, run):
@@ -101,8 +117,18 @@ class Embed(Block):
     title = "Embed text"
     category = "ai"
     config = [
-        {"name": "model", "type": "string", "required": True, "description": "An embedding model alias"},
-        {"name": "input", "type": "json", "required": True, "description": "A string, or a list of strings"},
+        {
+            "name": "model",
+            "type": "string",
+            "required": True,
+            "description": "An embedding model alias",
+        },
+        {
+            "name": "input",
+            "type": "json",
+            "required": True,
+            "description": "A string, or a list of strings",
+        },
     ]
 
     async def run(self, config, run):
@@ -111,7 +137,13 @@ class Embed(Block):
         if not isinstance(texts, list) or not texts or not all(isinstance(t, str) for t in texts):
             raise FlowError("input must be a string or a list of strings", code="bad_config")
         answer = await run.runtime.ai_embed(config["model"], texts)
-        return BlockResult(output={"vector": answer["vectors"][0], "vectors": answer["vectors"], "usage": answer["usage"]})
+        return BlockResult(
+            output={
+                "vector": answer["vectors"][0],
+                "vectors": answer["vectors"],
+                "usage": answer["usage"],
+            }
+        )
 
 
 class Search(Block):
@@ -124,7 +156,11 @@ class Search(Block):
         {"name": "resource", "type": "string", "required": True},
         {"name": "text", "type": "text", "description": "What to look for. Or use vector."},
         {"name": "vector", "type": "json"},
-        {"name": "field", "type": "string", "description": "The vector field, when the resource has several"},
+        {
+            "name": "field",
+            "type": "string",
+            "description": "The vector field, when the resource has several",
+        },
         {"name": "limit", "type": "integer", "default": 5},
         {"name": "metric", "type": "string", "default": "cosine", "enum": ["cosine", "l2", "ip"]},
         {"name": "max_distance", "type": "number"},
@@ -153,10 +189,30 @@ class Answer(Block):
     category = "ai"
     config = [
         {"name": "question", "type": "text", "required": True},
-        {"name": "resource", "type": "string", "required": True, "description": "The resource to search"},
-        {"name": "model", "type": "string", "required": True, "description": "The chat model that writes the answer"},
-        {"name": "fields", "type": "array", "items": {"type": "string"}, "required": True, "description": "Fields to show the model"},
-        {"name": "field", "type": "string", "description": "The vector field, when the resource has several"},
+        {
+            "name": "resource",
+            "type": "string",
+            "required": True,
+            "description": "The resource to search",
+        },
+        {
+            "name": "model",
+            "type": "string",
+            "required": True,
+            "description": "The chat model that writes the answer",
+        },
+        {
+            "name": "fields",
+            "type": "array",
+            "items": {"type": "string"},
+            "required": True,
+            "description": "Fields to show the model",
+        },
+        {
+            "name": "field",
+            "type": "string",
+            "description": "The vector field, when the resource has several",
+        },
         {"name": "top_k", "type": "integer", "default": 4},
         {"name": "max_distance", "type": "number"},
         {"name": "system", "type": "text", "description": "Replaces the default instructions"},
@@ -179,17 +235,30 @@ class Answer(Block):
         sources = found["data"]
         blocks, used = [], 0
         for number, row in enumerate(sources, 1):
-            block = f"[{number}] " + "\n".join(f"{f}: {row[f]}" for f in fields if row.get(f) not in (None, ""))
+            block = f"[{number}] " + "\n".join(
+                f"{f}: {row[f]}" for f in fields if row.get(f) not in (None, "")
+            )
             if used + len(block) > MAX_CONTEXT_CHARS:
                 break
             blocks.append(block)
             used += len(block)
-        system = (config.get("system") or ANSWER_SYSTEM) + "\n\nContext:\n" + ("\n\n".join(blocks) or "(nothing found)")
+        system = (
+            (config.get("system") or ANSWER_SYSTEM)
+            + "\n\nContext:\n"
+            + ("\n\n".join(blocks) or "(nothing found)")
+        )
         response = await run.runtime.ai_chat(
             config["model"],
-            {"messages": [{"role": "system", "content": system}, {"role": "user", "content": question}]},
+            {
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": question},
+                ]
+            },
         )
-        return BlockResult(output={"text": _text(response), "sources": sources, "usage": response.get("usage")})
+        return BlockResult(
+            output={"text": _text(response), "sources": sources, "usage": response.get("usage")}
+        )
 
 
 BLOCKS = [Chat, Embed, Search, Answer]

@@ -36,7 +36,9 @@ async def upload(api, headers, data=PNG, kind="image/png"):
 
 
 async def test_the_first_picture_makes_a_public_avatars_bucket(api, person):
-    assert (await api.http.get("/storage/v1/buckets", headers=api.studio.headers())).status_code in (200, 401, 403)
+    assert (
+        await api.http.get("/storage/v1/buckets", headers=api.studio.headers())
+    ).status_code in (200, 401, 403)
     assert not await Bucket.filter(name="avatars").exists()
 
     done = await upload(api, person)
@@ -48,7 +50,9 @@ async def test_the_first_picture_makes_a_public_avatars_bucket(api, person):
     assert bucket.public is True and "image/png" in bucket.accepts
 
     # Anyone can see the picture, with no key at all.
-    path = url.split("gateway.test", 1)[-1] if "gateway.test" in url else url[url.index("/storage") :]
+    path = (
+        url.split("gateway.test", 1)[-1] if "gateway.test" in url else url[url.index("/storage") :]
+    )
     served = await api.http.get(path)
     assert served.status_code == 200 and served.content == PNG
     assert (await api.http.get("/auth/v1/user", headers=person)).json()["avatar_url"] == url
@@ -74,7 +78,9 @@ async def test_only_images_within_the_size_limit_are_taken(api, person):
     text = await upload(api, person, b"hello", "text/plain")
     assert text.status_code == 415
     fake = await upload(api, person, b"<html>not a picture</html>" * 20, "image/png")
-    assert fake.status_code in (400, 415, 422), fake.text  # the bucket sniffs what the file really is
+    assert fake.status_code in (400, 415, 422), (
+        fake.text
+    )  # the bucket sniffs what the file really is
 
     await configure(api, max_kb=16)
     big = await upload(api, person, PNG + b"\0" * (17 * 1024))
@@ -113,7 +119,12 @@ async def test_the_bucket_is_theirs_to_change(api, person):
     # Loosening the bucket's write policy does not break pictures: the server writes with its own credential.
     await api.studio.put(
         f"{ENV}/buckets/profile-pics",
-        json={"name": "profile-pics", "public": True, "write_policy": "authenticated", "accepts": ["image/png"]},
+        json={
+            "name": "profile-pics",
+            "public": True,
+            "write_policy": "authenticated",
+            "accepts": ["image/png"],
+        },
     )
     assert (await upload(api, person)).status_code == 200
 
@@ -128,7 +139,9 @@ async def test_pictures_can_be_switched_off(api, person):
 async def test_an_administrator_can_set_and_clear_a_picture(api, person):
     user = (await api.http.get("/auth/v1/user", headers=person)).json()
     base = f"/admin/v1/envs/development/users/{user['id']}/avatar"
-    set_ = await api.http.put(base, content=PNG, headers={**api.studio.headers(), "content-type": "image/png"})
+    set_ = await api.http.put(
+        base, content=PNG, headers={**api.studio.headers(), "content-type": "image/png"}
+    )
     assert set_.status_code == 200, set_.text
     assert set_.json()["avatar_url"].endswith(".png")
     cleared = await api.http.delete(base, headers=api.studio.headers())
@@ -138,7 +151,11 @@ async def test_an_administrator_can_set_and_clear_a_picture(api, person):
 def test_the_directory_checks_the_avatar_settings():
     from pawabase_server.identity import directory
 
-    assert directory.section({}, "avatars") == {"enabled": True, "bucket": "avatars", "max_kb": 2048}
+    assert directory.section({}, "avatars") == {
+        "enabled": True,
+        "bucket": "avatars",
+        "max_kb": 2048,
+    }
     with pytest.raises(ValueError, match="bucket name"):
         directory.clean({"avatars": {"bucket": "Not A Bucket"}}, strict=True)
     with pytest.raises(ValueError, match="whole number"):

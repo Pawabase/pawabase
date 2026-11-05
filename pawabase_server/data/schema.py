@@ -180,7 +180,9 @@ async def observe(source: DataSource, spec: ResourceSpec) -> Observed:
                 )
     populated = False
     if exists:
-        populated = bool(await source.fetch(f"SELECT 1 AS n FROM {quote(source.dialect, spec.table)} LIMIT 1"))
+        populated = bool(
+            await source.fetch(f"SELECT 1 AS n FROM {quote(source.dialect, spec.table)} LIMIT 1")
+        )
     vectors = None
     if source.dialect == "postgres" and any(f.get("type") == "vector" for f in spec.fields):
         vectors = bool(
@@ -310,7 +312,12 @@ def declared_changes(dialect: str, spec: ResourceSpec, seen: Observed) -> list[C
 
 
 def plan(
-    dialect: str, spec: ResourceSpec, seen: Observed, migration_id: str, *, detect_renames: bool = True
+    dialect: str,
+    spec: ResourceSpec,
+    seen: Observed,
+    migration_id: str,
+    *,
+    detect_renames: bool = True,
 ) -> list[Change]:
     """The changes that bring the table in line with the definition."""
     table = spec.table
@@ -383,11 +390,24 @@ def plan(
     # followed by a destructive drop. Preserve the column and its data with
     # the database's native RENAME COLUMN statement.
     missing = [name for name in spec.field_map if name not in actual and name not in ignored]
-    removed = [name for name in actual if name not in spec.field_map and name not in ignored and not name.startswith("_pbm_")]
+    removed = [
+        name
+        for name in actual
+        if name not in spec.field_map and name not in ignored and not name.startswith("_pbm_")
+    ]
     renames: dict[str, str] = {}
     for name in missing if detect_renames else ():
-        matches = [old for old in removed if family(actual[old]["type"]) == family(column_type(dialect, spec.field_map[name]))]
-        peers = [new for new in missing if family(column_type(dialect, spec.field_map[new])) == family(column_type(dialect, spec.field_map[name]))]
+        matches = [
+            old
+            for old in removed
+            if family(actual[old]["type"]) == family(column_type(dialect, spec.field_map[name]))
+        ]
+        peers = [
+            new
+            for new in missing
+            if family(column_type(dialect, spec.field_map[new]))
+            == family(column_type(dialect, spec.field_map[name]))
+        ]
         if len(matches) == 1 and len(peers) == 1:
             renames[name] = matches[0]
 
@@ -411,7 +431,12 @@ def plan(
                     "rename_column",
                     name,
                     f"Rename column {old} to {name}",
-                    [(rename_column_sql(dialect, table, old, name), rename_column_sql(dialect, table, name, old))],
+                    [
+                        (
+                            rename_column_sql(dialect, table, old, name),
+                            rename_column_sql(dialect, table, name, old),
+                        )
+                    ],
                 )
             )
             continue
@@ -419,7 +444,9 @@ def plan(
             steps = [
                 (
                     add_column_sql(dialect, table, column),
-                    rename_column_sql(dialect, table, name, parked_name(migration_id, name, given_up=True)),
+                    rename_column_sql(
+                        dialect, table, name, parked_name(migration_id, name, given_up=True)
+                    ),
                 )
             ]
             blocked = None
@@ -516,7 +543,12 @@ def plan(
             )
         )
     for name in actual:
-        if name in spec.field_map or name in renames.values() or name in ignored or name.startswith("_pbm_"):
+        if (
+            name in spec.field_map
+            or name in renames.values()
+            or name in ignored
+            or name.startswith("_pbm_")
+        ):
             continue
         parked = parked_name(migration_id, name)
         steps = []
@@ -889,7 +921,9 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
     # it by reverting the recorded drop instead.
     dropped = False
     if not seen.exists:
-        latest = await SchemaMigration.filter(env=env, resource=spec.name).order_by("-number").first()
+        latest = (
+            await SchemaMigration.filter(env=env, resource=spec.name).order_by("-number").first()
+        )
         dropped = bool(
             latest
             and latest.status == "applied"

@@ -53,13 +53,25 @@ def test_vectors_become_pgvector_text_and_back():
 
 def test_vector_indexes_are_declared_with_a_metric_and_leave_other_names_alone():
     columns = {"embedding", "title"}
-    (declared,) = indexes.clean([{"name": "by_meaning", "columns": ["embedding"], "method": "hnsw", "metric": "l2"}], columns, dialect="postgres")
+    (declared,) = indexes.clean(
+        [{"name": "by_meaning", "columns": ["embedding"], "method": "hnsw", "metric": "l2"}],
+        columns,
+        dialect="postgres",
+    )
     assert "vector_l2_ops" in indexes.create_sql("postgres", "docs", declared)
     assert declared.view()["metric"] == "l2"
     with pytest.raises(SqlError, match="metric"):
-        indexes.clean([{"name": "x", "columns": ["embedding"], "method": "hnsw", "metric": "dot"}], columns, dialect="postgres")
+        indexes.clean(
+            [{"name": "x", "columns": ["embedding"], "method": "hnsw", "metric": "dot"}],
+            columns,
+            dialect="postgres",
+        )
     with pytest.raises(SqlError, match="one vector column"):
-        indexes.clean([{"name": "x", "columns": ["embedding", "title"], "method": "ivfflat"}], columns, dialect="postgres")
+        indexes.clean(
+            [{"name": "x", "columns": ["embedding", "title"], "method": "ivfflat"}],
+            columns,
+            dialect="postgres",
+        )
     (plain,) = indexes.clean([{"name": "t", "columns": ["title"]}], columns, dialect="postgres")
     assert plain.signature() == ((("title", False),), False, (), "btree")
 
@@ -113,7 +125,12 @@ async def test_nearest_neighbours_come_back_closest_first_with_their_distance(do
     store = await _seeded(source, spec)
     rows, total = await store.list(near={"vector": [1, 0.1, 0]}, limit=3, select=["title"])
     assert [r["title"] for r in rows] == ["north", "northeast", "east"]
-    assert rows[0]["distance"] < rows[1]["distance"] < rows[2]["distance"] and total == 3 or total is None or total >= 3
+    assert (
+        rows[0]["distance"] < rows[1]["distance"] < rows[2]["distance"]
+        and total == 3
+        or total is None
+        or total >= 3
+    )
 
     cosine = await store.list(near={"vector": [1, 0, 0], "metric": "cosine"}, select=["title"])
     l2 = await store.list(near={"vector": [1, 0, 0], "metric": "l2"}, select=["title"])
@@ -123,8 +140,13 @@ async def test_nearest_neighbours_come_back_closest_first_with_their_distance(do
     close, _ = await store.list(near={"vector": [1, 0, 0], "max_distance": 0.5}, select=["title"])
     assert [r["title"] for r in close] == ["north", "northeast"]
 
-    only_b, _ = await store.list(filters=[Filter("kind", "eq", "b")], near={"vector": [1, 0, 0]}, select=["title"])
-    assert [r["title"] for r in only_b] == ["east", "up"] or {r["title"] for r in only_b} == {"east", "up"}
+    only_b, _ = await store.list(
+        filters=[Filter("kind", "eq", "b")], near={"vector": [1, 0, 0]}, select=["title"]
+    )
+    assert [r["title"] for r in only_b] == ["east", "up"] or {r["title"] for r in only_b} == {
+        "east",
+        "up",
+    }
 
     row = (await store.list(select=["title", "embedding"], limit=1))[0][0]
     assert isinstance(row["embedding"], list) and len(row["embedding"]) == 3
@@ -148,7 +170,16 @@ async def test_a_wrong_length_or_unknown_field_is_refused_not_run(docs):
 async def test_an_hnsw_index_can_be_built_on_the_column(docs):
     source, spec = docs
     await _seeded(source, spec)
-    (declared,) = indexes.clean([{"name": "by_meaning", "columns": ["embedding"], "method": "hnsw"}], {"embedding"}, dialect="postgres")
+    (declared,) = indexes.clean(
+        [{"name": "by_meaning", "columns": ["embedding"], "method": "hnsw"}],
+        {"embedding"},
+        dialect="postgres",
+    )
     await source.execute(indexes.create_sql("postgres", spec.table, declared))
-    names = [r["indexname"] for r in await source.fetch("SELECT indexname FROM pg_indexes WHERE tablename = $1", [spec.table])]
+    names = [
+        r["indexname"]
+        for r in await source.fetch(
+            "SELECT indexname FROM pg_indexes WHERE tablename = $1", [spec.table]
+        )
+    ]
     assert any(n.startswith("pbx_") for n in names)

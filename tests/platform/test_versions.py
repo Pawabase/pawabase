@@ -5,11 +5,18 @@ import pytest
 from pawabase_server.core.clients import ServiceError
 
 ENVS = "/platform/v1/envs"
-PUBLIC = {op: {"enabled": True, "policy": "public"} for op in ("list", "get", "create", "update", "delete")}
+PUBLIC = {
+    op: {"enabled": True, "policy": "public"}
+    for op in ("list", "get", "create", "update", "delete")
+}
 
 
 def resource(name, *fields):
-    return {"name": name, "fields": [{"name": n, "type": t, **extra} for n, t, extra in fields], "operations": PUBLIC}
+    return {
+        "name": name,
+        "fields": [{"name": n, "type": t, **extra} for n, t, extra in fields],
+        "operations": PUBLIC,
+    }
 
 
 async def define(api, env, spec, *, migrate=True):
@@ -25,7 +32,9 @@ async def define(api, env, spec, *, migrate=True):
 
 
 async def rest(api, env, version, path, method="get", **kwargs):
-    return await getattr(api.http, method)(f"/rest/{version}{path}", headers=api.context_headers(env), **kwargs)
+    return await getattr(api.http, method)(
+        f"/rest/{version}{path}", headers=api.context_headers(env), **kwargs
+    )
 
 
 @pytest.fixture
@@ -39,7 +48,9 @@ async def test_promote_shows_what_will_change_before_changing_anything(two):
     api = two
     await define(api, "development", resource("widgets", ("label", "string", {})))
 
-    review = await api.studio.post(f"{ENVS}/development/promote", json={"to": "staging", "dry_run": True})
+    review = await api.studio.post(
+        f"{ENVS}/development/promote", json={"to": "staging", "dry_run": True}
+    )
 
     assert review["dry_run"] is True and review["blocked"] == []
     assert sorted(review["definitions"]["resources"]["created"]) == ["posts", "widgets"]
@@ -55,13 +66,16 @@ async def test_promote_copies_definitions_and_creates_the_tables(two):
     created = await rest(api, "staging", "v1", "/posts", "post", json={"title": "Dune"})
     assert created.status_code == 201, created.text
     assert (await rest(api, "staging", "v1", "/posts")).json()["data"][0]["title"] == "Dune"
-    assert (await rest(api, "development", "v1", "/posts")).json()["data"] == []  # the data stayed in its own environment
+    assert (await rest(api, "development", "v1", "/posts")).json()[
+        "data"
+    ] == []  # the data stayed in its own environment
 
 
 async def test_promote_accepts_the_kind_names_studio_sends(two):
     api = two
     review = await api.studio.post(
-        f"{ENVS}/development/promote", json={"to": "staging", "include": ["mail-templates"], "dry_run": True}
+        f"{ENVS}/development/promote",
+        json={"to": "staging", "include": ["mail-templates"], "dry_run": True},
     )
     assert list(review["definitions"]) == ["mail_templates"]
 
@@ -70,9 +84,16 @@ async def test_promote_refuses_a_required_column_with_no_default_when_the_table_
     api = two
     await api.studio.post(f"{ENVS}/development/promote", json={"to": "staging"})
     await rest(api, "staging", "v1", "/posts", "post", json={"title": "Dune"})
-    await define(api, "development", resource("posts", ("title", "string", {}), ("isbn", "string", {"required": True})), migrate=False)
+    await define(
+        api,
+        "development",
+        resource("posts", ("title", "string", {}), ("isbn", "string", {"required": True})),
+        migrate=False,
+    )
 
-    review = await api.studio.post(f"{ENVS}/development/promote", json={"to": "staging", "dry_run": True})
+    review = await api.studio.post(
+        f"{ENVS}/development/promote", json={"to": "staging", "dry_run": True}
+    )
     assert "already has rows" in review["blocked"][0]
 
     with pytest.raises(ServiceError) as refused:
@@ -83,14 +104,19 @@ async def test_promote_refuses_a_required_column_with_no_default_when_the_table_
 async def test_a_version_is_served_next_to_v1_over_the_same_tables(two):
     api = two
     await rest(api, "development", "v1", "/posts", "post", json={"title": "Dune"})
-    await define(api, "staging", resource("posts", ("title", "string", {}), ("subtitle", "string", {})))
+    await define(
+        api, "staging", resource("posts", ("title", "string", {}), ("subtitle", "string", {}))
+    )
     await define(api, "staging", resource("widgets", ("label", "string", {})))
 
-    check = await api.studio.post(f"{ENVS}/development/versions/check", json={"from_env": "staging"})
+    check = await api.studio.post(
+        f"{ENVS}/development/versions/check", json={"from_env": "staging"}
+    )
     assert check["ok"] is True and check["difference"]["resources_added"] == ["widgets"]
 
     released = await api.studio.post(
-        f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2", "notes": "adds widgets"}
+        f"{ENVS}/development/versions",
+        json={"from_env": "staging", "name": "v2", "notes": "adds widgets"},
     )
     assert released["name"] == "v2" and released["table_changes"] >= 1
 
@@ -109,21 +135,31 @@ async def test_a_version_cannot_rename_or_retype_what_v1_uses(two):
     api = two
     await define(api, "staging", resource("posts", ("title", "integer", {})))
 
-    check = await api.studio.post(f"{ENVS}/development/versions/check", json={"from_env": "staging"})
+    check = await api.studio.post(
+        f"{ENVS}/development/versions/check", json={"from_env": "staging"}
+    )
     assert check["ok"] is False and "title" in check["problems"][0]
 
     with pytest.raises(ServiceError) as refused:
-        await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2"})
+        await api.studio.post(
+            f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2"}
+        )
     assert refused.value.status == 409
     assert (await rest(api, "development", "v2", "/posts")).status_code == 404
 
 
 async def test_a_version_can_leave_a_column_out_without_touching_it(two):
     api = two
-    await define(api, "development", resource("posts", ("title", "string", {}), ("body", "string", {})))
-    await define(api, "staging", resource("posts", ("title", "string", {}), ("headline", "string", {})))
+    await define(
+        api, "development", resource("posts", ("title", "string", {}), ("body", "string", {}))
+    )
+    await define(
+        api, "staging", resource("posts", ("title", "string", {}), ("headline", "string", {}))
+    )
 
-    released = await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2"})
+    released = await api.studio.post(
+        f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2"}
+    )
 
     assert released["name"] == "v2"  # "headline" is added; "body" stays in the table for v1
     await rest(api, "development", "v1", "/posts", "post", json={"title": "Dune", "body": "text"})
@@ -134,12 +170,18 @@ async def test_names_are_checked_and_a_retired_version_stops_answering(two):
     api = two
     for bad in ("v1", "beta", "v0"):
         with pytest.raises(ServiceError) as refused:
-            await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "development", "name": bad})
+            await api.studio.post(
+                f"{ENVS}/development/versions", json={"from_env": "development", "name": bad}
+            )
         assert refused.value.status == 422
 
-    await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "development", "name": "v2"})
+    await api.studio.post(
+        f"{ENVS}/development/versions", json={"from_env": "development", "name": "v2"}
+    )
     with pytest.raises(ServiceError) as again:
-        await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "development", "name": "v2"})
+        await api.studio.post(
+            f"{ENVS}/development/versions", json={"from_env": "development", "name": "v2"}
+        )
     assert again.value.status == 409
 
     assert (await rest(api, "development", "v2", "/posts")).status_code == 200
@@ -150,9 +192,8 @@ async def test_names_are_checked_and_a_retired_version_stops_answering(two):
 
 async def test_an_environment_made_for_a_project_is_filed_there_and_copies_only_from_it(api):
     from pawabase_server.core.context import STUDIO_PROJECT_HEADER
-    from pawabase_server.db.models import Environment, Project
-
     from pawabase_server.core.ids import new_ulid
+    from pawabase_server.db.models import Environment, Project
 
     mine = await Project.create(id=new_ulid(), slug="mine", name="Mine")
     other = await Project.create(id=new_ulid(), slug="other", name="Other")
@@ -164,8 +205,12 @@ async def test_an_environment_made_for_a_project_is_filed_there_and_copies_only_
     await api.studio.post(ENVS, json={"name": "plain"})  # no header: the default project, as before
     assert (await Environment.get(name="plain")).project_id != mine.id
 
-    with pytest.raises(ServiceError) as refused:  # "development" is in the default project, not this one
-        await api.studio.request("POST", ENVS, json={"name": "mine-copy", "copy_from": "development"}, headers=header)
+    with pytest.raises(
+        ServiceError
+    ) as refused:  # "development" is in the default project, not this one
+        await api.studio.request(
+            "POST", ENVS, json={"name": "mine-copy", "copy_from": "development"}, headers=header
+        )
     assert refused.value.status == 403
     assert other.id != mine.id
 
@@ -178,15 +223,21 @@ async def test_two_projects_can_each_have_an_environment_called_test(api):
     first = await Project.create(id=new_ulid(), slug="acme", name="Acme")
     second = await Project.create(id=new_ulid(), slug="globex", name="Globex")
 
-    one = await api.studio.request("POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: first.id})
-    two_ = await api.studio.request("POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: second.id})
+    one = await api.studio.request(
+        "POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: first.id}
+    )
+    two_ = await api.studio.request(
+        "POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: second.id}
+    )
 
     assert (one["name"], one["slug"]) == ("acme-test", "test")
     assert (two_["name"], two_["slug"]) == ("globex-test", "test")
     assert (await Environment.get(name="acme-test")).project_id == first.id
 
     with pytest.raises(ServiceError) as again:  # the same project cannot have two
-        await api.studio.request("POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: first.id})
+        await api.studio.request(
+            "POST", ENVS, json={"name": "test"}, headers={STUDIO_PROJECT_HEADER: first.id}
+        )
     assert again.value.status == 409
 
 
@@ -217,7 +268,9 @@ async def test_a_new_environment_copied_from_another_comes_with_its_tables(two):
 async def test_a_clone_keeps_source_deleted_tables_deleted(two):
     api = two
     await define(api, "development", resource("archived", ("label", "string", {})))
-    await api.studio.post(f"{ENVS}/development/resources/archived/schema/drop", json={"confirm": "archived"})
+    await api.studio.post(
+        f"{ENVS}/development/resources/archived/schema/drop", json={"confirm": "archived"}
+    )
     source_report = await api.studio.get(f"{ENVS}/development/resources/archived/schema")
     assert source_report["state"] == "dropped"
     source_history = await api.studio.get(f"{ENVS}/development/schema/migrations")
@@ -225,7 +278,9 @@ async def test_a_clone_keeps_source_deleted_tables_deleted(two):
 
     made = await api.studio.post(ENVS, json={"name": "deleted-copy", "copy_from": "development"})
 
-    assert made["copied"]["tables"]["created"] == 1  # the fixture's posts table; archived stays deleted
+    assert (
+        made["copied"]["tables"]["created"] == 1
+    )  # the fixture's posts table; archived stays deleted
     with pytest.raises(ServiceError) as missing:
         await api.studio.get(f"{ENVS}/deleted-copy/resources/archived/schema")
     assert missing.value.status == 404

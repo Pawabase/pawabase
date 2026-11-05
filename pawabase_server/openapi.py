@@ -128,7 +128,9 @@ def _description(route: Route, path: str) -> str:
     docstring = inspect.getdoc(route.handler)
     if docstring:
         return docstring
-    access = "Requires the documented authentication scheme." if route.security else "Public endpoint."
+    access = (
+        "Requires the documented authentication scheme." if route.security else "Public endpoint."
+    )
     body = (
         " Its JSON request body is validated against the request model shown below."
         if route.request_model is not None

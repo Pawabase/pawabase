@@ -335,7 +335,9 @@ class ResourceStore:
                 _Distance(distance.args[0], distance.args[1].value, distance.operator),
                 order=Order.asc,
             )
-        for column, descending in sort or ([] if distance is not None else [(self.spec.primary_key, False)]):
+        for column, descending in sort or (
+            [] if distance is not None else [(self.spec.primary_key, False)]
+        ):
             query = query.orderby(
                 self._column(column), order=Order.desc if descending else Order.asc
             )

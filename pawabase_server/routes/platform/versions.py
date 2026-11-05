@@ -70,11 +70,22 @@ def _difference(live: dict[str, Any], frozen: dict[str, Any]) -> dict[str, list[
 def register(r: Router, platform: Platform) -> None:
     base = "/envs/{env}/versions"
 
-    @r.get(base, auth=MANAGE, tags=["versions"], summary="The live API and every version released next to it")
+    @r.get(
+        base,
+        auth=MANAGE,
+        tags=["versions"],
+        summary="The live API and every version released next to it",
+    )
     async def list_versions(ctx: HttpContext, env: str):
         environment = await get_environment(env)
         rows = await ReleasedVersion.filter(environment=environment)
-        live = {"name": "v1", "status": "live", "live": True, "from_env": env, "notes": "The live definitions."}
+        live = {
+            "name": "v1",
+            "status": "live",
+            "live": True,
+            "from_env": env,
+            "notes": "The live definitions.",
+        }
         return {"data": [live, *[_row(item) for item in rows]]}
 
     @r.post(
@@ -101,15 +112,26 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def release_version(ctx: HttpContext, env: str, body: VersionRelease):
         if not release.NAME.match(body.name):
-            raise HTTPException(status_code=422, detail="a version is named v2, v3 and so on; v1 is the live API")
+            raise HTTPException(
+                status_code=422, detail="a version is named v2, v3 and so on; v1 is the live API"
+            )
         environment = await get_environment(env)
         if await ReleasedVersion.filter(environment=environment, name=body.name).exists():
-            raise HTTPException(status_code=409, detail=f"{body.name} already exists in {env}; a version name is never reused")
+            raise HTTPException(
+                status_code=409,
+                detail=f"{body.name} already exists in {env}; a version name is never reused",
+            )
         source = await get_sibling(environment, body.from_env)
         snapshot = await snapshot_environment(source)
         report = await release.check(platform, environment, snapshot)
         if not report.ok:
-            raise HTTPException(status_code=409, detail={"message": "this version cannot be served over the current tables", "problems": report.problems})
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "this version cannot be served over the current tables",
+                    "problems": report.problems,
+                },
+            )
         tables = await release.apply_additions(env, platform, environment, report, actor=actor(ctx))
         item = await ReleasedVersion.create(
             environment=environment,
@@ -120,10 +142,18 @@ def register(r: Router, platform: Platform) -> None:
             created_by=actor(ctx),
         )
         platform.envs.forget(env)
-        await audit(ctx, "version.released", env=env, target=body.name, details={"from": body.from_env, "table_changes": tables})
+        await audit(
+            ctx,
+            "version.released",
+            env=env,
+            target=body.name,
+            details={"from": body.from_env, "table_changes": tables},
+        )
         return {**_row(item), "table_changes": tables}
 
-    @r.post(f"{base}/{{name}}/retire", auth=MANAGE, tags=["versions"], summary="Stop serving a version")
+    @r.post(
+        f"{base}/{{name}}/retire", auth=MANAGE, tags=["versions"], summary="Stop serving a version"
+    )
     async def retire_version(ctx: HttpContext, env: str, name: str):
         environment = await get_environment(env)
         item = await ReleasedVersion.filter(environment=environment, name=name).first()

@@ -110,7 +110,9 @@ def clean(raw: Any, *, strict: bool = False) -> dict[str, dict[str, Any]]:
                 if isinstance(value, str) and BUCKET_NAME.fullmatch(value):
                     kept[key] = value
                 else:
-                    problems.append(f"{section}.{key} must be a bucket name: lowercase letters, digits and dashes")
+                    problems.append(
+                        f"{section}.{key} must be a bucket name: lowercase letters, digits and dashes"
+                    )
             elif value in low:
                 kept[key] = value
             else:

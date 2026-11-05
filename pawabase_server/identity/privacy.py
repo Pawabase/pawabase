@@ -65,17 +65,90 @@ async def export_user(env: str, user: AuthUser) -> dict[str, Any]:
         "exported_at": datetime.now(UTC).isoformat(),
         "environment": env,
         "profile": await user_view(user, admin=True),
-        "linked_accounts": [_picked(i, ("provider", "subject", "email", "email_verified", "created_at", "last_sign_in_at")) for i in identities],
-        "sessions": [_picked(s, ("method", "aal", "ip", "user_agent", "created_at", "last_refreshed_at", "revoked_at")) for s in sessions],
-        "devices": [_picked(d, ("label", "user_agent", "first_ip", "last_ip", "sign_ins", "created_at", "last_seen_at")) for d in devices],
-        "passkeys": [_picked(p, ("name", "device_type", "created_at", "last_used_at")) for p in passkeys],
-        "api_keys": [_picked(k, ("name", "prefix", "scopes", "created_at", "expires_at", "last_used_at", "use_count", "revoked_at")) for k in keys],
-        "organizations": [{"id": str(m.organization_id), "name": m.organization.name, "role": m.role, "joined_at": _iso(m.created_at)} for m in memberships],
-        "sign_in_history": [_picked(e, ("kind", "method", "success", "reason", "ip", "user_agent", "created_at")) for e in events],
+        "linked_accounts": [
+            _picked(
+                i,
+                ("provider", "subject", "email", "email_verified", "created_at", "last_sign_in_at"),
+            )
+            for i in identities
+        ],
+        "sessions": [
+            _picked(
+                s,
+                (
+                    "method",
+                    "aal",
+                    "ip",
+                    "user_agent",
+                    "created_at",
+                    "last_refreshed_at",
+                    "revoked_at",
+                ),
+            )
+            for s in sessions
+        ],
+        "devices": [
+            _picked(
+                d,
+                (
+                    "label",
+                    "user_agent",
+                    "first_ip",
+                    "last_ip",
+                    "sign_ins",
+                    "created_at",
+                    "last_seen_at",
+                ),
+            )
+            for d in devices
+        ],
+        "passkeys": [
+            _picked(p, ("name", "device_type", "created_at", "last_used_at")) for p in passkeys
+        ],
+        "api_keys": [
+            _picked(
+                k,
+                (
+                    "name",
+                    "prefix",
+                    "scopes",
+                    "created_at",
+                    "expires_at",
+                    "last_used_at",
+                    "use_count",
+                    "revoked_at",
+                ),
+            )
+            for k in keys
+        ],
+        "organizations": [
+            {
+                "id": str(m.organization_id),
+                "name": m.organization.name,
+                "role": m.role,
+                "joined_at": _iso(m.created_at),
+            }
+            for m in memberships
+        ],
+        "sign_in_history": [
+            _picked(e, ("kind", "method", "success", "reason", "ip", "user_agent", "created_at"))
+            for e in events
+        ],
         "requests": {
             "total": requested,
             "listed": len(requests),
-            "items": [{"method": r.method, "path": r.path, "status": r.status, "duration_ms": r.duration_ms, "ip": r.ip, "user_agent": r.user_agent, "at": r.started_at} for r in requests],
+            "items": [
+                {
+                    "method": r.method,
+                    "path": r.path,
+                    "status": r.status,
+                    "duration_ms": r.duration_ms,
+                    "ip": r.ip,
+                    "user_agent": r.user_agent,
+                    "at": r.started_at,
+                }
+                for r in requests
+            ],
         },
         "not_included": "Rows your application keeps in its own tables (orders, reviews and the like) are the application's to export.",
     }
@@ -94,8 +167,12 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
         "memberships": await Membership.filter(user=user).delete(),
     }
     await mfa.disable(user)
-    removed["sign_in_records"] = await LoginEvent.filter(env=env, user_id=user.id).update(user_id=None, email=None, ip=None, user_agent=None, reason=None)
-    removed["requests"] = await RequestLog.filter(env=env, user=uid).update(user=None, ip=None, user_agent=None)
+    removed["sign_in_records"] = await LoginEvent.filter(env=env, user_id=user.id).update(
+        user_id=None, email=None, ip=None, user_agent=None, reason=None
+    )
+    removed["requests"] = await RequestLog.filter(env=env, user=uid).update(
+        user=None, ip=None, user_agent=None
+    )
     user.deleted_at = datetime.now(UTC)
     user.email = f"deleted+{user.id}@pawabase.invalid"
     user.username = f"deleted-{user.id}"
@@ -110,15 +187,36 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
     return {name: int(count or 0) for name, count in removed.items()}
 
 
-async def record(env: str, kind: str, user: AuthUser, *, requested_by: str, result: dict[str, Any], email: str | None = None) -> PrivacyRequest:
+async def record(
+    env: str,
+    kind: str,
+    user: AuthUser,
+    *,
+    requested_by: str,
+    result: dict[str, Any],
+    email: str | None = None,
+) -> PrivacyRequest:
     return await PrivacyRequest.create(
-        env=env, kind=kind, status="completed", subject_id=str(user.id), subject_hash=email_hash(email if email is not None else user.email),
-        requested_by=requested_by, result=result, completed_at=datetime.now(UTC),
+        env=env,
+        kind=kind,
+        status="completed",
+        subject_id=str(user.id),
+        subject_hash=email_hash(email if email is not None else user.email),
+        requested_by=requested_by,
+        result=result,
+        completed_at=datetime.now(UTC),
     )
 
 
 def request_view(row: PrivacyRequest) -> dict[str, Any]:
     return {
-        "id": row.id, "kind": row.kind, "status": row.status, "subject_id": row.subject_id, "subject_hash": row.subject_hash,
-        "requested_by": row.requested_by, "result": row.result, "created_at": _iso(row.created_at), "completed_at": _iso(row.completed_at),
+        "id": row.id,
+        "kind": row.kind,
+        "status": row.status,
+        "subject_id": row.subject_id,
+        "subject_hash": row.subject_hash,
+        "requested_by": row.requested_by,
+        "result": row.result,
+        "created_at": _iso(row.created_at),
+        "completed_at": _iso(row.completed_at),
     }

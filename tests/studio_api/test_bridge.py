@@ -76,7 +76,6 @@ async def test_the_explorer_uses_an_anonymous_context_and_an_optional_user_token
     bad = await studio.http.post(
         "/studio/api/explorer/request",
         json={"env": "Not A Name", "method": "GET", "path": "/x"},
-        
     )
     assert bad.status_code == 400
 
@@ -149,7 +148,6 @@ async def test_the_explorer_can_forward_a_raw_or_file_body(studio):
             "body_encoding": "base64",
             "content_type": "text/plain",
         },
-        
     )
     assert response.status_code == 200
     assert studio.api.raw_call["content"] == b"hello"
@@ -250,16 +248,21 @@ async def test_a_stored_object_comes_back_as_itself_for_preview_and_download(stu
 
 
 async def test_the_explorer_and_the_catalog_refuse_other_projects_environments(studio):
-    explored = await studio.http.post("/studio/api/explorer/request", json={"env": "other-prod", "path": "/orders"})
+    explored = await studio.http.post(
+        "/studio/api/explorer/request", json={"env": "other-prod", "path": "/orders"}
+    )
     assert explored.status_code == 403 and "not part of your project" in explored.json()["detail"]
     catalog = await studio.http.get("/studio/api/explorer/openapi?env=other-prod&version=v1")
     assert catalog.status_code == 403 and "not part of your project" in catalog.json()["detail"]
     signed = await studio.http.post(
-        "/studio/api/explorer/sign-in", json={"env": "other-prod", "email": "a@b.c", "password": "x"}
+        "/studio/api/explorer/sign-in",
+        json={"env": "other-prod", "email": "a@b.c", "password": "x"},
     )
     assert signed.status_code == 403 and "not part of your project" in signed.json()["detail"]
     assert not studio.accounts.calls
-    ok = await studio.http.post("/studio/api/explorer/request", json={"env": "main", "path": "/orders"})
+    ok = await studio.http.post(
+        "/studio/api/explorer/request", json={"env": "main", "path": "/orders"}
+    )
     assert ok.status_code == 200
 
 
@@ -269,7 +272,9 @@ async def test_an_environments_infra_is_managed_by_the_hosting_service(studio):
     )
     assert infra.status_code == 403
     assert not any(call[0] == "PATCH" for call in studio.api.calls)
-    settings = await studio.http.patch("/studio/api/platform/envs/main", json={"auth": {"site_url": "https://a.test"}})
+    settings = await studio.http.patch(
+        "/studio/api/platform/envs/main", json={"auth": {"site_url": "https://a.test"}}
+    )
     assert settings.status_code == 200
 
 

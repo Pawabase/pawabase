@@ -31,6 +31,8 @@ ENV_ADMIN_ONLY = (
     "previews",
     "promote",
     "versions",
+    # previewing a token profile reads the environment's auth configuration, which only an admin may see
+    "auth/token-profiles",
 )
 
 

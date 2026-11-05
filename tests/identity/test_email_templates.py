@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 
 from pawabase_server.identity import emails
-from pawabase_server.identity.environment import AuthConfig
 from pawabase_server.identity.branding import clean_branding
+from pawabase_server.identity.environment import AuthConfig
 
 
 class Sent:

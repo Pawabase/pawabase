@@ -84,13 +84,19 @@ def _failure(response: httpx.Response, body: bytes) -> ProviderError:
     try:
         data = json.loads(body)
         error = data.get("error", data) if isinstance(data, dict) else {}
-        detail = str(error.get("message") or error.get("detail") or "") if isinstance(error, dict) else str(error)
+        detail = (
+            str(error.get("message") or error.get("detail") or "")
+            if isinstance(error, dict)
+            else str(error)
+        )
     except ValueError:
         detail = ""
     status = response.status_code
     message = f"the provider answered {status}" + (f": {detail[:200]}" if detail else "")
     # A provider's 401 is the environment's key being wrong, which is a gateway problem to the caller (502), not their own.
-    answered = 502 if status in (401, 403) else status if status in (400, 404, 413, 422, 429) else 502
+    answered = (
+        502 if status in (401, 403) else status if status in (400, 404, 413, 422, 429) else 502
+    )
     return ProviderError(answered, message, retryable=status in (408, 429) or status >= 500)
 
 
@@ -122,7 +128,9 @@ async def chat(
     else:
         url, payload = f"{address}/chat/completions", _openai_payload(upstream, body)
     try:
-        response = await client.post(url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT)
+        response = await client.post(
+            url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT
+        )
     except httpx.HTTPError as error:
         raise _unreachable(error) from error
     if response.status_code >= 400:
@@ -130,7 +138,9 @@ async def chat(
     try:
         data = response.json()
     except ValueError as error:
-        raise ProviderError(502, "the provider sent an answer that is not JSON", retryable=True) from error
+        raise ProviderError(
+            502, "the provider sent an answer that is not JSON", retryable=True
+        ) from error
     if style == "anthropic":
         data = from_anthropic(data, upstream)
     usage = data.get("usage") or {}
@@ -162,7 +172,9 @@ async def chat_stream(
         if kind == "openai":
             payload["stream_options"] = {"include_usage": True}
         url = f"{address}/chat/completions"
-    request = client.build_request("POST", url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT)
+    request = client.build_request(
+        "POST", url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT
+    )
     try:
         response = await client.send(request, stream=True)
     except httpx.HTTPError as error:
@@ -196,7 +208,9 @@ async def _relay(
                     usage["input"] = int(found.get("prompt_tokens") or 0)
                     usage["output"] = int(found.get("completion_tokens") or 0)
     except httpx.HTTPError:
-        yield _sse({"error": {"message": "the provider stopped answering", "type": "provider_error"}})
+        yield _sse(
+            {"error": {"message": "the provider stopped answering", "type": "provider_error"}}
+        )
     finally:
         await response.aclose()
 
@@ -248,7 +262,12 @@ def to_anthropic(upstream: str, body: dict[str, Any]) -> dict[str, Any]:
                 except ValueError:
                     arguments = {}
                 blocks.append(
-                    {"type": "tool_use", "id": call.get("id"), "name": function.get("name"), "input": arguments}
+                    {
+                        "type": "tool_use",
+                        "id": call.get("id"),
+                        "name": function.get("name"),
+                        "input": arguments,
+                    }
                 )
             messages.append({"role": "assistant", "content": blocks or ""})
         elif role == "tool":
@@ -257,7 +276,11 @@ def to_anthropic(upstream: str, body: dict[str, Any]) -> dict[str, Any]:
                 "tool_use_id": message.get("tool_call_id"),
                 "content": _text_of(message.get("content")),
             }
-            if messages and messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
+            if (
+                messages
+                and messages[-1]["role"] == "user"
+                and isinstance(messages[-1]["content"], list)
+            ):
                 messages[-1]["content"].append(block)
             else:
                 messages.append({"role": "user", "content": [block]})
@@ -266,7 +289,9 @@ def to_anthropic(upstream: str, body: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": upstream,
         "messages": messages,
-        "max_tokens": body.get("max_completion_tokens") or body.get("max_tokens") or DEFAULT_MAX_TOKENS,
+        "max_tokens": body.get("max_completion_tokens")
+        or body.get("max_tokens")
+        or DEFAULT_MAX_TOKENS,
     }
     if system:
         payload["system"] = "\n\n".join(s for s in system if s)
@@ -311,7 +336,10 @@ def from_anthropic(data: dict[str, Any], upstream: str) -> dict[str, Any]:
                 {
                     "id": block.get("id"),
                     "type": "function",
-                    "function": {"name": block.get("name"), "arguments": json.dumps(block.get("input") or {})},
+                    "function": {
+                        "name": block.get("name"),
+                        "arguments": json.dumps(block.get("input") or {}),
+                    },
                 }
             )
     message: dict[str, Any] = {"role": "assistant", "content": "".join(text) or None}
@@ -331,7 +359,11 @@ def from_anthropic(data: dict[str, Any], upstream: str) -> dict[str, Any]:
                 "finish_reason": STOP_REASONS.get(data.get("stop_reason") or "", "stop"),
             }
         ],
-        "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion},
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": prompt + completion,
+        },
     }
 
 
@@ -394,13 +426,29 @@ async def _anthropic_events(
                 yield chunk({"content": delta.get("text", "")})
             elif delta.get("type") == "input_json_delta":
                 yield chunk(
-                    {"tool_calls": [{"index": tool_index, "function": {"arguments": delta.get("partial_json", "")}}]}
+                    {
+                        "tool_calls": [
+                            {
+                                "index": tool_index,
+                                "function": {"arguments": delta.get("partial_json", "")},
+                            }
+                        ]
+                    }
                 )
         elif event == "message_delta":
             finish = STOP_REASONS.get((data.get("delta") or {}).get("stop_reason") or "", "stop")
             usage["output"] = int((data.get("usage") or {}).get("output_tokens") or 0)
         elif event == "error":
-            yield _sse({"error": {"message": str((data.get("error") or {}).get("message", "provider error"))[:200], "type": "provider_error"}})
+            yield _sse(
+                {
+                    "error": {
+                        "message": str((data.get("error") or {}).get("message", "provider error"))[
+                            :200
+                        ],
+                        "type": "provider_error",
+                    }
+                }
+            )
             return
     yield chunk({}, finish)
     yield _sse(
@@ -451,7 +499,9 @@ async def embed(
         rows = sorted(data["data"], key=lambda row: row.get("index", 0))
         vectors = [[float(x) for x in row["embedding"]] for row in rows]
     except (ValueError, KeyError, TypeError) as error:
-        raise ProviderError(502, "the provider sent embeddings in a shape the gateway does not understand") from error
+        raise ProviderError(
+            502, "the provider sent embeddings in a shape the gateway does not understand"
+        ) from error
     if len(vectors) != len(inputs):
         raise ProviderError(502, "the provider returned the wrong number of embeddings")
     usage = data.get("usage") or {}
@@ -466,7 +516,19 @@ def address_of(kind: str, given: str = "") -> str:
 # ── listing models ──────────────────────────────────────────────────────────
 
 #: Ids that an OpenAI-style ``/models`` list returns but that are neither chat nor embedding models.
-_NOT_TEXT = ("whisper", "tts", "dall-e", "image", "audio", "moderation", "realtime", "transcribe", "sora", "davinci", "babbage")
+_NOT_TEXT = (
+    "whisper",
+    "tts",
+    "dall-e",
+    "image",
+    "audio",
+    "moderation",
+    "realtime",
+    "transcribe",
+    "sora",
+    "davinci",
+    "babbage",
+)
 
 
 def _guess_kind(model_id: str) -> str:

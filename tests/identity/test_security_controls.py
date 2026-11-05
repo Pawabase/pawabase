@@ -122,22 +122,40 @@ async def test_a_users_activity_covers_sign_ins_account_edits_and_requests(akz):
 
     from pawabase_server.db.models import LoginEvent, RequestLog
 
-    made = await akz.admin.post(f"{BASE}/users", json={"email": "grid@example.com", "password": "correct-horse-1"})
+    made = await akz.admin.post(
+        f"{BASE}/users", json={"email": "grid@example.com", "password": "correct-horse-1"}
+    )
     user_id = made["id"]
     now = datetime.now(UTC)
 
     async def request(days_ago, status, who=user_id, path="/rest/v1/notes"):
         await RequestLog.create(
-            request_id=f"r{days_ago}{status}{who}{path}", service="gateway", env="development", method="GET", path=path, route=path,
-            status=status, duration_ms=12, started_at=(now - timedelta(days=days_ago)).isoformat(), user=str(who),
+            request_id=f"r{days_ago}{status}{who}{path}",
+            service="gateway",
+            env="development",
+            method="GET",
+            path=path,
+            route=path,
+            status=status,
+            duration_ms=12,
+            started_at=(now - timedelta(days=days_ago)).isoformat(),
+            user=str(who),
         )
 
     for days_ago, status in [(0, 200), (0, 500), (3, 200), (400, 200)]:
         await request(days_ago, status)
     await request(0, 200, path="/rest/v1/orders")
     await request(0, 200, who="someone-else")
-    for kind, success in [("sign_in", True), ("sign_in", False), ("profile_updated", True), ("password_changed", True), ("refresh", True)]:
-        await LoginEvent.create(env="development", user_id=user_id, kind=kind, success=success, ip="10.0.0.1")
+    for kind, success in [
+        ("sign_in", True),
+        ("sign_in", False),
+        ("profile_updated", True),
+        ("password_changed", True),
+        ("refresh", True),
+    ]:
+        await LoginEvent.create(
+            env="development", user_id=user_id, kind=kind, success=success, ip="10.0.0.1"
+        )
 
     answer = await akz.admin.get(f"{BASE}/users/{user_id}/activity")
 
@@ -145,31 +163,56 @@ async def test_a_users_activity_covers_sign_ins_account_edits_and_requests(akz):
     assert answer["by_type"] == {"signin": 2, "account": 2, "request": 4}
     assert answer["total"] == 8
     today = answer["days"][now.date().isoformat()]
-    assert today["request"] == 3 and today["signin"] == 2 and today["account"] == 2 and today["failed"] == 2
+    assert (
+        today["request"] == 3
+        and today["signin"] == 2
+        and today["account"] == 2
+        and today["failed"] == 2
+    )
     assert answer["summary"]["failed"] == 2 and answer["summary"]["addresses"] == 1
     assert answer["summary"]["top_routes"][0] == {"route": "GET /rest/v1/notes", "count": 3}
     assert (await akz.admin.get(f"{BASE}/users/{user_id}/activity?weeks=1"))["total"] == 8
 
     feed = await akz.admin.get(f"{BASE}/users/{user_id}/timeline?limit=50")
     titles = [row["title"] for row in feed["data"]]
-    assert "Edited their profile" in titles and "Changed their password" in titles and "Failed: signed in" in titles
-    assert "GET /rest/v1/orders" in titles and not any("refresh" in title.lower() for title in titles)
-    assert [row["at"] for row in feed["data"]] == sorted((row["at"] for row in feed["data"]), reverse=True)
+    assert (
+        "Edited their profile" in titles
+        and "Changed their password" in titles
+        and "Failed: signed in" in titles
+    )
+    assert "GET /rest/v1/orders" in titles and not any(
+        "refresh" in title.lower() for title in titles
+    )
+    assert [row["at"] for row in feed["data"]] == sorted(
+        (row["at"] for row in feed["data"]), reverse=True
+    )
     only = await akz.admin.get(f"{BASE}/users/{user_id}/timeline?type=account")
     assert {row["type"] for row in only["data"]} == {"account"}
     page = await akz.admin.get(f"{BASE}/users/{user_id}/timeline?limit=3")
     assert len(page["data"]) == 3 and page["next_before"]
-    older = await akz.admin.get(f"{BASE}/users/{user_id}/timeline?limit=50&before={page['next_before']}")
+    older = await akz.admin.get(
+        f"{BASE}/users/{user_id}/timeline?limit=50&before={page['next_before']}"
+    )
     assert not {row["id"] for row in older["data"]} & {row["id"] for row in page["data"]}
 
 
 async def test_editing_your_own_account_leaves_a_record(akz):
-    await akz.http.post("/auth/v1/signup", json={"email": "edit@example.com", "password": "correct-horse-1"}, headers=akz.headers())
+    await akz.http.post(
+        "/auth/v1/signup",
+        json={"email": "edit@example.com", "password": "correct-horse-1"},
+        headers=akz.headers(),
+    )
     signed = await akz.http.post(
-        "/auth/v1/token", json={"grant_type": "password", "email": "edit@example.com", "password": "correct-horse-1"}, headers=akz.headers()
+        "/auth/v1/token",
+        json={"grant_type": "password", "email": "edit@example.com", "password": "correct-horse-1"},
+        headers=akz.headers(),
     )
     token = signed.json()["access_token"]
-    edit = await akz.http.patch("/auth/v1/user", json={"name": "Edi Tor"}, headers={**akz.headers(), "Authorization": f"Bearer {token}"})
+    edit = await akz.http.patch(
+        "/auth/v1/user",
+        json={"name": "Edi Tor"},
+        headers={**akz.headers(), "Authorization": f"Bearer {token}"},
+    )
     assert edit.status_code == 200
     users = await akz.admin.get(f"{BASE}/users?search=edit@example.com")
     user_id = users["data"][0]["id"]

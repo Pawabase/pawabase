@@ -83,8 +83,17 @@ class TryBody(BaseModel):
 
 #: ``params`` a model may default. Anything else is refused so a typo does not silently do nothing.
 PARAM_KEYS = {
-    "system", "temperature", "top_p", "max_tokens", "max_completion_tokens", "stop",
-    "presence_penalty", "frequency_penalty", "seed", "reasoning_effort", "response_format",
+    "system",
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "max_completion_tokens",
+    "stop",
+    "presence_penalty",
+    "frequency_penalty",
+    "seed",
+    "reasoning_effort",
+    "response_format",
 }
 
 
@@ -162,17 +171,27 @@ def register(r: Router, platform: Platform) -> None:
         return {"data": [_provider_view(p, counts[str(p.id)]) for p in rows]}
 
     @r.post(
-        f"{base}/providers", auth=MANAGE, tags=["ai"], request_model=ProviderBody, summary="Connect a provider"
+        f"{base}/providers",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=ProviderBody,
+        summary="Connect a provider",
     )
     async def add_provider(ctx: HttpContext, env: str, body: ProviderBody):
         await get_environment(env)
         info = catalog.PROVIDERS.get(body.kind)
         if info is None:
-            raise HTTPException(status_code=422, detail=f"kind must be one of {', '.join(catalog.provider_kinds())}")
+            raise HTTPException(
+                status_code=422, detail=f"kind must be one of {', '.join(catalog.provider_kinds())}"
+            )
         if info["needs_base_url"] and not body.base_url.strip():
-            raise HTTPException(status_code=422, detail="this provider needs the address of the server")
+            raise HTTPException(
+                status_code=422, detail="this provider needs the address of the server"
+            )
         if body.base_url and not re.match(r"^https?://[^\s]+$", body.base_url):
-            raise HTTPException(status_code=422, detail="the address must start with http:// or https://")
+            raise HTTPException(
+                status_code=422, detail="the address must start with http:// or https://"
+            )
         if not body.key and body.kind != "openai_compatible":
             raise HTTPException(status_code=422, detail="this provider needs an API key")
         try:
@@ -184,18 +203,26 @@ def register(r: Router, platform: Platform) -> None:
                 key_ciphertext=platform.box.seal(body.key, env) if body.key else "",
             )
         except IntegrityError as error:
-            raise HTTPException(status_code=409, detail=f"a provider named {body.name!r} already exists") from error
+            raise HTTPException(
+                status_code=409, detail=f"a provider named {body.name!r} already exists"
+            ) from error
         await audit(ctx, "ai.provider_added", env=env, target=body.name)
         return created(_provider_view(row))
 
     @r.patch(
-        f"{base}/providers/{{name}}", auth=MANAGE, tags=["ai"], request_model=ProviderUpdate, summary="Change a provider"
+        f"{base}/providers/{{name}}",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=ProviderUpdate,
+        summary="Change a provider",
     )
     async def update_provider(ctx: HttpContext, env: str, name: str, body: ProviderUpdate):
         row = await provider_or_404(env, name)
         if body.base_url is not None:
             if body.base_url and not re.match(r"^https?://[^\s]+$", body.base_url):
-                raise HTTPException(status_code=422, detail="the address must start with http:// or https://")
+                raise HTTPException(
+                    status_code=422, detail="the address must start with http:// or https://"
+                )
             row.base_url = body.base_url.strip().rstrip("/")
         if body.key:
             row.key_ciphertext = platform.box.seal(body.key, env)
@@ -205,7 +232,12 @@ def register(r: Router, platform: Platform) -> None:
         await audit(ctx, "ai.provider_updated", env=env, target=name)
         return _provider_view(row, await AiModel.filter(provider=row).count())
 
-    @r.delete(f"{base}/providers/{{name}}", auth=MANAGE, tags=["ai"], summary="Disconnect a provider and its models")
+    @r.delete(
+        f"{base}/providers/{{name}}",
+        auth=MANAGE,
+        tags=["ai"],
+        summary="Disconnect a provider and its models",
+    )
     async def delete_provider(ctx: HttpContext, env: str, name: str):
         row = await provider_or_404(env, name)
         await row.delete()
@@ -213,13 +245,20 @@ def register(r: Router, platform: Platform) -> None:
         return no_content()
 
     @r.get(
-        f"{base}/providers/{{name}}/models", auth=MANAGE, tags=["ai"],
+        f"{base}/providers/{{name}}/models",
+        auth=MANAGE,
+        tags=["ai"],
         summary="The models a connected provider offers (asked live, with the catalog's suggestions as a fallback)",
     )
     async def provider_models(ctx: HttpContext, env: str, name: str):
         row = await provider_or_404(env, name)
         suggestions = [
-            {"id": m["upstream"], "kind": m["kind"], "label": "", **({"dimensions": m["dimensions"]} if m.get("dimensions") else {})}
+            {
+                "id": m["upstream"],
+                "kind": m["kind"],
+                "label": "",
+                **({"dimensions": m["dimensions"]} if m.get("dimensions") else {}),
+            }
             for m in catalog.PROVIDERS[row.kind]["models"]
         ]
         by_id = {m["id"]: m for m in suggestions}
@@ -240,41 +279,73 @@ def register(r: Router, platform: Platform) -> None:
         rows = await AiModel.filter(env=env).select_related("provider")
         return {"data": [_model_view(m) for m in rows]}
 
-    @r.post(f"{base}/models", auth=MANAGE, tags=["ai"], request_model=ModelBody, summary="Expose a model")
+    @r.post(
+        f"{base}/models",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=ModelBody,
+        summary="Expose a model",
+    )
     async def add_model(ctx: HttpContext, env: str, body: ModelBody):
         provider = await provider_or_404(env, body.provider)
         if body.kind not in catalog.KINDS:
             raise HTTPException(status_code=422, detail="kind must be chat or embedding")
         if body.kind not in catalog.PROVIDERS[provider.kind]["kinds"]:
-            raise HTTPException(status_code=422, detail=f"{provider.name} does not offer {body.kind} models")
+            raise HTTPException(
+                status_code=422, detail=f"{provider.name} does not offer {body.kind} models"
+            )
         _check_params(body.params)
         if body.fallback and body.fallback == body.alias:
             raise HTTPException(status_code=422, detail="a model cannot fall back to itself")
         if body.kind == "embedding" and not body.dimensions:
             suggested = next(
-                (m.get("dimensions") for m in catalog.PROVIDERS[provider.kind]["models"] if m["upstream"] == body.upstream),
+                (
+                    m.get("dimensions")
+                    for m in catalog.PROVIDERS[provider.kind]["models"]
+                    if m["upstream"] == body.upstream
+                ),
                 None,
             )
             body.dimensions = suggested
         try:
             row = await AiModel.create(
-                env=env, provider=provider, alias=body.alias, upstream=body.upstream, kind=body.kind,
-                description=body.description, policy=body.policy, params=body.params, dimensions=body.dimensions,
-                input_price=body.input_price, output_price=body.output_price, fallback=body.fallback, enabled=body.enabled,
+                env=env,
+                provider=provider,
+                alias=body.alias,
+                upstream=body.upstream,
+                kind=body.kind,
+                description=body.description,
+                policy=body.policy,
+                params=body.params,
+                dimensions=body.dimensions,
+                input_price=body.input_price,
+                output_price=body.output_price,
+                fallback=body.fallback,
+                enabled=body.enabled,
             )
         except IntegrityError as error:
-            raise HTTPException(status_code=409, detail=f"a model named {body.alias!r} already exists") from error
+            raise HTTPException(
+                status_code=409, detail=f"a model named {body.alias!r} already exists"
+            ) from error
         await audit(ctx, "ai.model_added", env=env, target=body.alias)
         return created(_model_view(row, provider))
 
-    @r.patch(f"{base}/models/{{alias}}", auth=MANAGE, tags=["ai"], request_model=ModelUpdate, summary="Change a model")
+    @r.patch(
+        f"{base}/models/{{alias}}",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=ModelUpdate,
+        summary="Change a model",
+    )
     async def update_model(ctx: HttpContext, env: str, alias: str, body: ModelUpdate):
         row = await model_or_404(env, alias)
         given = body.model_fields_set
         if body.provider is not None:
             provider = await provider_or_404(env, body.provider)
             if row.kind not in catalog.PROVIDERS[provider.kind]["kinds"]:
-                raise HTTPException(status_code=422, detail=f"{provider.name} does not offer {row.kind} models")
+                raise HTTPException(
+                    status_code=422, detail=f"{provider.name} does not offer {row.kind} models"
+                )
             row.provider = provider
         if body.params is not None:
             _check_params(body.params)
@@ -302,7 +373,10 @@ def register(r: Router, platform: Platform) -> None:
         return no_content()
 
     @r.post(
-        f"{base}/models/{{alias}}/try", auth=MANAGE, tags=["ai"], request_model=TryBody,
+        f"{base}/models/{{alias}}/try",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=TryBody,
         summary="Send one request to a model (the playground)",
     )
     async def try_model(ctx: HttpContext, env: str, alias: str, body: TryBody):
@@ -311,7 +385,9 @@ def register(r: Router, platform: Platform) -> None:
         try:
             if row.kind == "embedding":
                 texts = body.input or ["Pawabase"]
-                vectors, usage = await gateway.embed(env, alias, texts, actor="studio", source="studio")
+                vectors, usage = await gateway.embed(
+                    env, alias, texts, actor="studio", source="studio"
+                )
                 return {
                     "kind": "embedding",
                     "dimensions": len(vectors[0]) if vectors else 0,
@@ -319,11 +395,19 @@ def register(r: Router, platform: Platform) -> None:
                     "usage": usage,
                     "ms": int((time.perf_counter() - started) * 1000),
                 }
-            messages = body.messages or [{"role": "user", "content": "Reply with the single word: ready"}]
+            messages = body.messages or [
+                {"role": "user", "content": "Reply with the single word: ready"}
+            ]
             result = await gateway.chat(
-                env, alias,
-                {"messages": messages, "max_tokens": body.max_tokens, **({"temperature": body.temperature} if body.temperature is not None else {})},
-                actor="studio", source="studio",
+                env,
+                alias,
+                {
+                    "messages": messages,
+                    "max_tokens": body.max_tokens,
+                    **({"temperature": body.temperature} if body.temperature is not None else {}),
+                },
+                actor="studio",
+                source="studio",
             )
             choice = (result.get("choices") or [{}])[0]
             return {
@@ -336,7 +420,12 @@ def register(r: Router, platform: Platform) -> None:
         except (GatewayError, ProviderError) as error:
             return {"kind": row.kind, "error": error.message, "status": error.status}
 
-    @r.get(f"{base}/vectors", auth=MANAGE, tags=["ai"], summary="Vector fields and how many records have one")
+    @r.get(
+        f"{base}/vectors",
+        auth=MANAGE,
+        tags=["ai"],
+        summary="Vector fields and how many records have one",
+    )
     async def vectors(ctx: HttpContext, env: str):
         from pawabase_server.data.store import Filter
 
@@ -356,7 +445,9 @@ def register(r: Router, platform: Platform) -> None:
                 missing = None
                 if store is not None:
                     try:
-                        _, missing = await store.list(filters=[Filter(field["name"], "is", "null")], limit=1, count=True)
+                        _, missing = await store.list(
+                            filters=[Filter(field["name"], "is", "null")], limit=1, count=True
+                        )
                     except Exception:
                         missing = None
                 out.append(
@@ -372,7 +463,10 @@ def register(r: Router, platform: Platform) -> None:
         return {"data": out}
 
     @r.post(
-        f"{base}/search/{{resource}}", auth=MANAGE, tags=["ai"], request_model=SearchBody,
+        f"{base}/search/{{resource}}",
+        auth=MANAGE,
+        tags=["ai"],
+        request_model=SearchBody,
         summary="Search a resource by meaning (what Studio's vector search tab uses)",
     )
     async def search(ctx: HttpContext, env: str, resource: str, body: SearchBody):
@@ -385,13 +479,20 @@ def register(r: Router, platform: Platform) -> None:
         state.spec(resource)
         try:
             return await ApiRuntime(platform, state, auth={"user_id": "studio"}).resource_similar(
-                resource, text=body.text, vector=body.vector, field=body.field, metric=body.metric, limit=body.limit
+                resource,
+                text=body.text,
+                vector=body.vector,
+                field=body.field,
+                metric=body.metric,
+                limit=body.limit,
             )
         except FlowError as error:
             raise HTTPException(status_code=error.status or 422, detail=error.message) from error
 
     @r.post(
-        f"{base}/backfill/{{resource}}", auth=MANAGE, tags=["ai"],
+        f"{base}/backfill/{{resource}}",
+        auth=MANAGE,
+        tags=["ai"],
         summary="Embed the records of a resource that have no vector yet",
     )
     async def backfill(ctx: HttpContext, env: str, resource: str):
@@ -407,10 +508,14 @@ def register(r: Router, platform: Platform) -> None:
             raise HTTPException(status_code=404, detail="no such resource") from error
         fields = embedding.embedded_fields(store.spec)
         if not fields:
-            raise HTTPException(status_code=422, detail=f"{resource} has no vector field with an embed model")
+            raise HTTPException(
+                status_code=422, detail=f"{resource} has no vector field with an embed model"
+            )
         embedded = skipped = remaining = 0
         for field in fields:
-            rows, _ = await store.list(filters=[Filter(field["name"], "is", "null")], limit=limit, count=False)
+            rows, _ = await store.list(
+                filters=[Filter(field["name"], "is", "null")], limit=limit, count=False
+            )
             jobs = []
             for row in rows:
                 text = embedding.text_of(field, row)
@@ -426,7 +531,9 @@ def register(r: Router, platform: Platform) -> None:
                     embedding.check_width(field, vector)
                     await store.update(record_id, {field["name"]: vector})
                 embedded += len(jobs)
-            _, left = await store.list(filters=[Filter(field["name"], "is", "null")], limit=1, count=True)
+            _, left = await store.list(
+                filters=[Filter(field["name"], "is", "null")], limit=1, count=True
+            )
             remaining += int(left or 0)
         return {"embedded": embedded, "skipped_empty": skipped, "remaining": remaining}
 
@@ -438,12 +545,24 @@ def register(r: Router, platform: Platform) -> None:
         since = datetime.now(UTC) - timedelta(days=days)
         rows = AiRequest.filter(env=env, created_at__gte=since)
         totals = await rows.annotate(
-            calls=Count("id"), tin=Sum("input_tokens"), tout=Sum("output_tokens"), cost_sum=Sum("cost"), ms=Avg("latency_ms")
+            calls=Count("id"),
+            tin=Sum("input_tokens"),
+            tout=Sum("output_tokens"),
+            cost_sum=Sum("cost"),
+            ms=Avg("latency_ms"),
         ).values("calls", "tin", "tout", "cost_sum", "ms")
         failed = await AiRequest.filter(env=env, created_at__gte=since, ok=False).count()
-        per_model = await rows.annotate(
-            calls=Count("id"), tin=Sum("input_tokens"), tout=Sum("output_tokens"), cost_sum=Sum("cost"), ms=Avg("latency_ms")
-        ).group_by("alias").values("alias", "calls", "tin", "tout", "cost_sum", "ms")
+        per_model = (
+            await rows.annotate(
+                calls=Count("id"),
+                tin=Sum("input_tokens"),
+                tout=Sum("output_tokens"),
+                cost_sum=Sum("cost"),
+                ms=Avg("latency_ms"),
+            )
+            .group_by("alias")
+            .values("alias", "calls", "tin", "tout", "cost_sum", "ms")
+        )
         total = totals[0] if totals else {}
         return {
             "days": days,
@@ -478,10 +597,21 @@ def register(r: Router, platform: Platform) -> None:
         return {
             "data": [
                 {
-                    "id": str(x.id), "alias": x.alias, "provider": x.provider, "upstream": x.upstream, "kind": x.kind,
-                    "status": x.status, "ok": x.ok, "latency_ms": x.latency_ms, "input_tokens": x.input_tokens,
-                    "output_tokens": x.output_tokens, "cost": x.cost, "error": x.error, "actor": x.actor,
-                    "source": x.source, "at": x.created_at.isoformat() if x.created_at else None,
+                    "id": str(x.id),
+                    "alias": x.alias,
+                    "provider": x.provider,
+                    "upstream": x.upstream,
+                    "kind": x.kind,
+                    "status": x.status,
+                    "ok": x.ok,
+                    "latency_ms": x.latency_ms,
+                    "input_tokens": x.input_tokens,
+                    "output_tokens": x.output_tokens,
+                    "cost": x.cost,
+                    "error": x.error,
+                    "actor": x.actor,
+                    "source": x.source,
+                    "at": x.created_at.isoformat() if x.created_at else None,
                 }
                 for x in rows
             ]

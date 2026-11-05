@@ -296,7 +296,6 @@ class PrivacyRequest(Model):
         ordering = ["-id"]
 
 
-
 class Machine(Model):
     """A non-human caller: a ``service`` (a job, a backend, a CI pipeline) or an ``agent`` (an AI agent acting on its own or for a team).
 

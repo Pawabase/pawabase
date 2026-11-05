@@ -22,9 +22,9 @@ from sillo.cache import BaseCache, MemoryCache
 from sillo.cache import base as cache_base
 from tortoise.exceptions import IntegrityError
 
+from pawabase_server.ai.gateway import Gateway
 from pawabase_server.core import envvars, namespace
 from pawabase_server.core.context import PlatformContext
-from pawabase_server.ai.gateway import Gateway
 from pawabase_server.core.crypto import SecretBox, is_reference, reference_name
 from pawabase_server.core.events import EventBus, PlatformEvent
 from pawabase_server.core.mounted_code import MountedCode, forget_mounted_code, load_mounted_code

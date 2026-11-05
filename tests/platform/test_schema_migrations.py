@@ -37,13 +37,20 @@ async def rows(api):
 @pytest.mark.parametrize(
     ("dialect", "expected"),
     [
-        ("postgres", 'ALTER TABLE "books" ALTER COLUMN "pages" TYPE DOUBLE PRECISION USING "pages"::DOUBLE PRECISION'),
+        (
+            "postgres",
+            'ALTER TABLE "books" ALTER COLUMN "pages" TYPE DOUBLE PRECISION USING "pages"::DOUBLE PRECISION',
+        ),
         ("mysql", "ALTER TABLE `books` MODIFY COLUMN `pages` DOUBLE"),
     ],
 )
 def test_native_column_type_changes_do_not_create_a_parked_column(dialect, expected):
-    spec = ResourceSpec(name="books", table="books", timestamps=False, fields=[{"name": "pages", "type": "number"}])
-    seen = schema_data.Observed(True, [{"name": "id", "type": "INTEGER"}, {"name": "pages", "type": "BIGINT"}], {}, [])
+    spec = ResourceSpec(
+        name="books", table="books", timestamps=False, fields=[{"name": "pages", "type": "number"}]
+    )
+    seen = schema_data.Observed(
+        True, [{"name": "id", "type": "INTEGER"}, {"name": "pages", "type": "BIGINT"}], {}, []
+    )
 
     change = schema_data.plan(dialect, spec, seen, "01h00000000000000000000000")[0]
 
@@ -405,7 +412,9 @@ async def test_a_required_column_without_a_default_is_refused_when_the_table_has
     assert "isbn" not in (await rows(api))[0]
 
 
-async def test_a_required_column_is_fine_on_an_empty_table_and_an_optional_one_on_a_full_table(books):
+async def test_a_required_column_is_fine_on_an_empty_table_and_an_optional_one_on_a_full_table(
+    books,
+):
     api = books
     await api.studio.post(f"{BOOKS}/schema/apply", json={})
 

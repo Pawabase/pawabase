@@ -436,16 +436,23 @@ def register(r: Router, platform: Platform) -> None:
         if project is not None:
             key = slug if project.is_default else f"{project.slug}-{slug}"
             if len(key) > 63:
-                raise HTTPException(status_code=422, detail="the project and environment names are too long together")
+                raise HTTPException(
+                    status_code=422,
+                    detail="the project and environment names are too long together",
+                )
             if await Environment.filter(project_id=project.id, slug=slug).exists():
-                raise HTTPException(status_code=409, detail=f"environment {slug!r} already exists in this project")
+                raise HTTPException(
+                    status_code=409, detail=f"environment {slug!r} already exists in this project"
+                )
         if await Environment.filter(name=key).exists():
             raise HTTPException(status_code=409, detail=f"environment {key!r} already exists")
         await check_environment_name(key)
         if body.copy_from and project is not None:
             origin = await get_environment(body.copy_from)
             if origin.project_id != project.id:
-                raise HTTPException(status_code=403, detail=f"{body.copy_from!r} belongs to a different project")
+                raise HTTPException(
+                    status_code=403, detail=f"{body.copy_from!r} belongs to a different project"
+                )
         environment = await Environment.create(
             name=key, slug=slug if project is not None else None, settings={"public_docs": False}
         )
@@ -470,8 +477,10 @@ def register(r: Router, platform: Platform) -> None:
         copied = {}
         if body.copy_from:
             from pawabase_server.routes.platform import promote as promotion
-            from pawabase_server.routes.platform.promote import copy_definitions
-            from pawabase_server.routes.platform.promote import deleted_resource_names
+            from pawabase_server.routes.platform.promote import (
+                copy_definitions,
+                deleted_resource_names,
+            )
 
             source = await get_environment(body.copy_from)
             copied = await copy_definitions(
@@ -481,7 +490,9 @@ def register(r: Router, platform: Platform) -> None:
                 skip_resources=await deleted_resource_names(source),
             )
             await bump(environment.id)
-            copied["tables"] = await promotion.create_tables(platform, environment, actor=actor(ctx))
+            copied["tables"] = await promotion.create_tables(
+                platform, environment, actor=actor(ctx)
+            )
         await audit(ctx, "environment.created", env=body.name, target=body.name)
         return created(
             {
@@ -534,8 +545,7 @@ def register(r: Router, platform: Platform) -> None:
             max_keys=key_limit(preview.name),
         )
         from pawabase_server.routes.platform import promote as promotion
-        from pawabase_server.routes.platform.promote import copy_definitions
-        from pawabase_server.routes.platform.promote import deleted_resource_names
+        from pawabase_server.routes.platform.promote import copy_definitions, deleted_resource_names
 
         copied = await copy_definitions(
             source,
@@ -587,10 +597,10 @@ def register(r: Router, platform: Platform) -> None:
         check_infra(updates.get("infra"))
         if updates.get("settings") is not None:
             updates["settings"] = env_settings.validate(updates["settings"])
-        branding = (updates.get("auth") or {}).get("branding")
-        if branding is not None:
+        brand = (updates.get("auth") or {}).get("branding")
+        if brand is not None:
             try:
-                updates["auth"]["branding"] = branding.clean_branding(branding, strict=True)
+                updates["auth"]["branding"] = branding.clean_branding(brand, strict=True)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         auth_update = updates.get("auth") or {}
@@ -733,7 +743,10 @@ def register(r: Router, platform: Platform) -> None:
         if blocked:
             raise HTTPException(
                 status_code=409,
-                detail={"message": "a table change cannot be made as things stand", "problems": blocked},
+                detail={
+                    "message": "a table change cannot be made as things stand",
+                    "problems": blocked,
+                },
             )
         copied = await promotion.copy_definitions(source, target, include=kinds, box=platform.box)
         await changed(ctx, target, "environment.promoted", body.to, {"from": env, "copied": copied})

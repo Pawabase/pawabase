@@ -98,7 +98,13 @@ def create_studio_api(
             allow_origins=origins,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
             allow_headers=["authorization", "content-type", "accept", "range", "if-none-match"],
-            expose_headers=["content-range", "accept-ranges", "content-disposition", "etag", "x-request-id"],
+            expose_headers=[
+                "content-range",
+                "accept-ranges",
+                "content-disposition",
+                "etag",
+                "x-request-id",
+            ],
             allow_credentials=False,
             max_age=600,
         )

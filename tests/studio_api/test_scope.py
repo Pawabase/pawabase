@@ -19,7 +19,10 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/studio/api/gateway/usage", "GET"),
         ("/studio/api/auth/envs/main/users", "GET"),
         ("/studio/api/realtime/main/publish", "POST"),
-        ("/studio/api/platform/envs", "POST"),  # a new environment, filed under the session's own project
+        (
+            "/studio/api/platform/envs",
+            "POST",
+        ),  # a new environment, filed under the session's own project
         ("/studio/api/object/main/avatars/a.png", "PUT"),
         ("/studio/api/object/main/avatars/a.png", "GET"),
         ("/studio/api/avatar/main/u1", "PUT"),

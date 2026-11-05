@@ -67,12 +67,18 @@ DEFAULT_POLICY = "authenticated"
 class SimilarBody(BaseModel):
     """What a similarity search is asked: a ``vector``, or ``text`` for the field's own embedding model to turn into one."""
 
-    text: str | None = Field(default=None, max_length=8000, description="Text to embed and search with")
+    text: str | None = Field(
+        default=None, max_length=8000, description="Text to embed and search with"
+    )
     vector: list[float] | None = Field(default=None, max_length=16000, description="A query vector")
-    field: str | None = Field(default=None, description="The vector field; optional when there is one")
+    field: str | None = Field(
+        default=None, description="The vector field; optional when there is one"
+    )
     metric: Literal["cosine", "l2", "ip"] = "cosine"
     limit: int = Field(default=10, ge=1, le=MAX_RESULTS)
-    max_distance: float | None = Field(default=None, description="Leave out records further away than this")
+    max_distance: float | None = Field(
+        default=None, description="Leave out records further away than this"
+    )
 
     @model_validator(mode="after")
     def _one_query(self) -> SimilarBody:
@@ -128,7 +134,9 @@ def _refuse_hidden_columns(ctx: HttpContext, spec: Any, filters: list, sort: str
         used.add(part.strip().lstrip("-+"))
     bad = sorted(used & hidden)
     if bad:
-        raise HTTPException(status_code=400, detail=f"cannot filter or sort on write-only field {bad[0]!r}")
+        raise HTTPException(
+            status_code=400, detail=f"cannot filter or sort on write-only field {bad[0]!r}"
+        )
 
 
 async def _present(state: EnvironmentState, resource: Any, ctx: HttpContext, data: Any) -> Any:

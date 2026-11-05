@@ -194,7 +194,6 @@ def fake_core(settings: Any) -> FakeCore:
     return core
 
 
-
 SECRET = "studio-api-secret-for-the-tests-0123456789"
 MINE, THEIRS = "01JPROJECTMINE0000000001", "01JPROJECTTHEIRS00000000002"
 
@@ -202,7 +201,12 @@ MINE, THEIRS = "01JPROJECTMINE0000000001", "01JPROJECTTHEIRS00000000002"
 def token(project=MINE, *, audience="studio-api", ttl=300, secret=SECRET):
     import jwt
 
-    claims = {"iss": "pawabase-cloud", "aud": audience, "sub": "ada@example.com", "exp": int(time.time()) + ttl}
+    claims = {
+        "iss": "pawabase-cloud",
+        "aud": audience,
+        "sub": "ada@example.com",
+        "exp": int(time.time()) + ttl,
+    }
     if project:
         claims["project"] = project
     return jwt.encode(claims, secret, algorithm="HS256")

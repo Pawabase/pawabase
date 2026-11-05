@@ -80,7 +80,11 @@ class ApiRuntime(BaseRuntime):
 
         try:
             return await self.platform.ai.chat(
-                self.state.env_name, model, body, actor=str(self.auth.get("user_id") or "flow"), source="flow"
+                self.state.env_name,
+                model,
+                body,
+                actor=str(self.auth.get("user_id") or "flow"),
+                source="flow",
             )
         except (GatewayError, ProviderError) as error:
             raise FlowError(error.message, code="ai_error", status=error.status) from error
@@ -91,14 +95,27 @@ class ApiRuntime(BaseRuntime):
 
         try:
             vectors, usage = await self.platform.ai.embed(
-                self.state.env_name, model, list(texts), actor=str(self.auth.get("user_id") or "flow"), source="flow"
+                self.state.env_name,
+                model,
+                list(texts),
+                actor=str(self.auth.get("user_id") or "flow"),
+                source="flow",
             )
         except (GatewayError, ProviderError) as error:
             raise FlowError(error.message, code="ai_error", status=error.status) from error
         return {"vectors": vectors, "usage": usage}
 
     async def resource_similar(
-        self, resource, *, text=None, vector=None, field=None, metric=None, limit=10, max_distance=None, filters=None
+        self,
+        resource,
+        *,
+        text=None,
+        vector=None,
+        field=None,
+        metric=None,
+        limit=10,
+        max_distance=None,
+        filters=None,
     ):
         from pawabase_server.ai import embedding
         from pawabase_server.data.sql import SqlError
@@ -110,7 +127,9 @@ class ApiRuntime(BaseRuntime):
             if vector is None:
                 config = column.get("embed")
                 if not config:
-                    raise FlowError(f"{column['name']} has no embed model; send a vector", code="bad_config")
+                    raise FlowError(
+                        f"{column['name']} has no embed model; send a vector", code="bad_config"
+                    )
                 if not text:
                     raise FlowError("search needs text or a vector", code="bad_config")
                 (vector,) = (await self.ai_embed(config["model"], [str(text)]))["vectors"]
@@ -119,7 +138,12 @@ class ApiRuntime(BaseRuntime):
                 filters=parsed,
                 limit=max(1, min(int(limit), 200)),
                 count=False,
-                near={"field": column["name"], "vector": vector, "metric": metric, "max_distance": max_distance},
+                near={
+                    "field": column["name"],
+                    "vector": vector,
+                    "metric": metric,
+                    "max_distance": max_distance,
+                },
             )
         except SqlError as error:
             raise FlowError(str(error), code="bad_config") from error

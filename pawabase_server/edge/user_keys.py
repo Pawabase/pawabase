@@ -40,9 +40,7 @@ class UserKeyGate:
         config = AuthConfig.from_api(env, {"auth": environment.auth or {}})
         try:
             if machines.looks_like_key(raw):
-                token = await machines.mint(
-                    raw, env=env, config=config, secret=self._secret, ip=ip
-                )
+                token = await machines.mint(raw, env=env, config=config, secret=self._secret, ip=ip)
             else:
                 token = await user_keys.mint(
                     raw, env=env, config=config, secret=self._secret, ip=ip
