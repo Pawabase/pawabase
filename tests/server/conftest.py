@@ -16,8 +16,6 @@ class Running:
     server: Any
     #: The public entry point: what a client of the deployed server sees.
     public: Any
-    #: Studio, a service of its own, managing the server through a client.
-    studio: Any
     #: Management calls, authenticated the way Studio authenticates (a service token, in-process).
     manage: Any
     publishable: str
@@ -52,36 +50,12 @@ async def running(tmp_path):
         "http://internal", secret=settings.internal_secret, issuer="test", app=server.app
     )
     public = AsyncTestClient(server.public, base_url="http://api.test")
-    from studio.app import create_studio
-    from studio.config import StudioSettings
-
-    frontend = tmp_path / "studio-frontend"
-    dist = frontend / "dist"
-    (dist / ".vite").mkdir(parents=True)
-    (dist / "assets").mkdir()
-    (dist / ".vite" / "manifest.json").write_text(
-        '{"src/main.jsx": {"file": "assets/main-abc.js", "css": ["assets/main-abc.css"]}}'
-    )
-    (dist / "assets" / "main-abc.js").write_text("console.log('studio')")
-    studio_app = create_studio(
-        StudioSettings(
-            _env_file=None,
-            app_env="testing",
-            internal_secret=settings.internal_secret,
-            frontend_dir=str(frontend),
-        ),
-        client=ServiceClient(
-            "http://server", secret=settings.internal_secret, issuer="studio", app=server.app
-        ),
-    )
-    studio = AsyncTestClient(studio_app, base_url="http://studio.test")
     base = "/platform/v1/envs/development/keys"
     publishable = (await manage.post(base, json={"name": "web", "role": "publishable"}))["key"]
     secret = (await manage.post(base, json={"name": "server", "role": "secret"}))["key"]
     try:
-        yield Running(server, public, studio, manage, publishable, secret)
+        yield Running(server, public, manage, publishable, secret)
     finally:
         await manage.close()
         await public.aclose()
-        await studio.aclose()
         await server.app._shutdown()

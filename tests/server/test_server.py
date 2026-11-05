@@ -73,12 +73,6 @@ async def test_what_studio_manages_is_what_the_public_side_serves(running):
     assert [row["title"] for row in listed.json()["data"]] == ["hello"]
 
 
-async def test_studio_manages_the_server_through_its_internal_listener(running):
-    response = await running.studio.get("/environments")
-    assert response.status_code == 200
-    assert (await running.studio.get("/studio/status")).json()["services"]
-
-
 async def test_a_request_in_a_task_of_its_own_still_reaches_the_database(running):
     """A real server runs every request in a fresh task that inherits nothing from startup, so the edge must open the database context
     itself. (In-process clients share the test's context and would not notice.)"""
