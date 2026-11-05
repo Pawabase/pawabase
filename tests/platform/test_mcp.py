@@ -5,6 +5,13 @@ import pytest
 from pawabase_server.edge import scopes
 
 EXPECTED_TOOLS = {
+    "add_knowledge",
+    "decide_agent_run",
+    "get_agent_run",
+    "list_agent_runs",
+    "list_agents",
+    "run_agent",
+    "search_knowledge",
     "list_environments",
     "create_environment",
     "update_environment",
@@ -82,6 +89,7 @@ LOOKUPS = sorted(
         "get_resource",
         "get_schema_changes",
         "list_records",
+        "get_agent_run",
         "get_flow",
         "get_flow_run",
         "get_mail_template",
@@ -91,7 +99,7 @@ LOOKUPS = sorted(
 )
 AI_READ = [
     "resources:read", "database:read", "roles:read", "flowdefs:read", "events:read", "buckets:read",
-    "templates:read", "mail:read", "webhooks:read", "aimodels:read", "monitoring:read",
+    "templates:read", "mail:read", "webhooks:read", "aimodels:read", "agents:read", "monitoring:read",
 ]  # fmt: skip
 
 

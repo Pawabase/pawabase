@@ -50,6 +50,50 @@ COMMON: dict[str, str] = {
 }
 
 MODELS: dict[str, dict[str, str]] = {
+    "AgentRunBody": {
+        "input": "What to ask the agent.",
+        "thread": "The `thread_id` of an earlier run, to carry on that conversation. Leave out to start a new one.",
+        "stream": "Send each step as it happens, as server-sent events, instead of one answer at the end.",
+        "background": "Answer straight away and carry on in the background. Read the run later by its id.",
+    },
+    "AgentDecideBody": {
+        "decisions": 'A yes or no for each waiting tool call, by its id: `{"call_1": true}`.',
+        "approve": "A yes or no for every waiting call not named in `decisions`.",
+        "background": "Answer straight away and carry on in the background. Read the run later by its id.",
+    },
+    "KnowledgeSearchBody": {
+        "query": "What to look for, in your own words.",
+        "limit": "The most passages to return, up to 20.",
+    },
+    "TextDocument": {
+        "title": "A name for the document. It comes back with the passages found in it.",
+        "source": "What identifies this document. Adding the same source again replaces what was there.",
+        "text": "The document's text. Send this or `url`.",
+        "url": "A web page to read instead of sending `text`.",
+        "owner_id": "A user id. Only that user's searches will find this document. Leave out to share it.",
+    },
+    "AgentBody": {
+        "model": "The alias of the chat model the agent thinks with.",
+        "instructions": "What the agent is for and how it should behave.",
+        "tools": "What it can use, by `kind`: `table`, `flow`, `web_fetch`, `web_search`, `notion`, `mcp`, `agent`, `code` (the provider runs code), `image` (makes pictures into storage), `x_search` (through an xAI model) and `tool_search` (apps' tools load when needed).",
+        "knowledge": "The names of the knowledge bases it can search.",
+        "policy": "Who may run it: a saved policy's name or a rule.",
+        "run_as": "`caller` holds its tools to the rules of whoever asked. `service` lets them do what the tool allows.",
+        "approval_policy": "Who else may approve its tool calls, besides whoever started the run.",
+        "limits": "When to stop: `max_steps`, `max_seconds`, `max_tokens`, `max_cost`. `guard_untrusted` makes changes wait for a person once it has read outside content.",
+        "params": "Model settings such as `temperature` and `max_tokens`.",
+    },
+    "KnowledgeBaseBody": {
+        "embedding_model": "The alias of the embedding model that turns its text into vectors.",
+        "policy": "Who may search it: a saved policy's name or a rule.",
+        "chunk_size": "How many characters go in each passage.",
+        "chunk_overlap": "How many characters each passage shares with the one before it, so nothing is cut in half.",
+    },
+    "AgentConnectionBody": {
+        "kind": "What it connects to: `web_search`, `notion` or `mcp`.",
+        "config": "Its settings: the search `provider` (`tavily`, `exa`), or the MCP server's `url` and how it takes its key (`auth`: `bearer`, `header` or `basic`, with `scheme`, `header` or `username`).",
+        "secret": "The name of the environment secret that holds its key. Never the key itself.",
+    },
     "JobBody": {"job": "The instruction for the runtime agent: `{type, ...}`."},
     "BlueprintApply": {
         "blueprint": "A blueprint exported from another installation (`GET /blueprint`).",

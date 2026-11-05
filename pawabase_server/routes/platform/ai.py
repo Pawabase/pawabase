@@ -434,7 +434,7 @@ def register(r: Router, platform: Platform) -> None:
         out = []
         for name, spec in state.specs.items():
             fields = [f for f in spec.field_map.values() if f.get("type") == "vector"]
-            if not fields:
+            if not fields or "knowledge" in (state.resources[name].tags or []):
                 continue
             try:
                 store = await state.store(name)

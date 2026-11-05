@@ -36,7 +36,7 @@ PROJECT_OPEN = {
 OPEN_PREFIXES = ("/assets/",)
 #: Bridge targets whose paths are ``envs/{env}/…`` (platform, auth) or ``{env}/…`` (the others).
 ENV_UNDER = {"platform": "envs", "auth": "envs"}
-ENV_FIRST = {"realtime", "telemetry", "gateway", "object", "avatar"}
+ENV_FIRST = {"realtime", "telemetry", "gateway", "object", "avatar", "document"}
 #: Platform paths that are the same for everyone and carry no tenant data (the flow editor's block catalogue), plus the runtime listing, which
 #: the bridge filters to the project. ``key-scopes`` is the fixed list of scopes an API key can hold, which the API-keys page needs.
 PLATFORM_OPEN = {"blocks", "runtime", "key-scopes"}

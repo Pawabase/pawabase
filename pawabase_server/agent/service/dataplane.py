@@ -132,7 +132,7 @@ class DataPlane:
         except (OSError, asyncpg.PostgresError, TimeoutError):
             return False
         try:
-            await connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            await connection.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
             return True
         except asyncpg.PostgresError:
             return False

@@ -179,7 +179,7 @@ The stdio command has installation authority, like the administrative CLI. Prote
 
 ## 4. What the AI can use
 
-There are 66 tools. Each one calls the existing `/platform/v1` management API in-process; nothing bypasses validation, migrations, policies, audit entries, events, realtime notifications, or quotas.
+There are 73 tools. Each one calls the existing `/platform/v1` management API in-process; nothing bypasses validation, migrations, policies, audit entries, events, realtime notifications, or quotas.
 
 | Area | Tools |
 |---|---|

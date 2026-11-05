@@ -23,7 +23,7 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from pypika_tortoise.terms import Criterion, CustomFunction, Function, ValueWrapper
+from pypika_tortoise.terms import Criterion, CustomFunction, Function, LiteralValue, ValueWrapper
 
 from pawabase_server.data.sql import SqlError
 
@@ -98,7 +98,8 @@ def _postgres(table: Table, query: str, fields: Sequence[str]) -> tuple[Criterio
     document: list[Any] = []
     for index, name in enumerate(fields):
         if index:
-            document.append(" ")
+            # Written into the SQL: as a parameter, Postgres can't tell what type concat's argument is.
+            document.append(LiteralValue("' '"))
         document.append(table.field(name))
     vector = _TO_TSVECTOR("simple", Function("concat", *document))
     tsquery = _TO_TSQUERY("simple", query)

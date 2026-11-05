@@ -398,6 +398,9 @@ async def delete_environment(client: ServiceClient, env: str, args: dict[str, An
                 "webhooks",
                 "inbound-hooks",
                 "schedules",
+                "agents",
+                "knowledge-bases",
+                "connections",
             ],
         },
         "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete"]},
@@ -1122,6 +1125,123 @@ async def search_by_meaning(client: ServiceClient, env: str, args: dict[str, Any
     )
 
 
+# ── agents and knowledge ─────────────────────────────────────────────────
+
+
+@tool(
+    "list_agents",
+    "List the environment's agents: their model, tools, knowledge and who may run them.",
+    {**ENV},
+    probe=("GET", "/envs/{env}/agents"),
+)
+async def list_agents(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/agents")
+
+
+@tool(
+    "run_agent",
+    "Run an agent and get its answer. If it stops to ask about a step, the answer says so: use decide_agent_run after checking with the user.",
+    {
+        **ENV,
+        "name": {"type": "string", "description": "The agent's name."},
+        "input": {"type": "string", "description": "What to ask it."},
+        "thread": {"type": "string", "description": "Carry on an earlier conversation."},
+    },
+    ["name", "input"],
+    probe=("POST", "/envs/{env}/agents/{name}/runs"),
+    open_world=True,
+)
+async def run_agent(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    body = {key: args[key] for key in ("input", "thread") if key in args}
+    return await client.post(f"/envs/{env}/agents/{args['name']}/runs", json=body)
+
+
+@tool(
+    "list_agent_runs",
+    "Recent agent runs, newest first. Filter by agent or status, e.g. 'waiting'.",
+    {**ENV, "agent": {"type": "string"}, "status": {"type": "string"}},
+    probe=("GET", "/envs/{env}/agent-runs"),
+)
+async def list_agent_runs(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(
+        f"/envs/{env}/agent-runs", params={key: args.get(key) for key in ("agent", "status")}
+    )
+
+
+@tool(
+    "get_agent_run",
+    "One agent run, step by step: every model call and tool call, with what went in and what came back.",
+    {**ENV, "run_id": {"type": "string"}},
+    ["run_id"],
+    probe=("GET", "/envs/{env}/agent-runs/{run_id}"),
+)
+async def get_agent_run(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.get(f"/envs/{env}/agent-runs/{args['run_id']}")
+
+
+@tool(
+    "decide_agent_run",
+    "Approve or decline the steps a run is waiting on, and carry it on. Check with the user first: confirm with the run's id.",
+    {
+        **ENV,
+        "run_id": {"type": "string"},
+        "approve": {
+            "type": "boolean",
+            "description": "Approve the waiting steps, or decline them.",
+        },
+    },
+    ["run_id", "approve"],
+    probe=("POST", "/envs/{env}/agent-runs/{run_id}/decide"),
+    destructive=True,
+    confirm=lambda args: args["run_id"],
+)
+async def decide_agent_run(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    return await client.post(
+        f"/envs/{env}/agent-runs/{args['run_id']}/decide", json={"approve": args["approve"]}
+    )
+
+
+@tool(
+    "search_knowledge",
+    "Search a knowledge base, by meaning and by words together.",
+    {
+        **ENV,
+        "base": {"type": "string", "description": "The knowledge base's name."},
+        "query": {"type": "string"},
+        **LIMIT,
+    },
+    ["base", "query"],
+    probe=("POST", "/envs/{env}/knowledge-bases/{base}/search"),
+    read_only=True,
+    open_world=True,
+)
+async def search_knowledge(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    limit = min(int(args.get("limit") or 5), 20)
+    return await client.post(
+        f"/envs/{env}/knowledge-bases/{args['base']}/search",
+        json={"query": args["query"], "limit": limit},
+    )
+
+
+@tool(
+    "add_knowledge",
+    "Add a document to a knowledge base, as text or a web page's address. It's split and embedded in the background.",
+    {
+        **ENV,
+        "base": {"type": "string", "description": "The knowledge base's name."},
+        "title": {"type": "string"},
+        "text": {"type": "string"},
+        "url": {"type": "string", "description": "A page to read instead of sending text."},
+    },
+    ["base"],
+    probe=("POST", "/envs/{env}/knowledge-bases/{base}/documents"),
+    open_world=True,
+)
+async def add_knowledge(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
+    body = {key: args[key] for key in ("title", "text", "url") if key in args}
+    return await client.post(f"/envs/{env}/knowledge-bases/{args['base']}/documents", json=body)
+
+
 # The tools defined first, before probes and confirmations existed: what each one calls, and which can't be undone.
 _EARLIER: dict[str, tuple[str, str]] = {
     "list_environments": ("GET", "/envs"),
@@ -1205,7 +1325,7 @@ def needs_confirmation(item: Tool, arguments: dict[str, Any]) -> None:
 
 _TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 _PATH_ARGUMENTS = {
-    "env", "id", "key", "key_id", "table", "bucket", "run_id", "job_id", "request_id", "resource",
+    "env", "id", "key", "key_id", "table", "bucket", "run_id", "job_id", "request_id", "resource", "base",
 }  # fmt: skip
 # Tools whose ``name`` or ``key`` goes in a request body, not a URL: an object key may hold slashes.
 _BODY_NAMES = {"create_api_key", "create_environment", "create_bucket", "create_snapshot"}

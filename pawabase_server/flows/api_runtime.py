@@ -317,7 +317,7 @@ class ApiRuntime(BaseRuntime):
             raise FlowError("flow calls are nested too deeply", code="too_deep")
         if flow not in self.state.flows:
             raise FlowError(f"no flow {flow!r}", code="unknown_flow")
-        from pawabase_server.functions.execution import run_flow
+        from pawabase_server.flows.execution import run_flow
 
         child = await run_flow(
             self.platform,
@@ -331,6 +331,70 @@ class ApiRuntime(BaseRuntime):
             depth=self.depth + 1,
         )
         return child.result()
+
+    # ── agents and knowledge ─────────────────────────────────────────────
+
+    async def agent_run(self, agent, input, *, thread=None, wait=True, as_user=False):
+        """Run an agent. A flow is trusted server code, so the agent's tools are too, unless the flow asks to act as its user."""
+        from pawabase_server.ai.agents import engine
+        from pawabase_server.ai.agents.tools import Caller
+
+        credential = {
+            "is_service": not as_user,
+            "role": "user" if as_user else "service",
+            "scopes": [],
+        }
+        try:
+            run = await engine.start(
+                self.platform,
+                self.state,
+                await engine.agent_named(self.state, agent),
+                str(input),
+                caller=Caller(auth=dict(self.auth), credential=credential),
+                thread=thread,
+                source="flow",
+                background=not wait,
+            )
+        except engine.AgentError as error:
+            raise FlowError(error.message, code="agent_error", status=error.status) from error
+        return {
+            "run_id": run.id,
+            "thread_id": run.thread_id,
+            "status": run.status,
+            "output": run.output,
+            "error": run.error,
+            "pending": [item.get("name") for item in run.pending or []],
+            "cost": run.cost,
+        }
+
+    async def knowledge_search(self, base, query, *, limit=5):
+        from pawabase_server.ai.agents import knowledge
+
+        try:
+            found = await knowledge.find(self.state, base)
+            return await knowledge.search(
+                self.platform, self.state.env_name, found, str(query), limit=limit
+            )
+        except knowledge.KnowledgeError as error:
+            raise FlowError(error.message, code="knowledge_error", status=error.status) from error
+
+    async def knowledge_add(self, base, text, *, title="", source_ref="", owner_id=""):
+        from pawabase_server.ai.agents import knowledge
+
+        try:
+            document = await knowledge.add_document(
+                self.platform,
+                self.state.env_name,
+                await knowledge.find(self.state, base),
+                text=str(text),
+                title=title,
+                source_ref=source_ref,
+                owner_id=owner_id,
+                created_by="flow",
+            )
+        except knowledge.KnowledgeError as error:
+            raise FlowError(error.message, code="knowledge_error", status=error.status) from error
+        return {"document_id": document.id, "status": document.status}
 
     async def publish(self, channel, event, payload):
         return await self.platform.publish(self.state, channel, event, payload)

@@ -22,6 +22,9 @@ dependencies = [
     "sqlglot>=30,<31",
     "webauthn>=2.5",
     "cbor2>=5.6,<6",
+    "pypdf>=5",
+    "pydantic-ai-slim[anthropic,duckduckgo,google,groq,mcp,mistral,openai,tavily,web-fetch,exa,xai]>=2.66.0",
+    "httpx2>=2.16.0",
 ]
 
 [project.optional-dependencies]

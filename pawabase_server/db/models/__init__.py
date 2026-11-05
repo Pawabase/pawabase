@@ -11,6 +11,13 @@ from pawabase_server.db.models.activity import (
     WebhookDelivery,
     WorkerHeartbeat,
 )
+from pawabase_server.db.models.agents import (
+    Agent,
+    AgentRun,
+    Connection,
+    KnowledgeBase,
+    KnowledgeDocument,
+)
 from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
@@ -92,7 +99,12 @@ from pawabase_server.db.models.users import (
 from pawabase_server.db.models.versions import ReleasedVersion
 
 __all__ = [
+    "Agent",
+    "AgentRun",
     "AiModel",
+    "Connection",
+    "KnowledgeBase",
+    "KnowledgeDocument",
     "AiProvider",
     "AiRequest",
     "AgentKey",

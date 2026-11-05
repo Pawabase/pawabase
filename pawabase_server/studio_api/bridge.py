@@ -23,6 +23,8 @@ from pawabase_server.core.context import STUDIO_PROJECT_HEADER, PlatformContext
 from pawabase_server.studio_api.scope import ProjectScope, body_allowed, narrow_runtime
 from pawabase_server.studio_api.support import error_response, failure_response, json_body
 
+KNOWLEDGE_BASE = re.compile(r"[a-z][a-z0-9_-]{0,59}")
+
 #: Bridge targets and the path prefix calls are confined to.
 BRIDGE: dict[str, str] = {
     "platform": "/platform/v1/",
@@ -566,6 +568,26 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
             return error_response(exc)
         except Exception as exc:
             return failure_response(exc, "auth")
+        return JSONResponse(result.get("body"), status_code=result["status"])
+
+    @app.post("/studio/api/document/{env}/{base}", exclude_from_schema=True)
+    async def document_upload(ctx: HttpContext, env: str, base: str):
+        """A file for a knowledge base: the bridge below only carries JSON, and the server has to see the file itself to read its text."""
+        if not KNOWLEDGE_BASE.fullmatch(base):
+            return JSONResponse({"detail": "bad knowledge base name"}, status_code=400)
+        try:
+            result = await core.request_raw(
+                "POST",
+                f"/platform/v1/envs/{env}/knowledge-bases/{base}/documents",
+                content=await ctx.body,
+                headers={
+                    "content-type": ctx.headers.get("content-type", "application/octet-stream")
+                },
+            )
+        except ServiceError as exc:
+            return error_response(exc)
+        except Exception as exc:
+            return failure_response(exc, "platform")
         return JSONResponse(result.get("body"), status_code=result["status"])
 
     async def bridge(ctx: HttpContext, target: str, path: str):

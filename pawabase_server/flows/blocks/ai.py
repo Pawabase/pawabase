@@ -261,4 +261,94 @@ class Answer(Block):
         )
 
 
-BLOCKS = [Chat, Embed, Search, Answer]
+class RunAgent(Block):
+    """Hands a job to an agent and continues with its answer."""
+
+    key = "ai.agent"
+    title = "Run an agent"
+    category = "ai"
+    config = [
+        {"name": "agent", "type": "string", "required": True},
+        {"name": "input", "type": "text", "required": True, "description": "What to ask it"},
+        {"name": "thread", "type": "string", "description": "Carry on an earlier conversation"},
+        {
+            "name": "wait",
+            "type": "boolean",
+            "default": True,
+            "description": "Off, the flow carries on at once. Start another flow from the agent.run.finished event.",
+        },
+        {
+            "name": "as_user",
+            "type": "boolean",
+            "default": False,
+            "description": "Hold its tools to the rules of the user who started this flow",
+        },
+    ]
+
+    async def run(self, config, run):
+        wait = config.get("wait")
+        return BlockResult(
+            output=await run.runtime.agent_run(
+                config["agent"],
+                config["input"],
+                thread=config.get("thread") or None,
+                wait=True if wait is None else bool(wait),
+                as_user=bool(config.get("as_user")),
+            )
+        )
+
+
+class SearchKnowledge(Block):
+    """Finds the passages in a knowledge base that best answer a question."""
+
+    key = "ai.knowledge.search"
+    title = "Search a knowledge base"
+    category = "ai"
+    config = [
+        {"name": "base", "type": "string", "required": True},
+        {"name": "query", "type": "text", "required": True},
+        {"name": "limit", "type": "integer", "default": 5},
+    ]
+
+    async def run(self, config, run):
+        found = await run.runtime.knowledge_search(
+            config["base"], config["query"], limit=int(config.get("limit") or 5)
+        )
+        return BlockResult(output={"results": found})
+
+
+class AddKnowledge(Block):
+    """Adds text to a knowledge base. The same source added again replaces what was there."""
+
+    key = "ai.knowledge.add"
+    title = "Add to a knowledge base"
+    category = "ai"
+    config = [
+        {"name": "base", "type": "string", "required": True},
+        {"name": "text", "type": "text", "required": True},
+        {"name": "title", "type": "string"},
+        {
+            "name": "source",
+            "type": "string",
+            "description": "What identifies it, so adding it again replaces it",
+        },
+        {
+            "name": "owner_id",
+            "type": "string",
+            "description": "Only this user's searches will find it",
+        },
+    ]
+
+    async def run(self, config, run):
+        return BlockResult(
+            output=await run.runtime.knowledge_add(
+                config["base"],
+                config["text"],
+                title=config.get("title") or "",
+                source_ref=config.get("source") or "",
+                owner_id=config.get("owner_id") or "",
+            )
+        )
+
+
+BLOCKS = [Chat, Embed, Search, Answer, RunAgent, SearchKnowledge, AddKnowledge]

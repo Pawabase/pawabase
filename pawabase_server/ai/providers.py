@@ -1,59 +1,33 @@
-"""Talking to model providers.
+"""The providers behind the gateway, all through pydantic_ai: one place that turns a connected provider into a model.
 
-Every caller of the gateway speaks OpenAI's chat-completions and embeddings formats. ``openai``-style providers get the request nearly as it
-came; Anthropic's Messages API is translated in both directions, including streaming and tool calls. A failure is a :class:`ProviderError`
-whose message is safe to show: it names the status and the provider's own short error text, and never echoes a prompt.
+Everything about talking to a provider (its wire format, tool calling, streaming, retries) belongs to pydantic_ai. What stays
+here is what Pawabase decides: which pydantic_ai model serves which provider kind, and how a provider's failure reads to the
+person calling. Requests go through the platform's own HTTP client so timeouts and outbound rules stay in one place.
+
+Each provider's SDK takes seconds to import, so a server only loads the ones its environments actually use.
 """
 
 from __future__ import annotations
 
 import json
-import secrets
-import time
-from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
+from pydantic_ai.settings import ModelSettings
 
 from pawabase_server.ai.catalog import PROVIDERS, base_url
 
-ANTHROPIC_VERSION = "2023-06-01"
-DEFAULT_MAX_TOKENS = 4096
 CONNECT_TIMEOUT = 10.0
 READ_TIMEOUT = 120.0
 TIMEOUT = httpx.Timeout(READ_TIMEOUT, connect=CONNECT_TIMEOUT)
-#: Request fields passed to an OpenAI-style provider. Anything else is dropped rather than forwarded blindly.
-OPENAI_FIELDS = (
-    "messages",
-    "temperature",
-    "top_p",
-    "max_tokens",
-    "max_completion_tokens",
-    "stop",
-    "n",
-    "presence_penalty",
-    "frequency_penalty",
-    "seed",
-    "tools",
-    "tool_choice",
-    "parallel_tool_calls",
-    "response_format",
-    "logprobs",
-    "top_logprobs",
-    "user",
-    "reasoning_effort",
-)
-STOP_REASONS = {
-    "end_turn": "stop",
-    "stop_sequence": "stop",
-    "max_tokens": "length",
-    "tool_use": "tool_calls",
-    "refusal": "content_filter",
-}
+ANTHROPIC_VERSION = "2023-06-01"
+
+Usage = dict[str, int]
 
 
 class ProviderError(Exception):
-    """The provider refused or failed. ``status`` is what the gateway answers with; ``retryable`` says a fallback model may help."""
+    """The provider refused or failed. ``status`` is what the gateway answers with; ``retryable`` says a fallback is worth trying."""
 
     def __init__(self, status: int, message: str, *, retryable: bool = False) -> None:
         super().__init__(message)
@@ -62,7 +36,192 @@ class ProviderError(Exception):
         self.retryable = retryable
 
 
-Usage = dict[str, int]
+def _settings(params: dict[str, Any] | None, retries: bool) -> ModelSettings | None:
+    wanted: dict[str, Any] = {
+        k: v
+        for k, v in (params or {}).items()
+        if k in ("temperature", "max_tokens", "top_p") and v is not None
+    }
+    if not retries:
+        wanted["max_retries"] = 0
+    return ModelSettings(**wanted) if wanted else None
+
+
+def chat_model(
+    kind: str,
+    upstream: str,
+    *,
+    address: str,
+    custom_address: str,
+    key: str,
+    client: httpx.AsyncClient,
+    client2: Any = None,
+    params: dict[str, Any] | None = None,
+    retries: bool = True,
+) -> Any:
+    """The pydantic_ai model for one provider's chat model. ``custom_address`` is only what someone typed in; each SDK knows its own default.
+
+    With a fallback to go to, ``retries`` is off: the SDK shouldn't sit retrying what the next model could answer now.
+    """
+    settings = _settings(params, retries)
+    extra = {"base_url": custom_address} if custom_address else {}
+    if kind == "anthropic":
+        from pydantic_ai.models.anthropic import AnthropicModel
+        from pydantic_ai.providers.anthropic import AnthropicProvider
+
+        return AnthropicModel(
+            upstream,
+            provider=AnthropicProvider(api_key=key, http_client=client2, **extra),
+            settings=settings,
+        )
+    if kind == "gemini":
+        from pydantic_ai.models.google import GoogleModel
+        from pydantic_ai.providers.google import GoogleProvider
+
+        return GoogleModel(
+            upstream,
+            provider=GoogleProvider(api_key=key, http_client=client, **extra),
+            settings=settings,
+        )
+    if kind == "mistral":
+        from pydantic_ai.models.mistral import MistralModel
+        from pydantic_ai.providers.mistral import MistralProvider
+
+        return MistralModel(
+            upstream,
+            provider=MistralProvider(api_key=key, http_client=client, **extra),
+            settings=settings,
+        )
+    if kind == "xai":
+        from pydantic_ai.models.xai import XaiModel
+        from pydantic_ai.providers.xai import XaiProvider
+
+        # xAI's SDK speaks gRPC to its own host, so there is no address or HTTP client to hand it.
+        return XaiModel(upstream, provider=XaiProvider(api_key=key), settings=settings)
+    if kind == "groq":
+        from pydantic_ai.models.groq import GroqModel
+        from pydantic_ai.providers.groq import GroqProvider
+
+        return GroqModel(
+            upstream,
+            provider=GroqProvider(api_key=key, http_client=client, **extra),
+            settings=settings,
+        )
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    # Keyless local servers still need something in the header; they ignore it.
+    return OpenAIChatModel(
+        upstream,
+        provider=OpenAIProvider(base_url=address, api_key=key or "unused", http_client=client),
+        settings=settings,
+    )
+
+
+def embedding_model(
+    kind: str,
+    upstream: str,
+    *,
+    address: str,
+    custom_address: str,
+    key: str,
+    client: httpx.AsyncClient,
+) -> Any:
+    if kind in ("anthropic", "xai"):
+        raise ProviderError(
+            400, f"{'Anthropic' if kind == 'anthropic' else 'xAI'} doesn't offer embedding models"
+        )
+    if kind == "gemini":
+        from pydantic_ai.embeddings.google import GoogleEmbeddingModel
+        from pydantic_ai.providers.google import GoogleProvider
+
+        extra = {"base_url": custom_address} if custom_address else {}
+        return GoogleEmbeddingModel(
+            upstream, provider=GoogleProvider(api_key=key, http_client=client, **extra)
+        )
+    from pydantic_ai.embeddings.openai import OpenAIEmbeddingModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    # Every other provider here speaks OpenAI's embeddings format at its own address.
+    return OpenAIEmbeddingModel(
+        upstream,
+        provider=OpenAIProvider(base_url=address, api_key=key or "unused", http_client=client),
+    )
+
+
+#: The providers whose images pydantic_ai can make directly.
+IMAGE_KINDS = ("openai", "gemini")
+
+
+def image_model(
+    kind: str,
+    upstream: str,
+    *,
+    address: str,
+    custom_address: str,
+    key: str,
+    client: httpx.AsyncClient,
+) -> Any:
+    """pydantic_ai's direct image model for one provider: GPT Image on OpenAI, Imagen and Gemini image models on Google."""
+    if kind == "gemini":
+        from pydantic_ai.images.google import GoogleImageGenerationModel
+        from pydantic_ai.providers.google import GoogleProvider
+
+        extra = {"base_url": custom_address} if custom_address else {}
+        return GoogleImageGenerationModel(
+            upstream, provider=GoogleProvider(api_key=key, http_client=client, **extra)
+        )
+    if kind == "openai":
+        from pydantic_ai.images.openai import OpenAIImageGenerationModel
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        return OpenAIImageGenerationModel(
+            upstream, provider=OpenAIProvider(base_url=address, api_key=key, http_client=client)
+        )
+    raise ProviderError(400, "images can be made with an OpenAI or Google Gemini provider")
+
+
+def _detail(body: Any) -> str:
+    """Only the provider's own ``message`` is kept, so nothing else it sent back can leak through."""
+    if isinstance(body, (str, bytes)):
+        try:
+            body = json.loads(body)
+        except ValueError:
+            return ""
+    if not isinstance(body, dict):
+        return ""
+    error = body.get("error", body)
+    if isinstance(error, dict):
+        return str(error.get("message") or error.get("detail") or body.get("message") or "")[:200]
+    return str(error)[:200]
+
+
+def from_status(status: int, body: Any) -> ProviderError:
+    detail = _detail(body)
+    message = f"the provider answered {status}" + (f": {detail}" if detail else "")
+    # A provider's 401 is the environment's key being wrong, which is a gateway problem to the caller.
+    answered = (
+        502 if status in (401, 403) else status if status in (400, 404, 413, 422, 429) else 502
+    )
+    return ProviderError(answered, message, retryable=status in (408, 429) or status >= 500)
+
+
+def refusal(error: BaseException) -> ProviderError:
+    """How a failure from pydantic_ai reads to whoever called the gateway."""
+    if isinstance(error, ProviderError):
+        return error
+    if isinstance(error, ExceptionGroup):
+        return refusal(error.exceptions[-1])
+    if isinstance(error, ModelHTTPError):
+        return from_status(error.status_code, error.body)
+    if isinstance(error, TimeoutError) or "Timeout" in type(error).__name__:
+        return ProviderError(504, "the provider did not answer in time", retryable=True)
+    if isinstance(error, ModelAPIError):
+        return ProviderError(502, "the provider could not be reached", retryable=True)
+    # It answered, but not with something a chat model should say.
+    return ProviderError(
+        502, "the provider sent an answer that couldn't be understood", retryable=True
+    )
 
 
 def _headers(kind: str, key: str) -> dict[str, str]:
@@ -79,434 +238,13 @@ def _headers(kind: str, key: str) -> dict[str, str]:
 
 
 def _failure(response: httpx.Response, body: bytes) -> ProviderError:
-    """A provider's error as a short message. Only the provider's ``message`` field is kept, and trimmed."""
-    detail = ""
-    try:
-        data = json.loads(body)
-        error = data.get("error", data) if isinstance(data, dict) else {}
-        detail = (
-            str(error.get("message") or error.get("detail") or "")
-            if isinstance(error, dict)
-            else str(error)
-        )
-    except ValueError:
-        detail = ""
-    status = response.status_code
-    message = f"the provider answered {status}" + (f": {detail[:200]}" if detail else "")
-    # A provider's 401 is the environment's key being wrong, which is a gateway problem to the caller (502), not their own.
-    answered = (
-        502 if status in (401, 403) else status if status in (400, 404, 413, 422, 429) else 502
-    )
-    return ProviderError(answered, message, retryable=status in (408, 429) or status >= 500)
+    return from_status(response.status_code, body)
 
 
 def _unreachable(error: Exception) -> ProviderError:
     if isinstance(error, httpx.TimeoutException):
         return ProviderError(504, "the provider did not answer in time", retryable=True)
     return ProviderError(502, "the provider could not be reached", retryable=True)
-
-
-async def _read(response: httpx.Response) -> bytes:
-    return b"".join([chunk async for chunk in response.aiter_bytes()])
-
-
-# ── chat ────────────────────────────────────────────────────────────────────
-
-
-async def chat(
-    client: httpx.AsyncClient,
-    kind: str,
-    address: str,
-    key: str,
-    upstream: str,
-    body: dict[str, Any],
-) -> tuple[dict[str, Any], Usage]:
-    """One non-streaming chat completion, in OpenAI's shape, and the tokens it used."""
-    style = PROVIDERS[kind]["style"]
-    if style == "anthropic":
-        url, payload = f"{address}/v1/messages", to_anthropic(upstream, body)
-    else:
-        url, payload = f"{address}/chat/completions", _openai_payload(upstream, body)
-    try:
-        response = await client.post(
-            url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT
-        )
-    except httpx.HTTPError as error:
-        raise _unreachable(error) from error
-    if response.status_code >= 400:
-        raise _failure(response, response.content)
-    try:
-        data = response.json()
-    except ValueError as error:
-        raise ProviderError(
-            502, "the provider sent an answer that is not JSON", retryable=True
-        ) from error
-    if style == "anthropic":
-        data = from_anthropic(data, upstream)
-    usage = data.get("usage") or {}
-    return data, {
-        "input": int(usage.get("prompt_tokens") or 0),
-        "output": int(usage.get("completion_tokens") or 0),
-    }
-
-
-async def chat_stream(
-    client: httpx.AsyncClient,
-    kind: str,
-    address: str,
-    key: str,
-    upstream: str,
-    body: dict[str, Any],
-    usage: Usage,
-) -> AsyncIterator[bytes]:
-    """A streaming chat completion as OpenAI server-sent-event lines. ``usage`` is filled in as the provider reports tokens.
-
-    The provider is contacted before the first byte is yielded, so a refusal surfaces as a :class:`ProviderError` the caller can turn into
-    a proper status; only a failure partway through becomes an ``error`` event in the stream.
-    """
-    style = PROVIDERS[kind]["style"]
-    if style == "anthropic":
-        url, payload = f"{address}/v1/messages", {**to_anthropic(upstream, body), "stream": True}
-    else:
-        payload = {**_openai_payload(upstream, body), "stream": True}
-        if kind == "openai":
-            payload["stream_options"] = {"include_usage": True}
-        url = f"{address}/chat/completions"
-    request = client.build_request(
-        "POST", url, headers=_headers(kind, key), json=payload, timeout=TIMEOUT
-    )
-    try:
-        response = await client.send(request, stream=True)
-    except httpx.HTTPError as error:
-        raise _unreachable(error) from error
-    if response.status_code >= 400:
-        try:
-            raise _failure(response, await _read(response))
-        finally:
-            await response.aclose()
-    return _relay(response, style, upstream, usage)
-
-
-async def _relay(
-    response: httpx.Response, style: str, upstream: str, usage: Usage
-) -> AsyncIterator[bytes]:
-    try:
-        if style == "anthropic":
-            async for chunk in _anthropic_events(response, upstream, usage):
-                yield chunk
-            return
-        async for line in response.aiter_lines():
-            if not line:
-                continue
-            yield (line + "\n\n").encode()
-            if line.startswith("data:") and "[DONE]" not in line:
-                try:
-                    found = json.loads(line[5:]).get("usage")
-                except ValueError:
-                    continue
-                if found:
-                    usage["input"] = int(found.get("prompt_tokens") or 0)
-                    usage["output"] = int(found.get("completion_tokens") or 0)
-    except httpx.HTTPError:
-        yield _sse(
-            {"error": {"message": "the provider stopped answering", "type": "provider_error"}}
-        )
-    finally:
-        await response.aclose()
-
-
-def _openai_payload(upstream: str, body: dict[str, Any]) -> dict[str, Any]:
-    payload = {k: body[k] for k in OPENAI_FIELDS if k in body}
-    payload["model"] = upstream
-    return payload
-
-
-def _sse(data: Any) -> bytes:
-    return f"data: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
-
-
-# ── Anthropic ───────────────────────────────────────────────────────────────
-
-
-def _text_of(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                parts.append(str(part.get("text", "")))
-            else:
-                raise ProviderError(400, "only text content is supported for this provider")
-        return "".join(parts)
-    return "" if content is None else str(content)
-
-
-def to_anthropic(upstream: str, body: dict[str, Any]) -> dict[str, Any]:
-    """An OpenAI chat request as an Anthropic Messages request."""
-    system: list[str] = []
-    messages: list[dict[str, Any]] = []
-    for message in body.get("messages") or []:
-        role = message.get("role")
-        if role in ("system", "developer"):
-            system.append(_text_of(message.get("content")))
-        elif role == "assistant":
-            blocks: list[dict[str, Any]] = []
-            text = _text_of(message.get("content"))
-            if text:
-                blocks.append({"type": "text", "text": text})
-            for call in message.get("tool_calls") or []:
-                function = call.get("function") or {}
-                try:
-                    arguments = json.loads(function.get("arguments") or "{}")
-                except ValueError:
-                    arguments = {}
-                blocks.append(
-                    {
-                        "type": "tool_use",
-                        "id": call.get("id"),
-                        "name": function.get("name"),
-                        "input": arguments,
-                    }
-                )
-            messages.append({"role": "assistant", "content": blocks or ""})
-        elif role == "tool":
-            block = {
-                "type": "tool_result",
-                "tool_use_id": message.get("tool_call_id"),
-                "content": _text_of(message.get("content")),
-            }
-            if (
-                messages
-                and messages[-1]["role"] == "user"
-                and isinstance(messages[-1]["content"], list)
-            ):
-                messages[-1]["content"].append(block)
-            else:
-                messages.append({"role": "user", "content": [block]})
-        else:
-            messages.append({"role": "user", "content": _text_of(message.get("content"))})
-    payload: dict[str, Any] = {
-        "model": upstream,
-        "messages": messages,
-        "max_tokens": body.get("max_completion_tokens")
-        or body.get("max_tokens")
-        or DEFAULT_MAX_TOKENS,
-    }
-    if system:
-        payload["system"] = "\n\n".join(s for s in system if s)
-    for name in ("temperature", "top_p"):
-        if body.get(name) is not None:
-            payload[name] = body[name]
-    stop = body.get("stop")
-    if stop:
-        payload["stop_sequences"] = [stop] if isinstance(stop, str) else list(stop)
-    tools = body.get("tools") or []
-    if tools:
-        payload["tools"] = [
-            {
-                "name": (tool.get("function") or {}).get("name"),
-                "description": (tool.get("function") or {}).get("description", ""),
-                "input_schema": (tool.get("function") or {}).get("parameters")
-                or {"type": "object", "properties": {}},
-            }
-            for tool in tools
-            if tool.get("type") == "function"
-        ]
-        choice = body.get("tool_choice")
-        if choice == "required":
-            payload["tool_choice"] = {"type": "any"}
-        elif choice == "none":
-            payload.pop("tools")
-        elif isinstance(choice, dict) and choice.get("function"):
-            payload["tool_choice"] = {"type": "tool", "name": choice["function"].get("name")}
-        elif choice == "auto":
-            payload["tool_choice"] = {"type": "auto"}
-    return payload
-
-
-def from_anthropic(data: dict[str, Any], upstream: str) -> dict[str, Any]:
-    """An Anthropic message as an OpenAI chat completion."""
-    text, calls = [], []
-    for block in data.get("content") or []:
-        if block.get("type") == "text":
-            text.append(block.get("text", ""))
-        elif block.get("type") == "tool_use":
-            calls.append(
-                {
-                    "id": block.get("id"),
-                    "type": "function",
-                    "function": {
-                        "name": block.get("name"),
-                        "arguments": json.dumps(block.get("input") or {}),
-                    },
-                }
-            )
-    message: dict[str, Any] = {"role": "assistant", "content": "".join(text) or None}
-    if calls:
-        message["tool_calls"] = calls
-    usage = data.get("usage") or {}
-    prompt, completion = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
-    return {
-        "id": data.get("id") or f"chatcmpl-{secrets.token_hex(8)}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": data.get("model") or upstream,
-        "choices": [
-            {
-                "index": 0,
-                "message": message,
-                "finish_reason": STOP_REASONS.get(data.get("stop_reason") or "", "stop"),
-            }
-        ],
-        "usage": {
-            "prompt_tokens": prompt,
-            "completion_tokens": completion,
-            "total_tokens": prompt + completion,
-        },
-    }
-
-
-async def _anthropic_events(
-    response: httpx.Response, upstream: str, usage: Usage
-) -> AsyncIterator[bytes]:
-    """Anthropic's event stream as OpenAI chunks."""
-    ident = f"chatcmpl-{secrets.token_hex(8)}"
-    created = int(time.time())
-    model = upstream
-    tool_index = -1
-    finish = "stop"
-
-    def chunk(delta: dict[str, Any], reason: str | None = None) -> bytes:
-        return _sse(
-            {
-                "id": ident,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
-            }
-        )
-
-    event = ""
-    async for line in response.aiter_lines():
-        if line.startswith("event:"):
-            event = line[6:].strip()
-            continue
-        if not line.startswith("data:"):
-            continue
-        try:
-            data = json.loads(line[5:])
-        except ValueError:
-            continue
-        if event == "message_start":
-            message = data.get("message") or {}
-            model = message.get("model") or model
-            usage["input"] = int((message.get("usage") or {}).get("input_tokens") or 0)
-            yield chunk({"role": "assistant", "content": ""})
-        elif event == "content_block_start":
-            block = data.get("content_block") or {}
-            if block.get("type") == "tool_use":
-                tool_index += 1
-                yield chunk(
-                    {
-                        "tool_calls": [
-                            {
-                                "index": tool_index,
-                                "id": block.get("id"),
-                                "type": "function",
-                                "function": {"name": block.get("name"), "arguments": ""},
-                            }
-                        ]
-                    }
-                )
-        elif event == "content_block_delta":
-            delta = data.get("delta") or {}
-            if delta.get("type") == "text_delta":
-                yield chunk({"content": delta.get("text", "")})
-            elif delta.get("type") == "input_json_delta":
-                yield chunk(
-                    {
-                        "tool_calls": [
-                            {
-                                "index": tool_index,
-                                "function": {"arguments": delta.get("partial_json", "")},
-                            }
-                        ]
-                    }
-                )
-        elif event == "message_delta":
-            finish = STOP_REASONS.get((data.get("delta") or {}).get("stop_reason") or "", "stop")
-            usage["output"] = int((data.get("usage") or {}).get("output_tokens") or 0)
-        elif event == "error":
-            yield _sse(
-                {
-                    "error": {
-                        "message": str((data.get("error") or {}).get("message", "provider error"))[
-                            :200
-                        ],
-                        "type": "provider_error",
-                    }
-                }
-            )
-            return
-    yield chunk({}, finish)
-    yield _sse(
-        {
-            "id": ident,
-            "object": "chat.completion.chunk",
-            "created": created,
-            "model": model,
-            "choices": [],
-            "usage": {
-                "prompt_tokens": usage.get("input", 0),
-                "completion_tokens": usage.get("output", 0),
-                "total_tokens": usage.get("input", 0) + usage.get("output", 0),
-            },
-        }
-    )
-    yield b"data: [DONE]\n\n"
-
-
-# ── embeddings ──────────────────────────────────────────────────────────────
-
-
-async def embed(
-    client: httpx.AsyncClient,
-    kind: str,
-    address: str,
-    key: str,
-    upstream: str,
-    inputs: list[str],
-    dimensions: int | None = None,
-) -> tuple[list[list[float]], Usage]:
-    """Vectors for *inputs*, in order, and the tokens used."""
-    if PROVIDERS[kind]["style"] == "anthropic":
-        raise ProviderError(400, "this provider has no embedding models")
-    payload: dict[str, Any] = {"model": upstream, "input": inputs, "encoding_format": "float"}
-    if dimensions and kind == "openai":
-        payload["dimensions"] = dimensions
-    try:
-        response = await client.post(
-            f"{address}/embeddings", headers=_headers(kind, key), json=payload, timeout=TIMEOUT
-        )
-    except httpx.HTTPError as error:
-        raise _unreachable(error) from error
-    if response.status_code >= 400:
-        raise _failure(response, response.content)
-    try:
-        data = response.json()
-        rows = sorted(data["data"], key=lambda row: row.get("index", 0))
-        vectors = [[float(x) for x in row["embedding"]] for row in rows]
-    except (ValueError, KeyError, TypeError) as error:
-        raise ProviderError(
-            502, "the provider sent embeddings in a shape the gateway does not understand"
-        ) from error
-    if len(vectors) != len(inputs):
-        raise ProviderError(502, "the provider returned the wrong number of embeddings")
-    usage = data.get("usage") or {}
-    tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or 0)
-    return vectors, {"input": tokens, "output": 0}
 
 
 def address_of(kind: str, given: str = "") -> str:

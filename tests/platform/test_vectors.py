@@ -76,6 +76,17 @@ def test_vector_indexes_are_declared_with_a_metric_and_leave_other_names_alone()
     assert plain.signature() == ((("title", False),), False, (), "btree")
 
 
+def test_an_ordinary_migrate_turns_on_pgvector_before_adding_the_field():
+    """An ordinary migrate runs only safe changes, so the extension must be one, or adding a vector field fails on a new database."""
+    from pawabase_server.data.schema import Observed
+
+    spec = ResourceSpec(name="docs", table="docs", id_type="ulid", fields=FIELDS)
+    columns = [{"name": "id", "type": "text", "nullable": False}]
+    changes = plan("postgres", spec, Observed(True, columns, {}, [], [], True, True), "m1")
+    safe = [change.op for change in changes if change.safe]
+    assert safe.index("enable_vectors") < safe.index("add_column")
+
+
 def test_a_database_without_pgvector_blocks_the_migration_with_a_clear_message():
     from pawabase_server.data.schema import Observed
 
@@ -183,3 +194,25 @@ async def test_an_hnsw_index_can_be_built_on_the_column(docs):
         )
     ]
     assert any(n.startswith("pbx_") for n in names)
+
+
+@needs_db
+async def test_full_text_search_across_several_fields_runs_on_real_postgres(docs):
+    """The separator between fields once went as an untyped parameter, which Postgres refuses."""
+    source, spec = docs
+    store = await _seeded(source, spec)
+    rows, total = await store.list(search="north", search_fields=["title", "kind"])
+    assert [row["title"] for row in rows] == ["north"] and total == 1
+
+
+@needs_db
+async def test_pgvector_goes_where_every_environment_can_reach_it(docs):
+    """One extension per database: in the first environment's own schema, the others couldn't use it."""
+    source, spec = docs
+    await _seeded(source, spec)
+    found = await source.fetch(
+        "SELECT n.nspname AS schema FROM pg_extension e "
+        "JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector'",
+        [],
+    )
+    assert found[0]["schema"] == "public"

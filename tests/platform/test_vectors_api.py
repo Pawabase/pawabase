@@ -56,22 +56,30 @@ async def notes(api):
             return httpx.Response(
                 200,
                 json={
+                    "id": "x",
+                    "object": "chat.completion",
+                    "created": 1,
+                    "model": "toy",
                     "choices": [
                         {
+                            "index": 0,
                             "message": {"role": "assistant", "content": "from context"},
                             "finish_reason": "stop",
                         }
                     ],
-                    "usage": {"prompt_tokens": 9, "completion_tokens": 2},
+                    "usage": {"prompt_tokens": 9, "completion_tokens": 2, "total_tokens": 11},
                 },
             )
         return httpx.Response(
             200,
             json={
+                "object": "list",
+                "model": "toy",
                 "data": [
-                    {"index": i, "embedding": embed_of(t)} for i, t in enumerate(body["input"])
+                    {"object": "embedding", "index": i, "embedding": embed_of(t)}
+                    for i, t in enumerate(body["input"])
                 ],
-                "usage": {"prompt_tokens": 1},
+                "usage": {"prompt_tokens": 1, "total_tokens": 1},
             },
         )
 

@@ -7,11 +7,14 @@ from typing import Any
 from pawabase_server.core.crypto import SecretBox
 from pawabase_server.core.records import upsert
 from pawabase_server.db.models import (
+    Agent,
     Bucket,
+    Connection,
     Environment,
     EventSubscription,
     Flow,
     InboundHook,
+    KnowledgeBase,
     MailTemplate,
     PolicyDef,
     Resource,
@@ -22,6 +25,7 @@ from pawabase_server.db.models import (
     TransformerDef,
     WebhookEndpoint,
 )
+from pawabase_server.db.models.agents import KNOWLEDGE_TAG
 
 #: Kind name → (model, natural key fields). Secrets and keys are never copied:
 #: they belong to the environment they were created in.
@@ -38,6 +42,9 @@ KINDS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "webhooks": (WebhookEndpoint, ("name",)),
     "inbound_hooks": (InboundHook, ("slug",)),
     "schedules": (Schedule, ("name",)),
+    "connections": (Connection, ("name",)),
+    "knowledge_bases": (KnowledgeBase, ("name",)),
+    "agents": (Agent, ("name",)),
 }
 
 SKIP = {
@@ -187,8 +194,10 @@ async def copy_definitions(
             continue
         count = 0
         for item in await model.filter(environment_id=source.id):
-            if kind == "resources" and item.name in (skip_resources or set()):
-                continue
+            if kind == "resources" and (
+                item.name in (skip_resources or set()) or KNOWLEDGE_TAG in (item.tags or [])
+            ):
+                continue  # a knowledge base makes its own table, the first time it's used
             values = _values(item, model)
             if box is not None and values.get("secret_ciphertext"):
                 try:

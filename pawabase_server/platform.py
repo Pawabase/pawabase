@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
+import httpx2
 from sillo.cache import BaseCache, MemoryCache
 from sillo.cache import base as cache_base
 from tortoise.exceptions import IntegrityError
@@ -84,6 +85,10 @@ class Platform:
         self.capture: Any = None
         self.outbound = httpx.AsyncClient(
             timeout=30.0, follow_redirects=False, headers={"user-agent": "Pawabase/0.1"}
+        )
+        #: The same again for the AI SDKs that only take pydantic_ai's newer HTTP client.
+        self.outbound2 = httpx2.AsyncClient(
+            timeout=120.0, follow_redirects=False, headers={"user-agent": "Pawabase/0.1"}
         )
         self.code: MountedCode | None = None
         self.records = RecordBuffer(settings.record_buffer_seconds)
@@ -167,6 +172,7 @@ class Platform:
         await self.storage.close()
         await self.mail.close()
         await self.outbound.aclose()
+        await self.outbound2.aclose()
 
     # ── environments ─────────────────────────────────────────────────────
 

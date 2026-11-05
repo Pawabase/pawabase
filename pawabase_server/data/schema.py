@@ -42,7 +42,7 @@ from pawabase_server.data.store import ResourceSpec
 from pawabase_server.db.models import SchemaMigration
 
 #: Changes that only add: applied without a second thought.
-SAFE_OPS = ("create_table", "add_column", "rename_column", "add_index")
+SAFE_OPS = ("enable_vectors", "create_table", "add_column", "rename_column", "add_index")
 #: Changes that retire or rewrite data (always reversible until purged, but a person should look first).
 DESTRUCTIVE_OPS = ("retype_column", "drop_column", "drop_table")
 #: Index changes that are not a plain addition: dropping or rebuilding an index loosens a constraint or slows queries until it is back.
@@ -356,7 +356,9 @@ def plan(
                 "enable_vectors",
                 None,
                 "Turn on vector search (pgvector)",
-                [("CREATE EXTENSION IF NOT EXISTS vector", None)],
+                # One extension per database, and every environment's search path ends in public. Left to
+                # choose, Postgres would put it in the first environment's own schema, out of the others' reach.
+                [("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public", None)],
                 blocked=(
                     "Vector fields need the pgvector extension, and this database does not have it. "
                     "Run Postgres with pgvector (for example the pgvector/pgvector image) or ask whoever runs your data plane to enable it."

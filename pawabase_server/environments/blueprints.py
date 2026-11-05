@@ -33,6 +33,7 @@ from sillo.exceptions import HTTPException
 from pawabase_server.data import schema
 from pawabase_server.data.store import SqlError
 from pawabase_server.db.models import Environment, Resource, WebhookEndpoint
+from pawabase_server.db.models.agents import KNOWLEDGE_TAG
 from pawabase_server.environments.state import bump
 from pawabase_server.identity import rbac
 from pawabase_server.routes.platform.definitions import KINDS
@@ -57,6 +58,9 @@ ORDER = (
     "webhooks",
     "inbound-hooks",
     "schedules",
+    "connections",
+    "knowledge-bases",
+    "agents",
 )
 KIND_BY_PATH = {kind["path"]: kind for kind in KINDS}
 
@@ -138,6 +142,9 @@ async def export_environment(
     for path in ORDER:
         kind = KIND_BY_PATH[path]
         rows = await kind["model"].filter(environment=environment).order_by("id")
+        if path == "resources":
+            # A knowledge base makes its own table, the first time it's used.
+            rows = [row for row in rows if KNOWLEDGE_TAG not in (row.tags or [])]
         if rows:
             definitions[path] = [_body(kind, row) for row in rows]
 

@@ -9,12 +9,14 @@ from pawabase_server.db.models import AiRequest
 
 ENV = "/platform/v1/envs/development"
 CHAT_OK = {
+    "created": 1,
+    "model": "toy",
     "id": "c1",
     "object": "chat.completion",
     "choices": [
         {"index": 0, "message": {"role": "assistant", "content": "ready"}, "finish_reason": "stop"}
     ],
-    "usage": {"prompt_tokens": 10, "completion_tokens": 4},
+    "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14},
 }
 
 
@@ -37,10 +39,12 @@ async def gateway(api):
                 200,
                 json={
                     "data": [
-                        {"index": i, "embedding": [float(len(t)), 1.0, 0.0]}
+                        {"object": "embedding", "index": i, "embedding": [float(len(t)), 1.0, 0.0]}
                         for i, t in enumerate(inputs)
                     ],
-                    "usage": {"prompt_tokens": 3},
+                    "object": "list",
+                    "model": "toy",
+                    "usage": {"prompt_tokens": 3, "total_tokens": 3},
                 },
             )
         return httpx.Response(200, json=CHAT_OK)
@@ -192,7 +196,22 @@ async def test_a_failing_model_falls_back_to_the_next_alias(gateway):
 
 async def test_a_stream_is_relayed_as_server_sent_events_and_logged(gateway):
     api = gateway
-    chunks = 'data: {"choices":[{"delta":{"content":"he"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":6,"completion_tokens":2}}\n\ndata: [DONE]\n\n'
+    head = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "toy"}
+    frames = [
+        {
+            **head,
+            "choices": [
+                {"index": 0, "delta": {"role": "assistant", "content": "he"}, "finish_reason": None}
+            ],
+        },
+        {**head, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        {
+            **head,
+            "choices": [],
+            "usage": {"prompt_tokens": 6, "completion_tokens": 2, "total_tokens": 8},
+        },
+    ]
+    chunks = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames) + "data: [DONE]\n\n"
 
     def handler(request):
         return httpx.Response(

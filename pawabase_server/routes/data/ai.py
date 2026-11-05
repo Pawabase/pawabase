@@ -20,6 +20,7 @@ from pawabase_server.core.context import require_context
 from pawabase_server.db.models import AiModel
 from pawabase_server.platform import Platform
 from pawabase_server.policies import build_policy_context
+from pawabase_server.routes.data import agents as agent_routes
 
 MAX_BODY = 4 * 1024 * 1024
 
@@ -144,4 +145,5 @@ def register(app: Any, platform: Platform) -> None:
         except ProviderError as error:
             return _error(error.status, error.message, "provider_error")
 
+    agent_routes.add_routes(router, platform)
     app.mount_router(router)

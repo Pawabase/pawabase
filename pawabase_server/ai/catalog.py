@@ -82,6 +82,20 @@ PROVIDERS: dict[str, dict[str, Any]] = {
             {"upstream": "llama-3.1-8b-instant", "kind": "chat"},
         ],
     },
+    "xai": {
+        "label": "xAI",
+        "style": "openai",
+        "base_url": "https://api.x.ai/v1",
+        "needs_base_url": False,
+        "kinds": ["chat"],
+        "key_hint": "xai-…",
+        "docs": "https://console.x.ai",
+        "models": [
+            {"upstream": "grok-4.7", "kind": "chat"},
+            {"upstream": "grok-4-1-fast-non-reasoning", "kind": "chat"},
+        ],
+        "about": "Grok models. An agent needs one to search X.",
+    },
     "openai_compatible": {
         "label": "OpenAI-compatible",
         "style": "openai",
@@ -92,7 +106,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "docs": "",
         "models": [],
         "short": "Ollama, vLLM, OpenRouter, Together…",
-        "about": "Any server that speaks the OpenAI API: Ollama, vLLM, LM Studio, OpenRouter, Together, DeepSeek, xAI.",
+        "about": "Any server that speaks the OpenAI API: Ollama, vLLM, LM Studio, OpenRouter, Together, DeepSeek.",
     },
 }
 

@@ -19,6 +19,11 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
+from pawabase_server.ai.agents import knowledge as agent_knowledge
+from pawabase_server.ai.agents.connections import KEYLESS_SEARCH, MCP_AUTH, SEARCH_PROVIDERS
+from pawabase_server.ai.agents.tools import NOTION_ACTIONS, TABLE_ACTIONS
+from pawabase_server.ai.agents.tools.code import CODE_PROVIDERS
+from pawabase_server.ai.providers import IMAGE_KINDS
 from pawabase_server.core.ids import is_ulid
 from pawabase_server.core.schemas import SchemaError, validate_fields
 from pawabase_server.data import cdc
@@ -28,10 +33,16 @@ from pawabase_server.data import search as resource_search
 from pawabase_server.data.sql import SqlError
 from pawabase_server.data.store import ResourceSpec
 from pawabase_server.db.models import (
+    Agent,
+    AiModel,
+    AiProvider,
     Bucket,
+    Connection,
     EventSubscription,
     Flow,
     InboundHook,
+    KnowledgeBase,
+    KnowledgeDocument,
     MailTemplate,
     PolicyDef,
     Resource,
@@ -40,6 +51,7 @@ from pawabase_server.db.models import (
     SchemaDef,
     WebhookEndpoint,
 )
+from pawabase_server.db.models.agents import KNOWLEDGE_TAG
 from pawabase_server.flows import validate_flow
 from pawabase_server.infra.storage import transform as storage_transform
 from pawabase_server.platform import Platform
@@ -391,6 +403,177 @@ async def validate_flow_body(platform, env, body: FlowBody) -> dict[str, Any]:
     return body.model_dump()
 
 
+class AgentBody(BaseModel):
+    name: str = Field(pattern=NAME_PATTERN)
+    description: str = ""
+    #: The chat model's alias.
+    model: str = Field(min_length=1)
+    instructions: str = Field(default="", max_length=50_000)
+    tools: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    knowledge: list[str] = Field(default_factory=list)
+    #: Who may run it.
+    policy: Any = "service"
+    #: ``caller`` holds its tools to the rules of whoever asked; ``service`` trusts them.
+    run_as: Literal["caller", "service"] = "caller"
+    #: Who may approve its calls, besides whoever started the run.
+    approval_policy: Any = None
+    limits: dict[str, Any] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class KnowledgeBaseBody(BaseModel):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,59}$")
+    description: str = ""
+    embedding_model: str = Field(min_length=1)
+    #: Who may search it.
+    policy: Any = "service"
+    chunk_size: int = Field(default=1200, ge=200, le=8000)
+    chunk_overlap: int = Field(default=150, ge=0, le=2000)
+
+
+class AgentConnectionBody(BaseModel):
+    name: str = Field(pattern=NAME_PATTERN)
+    description: str = ""
+    kind: Literal["web_search", "notion", "mcp"]
+    config: dict[str, Any] = Field(default_factory=dict)
+    #: The name of the environment secret that holds its key, never the key.
+    secret: str = Field(default="", max_length=128)
+    enabled: bool = True
+
+
+async def _check_tool(
+    platform, env, state, engine, spec: dict[str, Any], where: str, model_kind: str = ""
+) -> None:
+    kind = spec.get("kind")
+    if spec.get("approval") not in (None, "auto", "ask"):
+        raise _invalid(f"{where}: approval must be auto or ask")
+    _check_policy_ref(engine, spec.get("policy"), f"{where} policy")
+    if kind == "table":
+        if spec.get("resource") not in state.resources:
+            raise _invalid(f"{where}: no table {spec.get('resource')!r}")
+        unknown = set(spec.get("actions") or []) - set(TABLE_ACTIONS)
+        if unknown:
+            raise _invalid(f"{where}: a table can't {', '.join(sorted(unknown))}")
+    elif kind == "flow":
+        if spec.get("flow") not in state.flows:
+            raise _invalid(f"{where}: no flow {spec.get('flow')!r}")
+    elif kind == "web_search" and spec.get("provider") in ("model", "duckduckgo"):
+        pass  # no key, so no connection
+    elif kind in ("web_search", "notion", "mcp"):
+        connection = await Connection.get_or_none(
+            environment_id=state.environment.id, name=spec.get("connection")
+        )
+        if connection is None:
+            raise _invalid(f"{where}: no connection {spec.get('connection')!r}")
+        if connection.kind != kind:
+            raise _invalid(
+                f"{where}: {connection.name} is a {connection.kind} connection, not {kind}"
+            )
+        unknown = (
+            set(spec.get("actions") or []) - set(NOTION_ACTIONS) if kind == "notion" else set()
+        )
+        if unknown:
+            raise _invalid(f"{where}: Notion can't {', '.join(sorted(unknown))}")
+    elif kind == "agent":
+        if not await Agent.filter(
+            environment_id=state.environment.id, name=spec.get("agent")
+        ).exists():
+            raise _invalid(f"{where}: no agent {spec.get('agent')!r}")
+    elif kind == "code":
+        if model_kind not in CODE_PROVIDERS:
+            raise _invalid(
+                f"{where}: running code needs an Anthropic or Google model; this agent's model can't"
+            )
+    elif kind == "image":
+        provider = await AiProvider.get_or_none(env=env, name=spec.get("provider"))
+        if provider is None:
+            raise _invalid(f"{where}: no provider {spec.get('provider')!r}")
+        if provider.kind not in IMAGE_KINDS:
+            raise _invalid(f"{where}: images can be made with an OpenAI or Google Gemini provider")
+        if not str(spec.get("model") or "").strip():
+            raise _invalid(f"{where}: name the image model, such as gpt-image-1")
+    elif kind == "x_search":
+        found = (
+            await AiModel.filter(env=env, alias=spec.get("model"), kind="chat")
+            .select_related("provider")
+            .first()
+        )
+        if found is None or found.provider.kind != "xai":
+            raise _invalid(f"{where}: searching X needs an xAI model; add one under Models")
+    elif kind not in ("web_fetch", "tool_search"):
+        raise _invalid(f"{where}: unknown tool kind {kind!r}")
+
+
+async def validate_agent(platform, env, body: AgentBody) -> dict[str, Any]:
+    state = await platform.state(env)
+    chat = (
+        await AiModel.filter(env=env, alias=body.model, kind="chat")
+        .select_related("provider")
+        .first()
+    )
+    if chat is None:
+        raise _invalid(f"no chat model {body.model!r}")
+    _check_policy_ref(state.engine, body.policy, "policy")
+    _check_policy_ref(state.engine, body.approval_policy, "approval_policy")
+    for index, spec in enumerate(body.tools):
+        await _check_tool(
+            platform, env, state, state.engine, spec, f"tool {index + 1}", chat.provider.kind
+        )
+    known = {b.name for b in await KnowledgeBase.filter(environment_id=state.environment.id)}
+    missing = sorted(set(body.knowledge) - known)
+    if missing:
+        raise _invalid(f"no knowledge base {missing[0]!r}")
+    for key in ("max_steps", "max_seconds", "max_tokens"):
+        value = body.limits.get(key)
+        if value is not None and (not isinstance(value, int) or value < 1):
+            raise _invalid(f"{key} must be a whole number above zero")
+    return body.model_dump()
+
+
+async def validate_knowledge_base(platform, env, body: KnowledgeBaseBody) -> dict[str, Any]:
+    state = await platform.state(env)
+    if not await AiModel.filter(env=env, alias=body.embedding_model, kind="embedding").exists():
+        raise _invalid(f"no embedding model {body.embedding_model!r}")
+    _check_policy_ref(state.engine, body.policy, "policy")
+    if body.chunk_overlap >= body.chunk_size:
+        raise _invalid("chunk_overlap must be smaller than chunk_size")
+    existing = await KnowledgeBase.get_or_none(environment_id=state.environment.id, name=body.name)
+    if (
+        existing is not None
+        and existing.embedding_model != body.embedding_model
+        and await KnowledgeDocument.filter(env=env, knowledge_base=body.name).exists()
+    ):
+        raise _invalid(
+            "this base's documents were embedded with another model; make a new base to change it"
+        )
+    return body.model_dump()
+
+
+async def validate_connection(platform, env, body: AgentConnectionBody) -> dict[str, Any]:
+    if body.kind == "web_search" and body.config.get("provider") not in SEARCH_PROVIDERS:
+        raise _invalid(f"choose a search provider: {', '.join(SEARCH_PROVIDERS)}")
+    keyless = body.kind == "web_search" and body.config.get("provider") in KEYLESS_SEARCH
+    if body.kind in ("web_search", "notion") and not body.secret and not keyless:
+        raise _invalid("name the secret that holds its key")
+    if body.kind == "mcp" and not str(body.config.get("url", "")).startswith(
+        ("http://", "https://")
+    ):
+        raise _invalid("an MCP connection needs the server's http or https address")
+    auth = body.config.get("auth")
+    if auth is not None and auth not in MCP_AUTH:
+        raise _invalid(f"auth must be one of {', '.join(MCP_AUTH)}")
+    if auth == "basic" and not str(body.config.get("username") or "").strip():
+        raise _invalid("signing in with a key and an email needs the email, as username")
+    if auth == "header" and not str(body.config.get("header") or "").strip():
+        raise _invalid("name the header the key goes in")
+    return body.model_dump()
+
+
+async def forget_knowledge_base(platform, env, item: KnowledgeBase) -> None:
+    await agent_knowledge.forget_base(platform, env, item)
+
+
 async def validate_bucket(platform, env, body: BucketBody) -> dict[str, Any]:
     engine = await _engine(platform, env)
     for label in ("read_policy", "write_policy", "list_policy", "update_policy", "delete_policy"):
@@ -500,6 +683,20 @@ KINDS: list[dict[str, Any]] = [
     },
     {"path": "flows", "model": Flow, "body": FlowBody, "validate": validate_flow_body},
     {
+        "path": "connections",
+        "model": Connection,
+        "body": AgentConnectionBody,
+        "validate": validate_connection,
+    },
+    {
+        "path": "knowledge-bases",
+        "model": KnowledgeBase,
+        "body": KnowledgeBaseBody,
+        "validate": validate_knowledge_base,
+        "on_delete": forget_knowledge_base,
+    },
+    {"path": "agents", "model": Agent, "body": AgentBody, "validate": validate_agent},
+    {
         "path": "buckets",
         "model": Bucket,
         "body": BucketBody,
@@ -568,7 +765,11 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
 
     async def list_items(ctx: HttpContext, env: str):
         environment = await get_environment(env)
-        return {"data": [view(item) for item in await model.filter(environment=environment)]}
+        items = await model.filter(environment=environment)
+        if path == "resources":
+            # The tables behind knowledge bases look after themselves.
+            items = [item for item in items if KNOWLEDGE_TAG not in (item.tags or [])]
+        return {"data": [view(item) for item in items]}
 
     async def create_item(ctx: HttpContext, env: str, body):
         environment = await get_environment(env)
@@ -660,6 +861,8 @@ def _register(r: Router, platform: Platform, kind: dict[str, Any]) -> None:
     async def delete_item(ctx: HttpContext, env: str, key: str):
         environment = await get_environment(env)
         item = await lookup(environment, key)
+        if kind.get("on_delete"):
+            await kind["on_delete"](platform, env, item)
         await item.delete()
         await changed(ctx, environment, f"{path}.deleted", key)
         if model is Resource:

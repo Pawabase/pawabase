@@ -28,9 +28,12 @@ async def ai(api):
                 200,
                 json={
                     "data": [
-                        {"index": i, "embedding": [1.0, 0.0]} for i, _ in enumerate(body["input"])
+                        {"object": "embedding", "index": i, "embedding": [1.0, 0.0]}
+                        for i, _ in enumerate(body["input"])
                     ],
-                    "usage": {"prompt_tokens": 2},
+                    "object": "list",
+                    "model": "toy",
+                    "usage": {"prompt_tokens": 2, "total_tokens": 2},
                 },
             )
         last = body["messages"][-1]["content"]
@@ -38,10 +41,18 @@ async def ai(api):
         return httpx.Response(
             200,
             json={
+                "id": "x",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "toy",
                 "choices": [
-                    {"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": text},
+                        "finish_reason": "stop",
+                    }
                 ],
-                "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
             },
         )
 

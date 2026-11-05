@@ -32,6 +32,7 @@ def register_routes(
     from pawabase_server.routes.identity import directory as identity_directory
     from pawabase_server.routes.platform import (
         agent,
+        agents,
         ai,
         automation,
         backups,
@@ -53,6 +54,7 @@ def register_routes(
     management = Router(prefix="/platform/v1")
     for module in (
         agent,
+        agents,
         ai,
         environments,
         definitions,

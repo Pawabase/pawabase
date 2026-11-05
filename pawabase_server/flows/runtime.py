@@ -55,6 +55,21 @@ class Runtime(Protocol):
         self, flow: str, input: Any, *, delay: int = 0, queue: str | None = None
     ) -> str: ...
     async def call_flow(self, flow: str, input: Any) -> Any: ...
+    async def agent_run(
+        self,
+        agent: str,
+        input: str,
+        *,
+        thread: str | None = None,
+        wait: bool = True,
+        as_user: bool = False,
+    ) -> dict[str, Any]: ...
+    async def knowledge_search(
+        self, base: str, query: str, *, limit: int = 5
+    ) -> list[dict[str, Any]]: ...
+    async def knowledge_add(
+        self, base: str, text: str, *, title: str = "", source_ref: str = "", owner_id: str = ""
+    ) -> dict[str, Any]: ...
     async def publish(self, channel: str, event: str, payload: Any) -> dict[str, Any]: ...
 
     # storage and mail
