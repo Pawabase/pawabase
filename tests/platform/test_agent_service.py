@@ -8,7 +8,7 @@ from sillo.testclient import AsyncTestClient
 from pawabase_server.agent.service import keys
 from pawabase_server.agent.service.app import create_agent_app
 from pawabase_server.agent.service.cli import credentials
-from pawabase_server.db.models import AgentKey, Environment, JobRun, Project, RequestLog
+from pawabase_server.db.models import AgentKey, ApiKey, Environment, JobRun, Project, RequestLog
 
 PROJECT = "01JTESTPROJECT00000000001"
 
@@ -77,6 +77,9 @@ async def test_creating_a_project_makes_it_ready_and_asking_again_changes_nothin
     made = first.json()
     assert made["ready"] is True and made["created"] is True
     assert made["environment"]["slug"] == "development" and "keys" not in made["environment"]
+    assert (
+        await ApiKey.filter(environment__project_id=PROJECT).count() == 0
+    )  # no key nobody can read, using up the plan's limit
     assert made["names"]["database"].endswith("_app")
 
     again = await service.post("/agent/v1/projects", json=body, headers=headers)
@@ -100,6 +103,34 @@ async def test_keys_come_back_only_when_asked_for(service):
         headers=headers,
     )
     assert set(made.json()["environment"]["keys"]) == {"publishable", "secret"}
+    assert await ApiKey.filter(environment__project_id=PROJECT, revoked_at=None).count() == 2
+
+
+async def test_an_added_environment_makes_keys_only_for_a_caller_who_receives_them(service):
+    headers = await make_key()
+    await service.post(
+        "/agent/v1/projects",
+        json={"id": PROJECT, "name": "Shop", "slug": "shop-three"},
+        headers=headers,
+    )
+    quiet = await service.post(
+        f"/agent/v1/projects/{PROJECT}/environments", json={"slug": "staging"}, headers=headers
+    )
+    assert quiet.status_code == 201, quiet.text
+    assert (
+        not quiet.json().get("keys")
+        and await ApiKey.filter(environment__slug="staging").count() == 0
+    )
+    loud = await service.post(
+        f"/agent/v1/projects/{PROJECT}/environments",
+        json={"slug": "qa", "return_keys": True},
+        headers=headers,
+    )
+    assert loud.status_code == 201, loud.text
+    assert (
+        set(loud.json()["keys"]) == {"publishable", "secret"}
+        and await ApiKey.filter(environment__slug="qa").count() == 2
+    )
 
 
 async def test_a_slug_belongs_to_one_project(service):

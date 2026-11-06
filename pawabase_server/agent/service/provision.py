@@ -101,10 +101,16 @@ class Provisioner:
                     },
                 }
             )
+            # Keys are shown once, so they are only made for a caller that asked to receive them: otherwise they would use up the
+            # plan's API-key limit while nobody holds their values.
             created = await self.executor.environment_create(
                 {
                     "project_id": id,
-                    "payload": {"slug": environment, "keys": True, "return_keys": return_keys},
+                    "payload": {
+                        "slug": environment,
+                        "keys": return_keys,
+                        "return_keys": return_keys,
+                    },
                 }
             )
             status = await self.executor.project_status({"project_id": id})
@@ -155,7 +161,7 @@ class Provisioner:
             made = await self.executor.environment_create(
                 {
                     "project_id": project.id,
-                    "payload": {"slug": slug, "keys": True, "return_keys": return_keys},
+                    "payload": {"slug": slug, "keys": return_keys, "return_keys": return_keys},
                 }
             )
         except (ProjectError, OperationError) as error:
