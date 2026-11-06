@@ -168,6 +168,26 @@ async def test_environments_past_the_plan_are_refused(api):
     refused(error.value, "max_environments")
 
 
+async def test_previews_count_against_the_plan(api):
+    used = await Environment.all().count()
+    await plan(api, max_environments=used)
+    with pytest.raises(ServiceError) as error:
+        await api.studio.post(f"{ENV}/previews", json={"ref": "42"})
+    refused(error.value, "max_environments")
+
+
+async def test_a_preview_belongs_to_the_project_it_copies(api):
+    project_id = await plan(api, max_environments=0)
+    made = await api.studio.post(f"{ENV}/previews", json={"ref": "7"})
+    preview = await Environment.get(name=made.get("name") or made["environment"]["name"])
+    assert preview.project_id == project_id
+
+
+def test_a_plan_of_one_reads_in_the_singular():
+    assert "allows 1 environment;" in str(quotas.QuotaExceeded("max_environments", 1, 1))
+    assert "allows 2 environments;" in str(quotas.QuotaExceeded("max_environments", 2, 2))
+
+
 def test_lease_sizes_keep_small_plans_exact():
     assert quotas.UsageMeter.lease_size(100) == 1
     assert quotas.UsageMeter.lease_size(1000) == 5

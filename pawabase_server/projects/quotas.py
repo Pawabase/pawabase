@@ -84,6 +84,20 @@ NOUNS = {
 }
 
 
+#: The same, for exactly one ("allows 1 environment").
+ONE = {
+    "max_api_keys": "API key",
+    "max_webhooks": "webhook",
+    "max_inbound_hooks": "inbound hook",
+    "max_scheduled_jobs": "schedule",
+    "max_environments": "environment",
+    "max_backups": "backup",
+    "max_active_users": "user",
+    "max_auth_providers": "sign-in provider",
+    "max_buckets": "storage bucket",
+}
+
+
 class QuotaExceeded(PawabaseError):
     """The project's plan does not allow this."""
 
@@ -91,7 +105,7 @@ class QuotaExceeded(PawabaseError):
     code = "quota_exceeded"
 
     def __init__(self, limit: str, allowed: int, used: int) -> None:
-        noun = NOUNS.get(limit, limit)
+        noun = ONE[limit] if allowed == 1 and limit in ONE else NOUNS.get(limit, limit)
         super().__init__(
             f"This project's plan allows {allowed:,} {noun}; it has {used:,}.",
             hint="Remove some, or move the project to a larger plan.",

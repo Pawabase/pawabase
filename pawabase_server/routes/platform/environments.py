@@ -512,8 +512,16 @@ def register(r: Router, platform: Platform) -> None:
     async def create_preview(ctx: HttpContext, env: str, body: PreviewCreate):
         """Clone definitions into an isolated, automatically-expiring environment."""
         source = await get_environment(env)
-        await require_environment_capacity()
-        name = body.name or f"pr-{body.ref}"
+        # A preview belongs to the project it copies, and counts against that project's plan.
+        project = await Project.get_or_none(id=source.project_id) if source.project_id else None
+        own = project is not None and not project.is_default
+        await require_environment_capacity(project=project)
+        slug = body.name or f"pr-{body.ref}"
+        name = f"{project.slug}-{slug}" if own else slug
+        if len(name) > 63:
+            raise HTTPException(
+                status_code=422, detail="the project and preview names are too long together"
+            )
         if await Environment.filter(name=name).exists():
             raise HTTPException(status_code=409, detail=f"environment {name!r} already exists")
         await check_environment_name(name)
@@ -526,8 +534,12 @@ def register(r: Router, platform: Platform) -> None:
             settings=settings,
             preview_source=source.name,
             preview_expires_at=datetime.now(UTC) + timedelta(hours=body.expires_in_hours),
+            slug=slug if own else None,
         )
-        await attach_to_default_project(preview)
+        if own:
+            await attach_to_project(preview, project)
+        else:
+            await attach_to_default_project(preview)
         publishable, _ = await create_key(
             preview,
             "Preview publishable key",
