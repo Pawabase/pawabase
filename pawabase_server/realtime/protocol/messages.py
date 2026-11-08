@@ -13,7 +13,9 @@ from typing import Any
 from pawabase_server.realtime.protocol import codes
 
 MAX_REF = 64
-KINDS = frozenset({"ping", "auth", "subscribe", "unsubscribe", "publish", "presence", "history"})
+KINDS = frozenset(
+    {"ping", "auth", "subscribe", "unsubscribe", "publish", "presence", "history", "query", "unquery"}
+)
 
 
 class ProtocolError(Exception):
@@ -42,6 +44,9 @@ class Message:
     since: int | None = None
     limit: int | None = None
     token: str | None = None
+    #: A live query: the resource it reads and its REST-style options (``filter``, ``sort``, ``select``, ``q``, ``limit``, ``offset``).
+    resource: str = ""
+    query: dict[str, Any] | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -84,6 +89,10 @@ def parse(raw: str, *, max_bytes: int) -> Message:
     channel = data.get("channel")
     token = data.get("token")
     msg_id = data.get("id")
+    resource = data.get("resource")
+    query = data.get("query")
+    if query is not None and not isinstance(query, dict):
+        raise ProtocolError(codes.BAD_REQUEST, "query must be an object")
     return Message(
         kind=kind,
         ref=_ref(data.get("ref")),
@@ -96,5 +105,7 @@ def parse(raw: str, *, max_bytes: int) -> Message:
         since=_int(data.get("since"), "since"),
         limit=_int(data.get("limit"), "limit"),
         token=token if isinstance(token, str) else None,
+        resource=resource if isinstance(resource, str) else "",
+        query=dict(query) if isinstance(query, dict) else None,
         raw=data,
     )

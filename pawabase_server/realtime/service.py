@@ -26,6 +26,7 @@ from pawabase_server.realtime.fanout import FANOUT_CHANNEL, INSTANCE, Fanout
 from pawabase_server.realtime.flows import FlowForwarder, Forwarded
 from pawabase_server.realtime.identity import Identity, TokenInvalid, anonymous, identify
 from pawabase_server.realtime.limits import Quota, Strikes, TokenBucket
+from pawabase_server.realtime.live import LiveQueries
 from pawabase_server.realtime.names import check_event, room_name, split_room
 from pawabase_server.realtime.presence import Member, PresenceRegistry
 from pawabase_server.realtime.rules import ChannelConfig, ChannelRule, build_config
@@ -76,6 +77,12 @@ class Realtime:
         self.authorizer = Authorizer(self.store, settings, self.stats)
         self.flows = FlowForwarder(
             platform.emit_event, self.stats, size=settings.forward_queue_size
+        )
+        self.live = LiveQueries(
+            platform,
+            max_per_connection=settings.max_live_queries,
+            debounce=settings.live_query_debounce,
+            stats=self.stats,
         )
         self.connections: dict[str, Connection] = {}
         self._env_quota = Quota(settings.max_connections_per_env)
@@ -262,6 +269,7 @@ class Realtime:
         )
         connection.warned_expiry = False
         connection.peer.identity = who.user_id
+        self.live.refresh(connection)
         return who
 
     async def join(self, connection: Connection, channel: str) -> None:
@@ -305,6 +313,7 @@ class Realtime:
 
     async def disconnect(self, connection: Connection) -> None:
         # The socket loop and the pruner can both end a connection, so this is safe to run twice: quotas are released once.
+        self.live.drop(connection)
         if self.connections.pop(connection.id, None) is not None:
             self._env_quota.release(connection.env)
             if connection.held_identity:
@@ -397,6 +406,7 @@ class Realtime:
             except Exception:
                 failed += 1
                 logger.exception("resource message authorization/delivery failed for %s", channel)
+        self.live.changed(env, channel.removeprefix("resource:"))
         return DeliveryReport(delivered=delivered, dropped=dropped, failed=failed)
 
     async def history(
@@ -519,6 +529,7 @@ class Realtime:
         with contextlib.suppress(Exception):
             await connection.peer.send({"type": "token_expired"})
         await self.revalidate(connection)
+        self.live.refresh(connection)
 
     # ── inspection ───────────────────────────────────────────────────────
 
@@ -542,6 +553,7 @@ class Realtime:
         return {
             "env": env,
             "connections": sum(1 for c in self.connections.values() if c.env == env),
+            "live_queries": sum(1 for q in self.live.queries.values() if q.connection.env == env),
             "channels": len(self.channels(env)),
             "counters": self.stats.for_env(env),
         }
@@ -557,6 +569,8 @@ class Realtime:
             "subscriptions": self.hub.count(),
             "fanout": self.emitter.transport.__class__.__name__,
             "flow_queue": self.flows.pending,
+            "live_queries": len(self.live.queries),
+            "live_query_updates": self.live.updates,
             "rules_cached": self.store.known(),
             "rules_refreshes": self.store.refreshes,
             "rules_stale_served": self.store.stale_served,

@@ -278,6 +278,9 @@ class Settings(Config):
 
     # ── realtime ─────────────────────────────────────────────────────────
     max_channels: int = 100
+    #: Live queries one connection may hold open, and how long a burst of writes is gathered before they are re-run.
+    max_live_queries: int = 25
+    live_query_debounce: float = 0.1
     max_message_bytes: int = 64 * 1024
     max_payload_bytes: int = 32 * 1024
     max_presence_bytes: int = 2 * 1024

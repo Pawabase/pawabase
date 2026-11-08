@@ -21,6 +21,7 @@ from pawabase_server.realtime import (
     TokenInvalid,
     check_event,
 )
+from pawabase_server.realtime.live import QueryError
 from pawabase_server.realtime.protocol import codes
 from pawabase_server.realtime.protocol.messages import Message, ProtocolError, parse
 
@@ -234,6 +235,24 @@ class Session:
         )
 
 
+    async def query(self, message: Message) -> None:
+        """Open a live query: ``{"type": "query", "id": "q1", "resource": "orders", "query": {"filter": {...}, "sort": "-created_at"}}``.
+
+        Acked, then answered with a ``query_result`` carrying the first result; another ``query_result`` follows whenever it changes.
+        """
+        try:
+            result = await self.realtime.live.open(self.connection, message.id or "", message.resource, message.query)
+        except QueryError as exc:
+            await self._ack(message, False, error=codes.BAD_REQUEST, reason=str(exc))
+            return
+        await self._ack(message, id=message.id)
+        await self.peer.send({"type": "query_result", "id": message.id, **result})
+
+    async def unquery(self, message: Message) -> None:
+        self.realtime.live.close(self.connection, message.id or "")
+        await self._ack(message, id=message.id)
+
+
 HANDLERS: dict[str, Handler] = {
     "ping": Session.ping,
     "auth": Session.auth,
@@ -242,4 +261,6 @@ HANDLERS: dict[str, Handler] = {
     "publish": Session.publish,
     "presence": Session.presence,
     "history": Session.history,
+    "query": Session.query,
+    "unquery": Session.unquery,
 }
