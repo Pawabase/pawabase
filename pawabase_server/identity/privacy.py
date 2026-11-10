@@ -21,6 +21,8 @@ from pawabase_server.db.models import (
     Identity,
     LoginEvent,
     Membership,
+    Organization,
+    OrgAuditEvent,
     Passkey,
     PrivacyRequest,
     RequestLog,
@@ -173,6 +175,10 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
     removed["requests"] = await RequestLog.filter(env=env, user=uid).update(
         user=None, ip=None, user_agent=None
     )
+    org_ids = await Organization.filter(env=env).values_list("id", flat=True)
+    removed["organization_activity"] = await OrgAuditEvent.filter(
+        organization_id__in=list(org_ids), actor=uid
+    ).update(actor_email=None)
     user.deleted_at = datetime.now(UTC)
     user.email = f"deleted+{user.id}@pawabase.invalid"
     user.username = f"deleted-{user.id}"

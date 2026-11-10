@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from pawabase_server.identity import org_access
+
 RESERVED = {"sub", "iss", "aud", "iat", "exp", "nbf", "jti", "sid", "env", "typ", "profile", "aal"}
 SOURCES = {
     "user.id",
@@ -24,7 +26,11 @@ SOURCES = {
     "user.email_verified",
     "user.avatar_url",
     "organization.slug",
+    "organization.id",
+    "organization.app_metadata",
     "membership.role",
+    "membership.permissions",
+    "membership.teams",
     "roles",
     "permissions",
     "session.aal",
@@ -141,10 +147,9 @@ def render(profile: Profile, context: dict[str, Any]) -> dict[str, Any]:
 
 async def context_for(config, user, *, org=None, aal="aal1"):
     from pawabase_server.identity import rbac
-    from pawabase_server.identity.sessions import membership_role
 
-    role = await membership_role(config, user, org)
-    if org and role is None:
+    access = await org_access.access_in(config.env, user, org)
+    if org and access is None:
         raise ValueError("the user is no longer a member of this organization")
     return {
         "user": {
@@ -155,8 +160,16 @@ async def context_for(config, user, *, org=None, aal="aal1"):
             "email_verified": user.email_verified_at is not None,
             "app_metadata": user.app_metadata or {},
         },
-        "organization": {"slug": org},
-        "membership": {"role": role},
+        "organization": {
+            "slug": org if access else None,
+            "id": str(access.org.id) if access else None,
+            "app_metadata": (access.org.app_metadata or {}) if access else {},
+        },
+        "membership": {
+            "role": access.role if access else None,
+            "permissions": access.permissions if access else [],
+            "teams": access.teams if access else [],
+        },
         "roles": await rbac.roles_of(user),
         "permissions": await rbac.permissions_of(user),
         "session": {"aal": aal},

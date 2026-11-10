@@ -55,7 +55,20 @@ BINARY_OPS = {
     "ends_with",
     "matches",
 }
-SHORTHANDS = {"authenticated", "role", "permission", "owner", "service", "kind", "scope", "aal"}
+SHORTHANDS = {
+    "authenticated",
+    "role",
+    "permission",
+    "owner",
+    "service",
+    "kind",
+    "scope",
+    "aal",
+    "org",
+    "org_role",
+    "org_permission",
+    "team",
+}
 UNARY = {"exists", "truthy", "empty"}
 COMBINATORS = {"all", "any", "not"}
 
@@ -254,6 +267,32 @@ def _shorthand(op: str, arg: Any, context: Mapping[str, Any]) -> Condition:
         return {"contains": ["$credential.scopes", arg]}
     if op == "aal":
         return {"eq": ["$auth.aal", arg]}
+    if op == "org":
+        # Tenancy: the row belongs to the organization the caller is signed in to. Pushed down to SQL for lists.
+        column = arg if isinstance(arg, str) else "org_id"
+        return {"all": [{"exists": "$auth.org_id"}, {"eq": [f"$record.{column}", "$auth.org_id"]}]}
+    if op == "org_role":
+        roles = arg if isinstance(arg, list) else [arg]
+        return {"all": [{"exists": "$auth.org_id"}, {"in": ["$auth.org_role", roles]}]}
+    if op == "org_permission":
+        perms = arg if isinstance(arg, list) else [arg]
+        return {
+            "all": [
+                {"exists": "$auth.org_id"},
+                *(
+                    {
+                        "any": [
+                            {"contains": ["$auth.org_permissions", p]},
+                            {"contains": ["$auth.org_permissions", "*"]},
+                        ]
+                    }
+                    for p in perms
+                ),
+            ]
+        }
+    if op == "team":
+        teams = arg if isinstance(arg, list) else [arg]
+        return {"any": [{"contains": ["$auth.org_teams", team]} for team in teams]}
     raise PolicyError(f"unknown shorthand {op!r}")
 
 
@@ -399,6 +438,12 @@ BUILTIN_POLICIES: dict[str, Policy] = {
         {"all": [{"authenticated": True}, {"aal": "aal2"}]},
         "Signed in with a second factor.",
     ),
+    "org_member": Policy("org_member", {"exists": "$auth.org_id"}, "Signed in to an organization."),
+    "org": Policy(
+        "org",
+        {"org": "org_id"},
+        "Rows of the organization the caller is signed in to (the record's org_id).",
+    ),
 }
 
 
@@ -407,8 +452,9 @@ class PolicyEngine:
 
     A reference is a policy name (``"owner"``), a parameterised built-in
     (``"role:admin"``, ``"permission:posts.write"``, ``"owner:author_id"``,
-    ``"scope:resource:write"``), an inline condition, or a list of references
-    that must all pass.
+    ``"scope:resource:write"``, ``"org_permission:invoices.write"``,
+    ``"org_role:billing"``, ``"team:finance"``, ``"org:workspace_id"``), an
+    inline condition, or a list of references that must all pass.
 
     Args:
         policies: The environment's stored policies by name.
@@ -448,7 +494,17 @@ class PolicyEngine:
             if ref in self.policies:
                 return self.policies[ref]
             kind, _, argument = ref.partition(":")
-            if argument and kind in ("role", "permission", "owner", "scope", "kind"):
+            if argument and kind in (
+                "role",
+                "permission",
+                "owner",
+                "scope",
+                "kind",
+                "org",
+                "org_role",
+                "org_permission",
+                "team",
+            ):
                 return Policy(ref, {kind: argument})
         raise PolicyError(f"unknown policy {ref!r}")
 
@@ -524,6 +580,8 @@ def record_columns(condition: Any) -> set[str]:
         for key, value in condition.items():
             if key == "owner":
                 found.add(value if isinstance(value, str) else "owner_id")
+            elif key == "org":
+                found.add(value if isinstance(value, str) else "org_id")
             else:
                 found |= record_columns(value)
     elif isinstance(condition, (list, tuple)):

@@ -493,7 +493,8 @@ MODELS: dict[str, dict[str, str]] = {
     "RoleBody": {
         "name": "Role name, such as `editor`. Lowercase; `:` and `-` allowed.",
         "permissions": "Permissions the role grants.",
-        "role": "The member's role in the organization: `owner`, `admin` or `member`.",
+        "role": "The member's new role in the organization. "
+        + "The role's key: a built-in role (`owner`, `admin`, `member`, `viewer`), one every organization has, or one the organization defined.",
     },
     "RestoreBody": {
         "identities": "An identities backup (`GET /backup`): users, roles and organizations.",
@@ -503,11 +504,39 @@ MODELS: dict[str, dict[str, str]] = {
         "slug": "URL-safe unique id of the organization.",
         "name": "Display name.",
         "owner_email": "Email of the user who becomes the owner.",
+        "max_members": "Seats: the most members the organization may have, pending invitations included. Leave out for no limit.",
     },
-    "AdminOrgUpdate": {"name": "Display name.", "metadata": "Free-form JSON."},
+    "AdminOrgUpdate": {
+        "name": "Display name.",
+        "metadata": "Free-form JSON the organization's managers can also edit.",
+        "app_metadata": "Free-form JSON only your server and Studio can change, such as a plan. Tokens carry it as `org_app`.",
+        "require_mfa": "When `true`, members must have signed in with a second factor to enter the organization or use its routes.",
+        "max_members": "Seats: the most members, pending invitations included. `null` removes the limit.",
+        "suspended": "When `true`, nobody can sign in to the organization or change it until it is set back to `false`.",
+    },
     "AdminMemberAdd": {
         "email": "Email of the user to add.",
-        "role": "Their role in the organization: `owner`, `admin` or `member`.",
+        "role": "Their role in the organization. The role's key: a built-in role (`owner`, `admin`, `member`, `viewer`), one every organization has, or one the organization defined.",
+    },
+    "RoleDefinition": {
+        "name": "What people see the role called, such as `Billing`.",
+        "permissions": "What the role grants: system permissions (`org:members.invite`) and the application's own (`invoices.write`, or `invoices.*` for every `invoices.` permission). Defining an environment role with a new application permission declares it.",
+    },
+    "PermissionDefinition": {},
+    "AdminTeam": {
+        "name": "Display name.",
+        "role": "A role whose permissions the team's members gain on top of their own. Leave out for none; never `owner`.",
+    },
+    "AdminDomain": {
+        "domain": "The email domain, such as `acme.com`. Public mail providers cannot be claimed.",
+        "join": "Who joins through it: `off`, `suggest` (offered to people with a confirmed address there) or `join` (added at sign-in).",
+        "role": "The role people get when they join through the domain. Never `owner`.",
+        "verified": "Mark the domain verified without the DNS check, when your application already knows it is the organization's.",
+    },
+    "AdminDomainUpdate": {
+        "join": "`off`, `suggest` or `join`.",
+        "role": "The role people get when they join through the domain.",
+        "verified": "`true` marks it verified without the DNS check; `false` makes it unverified again.",
     },
     "AdminMemberRole": {"role": "The member's new role."},
     "AdminInvite": {"email": "Who to invite.", "role": "The role they join with."},
@@ -596,9 +625,40 @@ MODELS: dict[str, dict[str, str]] = {
     "CodeBody": {"code": "The current code from the authenticator app."},
     "OrgBody": {"slug": "URL-safe unique id.", "name": "Display name."},
     "OrgUpdate": {"name": "Display name.", "metadata": "Free-form JSON."},
-    "InviteBody": {"email": "Who to invite.", "role": "The role they join with."},
+    "InviteBody": {
+        "email": "Who to invite.",
+        "role": "The role they join with. You can only invite with a role whose permissions you hold.",
+    },
     "AcceptBody": {"token": "The invitation token from the email."},
-    "TeamBody": {"slug": "URL-safe unique id within the organization.", "name": "Display name."},
+    "TeamBody": {
+        "slug": "URL-safe unique id within the organization.",
+        "name": "Display name.",
+        "role": "A role whose permissions the team's members gain on top of their own. Leave out for none.",
+    },
+    "TeamUpdate": {
+        "name": "Display name.",
+        "role": "A role whose permissions the team's members gain; `null` for none.",
+    },
+    "OrgRoleBody": {
+        "name": "What people see the role called.",
+        "permissions": "What the role grants, from `GET /orgs/{slug}/permissions`. It cannot grant anything you do not hold yourself.",
+    },
+    "TransferBody": {
+        "user_id": "The member who becomes an owner.",
+        "keep_role": "The role you keep afterwards. `owner` keeps you an owner beside them.",
+    },
+    "OrgDomainBody": {
+        "domain": "The email domain, such as `acme.com`. Public mail providers cannot be claimed.",
+        "join": "Who joins through it once verified: `off`, `suggest` or `join`.",
+        "role": "The role people get when they join through the domain.",
+    },
+    "OrgDomainUpdate": {
+        "join": "`off`, `suggest` or `join`.",
+        "role": "The role people get when they join through the domain.",
+    },
+    "SecurityBody": {
+        "require_mfa": "When `true`, members must have signed in with a second factor to enter the organization. You need one yourself to turn it on.",
+    },
     "DrainBody": {"id": "Id of the gateway instance to stop sending traffic to."},
     "Attachment": {
         "filename": "File name shown to the recipient.",

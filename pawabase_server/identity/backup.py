@@ -16,7 +16,7 @@ silently detach their rows.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from tortoise.transactions import in_transaction
@@ -31,12 +31,15 @@ from pawabase_server.db.models import (
     MfaFactor,
     OneTimeToken,
     Organization,
+    OrgDomain,
+    OrgPermission,
+    OrgRole,
     Permission,
     RecoveryCode,
     Team,
     TeamMember,
 )
-from pawabase_server.identity import rbac
+from pawabase_server.identity import org_access, rbac
 
 FORMAT = 1
 
@@ -124,19 +127,59 @@ async def export_identities(env: str) -> dict[str, Any]:
         for team in await Team.filter(organization=org):
             members = await TeamMember.filter(team=team)
             teams.append(
-                {"slug": team.slug, "name": team.name, "members": [m.user_id for m in members]}
+                {
+                    "slug": team.slug,
+                    "name": team.name,
+                    "description": team.description or "",
+                    "role": team.role,
+                    "members": [m.user_id for m in members],
+                }
             )
         orgs.append(
             {
                 "slug": org.slug,
                 "name": org.name,
                 "metadata": org.metadata or {},
+                "app_metadata": org.app_metadata or {},
+                "require_mfa": org.require_mfa,
+                "max_members": org.max_members,
+                "suspended": org.suspended_at is not None,
                 "created_by": org.created_by,
                 "members": [{"user_id": m.user_id, "role": m.role} for m in memberships],
                 "teams": teams,
+                "roles": [_role(r) for r in await OrgRole.filter(organization=org)],
+                "domains": [
+                    {
+                        "domain": d.domain,
+                        "token": d.token,
+                        "verified": d.verified_at is not None,
+                        "join": d.join,
+                        "role": d.role,
+                    }
+                    for d in await OrgDomain.filter(organization=org)
+                ],
             }
         )
-    return {"format": FORMAT, "roles": roles, "users": users, "orgs": orgs}
+    return {
+        "format": FORMAT,
+        "roles": roles,
+        "users": users,
+        "orgs": orgs,
+        "org_roles": [_role(r) for r in await OrgRole.filter(env=env, organization_id=None)],
+        "org_permissions": [
+            {"key": p.key, "description": p.description}
+            for p in await OrgPermission.filter(env=env).order_by("key")
+        ],
+    }
+
+
+def _role(row: OrgRole) -> dict[str, Any]:
+    return {
+        "key": row.key,
+        "name": row.name,
+        "description": row.description,
+        "permissions": list(row.permissions or []),
+    }
 
 
 # ── restore ──────────────────────────────────────────────────────────────────
@@ -144,6 +187,8 @@ async def export_identities(env: str) -> dict[str, Any]:
 
 async def _wipe(env: str) -> None:
     await Organization.filter(env=env).delete()
+    await OrgRole.filter(env=env).delete()
+    await OrgPermission.filter(env=env).delete()
     await AuthUser.filter(env=env).delete()
     for role in await rbac.list_roles(env):
         await rbac.delete_role(env, role["name"])
@@ -236,20 +281,53 @@ async def restore_identities(
 
             await _restore_user_links(user, source)
 
+        for item in document.get("org_permissions", []):
+            await OrgPermission.update_or_create(
+                env=env, key=item["key"], defaults={"description": item.get("description", "")}
+            )
+        for item in document.get("org_roles", []):
+            await OrgRole.update_or_create(
+                env=env, organization_id=None, key=item["key"], defaults=_role_fields(item)
+            )
+
         for source in document.get("orgs", []):
             org = await Organization.filter(env=env, slug=source["slug"]).first()
+            settings = {
+                "metadata": source.get("metadata") or {},
+                "app_metadata": source.get("app_metadata") or {},
+                "require_mfa": bool(source.get("require_mfa")),
+                "max_members": source.get("max_members"),
+                "suspended_at": datetime.now(UTC) if source.get("suspended") else None,
+            }
             if org is None:
                 org = await Organization.create(
                     env=env,
                     slug=source["slug"],
                     name=source["name"],
-                    metadata=source.get("metadata") or {},
                     created_by=id_map.get(source.get("created_by")),
+                    **settings,
                 )
             else:
                 org.name = source["name"]
-                org.metadata = source.get("metadata") or {}
+                for key, value in settings.items():
+                    setattr(org, key, value)
                 await org.save()
+            for item in source.get("roles", []):
+                await OrgRole.update_or_create(
+                    env=env, organization=org, key=item["key"], defaults=_role_fields(item)
+                )
+            for item in source.get("domains", []):
+                await OrgDomain.update_or_create(
+                    organization=org,
+                    domain=item["domain"],
+                    defaults={
+                        "env": env,
+                        "token": item.get("token") or org_access.new_domain_token(),
+                        "verified_at": datetime.now(UTC) if item.get("verified") else None,
+                        "join": item.get("join", "off"),
+                        "role": item.get("role", "member"),
+                    },
+                )
             for member in source.get("members", []):
                 user_id = id_map.get(member["user_id"])
                 if user_id is None:
@@ -260,10 +338,14 @@ async def restore_identities(
                     defaults={"role": member.get("role", "member")},
                 )
             for team_source in source.get("teams", []):
-                team, _ = await Team.get_or_create(
+                team, _ = await Team.update_or_create(
                     organization=org,
                     slug=team_source["slug"],
-                    defaults={"name": team_source["name"]},
+                    defaults={
+                        "name": team_source["name"],
+                        "description": team_source.get("description") or "",
+                        "role": team_source.get("role"),
+                    },
                 )
                 for member_id in team_source.get("members", []):
                     user_id = id_map.get(member_id)
@@ -271,6 +353,14 @@ async def restore_identities(
                         await TeamMember.get_or_create(team=team, user_id=user_id)
             report["organizations"] += 1
     return report
+
+
+def _role_fields(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": item.get("name") or item["key"],
+        "description": item.get("description", ""),
+        "permissions": list(item.get("permissions") or []),
+    }
 
 
 async def _restore_user_links(user: AuthUser, source: dict[str, Any]) -> None:

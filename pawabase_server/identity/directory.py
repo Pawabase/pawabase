@@ -70,6 +70,13 @@ SCHEMA: dict[str, dict[str, tuple[str, Any, Any, Any]]] = {
     "claims": {
         "mode": ("choice", "all", ("all", "listed"), None),
     },
+    "organizations": {
+        "create": ("bool", True, None, None),
+        "max_per_user": ("int", 0, 0, 1000),
+        "custom_roles": ("bool", True, None, None),
+        "max_custom_roles": ("int", 20, 0, 200),
+        "domains": ("bool", True, None, None),
+    },
 }
 
 DEFAULTS: dict[str, dict[str, Any]] = {

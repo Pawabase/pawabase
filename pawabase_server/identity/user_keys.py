@@ -19,7 +19,7 @@ from sillo.auth.apikey import generate_api_key, hash_api_key
 
 from pawabase_server.core.tokens import issue_user_token
 from pawabase_server.db.models import AuthUser, UserApiKey
-from pawabase_server.identity import rbac, sessions
+from pawabase_server.identity import org_access, rbac, sessions
 from pawabase_server.identity.environment import AuthConfig
 from pawabase_server.identity.sessions import membership_role
 from pawabase_server.projects import quotas
@@ -143,7 +143,13 @@ async def mint(
     scopes = row.scopes or []
     if scopes and config.policy("api_keys")["scoped"]:
         permissions = [p for p in permissions if p in scopes or any(_covers(s, p) for s in scopes)]
-    org_role = await membership_role(config, user, row.org) if row.org else None
+    access = await org_access.access_in(config.env, user, row.org) if row.org else None
+    org_claims = access.claims() if access else {}
+    if scopes and config.policy("api_keys")["scoped"] and access is not None:
+        # A scoped key narrows what it may do in the organization the same way.
+        org_claims["org_permissions"] = [
+            p for p in access.permissions if p in scopes or any(_covers(s, p) for s in scopes)
+        ]
     return issue_user_token(
         secret,
         env=env,
@@ -154,8 +160,12 @@ async def mint(
         email=user.email,
         roles=await rbac.roles_of(user),
         permissions=permissions,
-        org=row.org if org_role else None,
-        org_role=org_role,
+        org=org_claims.get("org"),
+        org_role=org_claims.get("org_role"),
+        org_id=org_claims.get("org_id"),
+        org_permissions=org_claims.get("org_permissions"),
+        org_teams=org_claims.get("org_teams"),
+        org_app=org_claims.get("org_app"),
         aal="aal1",
         extra=sessions._claims(config, user),
         app=user.app_metadata or None,

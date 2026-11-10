@@ -25,7 +25,7 @@ from tortoise.exceptions import IntegrityError
 
 from pawabase_server.core.tokens import issue_user_token
 from pawabase_server.db.models import Group, Machine, MachineKey, Organization
-from pawabase_server.identity import rbac
+from pawabase_server.identity import org_access, rbac
 from pawabase_server.identity.environment import AuthConfig
 
 PREFIX = "pbm"
@@ -281,6 +281,7 @@ async def token_for(
     permissions = _narrow(await permissions_of(machine), key.scopes or [])
     if scope:
         permissions = _narrow(permissions, scope)
+    org_claims = await org_access.machine_claims(machine.env, machine.org)
     token = issue_user_token(
         secret,
         env=machine.env,
@@ -291,8 +292,11 @@ async def token_for(
         email=None,
         roles=list(machine.roles or []),
         permissions=permissions,
-        org=machine.org,
-        org_role="member" if machine.org else None,
+        org=org_claims.get("org"),
+        org_role=org_claims.get("org_role"),
+        org_id=org_claims.get("org_id"),
+        org_permissions=org_claims.get("org_permissions"),
+        org_app=org_claims.get("org_app"),
         aal="aal1",
         app=machine.app_metadata or None,
         actor={"type": "machine", "kind": machine.kind, "name": machine.name},

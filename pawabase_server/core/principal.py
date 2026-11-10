@@ -70,6 +70,22 @@ class Principal(UserProtocol):
         return self.claims.get("org")
 
     @property
+    def org_id(self) -> str | None:
+        return self.claims.get("org_id")
+
+    @property
+    def org_permissions(self) -> list[str]:
+        return list(self.claims.get("org_perms") or [])
+
+    @property
+    def org_teams(self) -> list[str]:
+        return list(self.claims.get("org_teams") or [])
+
+    def has_org_permission(self, permission: str) -> bool:
+        perms = self.org_permissions
+        return permission in perms or "*" in perms
+
+    @property
     def actor_type(self) -> str:
         """``user`` for a person, ``machine`` for a service or agent identity, ``service`` for another Pawabase service."""
         if self.kind == "service":
@@ -101,6 +117,10 @@ class Principal(UserProtocol):
             "permissions": self.permissions,
             "org": self.org,
             "org_role": self.claims.get("org_role"),
+            "org_id": self.org_id,
+            "org_permissions": self.org_permissions,
+            "org_teams": self.org_teams,
+            "org_app": self.claims.get("org_app") or {},
             "aal": self.claims.get("aal"),
             "session_id": self.claims.get("sid"),
             "actor_type": self.actor_type,
@@ -128,6 +148,10 @@ ANONYMOUS_POLICY_CONTEXT: dict[str, Any] = {
     "permissions": [],
     "org": None,
     "org_role": None,
+    "org_id": None,
+    "org_permissions": [],
+    "org_teams": [],
+    "org_app": {},
     "aal": None,
     "session_id": None,
     "actor_type": None,

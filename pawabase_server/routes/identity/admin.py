@@ -21,16 +21,14 @@ from pawabase_server.db.models import (
     AuthUser,
     Identity,
     LoginEvent,
-    Membership,
     MfaFactor,
     Organization,
     PrivacyRequest,
     RequestLog,
     SessionInfo,
-    Team,
 )
 from pawabase_server.db.models.framework import JWTToken
-from pawabase_server.db.models.orgs import ORG_ROLES, Invitation
+from pawabase_server.db.models.orgs import Invitation
 from pawabase_server.identity import avatars, mfa, privacy, rbac
 from pawabase_server.identity import backup as backup
 from pawabase_server.identity import invitations as invites
@@ -44,6 +42,7 @@ from pawabase_server.identity.accounts import (
 from pawabase_server.identity.environment import load_config
 from pawabase_server.identity.sessions import list_sessions, revoke_all, revoke_session
 from pawabase_server.routes.data.storage import _body_stream
+from pawabase_server.routes.identity import admin_orgs
 
 
 class AdminUserCreate(BaseModel):
@@ -72,27 +71,6 @@ class RoleBody(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_:-]{0,62}$")
     description: str = ""
     permissions: list[str] = Field(default_factory=list)
-
-
-class AdminOrgCreate(BaseModel):
-    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
-    name: str = Field(min_length=1, max_length=200)
-    owner_email: str | None = None
-    metadata: dict = Field(default_factory=dict)
-
-
-class AdminOrgUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    metadata: dict | None = None
-
-
-class AdminMemberAdd(BaseModel):
-    email: str
-    role: str = "member"
-
-
-class AdminMemberRole(BaseModel):
-    role: str
 
 
 class AdminInvite(BaseModel):
@@ -136,6 +114,7 @@ def register(
     from pawabase_server.routes.identity.token_profiles import register_admin
 
     register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
+    admin_orgs.register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
 
     async def user_or_404(env: str, user_id: Any) -> AuthUser:
         user = await get_user(env, user_id)
@@ -601,177 +580,6 @@ def register(
         except backup.BackupFormatError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    # ── organizations ────────────────────────────────────────────────────
-
-    @r.get(f"{base}/orgs", auth=gate, tags=[tag], summary="All organizations")
-    async def orgs(ctx: HttpContext, env: str):
-        rows = (
-            await Organization.filter(env=env)
-            .annotate(member_count=Count("memberships"))
-            .order_by("slug")
-        )
-        return {
-            "data": [
-                {
-                    "id": o.id,
-                    "slug": o.slug,
-                    "name": o.name,
-                    "members": o.member_count,
-                    "created_at": o.created_at.isoformat() if o.created_at else None,
-                }
-                for o in rows
-            ]
-        }
-
-    @r.get(
-        f"{base}/orgs/{{slug}}",
-        auth=gate,
-        tags=[tag],
-        summary="One organization with members and teams",
-    )
-    async def org(ctx: HttpContext, env: str, slug: str):
-        found = await Organization.get_or_none(env=env, slug=slug)
-        if found is None:
-            raise HTTPException(status_code=404, detail="no such organization")
-        members = await Membership.filter(organization=found).prefetch_related("user")
-        teams = await Team.filter(organization=found)
-        return {
-            "slug": found.slug,
-            "name": found.name,
-            "metadata": found.metadata,
-            "members": [
-                {"user_id": str(m.user.id), "email": m.user.email, "role": m.role} for m in members
-            ],
-            "teams": [{"slug": t.slug, "name": t.name} for t in teams],
-        }
-
-    async def org_or_404(env: str, slug: str) -> Organization:
-        found = await Organization.get_or_none(env=env, slug=slug)
-        if found is None:
-            raise HTTPException(status_code=404, detail="no such organization")
-        return found
-
-    def check_org_role(role: str) -> None:
-        if role not in ORG_ROLES:
-            raise HTTPException(status_code=422, detail=f"role is one of {', '.join(ORG_ROLES)}")
-
-    async def user_by_email(env: str, email: str) -> AuthUser:
-        found = await AuthUser.get_or_none(env=env, email=email.strip().lower(), deleted_at=None)
-        if found is None:
-            raise HTTPException(status_code=404, detail=f"no user with email {email}")
-        return found
-
-    async def last_owner(org: Organization, user_id: str) -> bool:
-        owners = await Membership.filter(organization=org, role="owner").values_list(
-            "user_id", flat=True
-        )
-        return len(owners) == 1 and str(owners[0]) == str(user_id)
-
-    @r.post(
-        f"{base}/orgs",
-        auth=gate,
-        tags=[tag],
-        request_model=AdminOrgCreate,
-        summary="Create an organization, optionally with an owner",
-    )
-    async def create_org(ctx: HttpContext, env: str, body: AdminOrgCreate):
-        if await Organization.filter(env=env, slug=body.slug).exists():
-            raise HTTPException(status_code=409, detail="that slug is taken")
-        owner = await user_by_email(env, body.owner_email) if body.owner_email else None
-        org = await Organization.create(
-            env=env, slug=body.slug, name=body.name, metadata=body.metadata, created_by=None
-        )
-        if owner is not None:
-            await Membership.create(organization=org, user=owner, role="owner")
-        await accounts.emit(
-            env,
-            "organization.created",
-            {"organization": org.slug, "user_id": str(owner.id) if owner else None},
-            actor="admin",
-        )
-        return created({"slug": org.slug, "name": org.name, "id": org.id})
-
-    @r.patch(
-        f"{base}/orgs/{{slug}}",
-        auth=gate,
-        tags=[tag],
-        request_model=AdminOrgUpdate,
-        summary="Rename an organization or change its metadata",
-    )
-    async def update_org(ctx: HttpContext, env: str, slug: str, body: AdminOrgUpdate):
-        org = await org_or_404(env, slug)
-        if body.name is not None:
-            org.name = body.name
-        if body.metadata is not None:
-            org.metadata = body.metadata
-        await org.save()
-        return {"slug": org.slug, "name": org.name, "metadata": org.metadata}
-
-    @r.delete(
-        f"{base}/orgs/{{slug}}",
-        auth=gate,
-        tags=[tag],
-        summary="Delete an organization with its memberships, teams and invitations",
-    )
-    async def delete_org(ctx: HttpContext, env: str, slug: str):
-        org = await org_or_404(env, slug)
-        await org.delete()
-        await accounts.emit(env, "organization.deleted", {"organization": slug}, actor="admin")
-        return no_content()
-
-    @r.post(
-        f"{base}/orgs/{{slug}}/members",
-        auth=gate,
-        tags=[tag],
-        request_model=AdminMemberAdd,
-        summary="Add an existing user to an organization",
-    )
-    async def add_member(ctx: HttpContext, env: str, slug: str, body: AdminMemberAdd):
-        org = await org_or_404(env, slug)
-        check_org_role(body.role)
-        user = await user_by_email(env, body.email)
-        if await Membership.filter(organization=org, user=user).exists():
-            raise HTTPException(status_code=409, detail="already a member")
-        await Membership.create(organization=org, user=user, role=body.role)
-        return created({"user_id": str(user.id), "email": user.email, "role": body.role})
-
-    @r.patch(
-        f"{base}/orgs/{{slug}}/members/{{user_id}}",
-        auth=gate,
-        tags=[tag],
-        request_model=AdminMemberRole,
-        summary="Change a member's role",
-    )
-    async def set_member_role(
-        ctx: HttpContext, env: str, slug: str, user_id: str, body: AdminMemberRole
-    ):
-        org = await org_or_404(env, slug)
-        check_org_role(body.role)
-        member = await Membership.get_or_none(organization=org, user_id=user_id)
-        if member is None:
-            raise HTTPException(status_code=404, detail="not a member")
-        if member.role == "owner" and body.role != "owner" and await last_owner(org, user_id):
-            raise HTTPException(status_code=422, detail="an organization needs at least one owner")
-        member.role = body.role
-        await member.save()
-        return {"user_id": user_id, "role": member.role}
-
-    @r.delete(
-        f"{base}/orgs/{{slug}}/members/{{user_id}}",
-        auth=gate,
-        tags=[tag],
-        summary="Remove a member from an organization",
-    )
-    async def remove_member(ctx: HttpContext, env: str, slug: str, user_id: str):
-        org = await org_or_404(env, slug)
-        member = await Membership.get_or_none(organization=org, user_id=user_id)
-        if member is None:
-            raise HTTPException(status_code=404, detail="not a member")
-        if member.role == "owner" and await last_owner(org, user_id):
-            raise HTTPException(status_code=422, detail="an organization needs at least one owner")
-        await member.delete()
-        return no_content()
-
     # ── sessions and invitations, across the environment ─────────────────
 
     @r.get(
@@ -870,7 +678,9 @@ def register(
         summary="Invite someone to an organization by email",
     )
     async def invite_member(ctx: HttpContext, env: str, slug: str, body: AdminInvite):
-        org = await org_or_404(env, slug)
+        org = await Organization.get_or_none(env=env, slug=slug)
+        if org is None:
+            raise HTTPException(status_code=404, detail="no such organization")
         config = await load_config(accounts, env)
         if body.redirect_to and not config.redirect_allowed(body.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")

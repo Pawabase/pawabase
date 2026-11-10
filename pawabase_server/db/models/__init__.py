@@ -48,7 +48,17 @@ from pawabase_server.db.models.framework import (
     UserPermission,
 )
 from pawabase_server.db.models.gateway import GatewayInstance
-from pawabase_server.db.models.orgs import Invitation, Membership, Organization, Team, TeamMember
+from pawabase_server.db.models.orgs import (
+    Invitation,
+    Membership,
+    Organization,
+    OrgAuditEvent,
+    OrgDomain,
+    OrgPermission,
+    OrgRole,
+    Team,
+    TeamMember,
+)
 from pawabase_server.db.models.platform_ops import (
     AlarmEvent,
     AlarmRule,
@@ -162,6 +172,10 @@ __all__ = [
     "Passkey",
     "OneTimeToken",
     "Organization",
+    "OrgAuditEvent",
+    "OrgDomain",
+    "OrgPermission",
+    "OrgRole",
     "Permission",
     "PolicyDef",
     "PasswordHistory",

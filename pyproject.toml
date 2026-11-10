@@ -25,6 +25,8 @@ dependencies = [
     "pypdf>=5",
     "pydantic-ai-slim[anthropic,duckduckgo,google,groq,mcp,mistral,openai,tavily,web-fetch,exa,xai]>=2.66.0",
     "httpx2>=2.16.0",
+    # Organization domain verification reads TXT records.
+    "dnspython>=2.6",
 ]
 
 [project.optional-dependencies]

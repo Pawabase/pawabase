@@ -39,6 +39,7 @@ SESSION = {
     "session_id": "5aed3421ba5a690ae25ed2e4126a3538db719c97e915846b884273e4dcf06913",
     "org": None,
     "org_role": None,
+    "org_permissions": [],
     "user": USER,
 }
 MFA_REQUIRED = {"mfa_required": True, "mfa_token": "mfa_9c1d0e7a4b2f", "factors": ["totp"]}
@@ -48,9 +49,49 @@ ORG = {
     "slug": "acme",
     "name": "Acme Inc",
     "metadata": {},
-    "role": "owner",
+    "app_metadata": {"plan": "team"},
+    "role": "billing",
+    "permissions": ["invoices.read", "invoices.write"],
+    "my_teams": ["finance"],
+    "require_mfa": False,
+    "max_members": 25,
+    "suspended": False,
     "created_at": NOW,
 }
+ORG_ROLE = {
+    "key": "billing",
+    "name": "Billing",
+    "description": "Sees and pays invoices.",
+    "permissions": ["invoices.read", "invoices.write"],
+    "source": "environment",
+    "editable": True,
+}
+ORG_DOMAIN = {
+    "id": ULID,
+    "domain": "acme.com",
+    "verified": False,
+    "verified_at": None,
+    "join": "suggest",
+    "role": "member",
+    "dns_record": {
+        "type": "TXT",
+        "name": "_pawabase-verification.acme.com",
+        "value": "pawabase-verification=3f9c1d0e7a4b2f6c8d5e1a9b7c3d2e4f",
+    },
+}
+VERIFIED_DOMAIN = {**ORG_DOMAIN, "verified": True, "verified_at": NOW, "dns_record": None}
+TEAM = {"slug": "finance", "name": "Finance", "description": "", "role": "billing"}
+
+
+def _both(route: str, entry: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The same example for an admin route under ``/admin/v1/envs/{env}`` and under the management plane."""
+    method, path = route.split(" ", 1)
+    return {
+        f"{method} /admin/v1/envs/{{env}}{path}": entry,
+        f"{method} /platform/v1/envs/{{env}}/auth{path}": entry,
+    }
+
+
 RECOVERY = {"recovery_codes": ["7f3k-92ma", "b81q-x0ln", "4dce-p7tr", "m2yz-6hvs", "w9ua-3jfe"]}
 CHANNEL = "orders:42"
 ROW = {"id": ULID, "created_at": NOW, "updated_at": NOW}
@@ -170,6 +211,27 @@ CURATED: dict[str, dict[str, Any]] = {
             "key": "uk_live_example_shown_once",
         },
     ),
+    "GET /auth/v1/orgs/{slug}/teams/{team}/members": one(
+        200, {"data": [{"user_id": ULID, "email": "grace@example.com", "name": "Grace"}]}
+    ),
+    "POST /auth/v1/orgs/{slug}/teams": one(201, {**TEAM, "members": 0}),
+    "PATCH /auth/v1/orgs/{slug}/teams/{team}": one(200, {**TEAM, "members": 3}),
+    "PUT /auth/v1/orgs/{slug}/roles/{key}": one(
+        200,
+        {
+            **ORG_ROLE,
+            "key": "support",
+            "name": "Support",
+            "permissions": ["invoices.read", "org:members.invite"],
+            "source": "organization",
+        },
+    ),
+    "POST /auth/v1/orgs/{slug}/transfer": one(200, {"owner": ULID, "your_role": "admin"}),
+    "POST /auth/v1/orgs/{slug}/domains": one(201, ORG_DOMAIN),
+    "PATCH /auth/v1/orgs/{slug}/domains/{domain}": one(200, VERIFIED_DOMAIN),
+    "POST /auth/v1/orgs/{slug}/domains/{domain}/verify": one(200, VERIFIED_DOMAIN),
+    "PATCH /auth/v1/orgs/{slug}/security": one(200, {"require_mfa": True}),
+    "POST /auth/v1/joinable-orgs/{slug}/join": one(201, {**ORG, "role": "member"}),
     "GET /auth/v1/authorize/{env}/{provider}": {"responses": {"302": {}}},
     "GET /auth/v1/saml/{env}/{provider}/metadata": one(
         200,
@@ -194,6 +256,36 @@ CURATED: dict[str, dict[str, Any]] = {
     "POST /platform/v1/envs/{env}/auth/orgs": one(
         201, {"slug": "acme", "name": "Acme Inc", "id": ULID}
     ),
+    **_both("POST /orgs", one(201, {"slug": "acme", "name": "Acme Inc", "id": ULID})),
+    **_both(
+        "POST /orgs/{slug}/members",
+        one(201, {"user_id": ULID, "email": "grace@example.com", "role": "member"}),
+    ),
+    **_both("PATCH /orgs/{slug}/members/{user_id}", one(200, {"user_id": ULID, "role": "admin"})),
+    **_both(
+        "POST /orgs/{slug}/invitations",
+        one(201, {"id": ULID, "email": "grace@example.com", "role": "member", "expires_at": NOW}),
+    ),
+    **_both("PUT /org-roles/{key}", one(200, ORG_ROLE)),
+    **_both(
+        "PUT /org-permissions/{key}",
+        one(
+            200,
+            {"key": "invoices.write", "description": "Create and pay invoices", "system": False},
+        ),
+    ),
+    **_both(
+        "PUT /orgs/{slug}/roles/{key}",
+        one(200, {**ORG_ROLE, "key": "support", "name": "Support", "source": "organization"}),
+    ),
+    **_both("PUT /orgs/{slug}/teams/{team}", one(200, TEAM)),
+    **_both(
+        "PUT /orgs/{slug}/teams/{team}/members/{user_id}",
+        one(200, {"team": "finance", "user_id": ULID}),
+    ),
+    **_both("POST /orgs/{slug}/domains", one(201, ORG_DOMAIN)),
+    **_both("PATCH /orgs/{slug}/domains/{domain}", one(200, VERIFIED_DOMAIN)),
+    **_both("POST /orgs/{slug}/domains/{domain}/verify", one(200, VERIFIED_DOMAIN)),
     "POST /platform/v1/envs/{env}/auth/orgs/{slug}/members": one(
         201, {"user_id": ULID, "email": "grace@example.com", "role": "member"}
     ),

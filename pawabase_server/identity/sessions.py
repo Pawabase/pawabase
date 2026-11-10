@@ -21,11 +21,10 @@ from pawabase_server.db.models import (
     AuthUser,
     JWTToken,
     LoginEvent,
-    Membership,
     Organization,
     SessionInfo,
 )
-from pawabase_server.identity import devices, links, mfa, rbac, signup_form
+from pawabase_server.identity import devices, links, mfa, org_access, rbac, signup_form
 from pawabase_server.identity.accounts import Accounts, user_view
 from pawabase_server.identity.clientinfo import client_info
 from pawabase_server.identity.environment import AuthConfig
@@ -62,22 +61,32 @@ KEEP: Any = object()
 
 
 async def membership_role(config: AuthConfig, user: AuthUser, slug: str | None) -> str | None:
-    """The user's role in organization *slug* of this environment, or None."""
+    """The user's role in organization *slug* of this environment, or None (not a member, or the organization is suspended)."""
+    access = await org_access.access_in(config.env, user, slug)
+    return access.role if access else None
+
+
+async def require_membership(
+    config: AuthConfig, user: AuthUser, slug: str | None, *, aal: str | None = None
+) -> str | None:
+    """Validate a requested organization: the slug, or 403 if the user isn't a member, it is suspended, or it requires a second
+    factor the session (at *aal*) lacks."""
     if not slug:
         return None
     org = await Organization.get_or_none(env=config.env, slug=slug)
-    if org is None:
-        return None
-    member = await Membership.get_or_none(organization=org, user=user)
-    return member.role if member else None
-
-
-async def require_membership(config: AuthConfig, user: AuthUser, slug: str | None) -> str | None:
-    """Validate a requested organization: the slug, or 403 if the user isn't a member."""
-    if not slug:
-        return None
+    if org is not None and org.suspended_at is not None:
+        raise HTTPException(status_code=403, detail="that organization is suspended")
     if await membership_role(config, user, slug) is None:
         raise HTTPException(status_code=403, detail="you are not a member of that organization")
+    if aal is not None and org is not None and org.require_mfa and aal != "aal2":
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "org_mfa_required",
+                "message": "this organization requires signing in with a second factor",
+                "organization": slug,
+            },
+        )
     return slug
 
 
@@ -98,9 +107,9 @@ async def _access_token(
     jti: str,
     family: str,
     aal: str,
-    org: str | None = None,
-    org_role: str | None = None,
+    access: org_access.Access | None = None,
 ) -> str:
+    org_claims = access.claims() if access else {}
     return issue_user_token(
         accounts.settings.jwt_master_secret,
         env=config.env,
@@ -111,8 +120,12 @@ async def _access_token(
         email=user.email,
         roles=await rbac.roles_of(user),
         permissions=await rbac.permissions_of(user),
-        org=org,
-        org_role=org_role,
+        org=org_claims.get("org"),
+        org_role=org_claims.get("org_role"),
+        org_id=org_claims.get("org_id"),
+        org_permissions=org_claims.get("org_permissions"),
+        org_teams=org_claims.get("org_teams"),
+        org_app=org_claims.get("org_app"),
         aal=aal,
         extra=_claims(config, user),
         app=user.app_metadata or None,
@@ -128,22 +141,24 @@ async def _response(
     org: str | None = None,
 ) -> dict[str, Any]:
     claims = peek_claims(pair["access_token"]) or {}
-    # The role is read at issue time, so a membership change applies on the next refresh.
-    org_role = await membership_role(config, user, org)
-    if org_role is None:
-        org = None
-    access = await _access_token(
+    # Role, permissions and teams are read at issue time, so a change applies on the next refresh. An organization the
+    # session can no longer be in (left, suspended, or now requiring a second factor this session lacks) is dropped.
+    access = await org_access.access_in(config.env, user, org)
+    if access is not None and access.org.require_mfa and aal != "aal2":
+        access = None
+    org = access.org.slug if access else None
+    org_role = access.role if access else None
+    token = await _access_token(
         accounts,
         config,
         user,
         jti=claims.get("jti", ""),
         family=pair["token_family"],
         aal=aal,
-        org=org,
-        org_role=org_role,
+        access=access,
     )
     return {
-        "access_token": access,
+        "access_token": token,
         "refresh_token": pair["refresh_token"],
         "token_type": "bearer",
         "expires_in": config.access_ttl,
@@ -151,6 +166,7 @@ async def _response(
         "session_id": pair["token_family"],
         "org": org,
         "org_role": org_role,
+        "org_permissions": access.permissions if access else [],
         "user": await user_view(user),
     }
 
@@ -166,7 +182,7 @@ async def start_session(
     org: str | None = None,
     device_key: str | None = None,
 ) -> dict[str, Any]:
-    org = await require_membership(config, user, org)
+    org = await require_membership(config, user, org, aal=aal)
     if aal == "aal1" and await mfa.setup_required(config, user):
         token = await links.issue(
             accounts, config, "mfa_setup", user=user, data={"method": method, "org": org}
@@ -212,6 +228,14 @@ async def start_session(
     from pawabase_server.identity.accounts import record_success
 
     await record_success(user, ip)
+    # People whose confirmed address is at a domain an organization verified (and set to "join") are added at sign-in.
+    for slug in await org_access.auto_join(user):
+        await accounts.emit(
+            config.env,
+            "organization.member_joined",
+            {"organization": slug, "user_id": str(user.id), "via": "domain"},
+            actor=str(user.id),
+        )
     await log_event(config.env, "sign_in", user=user, method=method, ctx=ctx)
     await accounts.emit(
         config.env,
@@ -277,7 +301,7 @@ async def refresh_session(
     aal = info.aal if info else "aal1"
     active = info.org if info else None
     if org is not KEEP:
-        active = await require_membership(config, user, org or None)
+        active = await require_membership(config, user, org or None, aal=aal)
     if info is not None:
         if info.revoked_at is not None:
             raise HTTPException(status_code=401, detail="the session was revoked")

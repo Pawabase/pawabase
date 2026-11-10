@@ -130,6 +130,10 @@ def issue_user_token(
     permissions: list[str] | None = None,
     org: str | None = None,
     org_role: str | None = None,
+    org_id: str | None = None,
+    org_permissions: list[str] | None = None,
+    org_teams: list[str] | None = None,
+    org_app: dict[str, Any] | None = None,
     aal: str = "aal1",
     extra: dict[str, Any] | None = None,
     app: dict[str, Any] | None = None,
@@ -147,7 +151,10 @@ def issue_user_token(
         ttl: Lifetime in seconds.
         email, roles, permissions, org: Identity claims services can use in
             policies without calling Accounts.
-        org_role: The caller's role in ``org`` (``owner``, ``admin``, ``member``, ``viewer``).
+        org_role: The caller's role in ``org``: a built-in role (``owner``, ``admin``, ``member``, ``viewer``), one the
+            environment defines, or one the organization defines for itself.
+        org_id, org_permissions, org_teams, org_app: The organization's id, what the caller may do in it (its role's and
+            teams' permissions, ``*`` for an owner), the teams they are in, and the organization's ``app_metadata``.
         aal: Authentication assurance level, ``aal2`` after MFA.
         extra: Additional public claims (``user_metadata``), as ``meta``. Users can
             edit these, so policies must not trust them.
@@ -173,6 +180,12 @@ def issue_user_token(
         "org": org,
         "org_role": org_role,
     }
+    if org:
+        payload["org_id"] = org_id
+        payload["org_perms"] = org_permissions or []
+        payload["org_teams"] = org_teams or []
+        if org_app:
+            payload["org_app"] = org_app
     if extra:
         payload["meta"] = extra
     if app:
