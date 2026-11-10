@@ -13,9 +13,9 @@ from __future__ import annotations
 import re
 import secrets as token_source
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
@@ -156,6 +156,14 @@ class FlowBody(BaseModel):
     enabled: bool = True
     timeout: float = Field(default=60.0, gt=0, le=900)
     record_runs: bool = True
+    #: Labels to group and find flows by: trimmed, lower-case, no duplicates.
+    tags: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(default_factory=list, max_length=20)
+
+    @field_validator("tags")
+    @classmethod
+    def _tidy_tags(cls, value: list[str]) -> list[str]:
+        tidy = [tag.strip().lower() for tag in value if tag.strip()]
+        return list(dict.fromkeys(tidy))
 
 
 class BucketBody(BaseModel):

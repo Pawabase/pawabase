@@ -72,7 +72,7 @@ DEFINITIONS: dict[str, tuple[type, tuple[str, ...]]] = {
     ),
     "flows": (
         Flow,
-        ("id", "name", "description", "definition", "enabled", "timeout", "record_runs"),
+        ("id", "name", "description", "definition", "enabled", "timeout", "record_runs", "tags"),
     ),
     "schemas": (SchemaDef, ("id", "name", "description", "fields_")),
     "transformers": (TransformerDef, ("id", "name", "description", "definition")),

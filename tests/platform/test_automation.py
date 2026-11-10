@@ -642,3 +642,14 @@ async def test_input_policies_see_the_body_on_resources(acme):
     assert (
         await api.http.post("/rest/v1/orders", json={"total": 400}, headers=ada)
     ).status_code == 403
+
+
+async def test_flows_carry_tags(acme):
+    api = acme
+    flow = {**NOTIFY_FLOW, "tags": [" Billing ", "billing", "Orders"]}
+    saved = await api.studio.post(f"{ENV}/flows", json={**flow, "name": "tagged-flow"})
+    assert saved["tags"] == ["billing", "orders"]
+    listed = await api.studio.get(f"{ENV}/flows")
+    assert next(f for f in listed["data"] if f["name"] == "tagged-flow")["tags"] == ["billing", "orders"]
+    plain = next(f for f in listed["data"] if f["name"] == "pay-order")
+    assert plain["tags"] == []

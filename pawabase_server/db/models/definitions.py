@@ -149,6 +149,7 @@ class Flow(_Definition):
     enabled = fields.BooleanField(default=True)
     timeout = fields.FloatField(default=60.0)
     record_runs = fields.BooleanField(default=True)
+    tags = AnyJSONField(default=list)
 
     class Meta:
         table = "pb_flows"

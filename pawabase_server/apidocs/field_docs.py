@@ -193,6 +193,7 @@ MODELS: dict[str, dict[str, str]] = {
         "definition": "The flow graph: `{nodes: [...], edges: [...]}`. Each node is `{id, data: {block, config}}`.",
         "timeout": "Seconds a run may take before it is stopped.",
         "record_runs": "Keep a trace of each run for the Runs page.",
+        "tags": "Labels to group flows by and search for them.",
     },
     "BucketBody": {
         "name": "Bucket name: lowercase letters, digits and `-`, 2 to 63 characters.",
