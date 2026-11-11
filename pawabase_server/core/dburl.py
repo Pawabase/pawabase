@@ -27,6 +27,7 @@ def pooled(
     minimum: int | None = None,
     maximum: int | None = None,
     statement_cache: int | None = None,
+    idle_seconds: float | None = None,
 ) -> str:
     """*url* with pool limits added as query parameters, for Postgres only."""
     if not url.startswith(POSTGRES):
@@ -35,6 +36,7 @@ def pooled(
         "minsize": minimum,
         "maxsize": maximum,
         "statement_cache_size": statement_cache,
+        "max_inactive_connection_lifetime": idle_seconds,
     }
     parts = urlsplit(url)
     query = parse_qsl(parts.query, keep_blank_values=True)

@@ -444,7 +444,7 @@ class ProjectManager:
         except refs.RefError as exc:
             return str(exc)
         target = project_data_url(address, environment.schema_name or environment.slug or "")
-        source = DataSource(self.settings.tuned(target), alias=f"init-{new_ulid()[-6:]}")
+        source = DataSource(self.settings.tuned(target, data=True), alias=f"init-{new_ulid()[-6:]}")
         try:
             await source.connect()  # creating a PostgreSQL schema is part of connecting to it
             await source.fetch("SELECT 1 AS ok")

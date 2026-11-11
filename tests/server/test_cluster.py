@@ -208,3 +208,18 @@ def test_reports_merge_the_way_studio_reads_them():
         {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0},
         {"env": "e", "channel": "orders", "subscribers": 3, "presence": 3},
     ]
+
+
+def test_project_databases_hold_no_idle_connections_when_several_processes_share_them():
+    base = dict(_env_file=None, app_env="testing")
+    url = "postgres://u:p@db/env"
+    alone = Settings(**base)
+    assert alone.tuned(url, data=True) == url  # one process: the driver's defaults, as before
+    shared = Settings(**base, process_count=4)
+    assert shared.tuned(url) == url + "?minsize=1&maxsize=3"
+    assert (
+        shared.tuned(url, data=True)
+        == url + "?minsize=0&maxsize=3&max_inactive_connection_lifetime=60.0"
+    )
+    chosen = Settings(**base, process_count=4, db_pool_min=2)
+    assert "minsize=2" in chosen.tuned(url, data=True)

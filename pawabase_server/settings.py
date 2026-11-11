@@ -17,6 +17,8 @@ from pawabase_server.core.dburl import pooled
 DEFAULT_POOL_MAX = 5
 #: The fewest connections per database a server process gets when several share the budget.
 MIN_PROCESS_POOL = 3
+#: With several server processes, how long a connection to a project's database may sit unused before its process closes it.
+DATA_IDLE_SECONDS = 60.0
 
 
 class Settings(Config):
@@ -323,7 +325,7 @@ class Settings(Config):
 
     # ── derived values ───────────────────────────────────────────────────
 
-    def tuned(self, url: str) -> str:
+    def tuned(self, url: str, *, data: bool = False) -> str:
         """*url* with this deployment's pool settings applied (Postgres only).
 
         With several server processes the pool size is the server's budget per database, shared out between them: each process gets
@@ -331,11 +333,18 @@ class Settings(Config):
         process opening a full pool and the server multiplying its connections by the number of processes.
         """
         minimum, maximum = self.pool_bounds() or (self.db_pool_min, self.db_pool_max)
+        idle = None
+        if data and self.process_count > 1:
+            # A project's database (*data*): a plane serves many, and every server process would otherwise hold a connection open to
+            # each one it has served. A quiet project holds none; the first request after a pause opens one.
+            minimum = self.db_pool_min if self.db_pool_min is not None else 0
+            idle = DATA_IDLE_SECONDS
         return pooled(
             url,
             minimum=minimum,
             maximum=maximum,
             statement_cache=self.db_statement_cache_size,
+            idle_seconds=idle,
         )
 
     def pool_bounds(self) -> tuple[int, int] | None:

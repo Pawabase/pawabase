@@ -194,7 +194,7 @@ class EnvironmentState:
 
     async def source(self) -> DataSource:
         return await self.platform.sources.get(
-            self.platform.settings.tuned(self.database_url()), alias=self.env_name
+            self.platform.settings.tuned(self.database_url(), data=True), alias=self.env_name
         )
 
     def spec(self, name: str) -> ResourceSpec:
