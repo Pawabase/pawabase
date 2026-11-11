@@ -17,7 +17,7 @@ from sillo import HttpContext, Router, html, redirect
 from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
-from pawabase_server.identity import codes, links, mfa
+from pawabase_server.identity import captcha, codes, links, mfa
 from pawabase_server.identity import emails as auth_emails
 from pawabase_server.identity.accounts import (
     Accounts,
@@ -28,7 +28,7 @@ from pawabase_server.identity.accounts import (
 )
 from pawabase_server.identity.environment import AuthConfig, load_config
 from pawabase_server.identity.sessions import log_event, revoke_all, start_session
-from pawabase_server.routes.identity.auth import config_for
+from pawabase_server.routes.identity.auth import CAPTCHA_TOKEN, config_for
 
 SENT = {"sent": True, "message": "If the address has an account, a message is on its way."}
 
@@ -36,6 +36,7 @@ SENT = {"sent": True, "message": "If the address has an account, a message is on
 class EmailRequest(BaseModel):
     email: str
     redirect_to: str | None = None
+    captcha_token: str | None = CAPTCHA_TOKEN
 
 
 class MagicLinkRequest(EmailRequest):
@@ -45,6 +46,7 @@ class MagicLinkRequest(EmailRequest):
 class EmailCodeRequest(BaseModel):
     email: str
     create_user: bool = True
+    captcha_token: str | None = CAPTCHA_TOKEN
 
 
 class EmailCodeVerify(BaseModel):
@@ -146,7 +148,7 @@ def register(r: Router, accounts: Accounts) -> None:
     @r.post(
         "/verify/request",
         request_model=EmailRequest,
-        middleware=limits,
+        middleware=[*limits, *captcha.guard(accounts, "verify_resend")],
         summary="Send (again) an email verification link",
     )
     async def request_verification(ctx: HttpContext, body: EmailRequest):
@@ -172,7 +174,7 @@ def register(r: Router, accounts: Accounts) -> None:
     @r.post(
         "/recover",
         request_model=EmailRequest,
-        middleware=limits,
+        middleware=[*limits, *captcha.guard(accounts, "recover")],
         summary="Send a password reset link",
     )
     async def recover(ctx: HttpContext, body: EmailRequest):
@@ -210,7 +212,7 @@ def register(r: Router, accounts: Accounts) -> None:
     @r.post(
         "/magic-link",
         request_model=MagicLinkRequest,
-        middleware=limits,
+        middleware=[*limits, *captcha.guard(accounts, "magic_link")],
         summary="Email a sign-in link",
     )
     async def magic_link(ctx: HttpContext, body: MagicLinkRequest):
@@ -245,7 +247,7 @@ def register(r: Router, accounts: Accounts) -> None:
     @r.post(
         "/email-code",
         request_model=EmailCodeRequest,
-        middleware=limits,
+        middleware=[*limits, *captcha.guard(accounts, "email_code")],
         summary="Email a sign-in code",
     )
     async def email_code(ctx: HttpContext, body: EmailCodeRequest):

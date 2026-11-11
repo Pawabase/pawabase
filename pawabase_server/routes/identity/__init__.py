@@ -11,6 +11,7 @@ def register_routes(app: SilloApp, accounts: Accounts) -> None:
     from pawabase_server.routes.identity import (
         admin,
         auth,
+        bot_protection,
         directory,
         guest,
         orgs,
@@ -22,6 +23,7 @@ def register_routes(app: SilloApp, accounts: Accounts) -> None:
 
     public = Router(prefix="/auth/v1")
     auth.register(public, accounts)
+    bot_protection.register(public, accounts)
     token_profiles.register(public, accounts)
     recovery.register(public, accounts)
     guest.register(public, accounts)

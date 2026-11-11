@@ -14,6 +14,7 @@ from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser
 from pawabase_server.identity import (
     avatars,
+    captcha,
     devices,
     legal,
     links,
@@ -50,8 +51,15 @@ from pawabase_server.identity.sessions import (
 )
 from pawabase_server.routes.data.storage import _body_stream
 
+CAPTCHA_TOKEN = Field(
+    default=None,
+    max_length=4096,
+    description="A solved security check, when the environment asks for one. The `x-captcha-token` header works too.",
+)
+
 
 class SignUp(BaseModel):
+    captcha_token: str | None = CAPTCHA_TOKEN
     email: str = Field(max_length=255)
     password: str = Field(min_length=1, max_length=1024)
     username: str | None = Field(default=None, max_length=150)
@@ -64,6 +72,7 @@ class SignUp(BaseModel):
 
 
 class TokenRequest(BaseModel):
+    captcha_token: str | None = CAPTCHA_TOKEN
     grant_type: Literal["password", "refresh_token", "mfa", "client_credentials"] = "password"
     email: str | None = None
     password: str | None = None
@@ -217,9 +226,15 @@ def register(r: Router, accounts: Accounts) -> None:
                 "kind": config.password_policy,
                 "min_length": config.password_min_length,
             },
+            "captcha": captcha.public_view(captcha.resolved(config.captcha)),
         }
 
-    @r.post("/signup", request_model=SignUp, middleware=limits, summary="Create an account")
+    @r.post(
+        "/signup",
+        request_model=SignUp,
+        middleware=[*limits, *captcha.guard(accounts, "signup")],
+        summary="Create an account",
+    )
     async def signup(ctx: HttpContext, body: SignUp):
         config = await config_for(accounts, ctx)
         if not config.signup_enabled:
@@ -283,7 +298,7 @@ def register(r: Router, accounts: Accounts) -> None:
     @r.post(
         "/token",
         request_model=TokenRequest,
-        middleware=limits,
+        middleware=[*limits, *captcha.guard(accounts, "signin")],
         summary="Sign in, refresh, or complete MFA",
     )
     async def token(ctx: HttpContext, body: TokenRequest):

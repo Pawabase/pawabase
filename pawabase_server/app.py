@@ -327,6 +327,8 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
                 "x-ratelimit-limit",
                 "x-ratelimit-remaining",
                 "retry-after",
+                # A solved check's clearance, so a browser on another site is not asked again (identity/captcha.py).
+                "x-captcha-clearance",
             ],
             allow_credentials=False,
             max_age=600,

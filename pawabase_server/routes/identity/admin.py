@@ -29,7 +29,7 @@ from pawabase_server.db.models import (
 )
 from pawabase_server.db.models.framework import JWTToken
 from pawabase_server.db.models.orgs import Invitation
-from pawabase_server.identity import avatars, mfa, privacy, rbac
+from pawabase_server.identity import avatars, captcha, mfa, privacy, rbac
 from pawabase_server.identity import backup as backup
 from pawabase_server.identity import invitations as invites
 from pawabase_server.identity.accounts import (
@@ -775,6 +775,54 @@ def register(
             .annotate(n=Count("id"))
             .values("provider", "n"),
         }
+
+    # ── bot protection ───────────────────────────────────────────────────
+
+    @r.get(f"{base}/captcha", auth=gate, tags=[tag], summary="What bot protection has been doing")
+    async def captcha_overview(ctx: HttpContext, env: str):
+        """The settings in force (never the secret key), hourly counts of checks asked, passed, failed and blocked, the provider's
+        health, the addresses blocked right now, and the latest refusals."""
+        config = await load_config(accounts, env)
+        conf = captcha.resolved(config.captcha)
+        store = captcha.store_of(accounts)
+        hours = max(1, min(int(ctx.query_params.get("hours", 24)), 168))
+        recent = await LoginEvent.filter(env=env, kind="captcha").order_by("-id").limit(50)
+        return {
+            "settings": {
+                **{key: value for key, value in conf.items() if key != "secret_key"},
+                "secret_key_set": bool(conf["secret_key"]),
+            },
+            "actions": {action: captcha.action_mode(conf, action) for action in captcha.ACTIONS},
+            "health": {
+                "provider": conf["provider"],
+                "reachable": not await captcha.provider_down(store, env),
+                "keys_rejected": await store.read(f"{env}:misconfigured") is not None,
+                "counting": "shared" if accounts.settings.redis_url else "this process",
+            },
+            "stats": await captcha.statistics(store, env, hours),
+            "blocked": await captcha.blocked_addresses(store, env),
+            "recent": [_event(e) for e in recent],
+        }
+
+    @r.get(f"{base}/captcha/keys", auth=gate, tags=[tag], summary="Check the captcha keys")
+    async def captcha_test(ctx: HttpContext, env: str):
+        """Ask the provider whether it accepts the stored secret key."""
+        config = await load_config(accounts, env)
+        result = await captcha.test_keys(captcha.resolved(config.captcha))
+        if result["ok"]:
+            await captcha.store_of(accounts).drop(f"{env}:misconfigured")
+        return result
+
+    @r.delete(
+        f"{base}/captcha/blocks/{{address:path}}",
+        auth=gate,
+        tags=[tag],
+        summary="Unblock an address",
+    )
+    async def captcha_unblock(ctx: HttpContext, env: str, address: str):
+        """Lift a block early and forget what the address did."""
+        await captcha.unblock(captcha.store_of(accounts), env, address)
+        return no_content()
 
     # ── for other services: the environment comes from the context header ──
     if internal:

@@ -58,6 +58,8 @@ class AuthConfig:
     legal: dict[str, Any] = field(default_factory=dict)
     #: The directory's policy sections: passwords, recovery, devices, api_keys, claims (see ``identity/directory.py``).
     directory: dict[str, Any] = field(default_factory=dict)
+    #: Bot protection for sign-up and sign-in: provider, mode, keys and thresholds (see ``identity/captcha.py``).
+    captcha: dict[str, Any] = field(default_factory=dict)
     #: Character classes a password must contain: ``upper``, ``lower``, ``digit``, ``symbol``.
     password_rules: dict[str, bool] = field(default_factory=dict)
     token_profiles: list[dict[str, Any]] = field(default_factory=list)

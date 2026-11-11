@@ -8,8 +8,8 @@ from sillo.exceptions import HTTPException
 
 from pawabase_server.core.ids import new_ulid
 from pawabase_server.core.ratelimit import rate_limit_middleware
+from pawabase_server.identity import captcha, links
 from pawabase_server.identity import emails as auth_emails
-from pawabase_server.identity import links
 from pawabase_server.identity.accounts import (
     GUEST_DOMAIN,
     Accounts,
@@ -40,7 +40,11 @@ def register(r: Router, accounts: Accounts) -> None:
         {"limit": 30, "window": 60}, "akz:guest-upgrade", accounts.settings.redis_url
     )
 
-    @r.post("/anonymous", middleware=starts, summary="Start a guest session")
+    @r.post(
+        "/anonymous",
+        middleware=[*starts, *captcha.guard(accounts, "anonymous")],
+        summary="Start a guest session",
+    )
     async def anonymous(ctx: HttpContext):
         config = await config_for(accounts, ctx)
         if not config.anonymous_enabled:

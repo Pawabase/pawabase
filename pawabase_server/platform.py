@@ -408,6 +408,10 @@ class Platform:
             name: {key: self.resolve_value(state, value) for key, value in (provider or {}).items()}
             for name, provider in (config.get("providers") or {}).items()
         }
+        if isinstance(config.get("captcha"), dict):
+            config["captcha"] = {
+                key: self.resolve_value(state, value) for key, value in config["captcha"].items()
+            }
         return {
             "env": env,
             "project_name": self.settings.project_name,

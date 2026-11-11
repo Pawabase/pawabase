@@ -31,7 +31,14 @@ from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.environments import blueprints, env_settings
 from pawabase_server.environments.keys import create_key
 from pawabase_server.environments.state import bump
-from pawabase_server.identity import branding, directory, legal, signup_form, token_profiles
+from pawabase_server.identity import (
+    branding,
+    captcha,
+    directory,
+    legal,
+    signup_form,
+    token_profiles,
+)
 from pawabase_server.identity.environment import enabled_provider_names
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
@@ -73,6 +80,10 @@ class PreviewCreate(BaseModel):
     infra: dict[str, Any] = Field(default_factory=dict)
     auth: dict[str, Any] = Field(default_factory=dict)
     settings: dict[str, Any] | None = None
+
+
+#: The secret a captcha provider's key is sealed under when it is sent as plain text.
+CAPTCHA_SECRET = "CAPTCHA_SECRET_KEY"
 
 
 class EnvironmentUpdate(BaseModel):
@@ -596,6 +607,32 @@ def register(r: Router, platform: Platform) -> None:
         environment = await get_environment(env)
         return environment_view(environment)
 
+    async def _captcha_settings(
+        ctx: HttpContext, environment: Environment, update: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The captcha settings to store: the update laid over what is there, checked as a whole. A secret key sent as plain text is
+        sealed as the secret ``CAPTCHA_SECRET_KEY`` and only the reference to it is kept, so the key is never readable again."""
+        if not isinstance(update, dict):
+            raise ValueError("captcha must be an object")
+        merged = {**((environment.auth or {}).get("captcha") or {}), **update}
+        secret = merged.get("secret_key")
+        if isinstance(secret, str) and secret.strip() and not captcha.is_secret_reference(secret):
+            existing = await Secret.get_or_none(environment=environment, name=CAPTCHA_SECRET)
+            defaults: dict[str, Any] = {
+                "ciphertext": platform.box.seal(secret.strip(), environment.name),
+                "description": "The captcha provider's secret key (set from Users & auth).",
+                "updated_by": _actor(ctx),
+            }
+            if existing is not None:
+                defaults.update(
+                    previous_ciphertext=existing.ciphertext,
+                    version=existing.version + 1,
+                    rotated_at=datetime.now(UTC),
+                )
+            await upsert(Secret, environment=environment, name=CAPTCHA_SECRET, defaults=defaults)
+            merged["secret_key"] = f"secret://{CAPTCHA_SECRET}"
+        return captcha.clean(merged, strict=True)
+
     @r.patch(
         "/envs/{env}",
         auth=MANAGE,
@@ -627,6 +664,10 @@ def register(r: Router, platform: Platform) -> None:
                 auth_update["legal"] = legal.clean(auth_update["legal"], strict=True)
             if auth_update.get("directory") is not None:
                 auth_update["directory"] = directory.clean(auth_update["directory"], strict=True)
+            if auth_update.get("captcha") is not None:
+                auth_update["captcha"] = await _captcha_settings(
+                    ctx, environment, auth_update["captcha"]
+                )
             if auth_update.get("password_rules") is not None:
                 auth_update["password_rules"] = {
                     k: bool(v)
