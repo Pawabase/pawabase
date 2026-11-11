@@ -113,6 +113,8 @@ FAMILIES: tuple[Family, ...] = (
             "auth/invitations",
             "auth/stats",
             "auth/privacy",
+            # Bot protection's activity, the key check and unblocking an address (identity/captcha.py).
+            "auth/captcha",
         ),
         True,
         "List and read users",
