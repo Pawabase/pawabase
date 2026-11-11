@@ -33,6 +33,8 @@ class Quota:
     def __init__(self, ceiling: int) -> None:
         self.ceiling = ceiling
         self._held: Counter[str] = Counter()
+        #: Slots counted across every server process (see ``core/cluster.py``), so releasing one gives it back there too.
+        self._shared: Counter[str] = Counter()
 
     def acquire(self, key: str) -> bool:
         if self.ceiling > 0 and self._held[key] >= self.ceiling:
@@ -40,11 +42,24 @@ class Quota:
         self._held[key] += 1
         return True
 
-    def release(self, key: str) -> None:
+    def hold(self, key: str, *, shared: bool = False) -> None:
+        """Count a slot the cluster already granted: no ceiling here, the cluster checked it against every process."""
+        self._held[key] += 1
+        if shared:
+            self._shared[key] += 1
+
+    def release(self, key: str) -> bool:
+        """Free a slot. True when it was counted across processes, so the caller gives it back there."""
         if self._held[key] > 1:
             self._held[key] -= 1
         else:
             self._held.pop(key, None)
+        if self._shared[key] > 0:
+            self._shared[key] -= 1
+            if not self._shared[key]:
+                self._shared.pop(key, None)
+            return True
+        return False
 
     def held(self, key: str) -> int:
         return self._held.get(key, 0)

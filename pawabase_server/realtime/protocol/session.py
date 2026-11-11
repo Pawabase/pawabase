@@ -234,14 +234,15 @@ class Session:
             }
         )
 
-
     async def query(self, message: Message) -> None:
         """Open a live query: ``{"type": "query", "id": "q1", "resource": "orders", "query": {"filter": {...}, "sort": "-created_at"}}``.
 
         Acked, then answered with a ``query_result`` carrying the first result; another ``query_result`` follows whenever it changes.
         """
         try:
-            result = await self.realtime.live.open(self.connection, message.id or "", message.resource, message.query)
+            result = await self.realtime.live.open(
+                self.connection, message.id or "", message.resource, message.query
+            )
         except QueryError as exc:
             await self._ack(message, False, error=codes.BAD_REQUEST, reason=str(exc))
             return

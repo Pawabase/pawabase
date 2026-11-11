@@ -25,9 +25,17 @@ MIGRATIONS_MODULE = "pawabase_server.db.migrations"
 
 
 def database_config(settings: Settings) -> DatabaseConfig:
-    return DatabaseConfig(
+    config = DatabaseConfig(
         url=settings.tuned(settings.database_url), generate_schemas=settings.db_generate_schemas
     )
+    # Sillo sizes the pool from its own settings (pool_size, max_overflow) and ignores the URL's, so the bounds go there too: otherwise
+    # db_pool_min/db_pool_max, and the budget several server processes share, would not reach the platform database at all.
+    bounds = settings.pool_bounds()
+    if bounds is not None:
+        minimum, maximum = bounds
+        config.pool_size = minimum
+        config.max_overflow = max(0, maximum - minimum)
+    return config
 
 
 def database(settings: Settings) -> DatabaseManager:

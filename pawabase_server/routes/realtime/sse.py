@@ -102,7 +102,7 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             )
         )
         try:
-            realtime.admit(connection)
+            await realtime.admit(connection)
         except CapacityError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         joined: list[str] = []

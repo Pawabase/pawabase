@@ -17,6 +17,7 @@ from sillo.exceptions import HTTPException
 from sillo_wire import Hub, MemoryBacklog
 from sillo_wire.envelope import DeliveryReport, Envelope
 
+from pawabase_server.core import cluster
 from pawabase_server.data.presentation import present_record
 from pawabase_server.projects import quotas
 from pawabase_server.realtime.authorizer import Authorizer
@@ -233,14 +234,29 @@ class Realtime:
             connection.strikes = Strikes(self.settings.abuse_strikes)
         return connection
 
-    def admit(self, connection: Connection) -> None:
+    async def _take(self, quota: Quota, kind: str, key: str) -> bool:
+        """One slot of *quota* for *key*: across every server process when there are several, else in this one."""
+        processes = cluster.current()
+        if processes.active and quota.ceiling > 0:
+            taken = await processes.acquire(f"realtime:{kind}:{key}", quota.ceiling)
+            if taken is not None:
+                if taken:
+                    quota.hold(key, shared=True)
+                return taken
+        return quota.acquire(key)
+
+    async def _give(self, quota: Quota, kind: str, key: str) -> None:
+        if quota.release(key):
+            await cluster.current().release(f"realtime:{kind}:{key}")
+
+    async def admit(self, connection: Connection) -> None:
         """Count a connection against its environment's and its person's ceilings. Raises :class:`CapacityError`."""
-        if not self._env_quota.acquire(connection.env):
+        if not await self._take(self._env_quota, "env", connection.env):
             raise CapacityError("environment", self.settings.max_connections_per_env)
         if connection.user_id:
             key = f"{connection.env}:{connection.user_id}"
-            if not self._identity_quota.acquire(key):
-                self._env_quota.release(connection.env)
+            if not await self._take(self._identity_quota, "identity", key):
+                await self._give(self._env_quota, "env", connection.env)
                 raise CapacityError("identity", self.settings.max_connections_per_identity)
             connection.held_identity = key
         self.connections[connection.id] = connection
@@ -257,10 +273,10 @@ class Realtime:
         who = self.identify(token, connection.env)
         new_key = f"{connection.env}:{who.user_id}" if who.user_id else None
         if new_key != connection.held_identity:
-            if new_key and not self._identity_quota.acquire(new_key):
+            if new_key and not await self._take(self._identity_quota, "identity", new_key):
                 raise CapacityError("identity", self.settings.max_connections_per_identity)
             if connection.held_identity:
-                self._identity_quota.release(connection.held_identity)
+                await self._give(self._identity_quota, "identity", connection.held_identity)
             connection.held_identity = new_key
         connection.auth, connection.user_id, connection.token_exp = (
             who.auth,
@@ -315,10 +331,10 @@ class Realtime:
         # The socket loop and the pruner can both end a connection, so this is safe to run twice: quotas are released once.
         self.live.drop(connection)
         if self.connections.pop(connection.id, None) is not None:
-            self._env_quota.release(connection.env)
+            await self._give(self._env_quota, "env", connection.env)
             if connection.held_identity:
-                self._identity_quota.release(connection.held_identity)
-                connection.held_identity = None
+                held, connection.held_identity = connection.held_identity, None
+                await self._give(self._identity_quota, "identity", held)
         for channel in list(connection.channels):
             with contextlib.suppress(Exception):
                 await self.leave(connection, channel)
@@ -522,8 +538,8 @@ class Realtime:
         """A token ran out: the connection carries on as an anonymous caller, losing what only the person could use."""
         who = anonymous()
         if connection.held_identity:
-            self._identity_quota.release(connection.held_identity)
-            connection.held_identity = None
+            held, connection.held_identity = connection.held_identity, None
+            await self._give(self._identity_quota, "identity", held)
         connection.auth, connection.user_id, connection.token_exp = who.auth, None, None
         connection.peer.identity = None
         with contextlib.suppress(Exception):
@@ -548,6 +564,11 @@ class Realtime:
                 }
             )
         return sorted(result, key=lambda item: (item["env"], item["channel"]))
+
+    def forget_rules(self, env: str | None = None) -> None:
+        """Drop the cached channel rules of *env* (or all) here and in every other server process."""
+        self.store.invalidate(env)
+        cluster.announce("realtime.rules.forget", {"env": env})
 
     def environment_summary(self, env: str) -> dict[str, Any]:
         return {

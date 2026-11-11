@@ -5,6 +5,7 @@ from __future__ import annotations
 from sillo import HttpContext, Router, SilloApp
 from sillo.exceptions import HTTPException
 
+from pawabase_server.core import cluster
 from pawabase_server.core.context import require_context
 from pawabase_server.core.service import SERVICE_ONLY
 from pawabase_server.realtime import PayloadTooLarge, Realtime, room_name
@@ -13,6 +14,7 @@ from pawabase_server.routes.realtime.public import PublishBody, too_large
 
 def register(app: SilloApp, realtime: Realtime) -> None:
     router = Router(prefix="/internal/v1", tags=["internal"], exclude_from_schema=True)
+    processes = cluster.of(app)
 
     @router.post("/publish", auth=SERVICE_ONLY, request_model=PublishBody)
     async def publish(ctx: HttpContext, body: PublishBody):
@@ -26,61 +28,140 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         except PermissionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @router.get("/realtime/summary", auth=SERVICE_ONLY)
-    async def summary(ctx: HttpContext):
+    # Each server process holds its own connections; Studio asks all of them and sees one realtime service.
+
+    @processes.on("realtime.summary")
+    def _summary(payload):
         return realtime.summary()
 
-    @router.get("/realtime/{env}/summary", auth=SERVICE_ONLY)
-    async def environment_summary(ctx: HttpContext, env: str):
-        return realtime.environment_summary(env)
+    @processes.on("realtime.env_summary")
+    def _env_summary(payload):
+        return realtime.environment_summary(payload["env"])
 
-    @router.get("/realtime/{env}/channels", auth=SERVICE_ONLY)
-    async def channels(ctx: HttpContext, env: str):
-        return {"data": realtime.channels(env)}
+    @processes.on("realtime.channels")
+    def _channels(payload):
+        return realtime.channels(payload["env"])
 
-    @router.get("/realtime/{env}/channels/{channel}", auth=SERVICE_ONLY)
-    async def channel_detail(ctx: HttpContext, env: str, channel: str):
-        room = room_name(env, channel)
-        subscribers = [
+    @processes.on("realtime.subscribers")
+    def _subscribers(payload):
+        room = room_name(payload["env"], payload["channel"])
+        return [
             realtime.connections[str(peer.id)].describe()
             for peer in realtime.hub.members(room)
             if str(peer.id) in realtime.connections
         ]
+
+    @processes.on("realtime.connections")
+    def _connections(payload):
+        return [c.describe() for c in realtime.connections.values() if c.env == payload["env"]]
+
+    @processes.on("realtime.disconnect")
+    async def _disconnect(payload):
+        connection = realtime.connections.get(payload["id"])
+        if connection is None or connection.env != payload["env"]:
+            return False
+        await connection.peer.close()
+        await realtime.disconnect(connection)
+        return True
+
+    @processes.on("realtime.refresh")
+    async def _refresh(payload):
+        env = payload["env"]
+        realtime.store.invalidate(env)
+        await realtime.store.get(env)
+        revoked = 0
+        for connection in [c for c in realtime.connections.values() if c.env == env]:
+            revoked += await realtime.revalidate(connection)
+        return revoked
+
+    @processes.on("realtime.activity")
+    def _activity(payload):
+        env = payload["env"]
+        return {
+            "deliveries": [item for item in realtime.recent if item["env"] == env][-100:],
+            "errors": [item for item in realtime.errors if item["env"] == env][-100:],
+        }
+
+    @router.get("/realtime/summary", auth=SERVICE_ONLY)
+    async def summary(ctx: HttpContext):
+        answers = await processes.gather("realtime.summary")
+        merged = cluster.merge_sum(answers)
+        # Each process has its own id; the uptime is the longest-running one's, not their sum.
+        merged["instance"] = answers[0]["instance"]
+        merged["instances"] = sorted({i for a in answers for i in a.get("instances", [])})
+        merged["uptime_seconds"] = max(a.get("uptime_seconds", 0) for a in answers)
+        merged["fanout"] = answers[0]["fanout"]
+        merged["processes"] = len(answers)
+        return merged
+
+    @router.get("/realtime/{env}/summary", auth=SERVICE_ONLY)
+    async def environment_summary(ctx: HttpContext, env: str):
+        answers = await processes.gather("realtime.env_summary", {"env": env})
+        merged = cluster.merge_sum(answers)
+        merged["env"] = env
+        # A channel can have subscribers in several processes: count each channel once.
+        merged["channels"] = len(
+            _merge_channels(await processes.gather("realtime.channels", {"env": env}))
+        )
+        return merged
+
+    @router.get("/realtime/{env}/channels", auth=SERVICE_ONLY)
+    async def channels(ctx: HttpContext, env: str):
+        return {"data": _merge_channels(await processes.gather("realtime.channels", {"env": env}))}
+
+    @router.get("/realtime/{env}/channels/{channel}", auth=SERVICE_ONLY)
+    async def channel_detail(ctx: HttpContext, env: str, channel: str):
+        answers = await processes.gather("realtime.subscribers", {"env": env, "channel": channel})
         return {
             "channel": channel,
-            "subscribers": subscribers,
+            "subscribers": [s for answer in answers for s in answer or []],
             "presence": realtime.presence_members(env, channel),
             "history": await realtime.history(env, channel, 20),
         }
 
     @router.get("/realtime/{env}/connections", auth=SERVICE_ONLY)
     async def connections(ctx: HttpContext, env: str):
-        return {"data": [c.describe() for c in realtime.connections.values() if c.env == env]}
+        answers = await processes.gather("realtime.connections", {"env": env})
+        return {"data": [c for answer in answers for c in answer or []]}
 
     @router.delete("/realtime/{env}/connections/{connection_id}", auth=SERVICE_ONLY)
     async def disconnect(ctx: HttpContext, env: str, connection_id: str):
-        connection = realtime.connections.get(connection_id)
-        if connection is None or connection.env != env:
+        answers = await processes.gather("realtime.disconnect", {"env": env, "id": connection_id})
+        if not any(answers):
             raise HTTPException(status_code=404, detail="no such connection")
-        await connection.peer.close()
-        await realtime.disconnect(connection)
         return {"closed": connection_id}
 
     @router.post("/realtime/{env}/refresh", auth=SERVICE_ONLY)
     async def refresh(ctx: HttpContext, env: str):
         """Drop the cached rules for an environment and re-check every subscription against what the API says now."""
-        realtime.store.invalidate(env)
-        await realtime.store.get(env)
-        revoked = 0
-        for connection in [c for c in realtime.connections.values() if c.env == env]:
-            revoked += await realtime.revalidate(connection)
-        return {"env": env, "revoked": revoked}
+        answers = await processes.gather("realtime.refresh", {"env": env})
+        return {"env": env, "revoked": sum(a or 0 for a in answers)}
 
     @router.get("/realtime/{env}/activity", auth=SERVICE_ONLY)
     async def activity(ctx: HttpContext, env: str):
+        answers = await processes.gather("realtime.activity", {"env": env})
         return {
-            "deliveries": [item for item in reversed(realtime.recent) if item["env"] == env][:100],
-            "errors": [item for item in reversed(realtime.errors) if item["env"] == env][:100],
+            "deliveries": _newest([d for a in answers for d in (a or {}).get("deliveries", [])]),
+            "errors": _newest([e for a in answers for e in (a or {}).get("errors", [])]),
         }
 
     app.mount_router(router)
+
+
+def _newest(items: list[dict]) -> list[dict]:
+    """The 100 most recent, newest first, from every process's list."""
+    return sorted(items, key=lambda item: item.get("at") or 0, reverse=True)[:100]
+
+
+def _merge_channels(answers: list[list[dict]]) -> list[dict]:
+    """One row per channel: subscribers add up across processes; presence is replicated, so it is the largest count seen."""
+    rows: dict[tuple[str, str], dict] = {}
+    for answer in answers:
+        for row in answer or []:
+            key = (row["env"], row["channel"])
+            if key not in rows:
+                rows[key] = dict(row)
+            else:
+                rows[key]["subscribers"] += row.get("subscribers", 0)
+                rows[key]["presence"] = max(rows[key].get("presence", 0), row.get("presence", 0))
+    return sorted(rows.values(), key=lambda item: (item["env"], item["channel"]))

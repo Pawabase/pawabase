@@ -35,6 +35,13 @@ class DatabaseContext:
         self.manager = manager
         self.app: Any = None
 
+    @classmethod
+    def around(cls, manager: Any, app: Any) -> DatabaseContext:
+        """*app* wrapped in the database context of *manager*: for an entry point outside the application, such as the edge."""
+        layer = cls(manager)
+        layer.app = app
+        return layer
+
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)

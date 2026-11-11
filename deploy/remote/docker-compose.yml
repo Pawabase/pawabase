@@ -14,6 +14,8 @@ x-pawabase: &pawabase
   environment: &pawabase-env
     PAWABASE_APP_ENV: production
     PAWABASE_WORKER_MODE: external
+    # Server processes behind the same ports: 0 is one per CPU the container may use. They stay one server through Redis.
+    PAWABASE_SERVER_PROCESSES: ${PAWABASE_SERVER_PROCESSES:-0}
     PAWABASE_MCP_ENABLED: ${PAWABASE_MCP_ENABLED:-true}
     PAWABASE_INTERNAL_SECRET: ${PAWABASE_INTERNAL_SECRET:?set PAWABASE_INTERNAL_SECRET in .env}
     PAWABASE_JWT_MASTER_SECRET: ${PAWABASE_JWT_MASTER_SECRET:?set PAWABASE_JWT_MASTER_SECRET in .env}

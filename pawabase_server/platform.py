@@ -24,7 +24,7 @@ from sillo.cache import base as cache_base
 from tortoise.exceptions import IntegrityError
 
 from pawabase_server.ai.gateway import Gateway
-from pawabase_server.core import envvars, namespace
+from pawabase_server.core import cluster, envvars, namespace
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.crypto import SecretBox, is_reference, reference_name
 from pawabase_server.core.events import EventBus, PlatformEvent
@@ -199,10 +199,13 @@ class Platform:
                 logger.warning("mounted code errors: %s", self.code.errors)
         return self.code
 
-    def reload_code(self) -> MountedCode:
+    def reload_code(self, *, announce: bool = True) -> MountedCode:
+        """Import the mounted code again, here and (unless *announce* is off) in every other server process."""
         forget_mounted_code()
         self.code = None
-        self.envs.forget()
+        self.envs.forget(announce=False)
+        if announce:
+            cluster.announce("code.reload")
         return self.ensure_code()
 
     def deprecated(self, env: str, what: str, advice: str, *, removed: bool = False) -> None:

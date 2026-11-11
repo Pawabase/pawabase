@@ -38,7 +38,9 @@ class Stats:
             self.by_env.setdefault(env, Counter())[name] += amount
 
     def error(self, env: str, channel: str, kind: str | None, message: str) -> None:
-        self.errors.append({"env": env, "channel": channel, "type": kind, "error": message})
+        self.errors.append(
+            {"env": env, "channel": channel, "type": kind, "error": message, "at": time.time()}
+        )
 
     def delivery(
         self,

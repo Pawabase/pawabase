@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pawabase_server.core import cluster
 from pawabase_server.core.ids import new_ulid
 from pawabase_server.data import inspect as db_inspect
 from pawabase_server.data.source import DataSource
@@ -371,6 +372,8 @@ async def apply(platform: Any, env: str, *, removed: Sequence[str] = ()) -> None
     capture = getattr(platform, "capture", None)
     if capture is not None:
         capture.forget()
+    # Every server process polls; each must look up the captured environments again.
+    cluster.announce("capture.forget")
 
 
 async def deliver(platform: Any, state: Any, change: Change) -> bool:

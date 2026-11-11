@@ -18,6 +18,7 @@ from typing import Any
 from sillo import HttpContext, SilloApp
 from sillo.responses import JSONResponse, stream
 
+from pawabase_server.core import cluster
 from pawabase_server.core.clients import ServiceClient, ServiceError
 from pawabase_server.core.context import STUDIO_PROJECT_HEADER, PlatformContext
 from pawabase_server.studio_api.scope import ProjectScope, body_allowed, narrow_runtime
@@ -647,6 +648,7 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
             and clean == "envs"
         ):
             scope.forget(confined)  # the new environment is reachable on the very next request
+            cluster.announce("studio.scope.forget", {"project": confined})
         if result in ({}, None, "") and ctx.method == "DELETE":
             return JSONResponse(None, status_code=204)
         if confined and target == "platform" and clean == "runtime":

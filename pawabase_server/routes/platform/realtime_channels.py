@@ -52,7 +52,7 @@ def register(r: Router, platform: Platform) -> None:
     def reload(env: str) -> None:
         realtime = platform.app.state.get("realtime") if platform.app is not None else None
         if realtime is not None:
-            realtime.store.invalidate(env)
+            realtime.forget_rules(env)
 
     async def row_of(env: str, channel_id: str) -> RealtimeChannelConfig:
         environment = await get_environment(env)

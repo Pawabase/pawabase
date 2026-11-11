@@ -15,6 +15,7 @@ from typing import Any
 from sillo.core.http import HttpContext
 from sillo.security import RateLimitConfig, RateLimitMiddleware
 
+from pawabase_server.core import cluster
 from pawabase_server.core.namespace import scoped
 from pawabase_server.core.telemetry import note
 from pawabase_server.edge.errors import WS_CAPACITY, Refusal
@@ -120,6 +121,11 @@ class Admission:
         """
         own = self._project_limit(info)
         project_slots = own.connections if own is not None else None
+        processes = cluster.current()
+        if processes.active:
+            async with self._shared_slots(processes, own, info):
+                yield
+            return
         if project_slots is not None and project_slots.locked():
             self.stats["connections_rejected"] += 1
             raise Rejected(
@@ -145,6 +151,65 @@ class Admission:
         finally:
             for slots in held:
                 slots.release()
+
+    @contextlib.asynccontextmanager
+    async def _shared_slots(
+        self, processes: Any, own: Any, info: dict[str, Any] | None
+    ) -> AsyncIterator[None]:
+        """The same ceilings as :meth:`connection`, counted across every server process, so N processes never allow N times a
+        project's (or the installation's) connections. A ceiling Redis cannot count right now falls back to this process's own count."""
+        ceilings: list[tuple[str, int, asyncio.BoundedSemaphore | None, Refusal]] = []
+        if own is not None and own.connections is not None and info and info.get("project_id"):
+            ceilings.append(
+                (
+                    f"edge:project:{info['project_id']}",
+                    own.max_connections,
+                    own.connections,
+                    Refusal(
+                        429,
+                        "project_connection_limit",
+                        "project connection limit reached",
+                        ws_code=WS_CAPACITY,
+                    ),
+                )
+            )
+        if self.connections is not None:
+            ceilings.append(
+                (
+                    "edge:installation",
+                    self.max_connections,
+                    self.connections,
+                    Refusal(
+                        429, "connection_limit", "connection limit reached", ws_code=WS_CAPACITY
+                    ),
+                )
+            )
+        shared: list[str] = []
+        local: list[asyncio.BoundedSemaphore] = []
+        try:
+            for key, ceiling, slots, refusal in ceilings:
+                taken = await processes.acquire(key, ceiling)
+                if (
+                    taken is None
+                ):  # Redis did not answer: count in this process, as a lone server would
+                    if slots.locked():
+                        self.stats["connections_rejected"] += 1
+                        raise Rejected(refusal)
+                elif not taken:
+                    self.stats["connections_rejected"] += 1
+                    raise Rejected(refusal)
+                else:
+                    shared.append(key)
+                # This process's own count still moves, for its usage report; the cluster already checked the ceiling.
+                if not slots.locked():
+                    await slots.acquire()
+                    local.append(slots)
+            yield
+        finally:
+            for slots in local:
+                slots.release()
+            for key in shared:
+                await processes.release(key)
 
     def active_connections(self) -> int:
         return self.max_connections - self.connections._value if self.connections is not None else 0

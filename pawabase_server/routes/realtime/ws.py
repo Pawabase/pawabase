@@ -60,7 +60,7 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             )
         )
         try:
-            realtime.admit(connection)
+            await realtime.admit(connection)
         except CapacityError as exc:
             await ws.close(code=codes.CLOSE_CAPACITY, reason=str(exc))
             return

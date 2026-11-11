@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import inspect
 import re
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -320,6 +321,66 @@ def evaluate(condition: Condition, context: Mapping[str, Any]) -> bool:
     raise PolicyError(f"unknown operator {op!r}")
 
 
+def expand(condition: Condition) -> Condition:
+    """*condition* with every shorthand replaced by what it stands for. Shorthands never depend on the request, so this is done once
+    per policy; evaluating or planning the result gives the same answer as the condition itself."""
+    if isinstance(condition, bool) or not isinstance(condition, Mapping):
+        return condition
+    ((op, arg),) = condition.items()
+    if op in ("all", "any"):
+        return {op: [expand(child) for child in arg]}
+    if op == "not":
+        return {"not": expand(arg)}
+    if op in SHORTHANDS:
+        return expand(_shorthand(op, arg, {}))
+    return condition
+
+
+def read_paths(condition: Condition) -> tuple[str, ...] | None:
+    """The context paths an expanded *condition* reads before any record is loaded, or ``None`` when its answer can change with
+    nothing in the context changing (it reads ``now``)."""
+    found: set[str] = set()
+
+    def visit(node: Condition) -> bool:
+        if isinstance(node, bool) or not isinstance(node, Mapping):
+            return True
+        ((op, arg),) = node.items()
+        if op in ("all", "any"):
+            return all(visit(child) for child in arg)
+        if op == "not":
+            return visit(arg)
+        operands = arg if op in BINARY_OPS else [arg]
+        for operand in operands:
+            if (
+                isinstance(operand, str)
+                and operand.startswith("$")
+                and not operand.startswith("$$")
+            ):
+                if _deferred(operand):
+                    continue
+                if operand == "$now":
+                    return False
+                found.add(operand[1:])
+        return True
+
+    return tuple(sorted(found)) if visit(condition) else None
+
+
+def _freeze(value: Any) -> Any:
+    """A hashable stand-in for a context value, typed so ``1``, ``"1"`` and ``True`` never share a key."""
+    if isinstance(value, Mapping):
+        return ("map", tuple(sorted((str(k), _freeze(v)) for k, v in value.items())))
+    if isinstance(value, (list, tuple)):
+        return ("list", tuple(_freeze(v) for v in value))
+    if isinstance(value, (set, frozenset)):
+        return ("set", tuple(sorted(repr(v) for v in value)))
+    try:
+        hash(value)
+    except TypeError:
+        return ("repr", repr(value))
+    return (type(value).__name__, value)
+
+
 def _mentions_record(operand: Any) -> bool:
     return isinstance(operand, str) and (operand == "$record" or operand.startswith("$record."))
 
@@ -461,6 +522,9 @@ class PolicyEngine:
         python: Python policies registered with ``@policy``.
     """
 
+    #: Plans remembered per engine, by policy and by the context values the policy reads.
+    PLAN_CACHE_SIZE = 4096
+
     def __init__(
         self,
         policies: Mapping[str, Policy] | None = None,
@@ -471,6 +535,36 @@ class PolicyEngine:
             **(python or {}),
             **(policies or {}),
         }
+        # Work that depends only on the policy, done once: references resolved, shorthands expanded, the paths each one reads.
+        self._named: dict[str, Policy] = {}
+        self._inline: dict[int, tuple[Any, Policy]] = {}
+        self._prepared: dict[int, tuple[Policy, Condition, tuple[str, ...] | None]] = {}
+        self._plans: OrderedDict[tuple[Any, ...], tuple[Policy, ListPlan]] = OrderedDict()
+
+    def _resolve(self, ref: Any) -> Policy:
+        """:meth:`resolve_ref`, remembered: by name for strings, by identity for the inline conditions and lists a definition holds."""
+        if isinstance(ref, str):
+            policy = self._named.get(ref)
+            if policy is None:
+                policy = self._named[ref] = self.resolve_ref(ref)
+            return policy
+        if isinstance(ref, (Mapping, list)):
+            known = self._inline.get(id(ref))
+            if known is not None and known[0] is ref:
+                return known[1]
+            policy = self.resolve_ref(ref)
+            self._inline[id(ref)] = (ref, policy)
+            return policy
+        return self.resolve_ref(ref)
+
+    def _prepare(self, policy: Policy) -> tuple[Condition, tuple[str, ...] | None]:
+        known = self._prepared.get(id(policy))
+        if known is not None and known[0] is policy:
+            return known[1], known[2]
+        expanded = expand(policy.condition)
+        paths = read_paths(expanded)
+        self._prepared[id(policy)] = (policy, expanded, paths)
+        return expanded, paths
 
     def resolve_ref(self, ref: Any) -> Policy:
         """The :class:`Policy` a reference names."""
@@ -517,7 +611,7 @@ class PolicyEngine:
         if lookup(context, "credential.is_service"):
             return Decision(True, "service", "service credential bypasses policies")
         try:
-            policy = self.resolve_ref(ref)
+            policy = self._resolve(ref)
         except PolicyError as exc:
             # A reference to a policy that no longer exists must close the door, not 500.
             return Decision(False, str(ref), str(exc))
@@ -527,7 +621,7 @@ class PolicyEngine:
                 result = await result
             allowed = bool(result)
         else:
-            allowed = evaluate(policy.condition, context)
+            allowed = evaluate(self._prepare(policy)[0], context)
         return Decision(
             allowed, policy.name, f"policy {policy.name!r} {'allowed' if allowed else 'refused'}"
         )
@@ -537,19 +631,46 @@ class PolicyEngine:
         if lookup(context, "credential.is_service"):
             return ListPlan(True, policy="service")
         try:
-            policy = self.resolve_ref(ref)
+            policy = self._resolve(ref)
         except PolicyError:
             return ListPlan(False, policy=str(ref))
         if policy.handler is not None:
             # Python policies see each row; nothing can be pushed down.
             return ListPlan(True, residual=policy, policy=policy.name)
-        outcome = partial(policy.condition, context)
+        expanded, paths = self._prepare(policy)
+        if isinstance(expanded, bool):
+            return ListPlan(expanded, policy=policy.name)
+        # A plan depends only on the policy and on the context values it reads, so a caller who looks the same as the last one gets the
+        # same plan without working it out again. Conditions that read the clock are always worked out.
+        key = (
+            None
+            if paths is None
+            else (id(policy), *(_freeze(lookup(context, path)) for path in paths))
+        )
+        if key is not None:
+            hit = self._plans.get(key)
+            if hit is not None and hit[0] is policy:
+                self._plans.move_to_end(key)
+                cached = hit[1]
+                return ListPlan(
+                    cached.allowed, dict(cached.filters), cached.residual, cached.policy
+                )
+        outcome = partial(expanded, context)
         if outcome is True:
-            return ListPlan(True, policy=policy.name)
-        if outcome is False:
-            return ListPlan(False, policy=policy.name)
-        filters, residual = pushdown(outcome)
-        return ListPlan(True, filters=filters, residual=residual, policy=policy.name)
+            plan = ListPlan(True, policy=policy.name)
+        elif outcome is False:
+            plan = ListPlan(False, policy=policy.name)
+        else:
+            filters, residual = pushdown(outcome)
+            plan = ListPlan(True, filters=filters, residual=residual, policy=policy.name)
+        if key is not None:
+            self._plans[key] = (
+                policy,
+                ListPlan(plan.allowed, dict(plan.filters), plan.residual, plan.policy),
+            )
+            if len(self._plans) > self.PLAN_CACHE_SIZE:
+                self._plans.popitem(last=False)
+        return plan
 
     async def row_allowed(self, plan: ListPlan, context: Mapping[str, Any]) -> bool:
         """Check a residual against one row (``context`` includes ``record``)."""

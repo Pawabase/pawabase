@@ -14,7 +14,17 @@ from pawabase_server.realtime.protocol import codes
 
 MAX_REF = 64
 KINDS = frozenset(
-    {"ping", "auth", "subscribe", "unsubscribe", "publish", "presence", "history", "query", "unquery"}
+    {
+        "ping",
+        "auth",
+        "subscribe",
+        "unsubscribe",
+        "publish",
+        "presence",
+        "history",
+        "query",
+        "unquery",
+    }
 )
 
 

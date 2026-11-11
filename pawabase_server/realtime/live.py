@@ -67,10 +67,14 @@ def query_params(query: Mapping[str, Any] | None) -> dict[str, str]:
                 raise QueryError("filter must be an object of field: value")
             for column, condition in value.items():
                 params[f"filter[{column}]"] = str(condition)
-        elif key in ("sort", "select", "q", "limit", "offset") or (key.startswith("filter[") and key.endswith("]")):
+        elif key in ("sort", "select", "q", "limit", "offset") or (
+            key.startswith("filter[") and key.endswith("]")
+        ):
             params[key] = str(value)
         else:
-            raise QueryError(f"unknown query option {key!r} (filter, sort, select, q, limit, offset)")
+            raise QueryError(
+                f"unknown query option {key!r} (filter, sort, select, q, limit, offset)"
+            )
     return params
 
 
@@ -99,7 +103,14 @@ def _allows_read(credential: Mapping[str, Any]) -> bool:
 class LiveQueries:
     """Every live query this instance holds, by connection."""
 
-    def __init__(self, platform: Any, *, max_per_connection: int = 25, debounce: float = 0.1, stats: Any = None) -> None:
+    def __init__(
+        self,
+        platform: Any,
+        *,
+        max_per_connection: int = 25,
+        debounce: float = 0.1,
+        stats: Any = None,
+    ) -> None:
         self.platform = platform
         self.stats = stats
         self.max_per_connection = max_per_connection
@@ -109,7 +120,9 @@ class LiveQueries:
 
     # ── opening and closing ──────────────────────────────────────────────
 
-    async def open(self, connection: Connection, query_id: str, resource: str, query: Mapping[str, Any] | None) -> dict[str, Any]:
+    async def open(
+        self, connection: Connection, query_id: str, resource: str, query: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
         """Open (or replace) the live query *query_id* on *connection* and return its first result.
 
         Raises :class:`QueryError` for a query that can't be run as asked and :class:`PermissionError` when the caller may not read it.
@@ -118,9 +131,15 @@ class LiveQueries:
             raise QueryError(f"a live query needs an id of at most {MAX_ID} characters")
         if not isinstance(resource, str) or not resource:
             raise QueryError("a live query needs a resource")
-        held = [q for q in self.queries.values() if q.connection.id == connection.id and q.id != query_id]
+        held = [
+            q
+            for q in self.queries.values()
+            if q.connection.id == connection.id and q.id != query_id
+        ]
         if len(held) >= self.max_per_connection:
-            raise PermissionError(f"a connection may hold at most {self.max_per_connection} live queries")
+            raise PermissionError(
+                f"a connection may hold at most {self.max_per_connection} live queries"
+            )
         live = LiveQuery(query_id, connection, resource, query_params(query))
         result = await self.evaluate(live)
         self.close(connection, query_id)
@@ -144,7 +163,11 @@ class LiveQueries:
         return len(mine)
 
     def held(self, connection: Connection) -> list[dict[str, Any]]:
-        return [{"id": q.id, "resource": q.resource} for q in self.queries.values() if q.connection.id == connection.id]
+        return [
+            {"id": q.id, "resource": q.resource}
+            for q in self.queries.values()
+            if q.connection.id == connection.id
+        ]
 
     # ── reacting to changes ──────────────────────────────────────────────
 
@@ -166,7 +189,9 @@ class LiveQueries:
         if live.task is not None and not live.task.done():
             live.dirty = True  # the running re-run will go round once more
             return
-        live.task = asyncio.create_task(self._rerun(live), name=f"live-query:{live.connection.id}:{live.id}")
+        live.task = asyncio.create_task(
+            self._rerun(live), name=f"live-query:{live.connection.id}:{live.id}"
+        )
 
     async def _rerun(self, live: LiveQuery) -> None:
         try:
@@ -180,7 +205,9 @@ class LiveQueries:
                 except (PermissionError, QueryError, SqlError) as exc:
                     self.queries.pop(live.key, None)
                     with contextlib.suppress(Exception):
-                        await live.connection.peer.send({"type": "query_closed", "id": live.id, "reason": str(exc)})
+                        await live.connection.peer.send(
+                            {"type": "query_closed", "id": live.id, "reason": str(exc)}
+                        )
                     return
                 digest = fingerprint(result)
                 if digest != live.digest:
@@ -190,7 +217,9 @@ class LiveQueries:
                         self.stats.bump("live_query_updates", env=live.connection.env)
                     with contextlib.suppress(Exception):
                         await self._count(live.connection.env)
-                    await live.connection.peer.send({"type": "query_result", "id": live.id, **result})
+                    await live.connection.peer.send(
+                        {"type": "query_result", "id": live.id, **result}
+                    )
                 if not live.dirty:
                     return
         except asyncio.CancelledError:
@@ -214,7 +243,9 @@ class LiveQueries:
         if resource is None:
             raise QueryError(f"there is no resource {live.resource!r}")
         if not resource.realtime:
-            raise QueryError(f"{live.resource} does not broadcast its changes; turn on Broadcast changes (realtime) to query it live")
+            raise QueryError(
+                f"{live.resource} does not broadcast its changes; turn on Broadcast changes (realtime) to query it live"
+            )
         credential = dict(connection.credential)
         service = bool(credential.get("is_service"))
         settings = operation_settings(resource, "list")
@@ -241,7 +272,9 @@ class LiveQueries:
             sort = params.get("sort")
             if not service:
                 hidden = {name for name, f in spec.field_map.items() if f.get("write_only")}
-                used = {f.column for f in filters} | {p.strip().lstrip("-+") for p in (sort or "").split(",") if p.strip()}
+                used = {f.column for f in filters} | {
+                    p.strip().lstrip("-+") for p in (sort or "").split(",") if p.strip()
+                }
                 bad = sorted(used & hidden)
                 if bad:
                     raise QueryError(f"cannot filter or sort on write-only field {bad[0]!r}")
@@ -249,18 +282,29 @@ class LiveQueries:
             search = params.get("q")
             search_fields = ((settings or {}).get("search") or {}).get("fields") or ()
             if search and search.strip() and not search_fields:
-                raise QueryError(f"{resource.name} does not support search; set operations.list.search.fields")
+                raise QueryError(
+                    f"{resource.name} does not support search; set operations.list.search.fields"
+                )
             limit = _number(params, "limit", DEFAULT_LIMIT, 1, MAX_PAGE_SIZE)
             offset = _number(params, "offset", 0, 0, 1_000_000)
             store = await state.store(resource.name)
             rows, total = await store.list(
-                filters=filters, sort=parse_sort(sort, spec), limit=limit, offset=offset, select=None,
-                search=search, search_fields=search_fields,
+                filters=filters,
+                sort=parse_sort(sort, spec),
+                limit=limit,
+                offset=offset,
+                select=None,
+                search=search,
+                search_fields=search_fields,
             )
         except SqlError as exc:
             raise QueryError(str(exc)) from exc
         if plan.residual is not None:
-            rows = [row for row in rows if await state.engine.row_allowed(plan, {**context, "record": row})]
+            rows = [
+                row
+                for row in rows
+                if await state.engine.row_allowed(plan, {**context, "record": row})
+            ]
             total = None  # a per-row policy makes the database total unreliable
         columns = [c.strip() for c in (params.get("select") or "").split(",") if c.strip()]
         if columns:

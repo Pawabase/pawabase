@@ -32,9 +32,10 @@ from sillo.record import Record
 from sillo.security import CorsConfig, CORSMiddleware
 
 from pawabase_server.compiler.dispatch import DataPlaneDispatcher
+from pawabase_server.core import cluster as cluster_mod
 from pawabase_server.core.auth import UserBackend
 from pawabase_server.core.namespace import scoped
-from pawabase_server.core.service import create_service
+from pawabase_server.core.service import DatabaseContext, create_service
 from pawabase_server.db.database import (
     MIGRATIONS_MODULE,
     MODEL_MODULES,
@@ -131,15 +132,43 @@ def create_app(
     app.state["gateway_registry"] = gateway_registry
     rollup = RequestRollup().attach(app.state["pawabase.telemetry"])
     app.state["request_rollup"] = rollup
+    # Server processes started side by side by ``serve`` keep in step through the cluster; a lone process (and every worker or
+    # scheduler) gets an inert one.
+    cluster = cluster_mod.Cluster(
+        size=settings.process_count if role == "server" else 1,
+        index=settings.process_index,
+        redis_url=settings.redis_url,
+        namespace=scoped("pawabase"),
+    )
+    app.state["cluster"] = cluster
     tasks: list[asyncio.Task] = []
 
     @app.on_startup
     async def start() -> None:
+        # Inside the database context the application opened, so the background loops started here (change capture, the gateway
+        # registry, realtime housekeeping) share its connection pool instead of each opening one of their own.
+        await app.state["record"].ensure_context(None, starting)
+
+    async def starting() -> None:
         await platform.start()
         if role != "server":
             return
-        await ensure_default_environment(settings, platform.box)
-        await platform.audit_configuration()
+        cluster_mod.use(cluster)
+        # What another server process announces, done here too.
+        cluster.on("code.reload", lambda payload: platform.reload_code(announce=False))
+        cluster.on(
+            "capture.forget",
+            lambda payload: platform.capture.forget() if platform.capture is not None else None,
+        )
+        cluster.on(
+            "realtime.rules.forget", lambda payload: realtime.store.invalidate(payload.get("env"))
+        )
+        cluster.on("metrics.flush", lambda payload: rollup.flush())
+        await cluster.start()
+        if cluster.primary:
+            # Once per server, not once per process.
+            await ensure_default_environment(settings, platform.box)
+            await platform.audit_configuration()
         rollup.start()
         await realtime.start()
         if gateway_registry is not None:
@@ -192,6 +221,7 @@ def create_app(
             await realtime.stop()
         if gateway_registry is not None:
             await gateway_registry.stop()
+        await cluster.stop()
         await platform.stop()
 
     # Shutdown handlers run in the order they were added, and the database installable added its own when the service was created.
@@ -271,7 +301,13 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
 
     @app.on_startup
     async def begin() -> None:
-        prober.start()
+        await record.ensure_context(None, beginning)
+
+    async def beginning() -> None:
+        # Status samples are the server's, not each process's: the primary process takes them.
+        owner = app.state.get("cluster")
+        if owner is None or owner.primary:
+            prober.start()
         domains.start()
 
     async def end() -> None:
@@ -298,9 +334,11 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
     )
     cors.app = edge
     if not settings.studio_api_secret:
-        return cors
+        return DatabaseContext.around(record, cors)
     # Studio in the browser (Pawabase Cloud) manages a project through ``/studio/…``, with a token Cloud signed for that project.
-    return StudioRouter(cors, create_studio_api(app, settings))
+    # The edge reads the database (API keys, project limits) before the application sees the request: it runs in the application's
+    # database context too, so it shares the one connection pool.
+    return DatabaseContext.around(record, StudioRouter(cors, create_studio_api(app, settings)))
 
 
 # ── everything ──────────────────────────────────────────────────────────────

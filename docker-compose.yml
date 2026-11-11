@@ -19,6 +19,8 @@ x-pawabase: &pawabase
     # Runtime mode and service topology.
     PAWABASE_APP_ENV: production
     PAWABASE_WORKER_MODE: external
+    # Server processes behind the same ports: 0 is one per CPU the container may use. They stay one server through Redis.
+    PAWABASE_SERVER_PROCESSES: ${PAWABASE_SERVER_PROCESSES:-0}
     # Remote AI clients connect to the public :8080/mcp/v1 endpoint.
     PAWABASE_MCP_ENABLED: ${PAWABASE_MCP_ENABLED:-true}
     # Required security material. These must be identical across API replicas.

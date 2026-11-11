@@ -22,6 +22,7 @@ from sillo import HttpContext, SilloApp
 from sillo.responses import JSONResponse
 from sillo.security import CorsConfig, CORSMiddleware
 
+from pawabase_server.core import cluster
 from pawabase_server.core.clients import ServiceClient, ServiceError
 from pawabase_server.core.service import create_service
 from pawabase_server.settings import Settings
@@ -84,6 +85,10 @@ def create_studio_api(
     )
     health.register(studio, core)
     scope = ProjectScope(core)
+    # Another server process made or removed an environment of this project: forget what this one knows of it too.
+    cluster.of(app).on(
+        "studio.scope.forget", lambda payload: scope.forget(payload.get("project", ""))
+    )
     bridge.register(studio, core, scope)
 
     async def close() -> None:

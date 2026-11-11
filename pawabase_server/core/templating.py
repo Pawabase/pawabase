@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pawabase_server.policies.engine import lookup
@@ -65,6 +65,73 @@ def evaluate_expression(expression: str, state: Mapping[str, Any]) -> Any:
         name, _, argument = spec.partition(":")
         value = _apply_filter(value, name.strip(), argument.strip() or None)
     return value
+
+
+Renderer = Callable[[Mapping[str, Any]], Any]
+
+
+def _compile_expression(expression: str) -> Callable[[Mapping[str, Any]], Any]:
+    """:func:`evaluate_expression`, with the path and filters split once instead of on every call."""
+    parts = [part.strip() for part in expression.split("|")]
+    path = parts[0]
+    filters = []
+    for spec in parts[1:]:
+        name, _, argument = spec.partition(":")
+        filters.append((name.strip(), argument.strip() or None))
+    if not filters:
+        return lambda state: lookup(state, path)
+
+    def evaluate(state: Mapping[str, Any]) -> Any:
+        value = lookup(state, path)
+        for name, argument in filters:
+            value = _apply_filter(value, name, argument)
+        return value
+
+    return evaluate
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, default=str)
+    return str(value)
+
+
+def compile_value(value: Any, *, templates: bool = True) -> Renderer:
+    """A function that does what ``render(value, state)`` does, with every template parsed now instead of on each call.
+
+    Like :func:`render` it returns new lists and dicts every time, so a caller may change what it gets without touching the next
+    caller's copy. With *templates* off it only copies (strings are left as they are), which is what a block that reads its raw
+    configuration needs.
+    """
+    if isinstance(value, str):
+        if not templates:
+            return lambda state: value
+        whole = _WHOLE.match(value)
+        if whole:
+            return _compile_expression(whole.group(1))
+        if "{{" not in value:
+            return lambda state: value
+        pieces: list[Any] = []
+        last = 0
+        for match in _TEMPLATE.finditer(value):
+            if match.start() > last:
+                pieces.append(value[last : match.start()])
+            pieces.append(_compile_expression(match.group(1)))
+            last = match.end()
+        if last < len(value):
+            pieces.append(value[last:])
+        return lambda state: "".join(
+            piece if isinstance(piece, str) else _text(piece(state)) for piece in pieces
+        )
+    if isinstance(value, list):
+        items = [compile_value(item, templates=templates) for item in value]
+        return lambda state: [item(state) for item in items]
+    if isinstance(value, Mapping):
+        entries = [(key, compile_value(item, templates=templates)) for key, item in value.items()]
+        return lambda state: {key: item(state) for key, item in entries}
+    return lambda state: value
 
 
 def render(value: Any, state: Mapping[str, Any]) -> Any:

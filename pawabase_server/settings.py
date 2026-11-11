@@ -13,6 +13,11 @@ from sillo.config import Config
 
 from pawabase_server.core.dburl import pooled
 
+#: The connections Tortoise's Postgres client keeps at most per database when ``db_pool_max`` is not set.
+DEFAULT_POOL_MAX = 5
+#: The fewest connections per database a server process gets when several share the budget.
+MIN_PROCESS_POOL = 3
+
 
 class Settings(Config):
     """Configuration for one Pawabase installation.
@@ -43,6 +48,13 @@ class Settings(Config):
         them as child processes) or ``external`` (something else runs ``pawabase-server worker`` and ``pawabase-server scheduler``, as the
         compose files do). ``inline_worker`` and ``inline_scheduler`` put them inside the server process instead; off unless asked for,
         and meant for tests and throwaway runs.
+
+    Server processes
+        ``server_processes`` is how many processes ``serve`` runs behind the same ports (``0``: one per CPU the machine or container
+        gives it). They act as one server through Redis (``core/cluster.py``): a change made through one is seen by the next request on
+        any other, plan limits are counted across all of them, and Studio's inspection gathers from every one. More than one needs
+        ``redis_url`` and PostgreSQL, and falls back to one otherwise. ``db_pool_max`` is then the server's budget per database,
+        shared between the processes (each gets its share, at least three), so more processes do not mean more connections.
 
     Edge (the public entry point)
         ``cors_origins``, ``rate_limit``/``rate_window``, ``max_body_bytes``, ``hosts`` (which environment each hostname serves, as
@@ -161,6 +173,11 @@ class Settings(Config):
     change_capture: bool = True
     #: ``process``: ``serve`` runs the worker and the scheduler as supervised child processes. ``external``: it starts neither.
     worker_mode: str = "process"
+    #: How many server processes ``serve`` runs behind the same ports; 0 is one per available CPU. More than one needs Redis and PostgreSQL.
+    server_processes: int = 1
+    #: Set by ``serve`` in each server process: its place among them (0 does the once-per-server work) and how many there are.
+    process_index: int = 0
+    process_count: int = 1
     #: Jobs a worker process runs at once.
     worker_concurrency: int = 4
     queue_prefix: str = "pawabase:queue:"
@@ -307,13 +324,34 @@ class Settings(Config):
     # ── derived values ───────────────────────────────────────────────────
 
     def tuned(self, url: str) -> str:
-        """*url* with this deployment's pool settings applied (Postgres only)."""
+        """*url* with this deployment's pool settings applied (Postgres only).
+
+        With several server processes the pool size is the server's budget per database, shared out between them: each process gets
+        its share (never fewer than :data:`MIN_PROCESS_POOL` connections, so a slow query or two cannot starve one), instead of every
+        process opening a full pool and the server multiplying its connections by the number of processes.
+        """
+        minimum, maximum = self.pool_bounds() or (self.db_pool_min, self.db_pool_max)
         return pooled(
             url,
-            minimum=self.db_pool_min,
-            maximum=self.db_pool_max,
+            minimum=minimum,
+            maximum=maximum,
             statement_cache=self.db_statement_cache_size,
         )
+
+    def pool_bounds(self) -> tuple[int, int] | None:
+        """``(minimum, maximum)`` connections per database for this process, or ``None`` to leave the drivers' defaults."""
+        minimum, maximum = self.db_pool_min, self.db_pool_max
+        if self.process_count > 1:
+            budget = maximum if maximum is not None else DEFAULT_POOL_MAX
+            maximum = max(MIN_PROCESS_POOL, -(-budget // self.process_count))
+            return (min(minimum, maximum) if minimum is not None else 1), maximum
+        if minimum is None and maximum is None:
+            return None
+        if maximum is None:
+            maximum = max(minimum, DEFAULT_POOL_MAX)
+        if minimum is None:
+            minimum = min(1, maximum)
+        return minimum, maximum
 
     def origins(self) -> list[str]:
         """The CORS origins as a list."""

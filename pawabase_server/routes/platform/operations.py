@@ -14,6 +14,7 @@ from sillo.storage import FileNotFound, PolicyRefused, StorageError, UnsafeKey, 
 from sillo.storage.paths import normalise as held_normalise
 from tortoise.functions import Count
 
+from pawabase_server.core import cluster
 from pawabase_server.db.models import (
     ApiKey,
     AuditEntry,
@@ -687,7 +688,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def requests(ctx: HttpContext, env: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         limit, offset = page_params(ctx)
         query = RequestLog.filter(env=env)
         if ctx.query_params.get("request_id"):
@@ -722,7 +723,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def request_trace(ctx: HttpContext, env: str, request_id: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         request_rows = await RequestLog.filter(env=env, request_id=request_id).order_by("id")
         runs = await FlowRun.filter(env=env, request_id=request_id).order_by("created_at")
         events = await EventLog.filter(env=env, request_id=request_id).order_by("id")
@@ -805,7 +806,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def route_ranking(ctx: HttpContext, env: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         try:
             limit = max(1, min(int(ctx.query_params.get("limit", 50)), 200))
         except ValueError:
@@ -825,7 +826,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def bandwidth(ctx: HttpContext, env: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         return await bandwidth_report.report(env, minutes_param(ctx))
 
     @r.get(
@@ -836,7 +837,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def route_detail(ctx: HttpContext, env: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         method, route = ctx.query_params.get("method"), ctx.query_params.get("route")
         if not method or not route:
             raise HTTPException(status_code=422, detail="method and route are required")
@@ -850,7 +851,7 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def error_groups(ctx: HttpContext, env: str):
         await get_environment(env)
-        await platform.app.state["request_rollup"].flush()
+        await cluster.flush_metrics(platform.app)
         return await route_stats.errors_for(env, minutes=minutes_param(ctx))
 
     @r.get(f"{base}/metrics", auth=MANAGE, tags=["observability"], summary="Counters per minute")

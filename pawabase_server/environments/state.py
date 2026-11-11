@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from sillo.exceptions import HTTPException
 from tortoise.expressions import F
 
-from pawabase_server.core import envvars
+from pawabase_server.core import cluster, envvars
 from pawabase_server.core.schemas import compile_schemas
 from pawabase_server.data.source import DataSource
 from pawabase_server.data.store import ResourceSpec, ResourceStore
@@ -313,10 +313,24 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
 _caches: weakref.WeakSet[EnvironmentCache] = weakref.WeakSet()
 
 
-def recheck() -> None:
-    """A definition changed in this process: every loaded environment is checked against the database on its next use."""
+def recheck(*, announce: bool = True) -> None:
+    """A definition changed: every loaded environment is checked against the database on its next use, in this process and (through
+    the cluster) in every other server process."""
     for cache in _caches:
         cache._checked.clear()
+    if announce:
+        cluster.announce("envs.recheck")
+
+
+@cluster.handles("envs.recheck")
+def _recheck_here(payload: dict[str, Any]) -> None:
+    recheck(announce=False)
+
+
+@cluster.handles("envs.forget")
+def _forget_here(payload: dict[str, Any]) -> None:
+    for cache in list(_caches):
+        cache.forget(payload.get("env"), announce=False)
 
 
 class EnvironmentCache:
@@ -351,7 +365,7 @@ class EnvironmentCache:
             versions = await Environment.filter(name=env).values_list("version", flat=True)
             version = versions[0] if versions else None
             if version is None:
-                self.forget(env)
+                self.forget(env, announce=False)
                 raise HTTPException(status_code=404, detail=f"no environment {env!r}")
             if cached.version == version:
                 self._checked[env] = time.monotonic()
@@ -401,7 +415,11 @@ class EnvironmentCache:
             self._version_states[row_id] = state
         return state
 
-    def forget(self, env: str | None = None) -> None:
+    def forget(self, env: str | None = None, *, announce: bool = True) -> None:
+        """Drop what is loaded for *env* (every environment when ``None``), here and, unless *announce* is off, in every other server
+        process, so the next request anywhere loads the definitions as they are now."""
+        if announce:
+            cluster.announce("envs.forget", {"env": env})
         if env is None:
             self._versions.clear()
             self._version_states.clear()

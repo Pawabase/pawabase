@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pawabase_server.core.ids import new_ulid
-from pawabase_server.core.templating import render
+from pawabase_server.core.templating import Renderer, compile_value, render
 from pawabase_server.flows.registry import BlockRegistry, BlockResult, default_registry
 from pawabase_server.flows.runtime import BaseRuntime, Runtime
 
@@ -186,6 +186,7 @@ class FlowRun:
         trigger: str | None = None,
         name: str = "flow",
         timeout: float = 60.0,
+        plan: FlowPlan | None = None,
     ) -> None:
         self.id = new_ulid()
         self.name = name
@@ -205,10 +206,11 @@ class FlowRun:
         self.response: FlowResponse | None = None
         self.stopped = False
         self.logs: list[dict[str, Any]] = []
-        self._nodes = {node["id"]: node for node in flow.get("nodes", [])}
-        self._edges: dict[str, list[Mapping[str, Any]]] = {}
-        for edge in flow.get("edges", []):
-            self._edges.setdefault(edge["source"], []).append(edge)
+        # The graph's indexes and each node's compiled configuration: made once per flow definition and shared by its runs when the
+        # caller keeps the plan (see ``FlowPlan``), else made for this run.
+        self._plan = plan if plan is not None else FlowPlan(flow, compiled=False)
+        self._nodes = self._plan.nodes
+        self._edges = self._plan.edges
         self._trigger = trigger
         self._count = 0
         #: The node being executed; loop and retry blocks read it to find their body.
@@ -301,17 +303,19 @@ class FlowRun:
         self._count += 1
         if self._count > MAX_STEPS:
             raise FlowError(f"flow exceeded {MAX_STEPS} steps", code="too_many_steps", node=node_id)
-        node = self._nodes.get(node_id)
-        if node is None:
+        compiled = self._plan.node(node_id)
+        if compiled is None:
             raise FlowDefinitionError(f"edge points at missing node {node_id!r}")
-        key = block_key(node)
+        key = compiled.key
         block = self.registry.get(key)()
-        raw = copy.deepcopy(node.get("data", {}).get("config", {}) or {})
         step = Step(node=node_id, block=key, started_at=time.time(), sequence=self._count)
         self.current_node = node_id
         started = time.perf_counter()
         try:
-            config = raw if block.raw_config else self.render(raw)
+            # A fresh copy every time, rendered against the run's state unless the block reads its configuration raw.
+            config = (
+                compiled.copied(self.state) if block.raw_config else compiled.rendered(self.state)
+            )
             step.input = config
             result = await block.run(config, self)
             if not isinstance(result, BlockResult):
@@ -350,6 +354,54 @@ class FlowRun:
             "node": node_id,
         }
         return "error"
+
+
+@dataclass(slots=True)
+class CompiledNode:
+    """One node, ready to run: its block, and its configuration with every template already parsed."""
+
+    key: str
+    rendered: Renderer
+    copied: Renderer
+
+
+class FlowPlan:
+    """What a flow definition needs to run, worked out once: the nodes by id, the edges by source, and each node's configuration
+    compiled (lazily, the first time the node runs). Runs that share a plan skip re-indexing the graph, deep-copying configuration and
+    re-parsing templates; what they compute is the same.
+    """
+
+    __slots__ = ("nodes", "edges", "compiled", "_compiled")
+
+    def __init__(self, flow: Mapping[str, Any], *, compiled: bool = True) -> None:
+        #: Compile each node's templates (worth it when the plan is kept for many runs) or render them as they come (a one-off run).
+        self.compiled = compiled
+        self.nodes: dict[str, Mapping[str, Any]] = {
+            node["id"]: node for node in flow.get("nodes", [])
+        }
+        self.edges: dict[str, list[Mapping[str, Any]]] = {}
+        for edge in flow.get("edges", []):
+            self.edges.setdefault(edge["source"], []).append(edge)
+        self._compiled: dict[str, CompiledNode] = {}
+
+    def node(self, node_id: str) -> CompiledNode | None:
+        compiled = self._compiled.get(node_id)
+        if compiled is not None:
+            return compiled
+        node = self.nodes.get(node_id)
+        if node is None:
+            return None
+        config = node.get("data", {}).get("config", {}) or {}
+        if self.compiled:
+            rendered, copied = compile_value(config), compile_value(config, templates=False)
+        else:
+            # ``render`` already returns new lists and dicts; a block reading its raw configuration gets a deep copy.
+            rendered = lambda state, config=config: render(config, state)  # noqa: E731
+            copied = lambda state, config=config: copy.deepcopy(config)  # noqa: E731
+        compiled = self._compiled[node_id] = CompiledNode(
+            key=block_key(node), rendered=rendered, copied=copied
+        )
+        return compiled
 
 
 def block_key(node: Mapping[str, Any]) -> str:
