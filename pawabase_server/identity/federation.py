@@ -1,16 +1,15 @@
-"""Enterprise sign-in: OpenID Connect with discovery, and SAML 2.0.
+"""Enterprise sign-in protocols: OpenID Connect with discovery, and SAML 2.0.
 
 Both arrive at the same place as a social sign-in: a :class:`FederatedProfile` that the callback turns into a person, a linked
-identity and a session. A provider is an entry in the environment's ``providers``::
+identity and a session. Which company may use them, and what joining means, is decided by the organization's connection
+(:mod:`pawabase_server.identity.sso`); this module only speaks the protocols. A connection's settings, as this module reads them::
 
-    "okta":  {"type": "oidc", "issuer": "https://acme.okta.com", "client_id": "...", "client_secret": "secret://OKTA",
-              "domains": ["acme.com"]}
-    "adfs":  {"type": "saml", "idp_entity_id": "https://adfs.acme.com/adfs/services/trust",
-              "idp_sso_url": "https://adfs.acme.com/adfs/ls/", "idp_cert": "-----BEGIN CERTIFICATE-----…",
-              "domains": ["acme.com"], "attribute_map": {"email": "mail", "name": "displayName", "department": "dept"}}
+    oidc:  {"type": "oidc", "issuer": "https://acme.okta.com", "client_id": "...", "client_secret": "..."}
+    saml:  {"type": "saml", "idp_entity_id": "https://adfs.acme.com/adfs/services/trust",
+            "idp_sso_url": "https://adfs.acme.com/adfs/ls/", "idp_cert": "-----BEGIN CERTIFICATE-----…",
+            "attribute_map": {"email": "mail", "name": "displayName", "department": "dept"}}
 
-``domains`` routes a person by the domain of the email they type at sign-in, and refuses an assertion for an address
-outside them. SAML needs the optional ``signxml`` package (``pip install pawabase-server[saml]``).
+SAML needs the optional ``signxml`` package (``pip install pawabase-server[saml]``).
 """
 
 from __future__ import annotations
@@ -94,26 +93,6 @@ class FederatedProfile:
 
 def kind_of(settings: dict[str, Any]) -> str:
     return settings.get("type") or "oauth"
-
-
-def domain_provider(config: AuthConfig, email: str) -> str | None:
-    """The provider that serves this email's domain, if one does: the person is sent straight to their company's sign-in."""
-    domain = email.rsplit("@", 1)[-1].strip().lower()
-    if not domain or "@" not in email:
-        return None
-    for name, settings in sorted(config.providers.items()):
-        if not settings.get("enabled", True) or name not in config.enabled_providers():
-            continue
-        if domain in {str(d).lower().lstrip("@") for d in settings.get("domains") or []}:
-            return name
-    return None
-
-
-def allowed_domain(settings: dict[str, Any], email: str | None) -> bool:
-    domains = {str(d).lower().lstrip("@") for d in settings.get("domains") or []}
-    if not domains:
-        return True
-    return bool(email) and email.rsplit("@", 1)[-1].lower() in domains
 
 
 # ── OpenID Connect discovery ─────────────────────────────────────────────
@@ -353,12 +332,15 @@ def parse_response(
         raise FederationError("saml_invalid", "the assertion names no subject")
 
     attributes: dict[str, str] = {}
+    #: Every value of every attribute: a person's groups usually come as one attribute with several values.
+    every: dict[str, list[str]] = {}
     for attribute in assertion.findall("saml:AttributeStatement/saml:Attribute", NS):
-        values = [v.text or "" for v in attribute.findall("saml:AttributeValue", NS)]
+        values = [(v.text or "").strip() for v in attribute.findall("saml:AttributeValue", NS)]
         if values:
             for key in (attribute.get("Name"), attribute.get("FriendlyName")):
                 if key:
-                    attributes[key.lower()] = values[0].strip()
+                    attributes[key.lower()] = values[0]
+                    every[key.lower()] = values
 
     mapping = {str(k): str(v).lower() for k, v in (settings.get("attribute_map") or {}).items()}
 
@@ -383,6 +365,6 @@ def parse_response(
         email_verified=bool(trusted and email),
         name=pick("name", NAME_ATTRIBUTES),
         username=pick("username", ()),
-        raw={"issuer": issuer, "attributes": attributes},
+        raw={"issuer": issuer, "attributes": attributes, "values": every},
         metadata=metadata,
     )

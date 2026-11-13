@@ -24,7 +24,7 @@ from pawabase_server.db.models import (
     Organization,
     SessionInfo,
 )
-from pawabase_server.identity import devices, links, mfa, org_access, rbac, signup_form
+from pawabase_server.identity import devices, links, mfa, org_access, rbac, signup_form, sso
 from pawabase_server.identity.accounts import Accounts, user_view
 from pawabase_server.identity.clientinfo import client_info
 from pawabase_server.identity.environment import AuthConfig
@@ -182,6 +182,8 @@ async def start_session(
     org: str | None = None,
     device_key: str | None = None,
 ) -> dict[str, Any]:
+    # An organization that requires its company login accepts no other way in for its people.
+    await sso.refuse_unless_sso(config.env, user.email, method)
     org = await require_membership(config, user, org, aal=aal)
     if aal == "aal1" and await mfa.setup_required(config, user):
         token = await links.issue(

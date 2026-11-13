@@ -22,6 +22,7 @@ from pawabase_server.identity import (
     mfa,
     passkeys,
     signup_form,
+    sso,
     user_keys,
 )
 from pawabase_server.identity import emails as auth_emails
@@ -129,6 +130,8 @@ async def authenticate_password(
             config.env, "sign_in", email=email, success=False, reason="unknown email", ctx=ctx
         )
         raise refusal
+    # Said before the password is checked, so the person is sent to their company login straight away.
+    await sso.refuse_unless_sso(config.env, user.email, "password")
     if is_locked(user):
         await log_event(config.env, "sign_in", user=user, success=False, reason="locked", ctx=ctx)
         raise HTTPException(status_code=429, detail="too many failed attempts; try again later")
@@ -239,6 +242,7 @@ def register(r: Router, accounts: Accounts) -> None:
         config = await config_for(accounts, ctx)
         if not config.signup_enabled:
             raise HTTPException(status_code=403, detail="sign-up is disabled")
+        await sso.refuse_unless_sso(config.env, body.email, "password")
         if body.redirect_to and not config.redirect_allowed(body.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         collected = signup_form.collect(

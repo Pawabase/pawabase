@@ -36,6 +36,7 @@ from pawabase_server.db.models import (
     OrgRole,
     Permission,
     RecoveryCode,
+    SsoConnection,
     Team,
     TeamMember,
 )
@@ -158,6 +159,20 @@ async def export_identities(env: str) -> dict[str, Any]:
                     }
                     for d in await OrgDomain.filter(organization=org)
                 ],
+                "sso": [
+                    {
+                        "name": c.name,
+                        "type": c.type,
+                        "settings": c.settings or {},
+                        "enabled": c.enabled,
+                        "trust_email": c.trust_email,
+                        "default_role": c.default_role,
+                        "groups_attribute": c.groups_attribute,
+                        "role_mapping": c.role_mapping or {},
+                        "required": c.required,
+                    }
+                    for c in await SsoConnection.filter(organization=org)
+                ],
             }
         )
     return {
@@ -186,6 +201,7 @@ def _role(row: OrgRole) -> dict[str, Any]:
 
 
 async def _wipe(env: str) -> None:
+    await SsoConnection.filter(env=env).delete()
     await Organization.filter(env=env).delete()
     await OrgRole.filter(env=env).delete()
     await OrgPermission.filter(env=env).delete()
@@ -326,6 +342,22 @@ async def restore_identities(
                         "verified_at": datetime.now(UTC) if item.get("verified") else None,
                         "join": item.get("join", "off"),
                         "role": item.get("role", "member"),
+                    },
+                )
+            for item in source.get("sso", []):
+                await SsoConnection.update_or_create(
+                    env=env,
+                    name=item["name"],
+                    defaults={
+                        "organization": org,
+                        "type": item["type"],
+                        "settings": item.get("settings") or {},
+                        "enabled": bool(item.get("enabled")),
+                        "trust_email": item.get("trust_email", True),
+                        "default_role": item.get("default_role", "member"),
+                        "groups_attribute": item.get("groups_attribute", ""),
+                        "role_mapping": item.get("role_mapping") or {},
+                        "required": bool(item.get("required")),
                     },
                 )
             for member in source.get("members", []):

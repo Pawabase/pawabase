@@ -42,3 +42,31 @@ agent-credentials: ## the Studio secret to give Pawabase Cloud (printed here onc
 .PHONY: restart-agent
 restart-agent: ## restart the agent
 	@$(COMPOSE) restart agent
+
+# ── deploy by hand ───────────────────────────────────────────────────────────
+# A release straight from GitHub, with no CI: the tag is fetched through this server's deploy key (the `github-pawabase` entry in ~/.ssh/config),
+# built here, and moved over blue/green by deploy-plane.sh, exactly as the automated deploy does. This server's .env is kept as it is.
+GIT_URL ?= github-pawabase:Pawabase/pawabase.git
+REPO    ?= Pawabase/pawabase
+WORKERS ?= 2
+
+.PHONY: deploy rollback history
+deploy: ## deploy a release: make deploy TAG=v0.14.0  [WORKERS=2] [ARGS=--dry-run]
+	@test -n "$(TAG)" || { echo "TAG is required: make deploy TAG=v0.14.0  (releases: https://github.com/$(REPO)/releases)"; exit 1; }
+	@set -euo pipefail; \
+	 bundle=.deploy/incoming/manual-$(TAG)-$$(date -u +%Y%m%d%H%M%S); mkdir -p -m 700 "$$bundle"; \
+	 echo "==> fetching $(TAG)"; \
+	 git clone -q --depth 1 --filter=blob:none --sparse --branch "$(TAG)" "$(GIT_URL)" "$$bundle/src" \
+	   || { echo "could not fetch $(TAG) from $(GIT_URL): does the tag exist, and does 'ssh -T github-pawabase' work?"; exit 1; }; \
+	 git -C "$$bundle/src" sparse-checkout set deploy/remote; \
+	 cp "$$bundle/src/deploy/remote/deploy-plane.sh" "$$bundle/src/deploy/remote/docker-compose.yml" "$$bundle/src/deploy/remote/Makefile" "$$bundle/"; \
+	 cp .env "$$bundle/.env"; \
+	 echo "==> deploying $(TAG) (running now: $$(cat .deploy/current 2>/dev/null || echo none))"; \
+	 bash "$$bundle/deploy-plane.sh" --repo "$(REPO)" --git-url "$(GIT_URL)" --tag "$(TAG)" --image pawabase --dir "$(CURDIR)" \
+	   --bundle "$$bundle" --project "$(PROJECT)" --workers "$(WORKERS)" --prune-cache $(ARGS)
+rollback: ## deploy the release that ran before this one
+	@prev=$$(sed -n 's/.*(was \(.*\))$$/\1/p' .deploy/history 2>/dev/null | tail -1); \
+	 if [ -z "$$prev" ] || [ "$$prev" = none ]; then echo "no earlier release recorded in .deploy/history"; exit 1; fi; \
+	 echo "==> rolling back to $$prev"; $(MAKE) --no-print-directory deploy TAG="$$prev"
+history: ## every release deployed here, oldest first
+	@cat .deploy/history 2>/dev/null || echo "no deploys recorded yet"

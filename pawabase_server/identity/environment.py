@@ -124,12 +124,17 @@ class AuthConfig:
         return enabled_provider_names(self.providers)
 
 
+#: Provider types that were company identity providers; they are enterprise sign-in connections now (:mod:`.sso`).
+ENTERPRISE_TYPES = ("oidc", "saml")
+
+
 def enabled_provider_names(providers: dict[str, dict[str, Any]]) -> list[str]:
-    """The sign-in providers that are switched on and configured enough to use (a client id; for SAML, the IdP's address and cert; for Apple, its team, key id and key)."""
+    """The social sign-in providers that are switched on and configured enough to use (a client id; for Apple, its team, key id and
+    key). Company identity providers are not here: they are organizations' enterprise sign-in connections."""
 
     def usable(name: str, conf: dict[str, Any]) -> bool:
-        if conf.get("type") == "saml":
-            return bool(conf.get("idp_sso_url") and conf.get("idp_cert"))
+        if conf.get("type") in ENTERPRISE_TYPES:
+            return False
         if (
             name == "apple"
         ):  # Apple signs its own client secret from a key, so it needs more than an id

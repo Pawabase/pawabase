@@ -126,6 +126,21 @@ Put Caddy in front as in `PAWABASE_DEPLOYMENT.md`, pointing at `127.0.0.1:<gatew
 - Actions → Release → "Run workflow": redeploy or roll **back** by running an older tag; limit to some `cells`; `dry_run` runs the preflight only.
 - Data server: Actions → "Data plane" (approval, backup first).
 
+### By hand, without Actions
+On the API server, in the plane's directory (the Makefile every deploy installs there):
+
+```bash
+cd /opt/pawabase
+make deploy TAG=v1.4.0        # fetch the tag, build it here, blue/green switch; .env is kept
+make rollback                 # the release that ran before this one
+make history                  # what was deployed, when
+make status                   # release, slot, containers, health
+```
+
+It needs a read-only deploy key for the repository behind the `github-pawabase` entry in `~/.ssh/config` (`ssh -T github-pawabase` must greet the
+repository); `GIT_URL=…` points it elsewhere. `ARGS=--dry-run` stops after the preflight, and `WORKERS=` sets the gateway's worker count. Each run keeps its
+bundle in `.deploy/incoming/manual-<tag>-<time>/`. A plane whose Makefile predates `make deploy` gets it from its first deploy of a release that has it.
+
 ## Tests
 `deploy/tests/run.sh` (needs Docker and `sshpass`): 70 checks over a local registry (the older image-pull mode), two fake API servers reached over SSH with a password, and a stand-in image. It covers
 the topology and rollout planning, first deploy and upgrade, an unhealthy release rolling back, dry run, preflight refusal, the secret and

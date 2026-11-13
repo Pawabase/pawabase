@@ -39,7 +39,7 @@ from pawabase_server.identity import (
     signup_form,
     token_profiles,
 )
-from pawabase_server.identity.environment import enabled_provider_names
+from pawabase_server.identity.environment import ENTERPRISE_TYPES, enabled_provider_names
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
 from pawabase_server.projects.manager import attach_to_default_project, attach_to_project
@@ -659,6 +659,19 @@ def register(r: Router, platform: Platform) -> None:
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         auth_update = updates.get("auth") or {}
+        enterprise = sorted(
+            name
+            for name, conf in (auth_update.get("providers") or {}).items()
+            if isinstance(conf, dict) and conf.get("type") in ENTERPRISE_TYPES
+        )
+        if enterprise:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{', '.join(enterprise)}: OIDC and SAML connections belong to an organization; "
+                    "create them under Enterprise sign-in (sso-connections), not in auth.providers"
+                ),
+            )
         try:
             if "token_profiles" in auth_update:
                 auth_update["token_profiles"] = token_profiles.clean(auth_update["token_profiles"])

@@ -14,8 +14,8 @@ from sillo.exceptions import HTTPException
 from sillo_oauth import OAuthError, authorize_url, complete, state_cookie_name
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
-from pawabase_server.db.models import AuthUser, Identity, LoginEvent
-from pawabase_server.identity import federation, links, mfa, oauth
+from pawabase_server.db.models import AuthUser, Identity, LoginEvent, SsoConnection
+from pawabase_server.identity import federation, links, mfa, oauth, org_access, sso
 from pawabase_server.identity.accounts import Accounts, create_account, find_by_email
 from pawabase_server.identity.environment import AuthConfig, load_config
 from pawabase_server.identity.sessions import (
@@ -47,6 +47,11 @@ class ChallengeBody(BaseModel):
     mfa_token: str = Field(min_length=1, max_length=2048)
 
 
+class SsoLookup(BaseModel):
+    email: str | None = Field(default=None, max_length=320)
+    organization: str | None = Field(default=None, max_length=63)
+
+
 def _error_redirect(target: str | None, code: str) -> object:
     if target:
         return redirect(f"{target}#{urlencode({'error': code})}")
@@ -57,6 +62,46 @@ def register(r: Router, accounts: Accounts) -> None:
     mfa_limits = rate_limit_middleware(
         {"limit": 10, "window": 60}, "akz:mfa", accounts.settings.redis_url
     )
+    lookup_limits = rate_limit_middleware(
+        {"limit": 30, "window": 60}, "akz:sso", accounts.settings.redis_url
+    )
+
+    async def provider_config(
+        config: AuthConfig, provider: str
+    ) -> tuple[AuthConfig, SsoConnection | None]:
+        """This request's configuration, knowing *provider* as an enterprise connection when it is one."""
+        connection = await sso.by_name(config.env, provider)
+        if connection is None:
+            return config, None
+        return await sso.with_connection(accounts, config, connection), connection
+
+    @r.post(
+        "/sso/lookup",
+        request_model=SsoLookup,
+        summary="Which enterprise sign-in serves this email or organization",
+        tags=["oauth"],
+        middleware=lookup_limits,
+    )
+    async def sso_lookup(ctx: HttpContext, body: SsoLookup):
+        config = await config_for(accounts, ctx)
+        if body.email:
+            connection = await sso.for_email(config.env, body.email)
+        elif body.organization:
+            connection = await sso.for_organization(config.env, body.organization)
+        else:
+            raise HTTPException(status_code=422, detail="send an email or an organization")
+        if connection is None:
+            raise HTTPException(status_code=404, detail="no enterprise sign-in for this address")
+        return {
+            "connection": connection.name,
+            "type": connection.type,
+            "organization": {
+                "slug": connection.organization.slug,
+                "name": connection.organization.name,
+            },
+            "required": connection.required,
+            "url": f"{public_base(config)}/auth/v1/authorize/{config.env}/{connection.name}",
+        }
 
     # ── OAuth (browser navigations: the environment is in the path) ──────
 
@@ -72,8 +117,11 @@ def register(r: Router, accounts: Accounts) -> None:
             if link_token
             else {"redirect_to": redirect_to}
         )
+        config, connection = await provider_config(config, provider)
+        if connection is not None and not sso.usable(connection):
+            return _error_redirect(redirect_to, "connection_unavailable")
         settings = config.providers.get(provider) or {}
-        if federation.kind_of(settings) == "saml" and provider in config.enabled_providers():
+        if connection is not None and federation.kind_of(settings) == "saml":
             return await start_saml(ctx, config, provider, redirect_to, link_token)
         try:
             await federation.prepare(config, provider)
@@ -95,14 +143,23 @@ def register(r: Router, accounts: Accounts) -> None:
         provider: str,
         profile: Any,
         state: dict[str, Any],
+        connection: SsoConnection | None = None,
     ):
-        """A provider vouched for a person: find or create them, link the identity, and start a session or an MFA challenge."""
+        """A provider vouched for a person: find or create them, link the identity, and start a session or an MFA challenge.
+
+        Through an enterprise connection the address must be at one of the organization's verified domains, the person is made
+        a member of it (just in time), and the session is scoped to it."""
         env = config.env
         target = state.get("redirect_to")
         if target and not config.redirect_allowed(target):
             target = None
-        if not federation.allowed_domain(config.providers.get(provider) or {}, profile.email):
-            return _error_redirect(target or config.site_url or None, "email_domain_not_allowed")
+        trusted = bool(profile.email_verified) or bool(connection and connection.trust_email)
+        if connection is not None:
+            domains = await sso.verified_domains(connection.organization_id)
+            if org_access.email_domain(profile.email) not in domains:
+                return _error_redirect(
+                    target or config.site_url or None, "email_domain_not_allowed"
+                )
 
         identity = (
             await Identity.filter(env=env, provider=provider, subject=profile.subject)
@@ -115,12 +172,13 @@ def register(r: Router, accounts: Accounts) -> None:
             if identity is not None and identity.user_id != row.user_id:
                 return _error_redirect(target, "identity_already_linked")
             user = row.user
-        if user is None and profile.email and profile.email_verified:
+        if user is None and profile.email and trusted:
             # Only a verified address may attach a new identity to an existing account.
             user = await find_by_email(env, profile.email)
         created = False
         if user is None:
-            if not config.signup_enabled:
+            # An organization's own login creates its people even when public sign-up is off.
+            if not config.signup_enabled and connection is None:
                 return _error_redirect(target, "signup_disabled")
             if not profile.email:
                 return _error_redirect(target, "email_required")
@@ -133,7 +191,7 @@ def register(r: Router, accounts: Accounts) -> None:
                     password=None,
                     username=profile.username,
                     name=profile.name or "",
-                    verified=bool(profile.email_verified),
+                    verified=trusted,
                     max_users=accounts.max_users(config.env),
                 )
             except HTTPException as refused:
@@ -171,11 +229,12 @@ def register(r: Router, accounts: Accounts) -> None:
             identity.last_sign_in_at = now
             identity.data = profile.raw or identity.data
             await identity.save(update_fields=["last_sign_in_at", "data"])
+        used = sso.method(provider) if connection is not None else f"oauth:{provider}"
         if created:
             await accounts.emit(
                 env,
                 "user.created",
-                {"user_id": str(user.id), "email": user.email, "method": f"oauth:{provider}"},
+                {"user_id": str(user.id), "email": user.email, "method": used},
                 actor=str(user.id),
             )
         if state.get("link"):
@@ -184,16 +243,29 @@ def register(r: Router, accounts: Accounts) -> None:
                 if target
                 else {"linked": provider}
             )
+        org: str | None = None
+        if connection is not None:
+            try:
+                org, joined = await sso.provision(connection, user, profile.raw)
+            except HTTPException as refused:
+                if refused.status_code != 409:
+                    raise
+                return _error_redirect(target, "organization_full")
+            if joined:
+                await accounts.emit(
+                    env,
+                    "organization.member_joined",
+                    {"organization": org, "user_id": str(user.id), "via": "sso"},
+                    actor=str(user.id),
+                )
         if user.mfa_enabled and config.mfa_enabled:
             challenge = await mfa.challenge_payload(
-                accounts, config, user, data={"method": f"oauth:{provider}"}
+                accounts, config, user, data={"method": used, "org": org}
             )
             payload = {"mfa_required": "true", "mfa_token": challenge["mfa_token"]}
         else:
             try:
-                session = await start_session(
-                    accounts, config, user, method=f"oauth:{provider}", ctx=ctx
-                )
+                session = await start_session(accounts, config, user, method=used, ctx=ctx, org=org)
             except HTTPException as refused:
                 detail = refused.detail
                 if not (isinstance(detail, dict) and detail.get("code") == "mfa_setup_required"):
@@ -216,7 +288,9 @@ def register(r: Router, accounts: Accounts) -> None:
         who: dict[str, Any] | None = None,
     ):
         """Finish a social sign-in from the callback's values (its query, or the form a provider posts)."""
-        config = await load_config(accounts, env)
+        config, connection = await provider_config(await load_config(accounts, env), provider)
+        if connection is not None and not sso.usable(connection):
+            return _error_redirect(config.site_url or None, "connection_unavailable")
         try:
             await federation.prepare(config, provider)
         except federation.FederationError as exc:
@@ -235,7 +309,7 @@ def register(r: Router, accounts: Accounts) -> None:
             await log_event(
                 env,
                 "sign_in",
-                method=f"oauth:{provider}",
+                method=sso.method(provider) if connection is not None else f"oauth:{provider}",
                 success=False,
                 reason=exc.code,
                 ctx=ctx,
@@ -251,7 +325,7 @@ def register(r: Router, accounts: Accounts) -> None:
             state = json.loads(profile.return_to or "{}")
         except ValueError:
             state = {}
-        return await finish_federated(ctx, config, provider, profile, state)
+        return await finish_federated(ctx, config, provider, profile, state, connection)
 
     @r.get(
         "/callback/{env}/{provider}",
@@ -317,7 +391,8 @@ def register(r: Router, accounts: Accounts) -> None:
     )
     async def saml_metadata(ctx: HttpContext, env: str, provider: str):
         config = await load_config(accounts, env)
-        if federation.kind_of(config.providers.get(provider) or {}) != "saml":
+        connection = await sso.by_name(env, provider)
+        if connection is None or connection.type != "saml":
             raise HTTPException(status_code=404, detail="no such SAML connection")
         return html(
             federation.metadata_xml(public_base(config), env, provider),
@@ -331,10 +406,10 @@ def register(r: Router, accounts: Accounts) -> None:
         exclude_from_schema=True,
     )
     async def saml_acs(ctx: HttpContext, env: str, provider: str):
-        config = await load_config(accounts, env)
-        settings = config.providers.get(provider) or {}
-        if federation.kind_of(settings) != "saml" or provider not in config.enabled_providers():
+        config, connection = await provider_config(await load_config(accounts, env), provider)
+        if connection is None or connection.type != "saml" or not sso.usable(connection):
             raise HTTPException(status_code=404, detail="no such SAML connection")
+        settings = config.providers[provider]
         form = await ctx.form
         encoded, relay = str(form.get("SAMLResponse") or ""), str(form.get("RelayState") or "")
         try:
@@ -353,11 +428,16 @@ def register(r: Router, accounts: Accounts) -> None:
             )
         except federation.FederationError as exc:
             await log_event(
-                env, "sign_in", method=f"saml:{provider}", success=False, reason=exc.code, ctx=ctx
+                env, "sign_in", method=sso.method(provider), success=False, reason=exc.code, ctx=ctx
             )
             return _error_redirect(target or config.site_url or None, exc.code)
         return await finish_federated(
-            ctx, config, provider, profile, {"redirect_to": target, "link": data.get("link")}
+            ctx,
+            config,
+            provider,
+            profile,
+            {"redirect_to": target, "link": data.get("link")},
+            connection,
         )
 
     @r.post(

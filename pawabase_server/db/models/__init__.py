@@ -56,6 +56,7 @@ from pawabase_server.db.models.orgs import (
     OrgDomain,
     OrgPermission,
     OrgRole,
+    SsoConnection,
     Team,
     TeamMember,
 )
@@ -176,6 +177,7 @@ __all__ = [
     "OrgDomain",
     "OrgPermission",
     "OrgRole",
+    "SsoConnection",
     "Permission",
     "PolicyDef",
     "PasswordHistory",

@@ -274,3 +274,12 @@ def test_the_limit_catalogue_is_the_one_list():
     assert {name for name, *_ in quotas.REPORTED} <= KEYS
     assert len({limit.key for limit in LIMITS}) == len(LIMITS)
     assert {row["key"] for row in catalogue()} == KEYS
+
+
+async def test_company_logins_are_not_sign_in_providers(api):
+    # OIDC and SAML connections belong to an organization, under their own routes.
+    oidc = {"acme": {"type": "oidc", "issuer": "https://login.acme.test", "client_id": "a"}}
+    with pytest.raises(ServiceError) as error:
+        await api.studio.patch(ENV, json={"auth": {"providers": oidc}})
+    assert error.value.status == 422 and "Enterprise sign-in" in str(error.value.body)
+    assert await api.studio.get(f"{ENV}/auth/sso-connections") == {"data": []}

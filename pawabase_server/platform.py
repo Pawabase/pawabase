@@ -400,6 +400,12 @@ class Platform:
 
     # ── what identity, realtime and the edge ask of the platform ─────────
 
+    async def resolve_secret(self, env: str, value: Any) -> Any:
+        """*value* with a ``secret://NAME`` reference replaced by the environment's secret (an enterprise connection's client secret)."""
+        if not is_reference(value):
+            return value
+        return self.resolve_value(await self.state(env), value)
+
     async def auth_settings(self, env: str) -> dict[str, Any]:
         """An environment's ``auth`` section with secret references resolved, plus what a sign-in page needs to name the project."""
         state = await self.state(env)

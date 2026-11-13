@@ -42,7 +42,7 @@ from pawabase_server.identity.accounts import (
 from pawabase_server.identity.environment import load_config
 from pawabase_server.identity.sessions import list_sessions, revoke_all, revoke_session
 from pawabase_server.routes.data.storage import _body_stream
-from pawabase_server.routes.identity import admin_orgs
+from pawabase_server.routes.identity import admin_orgs, admin_sso
 
 
 class AdminUserCreate(BaseModel):
@@ -115,6 +115,7 @@ def register(
 
     register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
     admin_orgs.register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
+    admin_sso.register_admin(r, accounts, gate=gate, prefix=prefix, tag=tag)
 
     async def user_or_404(env: str, user_id: Any) -> AuthUser:
         user = await get_user(env, user_id)
