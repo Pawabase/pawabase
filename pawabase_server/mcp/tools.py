@@ -146,7 +146,9 @@ def tool(
 
 
 @tool(
-    "list_environments", "List this installation's environments (development, production, …).", {}
+    "list_environments",
+    "List the environments this connection can see: the API key's own environment (every one for a local operator session).",
+    {},
 )
 async def list_environments(client: ServiceClient, env: str, args: dict[str, Any]) -> Any:
     return await client.get("/envs")

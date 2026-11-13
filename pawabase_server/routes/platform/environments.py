@@ -46,6 +46,7 @@ from pawabase_server.projects.manager import attach_to_default_project, attach_t
 from pawabase_server.projects.manager import view as project_view
 from pawabase_server.routes.common import (
     MANAGE,
+    MANAGE_KEYS_OUTSIDE_ENV,
     NAME_PATTERN,
     actor,
     audit,
@@ -53,6 +54,7 @@ from pawabase_server.routes.common import (
     dump,
     get_environment,
     get_sibling,
+    key_environment,
 )
 
 DEFAULT_ENVIRONMENTS = ["development", "production"]
@@ -418,9 +420,13 @@ def register(r: Router, platform: Platform) -> None:
 
     # ── environments ─────────────────────────────────────────────────────
 
-    @r.get("/envs", auth=MANAGE, tags=["environments"], summary="List environments")
+    @r.get(
+        "/envs", auth=MANAGE_KEYS_OUTSIDE_ENV, tags=["environments"], summary="List environments"
+    )
     async def list_environments(ctx: HttpContext):
-        environments = await Environment.all()
+        # An API key sees its own environment only; Studio and the operator see every one.
+        own = key_environment(ctx)
+        environments = await (Environment.filter(name=own) if own else Environment.all())
         return {"data": [environment_view(e) for e in environments]}
 
     @r.post(
@@ -829,7 +835,12 @@ def register(r: Router, platform: Platform) -> None:
 
     # ── keys ─────────────────────────────────────────────────────────────
 
-    @r.get("/key-scopes", auth=MANAGE, tags=["keys"], summary="Every scope an API key can hold")
+    @r.get(
+        "/key-scopes",
+        auth=MANAGE_KEYS_OUTSIDE_ENV,
+        tags=["keys"],
+        summary="Every scope an API key can hold",
+    )
     async def key_scope_catalog(ctx: HttpContext):
         return key_scopes.catalog()
 

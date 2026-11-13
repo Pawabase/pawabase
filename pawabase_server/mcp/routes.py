@@ -22,7 +22,7 @@ from pawabase_server.core.context import current_context
 from pawabase_server.mcp.protocol import KNOWN_VERSIONS, PARSE_ERROR, rpc_error
 from pawabase_server.mcp.service import make_session, tool_call_details
 from pawabase_server.platform import Platform
-from pawabase_server.routes.common import MANAGE, audit
+from pawabase_server.routes.common import MANAGE_KEYS_OUTSIDE_ENV, audit
 
 
 def register(app: Any, platform: Platform) -> None:
@@ -30,7 +30,7 @@ def register(app: Any, platform: Platform) -> None:
 
     @r.post(
         "",
-        auth=MANAGE,
+        auth=MANAGE_KEYS_OUTSIDE_ENV,  # the session holds every tool to the key's own environment
         summary="Model Context Protocol: tools, resources and prompts",
         exclude_from_schema=True,
     )

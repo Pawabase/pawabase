@@ -41,7 +41,25 @@ from pawabase_server.observability.analytics import DEFAULT_RANGE, environment_a
 from pawabase_server.observability.capacity import report as capacity_report
 from pawabase_server.observability.system_health import system_report
 from pawabase_server.platform import PLATFORM_QUEUES, Platform
-from pawabase_server.routes.common import MANAGE, actor, audit, dump, get_environment, page_params
+from pawabase_server.routes.common import (
+    MANAGE,
+    MANAGE_KEYS_OUTSIDE_ENV,
+    actor,
+    audit,
+    dump,
+    get_environment,
+    key_environment,
+    page_params,
+)
+
+
+def own_audit_filters(ctx: HttpContext) -> dict[str, str]:
+    """The audit log's filters as asked, with an API key held to its own environment (Studio and the operator read every one)."""
+    filters = dict(ctx.query_params)
+    own = key_environment(ctx)
+    if own:
+        filters["env"] = own
+    return filters
 
 
 class InvalidateBody(BaseModel):
@@ -893,12 +911,18 @@ def register(r: Router, platform: Platform) -> None:
             ]
         }
 
-    @r.get("/audit", auth=MANAGE, tags=["observability"], summary="Management-plane audit log")
+    @r.get(
+        "/audit",
+        auth=MANAGE_KEYS_OUTSIDE_ENV,
+        tags=["observability"],
+        summary="Management-plane audit log",
+    )
     async def audit_log(ctx: HttpContext):
-        """Filter with ``env``, ``action`` (``webhook.*`` for a service), ``actor``, ``target``, ``since``, ``until``."""
+        """Filter with ``env``, ``action`` (``webhook.*`` for a service), ``actor``, ``target``, ``since``, ``until``. An API key
+        reads its own environment's entries only, whatever ``env`` it asks for."""
         limit, offset = page_params(ctx)
         try:
-            query = audit_log_store.query(ctx.query_params)
+            query = audit_log_store.query(own_audit_filters(ctx))
         except ValueError as exc:
             raise HTTPException(
                 status_code=400, detail=f"since/until must be ISO times: {exc}"
@@ -926,7 +950,7 @@ def register(r: Router, platform: Platform) -> None:
 
     @r.get(
         "/audit/export",
-        auth=MANAGE,
+        auth=MANAGE_KEYS_OUTSIDE_ENV,
         tags=["observability"],
         summary="Download the audit log (JSON lines or CSV)",
     )
@@ -935,7 +959,7 @@ def register(r: Router, platform: Platform) -> None:
         if fmt not in ("jsonl", "csv"):
             raise HTTPException(status_code=400, detail="format is jsonl or csv")
         try:
-            body, content_type = await audit_log_store.export(ctx.query_params, fmt)
+            body, content_type = await audit_log_store.export(own_audit_filters(ctx), fmt)
         except ValueError as exc:
             raise HTTPException(
                 status_code=400, detail=f"since/until must be ISO times: {exc}"

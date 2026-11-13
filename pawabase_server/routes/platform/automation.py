@@ -31,7 +31,14 @@ from pawabase_server.flows.execution import NotFound, run_flow
 from pawabase_server.observability import service_metrics
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
-from pawabase_server.routes.common import MANAGE, audit, dump, get_environment, page_params
+from pawabase_server.routes.common import (
+    MANAGE,
+    MANAGE_KEYS_OUTSIDE_ENV,
+    audit,
+    dump,
+    get_environment,
+    page_params,
+)
 
 
 class RunBody(BaseModel):
@@ -89,7 +96,7 @@ def register(r: Router, platform: Platform) -> None:
 
     @r.get(
         "/retry-policies",
-        auth=MANAGE,
+        auth=MANAGE_KEYS_OUTSIDE_ENV,
         tags=["jobs"],
         summary="How each kind of background work is retried",
     )
@@ -112,7 +119,7 @@ def register(r: Router, platform: Platform) -> None:
 
     # ── blocks ───────────────────────────────────────────────────────────
 
-    @r.get("/blocks", auth=MANAGE, tags=["flows"], summary="The block catalogue")
+    @r.get("/blocks", auth=MANAGE_KEYS_OUTSIDE_ENV, tags=["flows"], summary="The block catalogue")
     async def blocks(ctx: HttpContext):
         catalogue = default_registry().catalogue()
         return {"count": len(catalogue), "data": catalogue}
@@ -121,7 +128,7 @@ def register(r: Router, platform: Platform) -> None:
 
     @r.post(
         "/flows/validate",
-        auth=MANAGE,
+        auth=MANAGE_KEYS_OUTSIDE_ENV,
         tags=["flows"],
         summary="Check a flow definition without saving it",
     )

@@ -18,7 +18,7 @@ from pawabase_server.agent.protocol import ProtocolError, verify_job
 from pawabase_server.automation.jobs.environments import PurgeEnvironmentJob
 from pawabase_server.db.models import Environment
 from pawabase_server.platform import Platform
-from pawabase_server.routes.common import MANAGE
+from pawabase_server.routes.common import MANAGE_KEYS_OUTSIDE_ENV
 
 
 class JobBody(BaseModel):
@@ -30,7 +30,7 @@ def register(r: Router, platform: Platform) -> None:
 
     @r.post(
         "/agent/execute",
-        auth=MANAGE,
+        auth=MANAGE_KEYS_OUTSIDE_ENV,  # the instruction is signed with the agent token: a key alone carries out nothing
         tags=["agent"],
         request_model=JobBody,
         summary="Carry out one signed instruction from the control plane",

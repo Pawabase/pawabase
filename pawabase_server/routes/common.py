@@ -12,6 +12,8 @@ from pawabase_server.db.models import AuditEntry, Environment
 from pawabase_server.environments.state import bump
 from pawabase_server.policies import PolicyGate
 
+KEY_OUTSIDE_ENVIRONMENT = "An environment's API key manages that environment only. This needs Studio or the server's operator."
+
 
 class ManagementGate(PolicyGate):
     """The management-plane gate: Studio and scoped service API keys.
@@ -21,13 +23,26 @@ class ManagementGate(PolicyGate):
     manages *its own* environment and nothing else: the gateway proves whose
     key it is, and this is where the path is held to it. Without that check a
     secret key for one environment could administer any other.
+
+    A route with no ``{env}`` in its path acts on the whole server (every environment, the audit log of all of them, the server's
+    workers and code), so a key is refused there: on a shared server that would let one customer read or change another's. Only
+    routes built with ``keys_outside_env=True`` take a key without an environment, and each of those either holds no environment's
+    data (a catalogue, a validator), checks something stronger than the key (a signed instruction), or narrows what it returns to
+    the key's own environment (see :func:`key_environment`).
     """
+
+    def __init__(self, *args: Any, keys_outside_env: bool = False, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.keys_outside_env = keys_outside_env
 
     async def authenticate(self, ctx: HttpContext) -> bool:
         platform = current_context(ctx)
         if platform is not None and platform.is_service:
             env = (ctx.path_params or {}).get("env")
-            if env not in (None, platform.env):
+            if env is None:
+                if not self.keys_outside_env:
+                    raise HTTPException(status_code=403, detail=KEY_OUTSIDE_ENVIRONMENT)
+            elif env != platform.env:
                 raise HTTPException(
                     status_code=403, detail="This API key belongs to a different environment"
                 )
@@ -37,6 +52,18 @@ class ManagementGate(PolicyGate):
 
 
 MANAGE = ManagementGate({"any": [{"kind": "service"}]}, schemes=None)
+#: For routes without ``{env}`` that a key may still call: they hold no environment's data, check a stronger credential, or narrow
+#: their answer to the key's own environment with :func:`key_environment`.
+MANAGE_KEYS_OUTSIDE_ENV = ManagementGate(
+    {"any": [{"kind": "service"}]}, schemes=None, keys_outside_env=True
+)
+
+
+def key_environment(ctx: HttpContext) -> str | None:
+    """The environment of the API key behind this request, or ``None`` for Studio and the operator (who see the whole server)."""
+    platform = current_context(ctx)
+    return platform.env if platform is not None and platform.is_service else None
+
 
 NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"
 ENV_PATTERN = NAME_PATTERN
