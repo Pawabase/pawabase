@@ -26,11 +26,13 @@ import socket
 import time
 
 import uvicorn
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from pawabase_server.app import Server, create_server
 from pawabase_server.automation.supervisor import Supervisor
 from pawabase_server.core.cluster import process_count
 from pawabase_server.db.database import prepare
+from pawabase_server.edge.clientip import KeepPeer
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.server")
@@ -54,10 +56,15 @@ def listeners(server: Server) -> list[uvicorn.Server]:
 def configs(server: Server) -> list[uvicorn.Config]:
     """The uvicorn configuration of each listener, the public one first."""
     s = server.settings
+
+    # uvicorn's own proxy-header handling, applied here instead of by uvicorn so KeepPeer can record the connection's address
+    # first (observability/geo.py trusts a CDN's country header by who connected, not by the rewritten client).
+    def wrap(app):
+        return KeepPeer(ProxyHeadersMiddleware(app, trusted_hosts=s.forwarded_allow_ips))
+
     common = dict(
         log_level=s.log_level,
-        proxy_headers=True,
-        forwarded_allow_ips=s.forwarded_allow_ips,
+        proxy_headers=False,
         access_log=s.log_level == "debug",
         loop=s.http_loop,
         http=s.http_protocol,
@@ -65,10 +72,10 @@ def configs(server: Server) -> list[uvicorn.Config]:
         timeout_keep_alive=s.http_keep_alive,
         limit_concurrency=s.http_limit_concurrency or None,
     )
-    public = uvicorn.Config(server.public, host=s.host, port=s.port, **common)
+    public = uvicorn.Config(wrap(server.public), host=s.host, port=s.port, **common)
     # The application's lifespan is run by the public listener; this one only serves.
     internal = uvicorn.Config(
-        server.app, host=s.internal_host, port=s.internal_port, lifespan="off", **common
+        wrap(server.app), host=s.internal_host, port=s.internal_port, lifespan="off", **common
     )
     return [public, internal]
 

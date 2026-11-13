@@ -3,8 +3,9 @@
 from types import SimpleNamespace
 
 import httpx
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from pawabase_server.edge.clientip import TrustedProxies
+from pawabase_server.edge.clientip import KeepPeer, TrustedProxies
 from pawabase_server.observability.geo import CountryLocator
 
 ENV = "/platform/v1/envs/development"
@@ -152,3 +153,34 @@ async def test_without_a_source_nothing_is_located(api):
     )
     report = await api.studio.get(f"{ENV}/observability/countries")
     assert report["located"] is False and report["countries"] == [] and report["unlocated"] >= 1
+
+
+async def test_behind_a_cdn_the_header_is_read_after_uvicorn_rewrites_the_client():
+    """Production: Cloudflare → Caddy → nginx → uvicorn. uvicorn's proxy-header handling replaces ``client`` with the first forwarded
+    hop, a Cloudflare edge address (public, never trusted); the header must still be believed because nginx handed the request over."""
+    locator = CountryLocator(header="cf-ipcountry", trusted=TrustedProxies("private"))
+    seen = {}
+
+    async def app(scope, receive, send):
+        headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+        seen["client"] = scope["client"][0]
+        seen["country"] = locator.country(scope, headers, locator.client_ip(scope, headers))
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    served = KeepPeer(ProxyHeadersMiddleware(app, trusted_hosts="*"))
+    transport = httpx.ASGITransport(
+        app=served, client=("172.18.0.3", 5000)
+    )  # nginx, on Docker's network
+    async with httpx.AsyncClient(transport=transport, base_url="http://api.test") as nginx:
+        await nginx.get(
+            "/", headers={"X-Forwarded-For": "172.70.86.81, 172.18.0.1", "CF-IPCountry": "NG"}
+        )
+    assert seen["client"] == "172.70.86.81"  # what uvicorn left in client: Cloudflare's edge
+    assert seen["country"] == "NG"
+
+    # The caller connecting straight to uvicorn (not through a trusted hop) still cannot claim a country.
+    transport = httpx.ASGITransport(app=served, client=("102.89.0.1", 5000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://api.test") as direct:
+        await direct.get("/", headers={"X-Forwarded-For": "10.0.0.1", "CF-IPCountry": "US"})
+    assert seen["country"] is None

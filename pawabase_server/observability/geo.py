@@ -20,7 +20,7 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from pawabase_server.edge.clientip import TrustedProxies, parse_address
+from pawabase_server.edge.clientip import TrustedProxies, parse_address, socket_peer
 
 try:
     import maxminddb
@@ -109,7 +109,9 @@ class CountryLocator:
     ) -> str | None:
         """The request's country code, or ``None``. *headers* are lower-cased names."""
         if self.header:
-            peer = scope.get("client")
+            # The connection's own peer (nginx, a load balancer), not ``client``: uvicorn has already replaced that with the first
+            # forwarded hop, which behind a CDN is the CDN's public edge and would never be trusted.
+            peer = socket_peer(scope)
             if self.trusted.trusts(parse_address(peer[0] if peer else None)):
                 code = _code(headers.get(self.header))
                 if code:

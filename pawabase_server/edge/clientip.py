@@ -23,6 +23,26 @@ PRIVATE = (
     ipaddress.ip_network("fe80::/10"),
 )
 MAX_CHAIN = 20
+#: Scope key holding the connection's own address. uvicorn's proxy-header handling replaces ``client`` with the first
+#: ``X-Forwarded-For`` hop (a CDN's edge, or the caller), so a check about *who handed the request over* reads this instead.
+PEER = "pawabase.peer"
+
+
+def socket_peer(scope: Mapping[str, Any]) -> Any:
+    """The ``(host, port)`` of the connection itself, before any proxy header rewrote ``client``."""
+    return scope[PEER] if PEER in scope else scope.get("client")
+
+
+class KeepPeer:
+    """ASGI wrapper, outermost: records the connection's address in the scope before the proxy-header middleware rewrites it."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            scope[PEER] = scope.get("client")
+        await self.app(scope, receive, send)
 
 
 def parse_address(text: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
