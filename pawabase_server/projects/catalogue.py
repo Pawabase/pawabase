@@ -51,6 +51,12 @@ LIMITS: tuple[Limit, ...] = (
     Limit("max_flow_runs_per_month", "Flow runs", "Automation", kind="month"),
     Limit("max_scheduled_jobs", "Scheduled tasks", "Automation"),
     Limit("max_emails_per_month", "Emails sent", "Automation", kind="month"),
+    Limit(
+        "max_pawabase_emails_per_month",
+        "Emails sent through Pawabase mail",
+        "Automation",
+        kind="month",
+    ),
     Limit("max_webhooks", "Outbound webhooks", "Automation"),
     Limit("max_inbound_hooks", "Inbound webhooks", "Automation"),
     Limit("max_queued_jobs", "Queued jobs", "Automation", reported=False),

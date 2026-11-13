@@ -79,6 +79,7 @@ NOUNS = {
     "max_buckets": "storage buckets",
     "max_user_api_keys_per_user": "API keys per user",
     "max_emails_per_month": "emails this month",
+    "max_pawabase_emails_per_month": "emails this month through Pawabase mail",
     "max_realtime_messages_per_month": "realtime messages this month",
     "monthly_bandwidth_bytes": "bytes of bandwidth this month",
 }
@@ -258,16 +259,19 @@ SEEDS: dict[str, Callable[[list[str], datetime], Awaitable[int]]] = {
     ).count(),
     # Nothing records a published message, so the counter is the only record; it starts at zero.
     "realtime_messages": _no_history,
+    # The mail log does not say which service sent a message, so this counter is the only record too.
+    "pawabase_emails": _no_history,
 }
 METERED = {
     "max_flow_runs_per_month": "flow_runs",
     "max_emails_per_month": "emails",
+    "max_pawabase_emails_per_month": "pawabase_emails",
     "max_realtime_messages_per_month": "realtime_messages",
 }
 
 
 #: Metrics counted for every project, limited or not, because no record of them exists to count afterwards.
-TALLIED = frozenset({"realtime_messages"})
+TALLIED = frozenset({"realtime_messages", "pawabase_emails"})
 TALLY_SECONDS = 5.0
 
 
@@ -621,6 +625,7 @@ async def usage_report(platform: Any, state: Any) -> list[dict[str, Any]]:
         ),
         "max_flow_runs_per_month": lambda: monthly("flow_runs"),
         "max_emails_per_month": lambda: monthly("emails"),
+        "max_pawabase_emails_per_month": lambda: monthly("pawabase_emails"),
         "max_realtime_messages_per_month": lambda: monthly("realtime_messages"),
         "max_storage_bytes": lambda: storage_used(platform, pid),
         "max_database_bytes": database,

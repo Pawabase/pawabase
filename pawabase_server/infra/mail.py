@@ -14,6 +14,7 @@ import smtplib
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from email.utils import formataddr, parseaddr
 from typing import TYPE_CHECKING, Any
 
 from jinja2.sandbox import SandboxedEnvironment
@@ -47,6 +48,24 @@ class MailManager:
             for key, value in (state.infra.get("mail") or {}).items()
         }
         return raw if raw.get("host") else {}
+
+    def provider(self, state: EnvironmentState) -> str:
+        """Who sends this environment's mail: ``own`` (a provider saved in Studio, or ``<ENV>_MAIL_HOST``), ``pawabase`` (the server's
+        own service, ``PAWABASE_MAIL_*``, for environments without one, limited by ``max_pawabase_emails_per_month``), or ``none``
+        (nothing is sent; messages are logged)."""
+        if self._stored(state) or envvars.get(state.env_name, "MAIL_HOST"):
+            return "own"
+        return "pawabase" if self.platform.settings.mail_host else "none"
+
+    def _pawabase_sender(
+        self, from_email: str | None, reply_to: str | None
+    ) -> tuple[str, str | None]:
+        """Pawabase's mailbox sends as itself only: the sender's name is kept on Pawabase's address and its own address becomes
+        the reply-to, so replies still reach the app's owner."""
+        _, address = parseaddr(self.platform.settings.mail_from or "")
+        own_name, _ = parseaddr(self.platform.settings.mail_from or "")
+        name, wanted = parseaddr(from_email or "")
+        return formataddr((name or own_name, address)), reply_to or wanted or None
 
     def _config(self, state: EnvironmentState) -> MailConfig:
         """The environment's SMTP service: the provider saved in Studio, else variables.
@@ -151,8 +170,24 @@ class MailManager:
                     "global_variable": f"PAWABASE_{key}",
                 }
             )
+        provider = self.provider(state)
+        if provider == "pawabase":
+            # The server's own service is Pawabase's: its host and login are not the environment's to see.
+            for row in rows:
+                if row.get("setting") in (
+                    "host",
+                    "username",
+                    "password",
+                    "port",
+                    "use_ssl",
+                    "use_tls",
+                ):
+                    row["value"] = "Pawabase mail" if row["setting"] == "host" else None
+                    row["source"] = "pawabase"
+                    row.pop("global_variable", None)
         return {
             "configured": bool(effective["host"]),
+            "provider": provider,
             "suppressed": config.suppress_send,
             "settings": rows,
             "source": "saved" if stored else ("variables" if host else "none"),
@@ -211,6 +246,10 @@ class MailManager:
     ):
         # Every delivery attempt counts against the plan's monthly emails, a retry too: a provider charges for it.
         await self.platform.usage.consume(state, "max_emails_per_month")
+        if self.provider(state) == "pawabase":
+            # Pawabase's own service has its own, smaller allowance, and sends from Pawabase's address.
+            await self.platform.usage.consume(state, "max_pawabase_emails_per_month")
+            from_email, reply_to = self._pawabase_sender(from_email, reply_to)
         files = [
             {
                 "filename": item["filename"],
