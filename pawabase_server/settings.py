@@ -7,7 +7,8 @@ what they configure, not by which part of the server reads them.
 
 from __future__ import annotations
 
-from typing import Literal
+import os
+from typing import Any, Literal
 
 from sillo.config import Config
 
@@ -329,6 +330,25 @@ class Settings(Config):
 
     class Env:
         env_prefix = "PAWABASE_"
+
+    def model_post_init(self, context: Any) -> None:
+        super().model_post_init(context)
+        # The Cloud dashboard names the same SMTP service MAIL_SMTP_HOST, MAIL_SMTP_USER, MAIL_STARTTLS…: accepted here too, so one
+        # set of values serves both. PAWABASE_MAIL_* wins when both are set.
+        env = os.environ
+        if self.mail_host or not env.get("MAIL_SMTP_HOST"):
+            return
+        yes = ("1", "true", "yes", "on")
+        self.mail_host = env["MAIL_SMTP_HOST"].strip()
+        if env.get("MAIL_SMTP_PORT", "").strip().isdigit():
+            self.mail_port = int(env["MAIL_SMTP_PORT"])
+        self.mail_username = self.mail_username or env.get("MAIL_SMTP_USER", "").strip()
+        self.mail_password = self.mail_password or env.get("MAIL_SMTP_PASSWORD", "")
+        self.mail_from = self.mail_from or env.get("MAIL_FROM", "").strip()
+        if self.mail_use_tls is None and env.get("MAIL_STARTTLS"):
+            self.mail_use_tls = env["MAIL_STARTTLS"].strip().lower() in yes
+        if self.mail_use_ssl is None and env.get("MAIL_SSL"):
+            self.mail_use_ssl = env["MAIL_SSL"].strip().lower() in yes
 
     # ── derived values ───────────────────────────────────────────────────
 
