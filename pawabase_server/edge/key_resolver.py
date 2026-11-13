@@ -51,7 +51,10 @@ async def lookup_key(raw: str, env: str | None = None) -> dict[str, Any]:
         .select_related("environment", "environment__project")
         .first()
     )
-    if key is not None and env and key.environment.name != env:
+    # The environment may be named by its full name or (deprecated, as clients did before environments had names of their own)
+    # by its project's id.
+    project_id = key.environment.project_id if key is not None else None
+    if key is not None and env and key.environment.name != env and env != project_id:
         raise KeyRejected(f"this key does not belong to environment {env!r}")
     now = datetime.now(UTC)
     if (

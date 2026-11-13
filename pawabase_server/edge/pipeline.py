@@ -346,6 +346,7 @@ class Edge:
             peer=peer[0] if peer else None,
         )
         inner = self._inner_scope(scope, request, headers)
+        aliased = project_alias(inner, context, info)
         body = _BodyLimit(receive, limit)
         state: dict[str, Any] = {"replaced": False, "status": 200}
 
@@ -359,6 +360,11 @@ class Edge:
                 return
             if message["type"] == "http.response.start":
                 state["status"] = message["status"]
+                if aliased:
+                    message = {
+                        **message,
+                        "headers": [*message.get("headers", []), *DEPRECATED_PROJECT_ID],
+                    }
             await send(message)
 
         started = time.perf_counter()
@@ -420,3 +426,35 @@ class Edge:
 
     async def close(self) -> None:
         await self.admission.close()
+
+
+#: Sent back when a path named the environment by its project's id: it still works, and says it is going away.
+DEPRECATED_PROJECT_ID = [
+    (b"deprecation", b"true"),
+    (
+        b"x-pawabase-warning",
+        b"name the environment by its full name, not its project id; project ids are deprecated here",
+    ),
+]
+
+
+def project_alias(inner: dict[str, Any], context: Any, info: dict[str, Any] | None) -> bool:
+    """Accept a project id where a management path names the environment (``/platform/v1/envs/<project id>/...``): deprecated.
+
+    Before environments had names of their own, clients named a project's environment by the project's id. When the id is the
+    key's own project, the path is rewritten to the key's environment, so the request is served (and held to that environment)
+    exactly as if it had used the full name. Any other id is left alone and refused as before.
+    """
+    if context is None or not info or not info.get("project_id"):
+        return False
+    path = inner.get("path", "")
+    prefix = "/platform/v1/envs/"
+    if not path.startswith(prefix):
+        return False
+    segment, _, rest = path[len(prefix) :].partition("/")
+    if segment != info["project_id"] or segment == context.env:
+        return False
+    rewritten = f"{prefix}{context.env}" + (f"/{rest}" if rest or path.endswith("/") else "")
+    inner["path"] = rewritten
+    inner["raw_path"] = rewritten.encode("latin-1")
+    return True
