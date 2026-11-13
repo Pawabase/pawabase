@@ -34,6 +34,7 @@ async def _request(user_id, path="/rest/v1/notes"):
         started_at="2026-10-30T10:00:00+00:00",
         user=str(user_id),
         ip="10.1.1.1",
+        country="NG",
         user_agent="curl/8",
     )
 
@@ -57,6 +58,7 @@ async def test_an_export_gathers_what_is_held_and_never_a_secret(akz):
                 "status": 200,
                 "duration_ms": 5.0,
                 "ip": "10.1.1.1",
+                "country": "NG",
                 "user_agent": "curl/8",
                 "at": "2026-10-30T10:00:00+00:00",
             }
@@ -117,7 +119,12 @@ async def test_erasing_clears_everything_that_pointed_to_the_person(akz):
     assert not await LoginEvent.filter(user_id=user_id).exists()
     assert not await LoginEvent.filter(email="privacy@example.com").exists()
     scrubbed = await RequestLog.get(request_id="r-/rest/v1/notes")
-    assert (scrubbed.user, scrubbed.ip, scrubbed.user_agent) == (None, None, None)
+    assert (scrubbed.user, scrubbed.ip, scrubbed.country, scrubbed.user_agent) == (
+        None,
+        None,
+        None,
+        None,
+    )
     assert scrubbed.path == "/rest/v1/notes"  # what happened stays, who it was does not
     signed = await akz.http.post(
         "/auth/v1/token",

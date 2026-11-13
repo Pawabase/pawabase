@@ -25,6 +25,8 @@ class RequestLog(Model):
     role = fields.CharField(max_length=64, null=True)
     user = fields.CharField(max_length=255, null=True)
     ip = fields.CharField(max_length=64, null=True)
+    #: ISO 3166-1 alpha-2 code of the caller's country (empty when it could not be told: a private address, or no source set up).
+    country = fields.CharField(max_length=2, null=True)
     user_agent = fields.TextField(null=True)
     error = fields.TextField(null=True)
     notes = AnyJSONField(default=dict)

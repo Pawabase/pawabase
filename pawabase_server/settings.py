@@ -61,7 +61,8 @@ class Settings(Config):
     Edge (the public entry point)
         ``cors_origins``, ``rate_limit``/``rate_window``, ``max_body_bytes``, ``hosts`` (which environment each hostname serves, as
         ``environment=host[|host...]`` pairs), ``trusted_proxies`` (who may vouch for a client's address through ``X-Forwarded-For``:
-        ``private``, ``*``, empty, or CIDR ranges) and the quotas.
+        ``private``, ``*``, empty, or CIDR ranges) and the quotas. ``country_header`` and ``geoip_database`` say where a request's
+        country comes from, for the request history and Studio's map (``observability/geo.py``).
 
     Identity
         ``lockout_*`` is the failed sign-ins before a temporary lock; ``config_ttl`` is how long an environment's auth configuration and
@@ -276,6 +277,12 @@ class Settings(Config):
     #: Proxies between the edge and the open internet (a load balancer is 1). The caller's address, as handed to flows, is the entry
     #: ``trusted_proxy_hops`` places from the right of ``X-Forwarded-For``.
     trusted_proxy_hops: int = 0
+    #: A header a CDN or load balancer in front writes with the caller's country (``cf-ipcountry`` behind Cloudflare,
+    #: ``cloudfront-viewer-country``, ``x-vercel-ip-country``). Believed only from a trusted proxy. Empty: no header is read.
+    country_header: str = ""
+    #: Path to a country database in ``.mmdb`` format (MaxMind GeoLite2 Country, DB-IP Country Lite, IPinfo Lite), used when no
+    #: header says. Needs the ``maxminddb`` package (the ``geo`` extra). Empty: requests are located only by the header.
+    geoip_database: str = ""
     #: Methods the edge accepts; anything else is answered 405.
     allowed_methods: str = "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS"
     #: Seconds between status-page probes of the components; ``0`` turns probing off.

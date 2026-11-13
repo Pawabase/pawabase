@@ -39,13 +39,13 @@ Key = tuple[str, datetime, str]
 
 _COLUMNS = (
     "created_at, updated_at, id, request_id, service, env, method, path, route, status, duration_ms, started_at, "
-    '"role", "user", ip, user_agent, error, notes, bytes_in, bytes_out'
+    '"role", "user", ip, user_agent, error, notes, bytes_in, bytes_out, country'
 )
 _TABLE = "pb_request_logs"
 _COPY_COLUMNS = [column.strip().strip('"') for column in _COLUMNS.split(",")]
 _INSERT = (
     f"INSERT INTO pb_request_logs ({_COLUMNS}) VALUES ("
-    + ", ".join(f"${n}::jsonb" if n == 18 else f"${n}" for n in range(1, 21))
+    + ", ".join(f"${n}::jsonb" if n == 18 else f"${n}" for n in range(1, 22))
     + ")"
 )
 
@@ -75,6 +75,7 @@ async def _store_requests(requests: list[RequestRecord]) -> None:
                     notes=record.notes,
                     bytes_in=record.bytes_in,
                     bytes_out=record.bytes_out,
+                    country=record.country,
                 )
                 for record in requests
             ]
@@ -103,6 +104,7 @@ async def _store_requests(requests: list[RequestRecord]) -> None:
             json.dumps(record.notes or {}, default=str),
             record.bytes_in,
             record.bytes_out,
+            record.country,
         )
         for record in requests
     ]

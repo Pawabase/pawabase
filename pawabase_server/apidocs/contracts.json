@@ -20996,6 +20996,116 @@
   },
   "observed": 1
  },
+ "GET /platform/v1/envs/{env}/observability/countries": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "minutes": {
+       "type": "integer"
+      },
+      "located": {
+       "type": "boolean",
+       "description": "Whether the server has a source for countries (a CDN header or a country database)."
+      },
+      "total": {
+       "type": "integer",
+       "description": "Requests in the window."
+      },
+      "located_requests": {
+       "type": "integer",
+       "description": "Requests placed in a country."
+      },
+      "unlocated": {
+       "type": "integer",
+       "description": "Requests from private networks or addresses that could not be placed."
+      },
+      "countries": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "country": {
+          "type": "string",
+          "description": "ISO 3166-1 alpha-2 code."
+         },
+         "requests": {
+          "type": "integer"
+         },
+         "errors": {
+          "type": "integer",
+          "description": "Answered 5xx."
+         },
+         "client_errors": {
+          "type": "integer",
+          "description": "Answered 4xx."
+         },
+         "avg_ms": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "country",
+         "requests",
+         "errors",
+         "client_errors",
+         "avg_ms"
+        ]
+       },
+       "description": "Most requests first."
+      }
+     },
+     "required": [
+      "minutes",
+      "located",
+      "total",
+      "located_requests",
+      "unlocated",
+      "countries"
+     ]
+    },
+    "example": {
+     "minutes": 60,
+     "located": true,
+     "total": 880,
+     "located_requests": 876,
+     "unlocated": 4,
+     "countries": [
+      {
+       "country": "NG",
+       "requests": 270,
+       "errors": 0,
+       "client_errors": 105,
+       "avg_ms": 19.2
+      },
+      {
+       "country": "US",
+       "requests": 150,
+       "errors": 0,
+       "client_errors": 63,
+       "avg_ms": 16.4
+      }
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "minutes must be a whole number"
+    }
+   ]
+  },
+  "observed": 1
+ },
  "GET /platform/v1/envs/{env}/observability/errors": {
   "responses": {
    "200": {

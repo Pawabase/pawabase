@@ -21,6 +21,7 @@ from pawabase_server.core.auth import ContextMiddleware, ServiceBackend
 from pawabase_server.core.clients import ServiceError
 from pawabase_server.core.principal import Principal
 from pawabase_server.core.telemetry import Telemetry
+from pawabase_server.observability.geo import CountryLocator
 from pawabase_server.settings import Settings
 
 
@@ -109,7 +110,7 @@ def create_service(
     # Registered after SilloApp installed authentication, so it runs before it:
     # a bearer token is verified against the environment the context names.
     app.use(ContextMiddleware(settings.internal_secret))
-    telemetry = app.install(Telemetry(name))
+    telemetry = app.install(Telemetry(name, locator=CountryLocator.from_settings(settings)))
     record = app.state.get("record")
     if record is not None:
         # Record re-enters the database context per request, but only for the middleware registered before it. The data-plane dispatcher

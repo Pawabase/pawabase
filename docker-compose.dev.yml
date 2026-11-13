@@ -39,6 +39,9 @@ x-pawabase: &pawabase
     # Each test project uses a schema in this disposable development Postgres.
     PAWABASE_DEFAULT_DATA_URL: ${PAWABASE_DEFAULT_DATA_URL:-postgres://pawabase:pawabase@postgres:5432/pawabase}
     PAWABASE_REDIS_URL: redis://redis:6379/0
+    # Where a request's country comes from, for Activity → Locations: a CDN's header (cf-ipcountry) or an .mmdb country database.
+    PAWABASE_COUNTRY_HEADER: ${PAWABASE_COUNTRY_HEADER:-}
+    PAWABASE_GEOIP_DATABASE: ${PAWABASE_GEOIP_DATABASE:-}
     PAWABASE_STORAGE_ROOT: /data/objects
     PAWABASE_CODE_PATH: /app/code
     PAWABASE_PROJECT_NAME: ${PAWABASE_PROJECT_NAME:-Pawabase}

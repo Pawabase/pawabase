@@ -146,6 +146,7 @@ async def export_user(env: str, user: AuthUser) -> dict[str, Any]:
                     "status": r.status,
                     "duration_ms": r.duration_ms,
                     "ip": r.ip,
+                    "country": r.country,
                     "user_agent": r.user_agent,
                     "at": r.started_at,
                 }
@@ -173,7 +174,7 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
         user_id=None, email=None, ip=None, user_agent=None, reason=None
     )
     removed["requests"] = await RequestLog.filter(env=env, user=uid).update(
-        user=None, ip=None, user_agent=None
+        user=None, ip=None, user_agent=None, country=None
     )
     org_ids = await Organization.filter(env=env).values_list("id", flat=True)
     removed["organization_activity"] = await OrgAuditEvent.filter(

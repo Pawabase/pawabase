@@ -71,6 +71,8 @@ class RequestRecord:
     role: str | None = None
     user: str | None = None
     ip: str | None = None
+    #: ISO 3166-1 alpha-2 code of the country the request came from, when the server can tell.
+    country: str | None = None
     user_agent: str | None = None
     error: str | None = None
     notes: dict[str, Any] = field(default_factory=dict)
@@ -278,6 +280,14 @@ class TelemetryRecorder:
         route = scope.get("route")
         headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
         client = scope.get("client")
+        ip, country = client[0] if client else None, None
+        locator = self.telemetry.locator
+        if locator is not None:
+            try:
+                ip = locator.client_ip(scope, headers) or ip
+                country = locator.country(scope, headers, ip)
+            except Exception:  # telemetry must never fail a request
+                pass
         try:
             request_id = get_request_id_from_request(ctx)
         except Exception:
@@ -298,7 +308,8 @@ class TelemetryRecorder:
             user=getattr(user, "identity", None)
             if getattr(user, "is_authenticated", False)
             else None,
-            ip=client[0] if client else None,
+            ip=ip,
+            country=country,
             user_agent=headers.get("user-agent"),
             error=error,
             notes=trace,
@@ -313,12 +324,15 @@ class Telemetry:
     Args:
         service: This service's name.
         capacity: How many recent requests to keep in memory.
+        locator: Finds each request's real address (through trusted proxies) and country.
     """
 
     name = "pawabase.telemetry"
 
-    def __init__(self, service: str, *, capacity: int = 5_000) -> None:
+    def __init__(self, service: str, *, capacity: int = 5_000, locator: Any = None) -> None:
         self.service = service
+        #: Finds the real client address and its country (``observability.geo.CountryLocator``); without one the peer is recorded.
+        self.locator = locator
         self.records: deque[RequestRecord] = deque(maxlen=capacity)
         self.sinks: list[Sink] = []
         self.started_at = time.time()

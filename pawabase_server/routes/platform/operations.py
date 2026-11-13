@@ -34,6 +34,7 @@ from pawabase_server.infra.storage import folders, transform
 from pawabase_server.infra.storage import shares as object_shares
 from pawabase_server.observability import audit_log as audit_log_store
 from pawabase_server.observability import bandwidth as bandwidth_report
+from pawabase_server.observability import countries as country_report
 from pawabase_server.observability import route_stats
 from pawabase_server.observability.advisor import advise
 from pawabase_server.observability.analytics import DEFAULT_RANGE, environment_analytics
@@ -704,6 +705,8 @@ def register(r: Router, platform: Platform) -> None:
                 query = query.filter(status=int(status))
         if ctx.query_params.get("search"):
             query = query.filter(path__icontains=ctx.query_params["search"])
+        if ctx.query_params.get("country"):
+            query = query.filter(country=ctx.query_params["country"].upper()[:2])
         if ctx.query_params.get("minutes"):
             try:
                 minutes = max(1, min(int(ctx.query_params["minutes"]), 43200))
@@ -828,6 +831,21 @@ def register(r: Router, platform: Platform) -> None:
         await get_environment(env)
         await cluster.flush_metrics(platform.app)
         return await bandwidth_report.report(env, minutes_param(ctx))
+
+    @r.get(
+        f"{base}/observability/countries",
+        auth=MANAGE,
+        tags=["observability"],
+        summary="Requests per country over a window, for the map of where traffic comes from",
+    )
+    async def countries(ctx: HttpContext, env: str):
+        await get_environment(env)
+        await cluster.flush_metrics(platform.app)
+        telemetry = platform.app.state.get("pawabase.telemetry")
+        locator = getattr(telemetry, "locator", None)
+        return await country_report.report(
+            env, minutes_param(ctx), located=bool(locator is not None and locator.enabled)
+        )
 
     @r.get(
         f"{base}/observability/routes/detail",
