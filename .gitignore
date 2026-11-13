@@ -22,3 +22,6 @@ services/studio/static/build/
 
 # the passwords and keys deploy/bin/up.sh makes for a cell: private, never committed
 deploy/.secrets/
+
+# Local country databases (Activity → Locations); downloaded, never committed
+.geoip/
