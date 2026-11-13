@@ -414,7 +414,9 @@ class Platform:
             }
         return {
             "env": env,
-            "project_name": self.settings.project_name,
+            # What the project's emails and sign-in pages call it: the project's own name on a shared server, else the server's.
+            "project_name": (None if state.project_is_default else state.project_name)
+            or self.settings.project_name,
             "auth": config,
             "public_url": self.settings.public_url,
             "project": {"id": state.project_id, "limits": state.project_limits},

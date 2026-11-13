@@ -111,6 +111,8 @@ class EnvironmentState:
     #: The project this environment belongs to, and the address of that project's database (resolved when the state was loaded).
     project_id: str | None = None
     project_slug: str | None = None
+    #: The project's display name ("Sell4me"): what its emails and sign-in pages call it.
+    project_name: str | None = None
     project_is_default: bool = True
     project_database: str | None = None
     #: The bucket the project's own storage lives in, when its control plane made one (the S3 credentials stay the deployment's).
@@ -234,6 +236,7 @@ async def attach_project(platform: Platform, state: EnvironmentState) -> None:
     state.project_id = project_id
     project = await Project.get_or_none(id=project_id)
     state.project_slug = project.slug if project else None
+    state.project_name = project.name if project else None
     state.project_is_default = bool(project and project.is_default)
     if project is not None:
         state.project_bucket = ((project.details or {}).get("storage") or {}).get("bucket")
