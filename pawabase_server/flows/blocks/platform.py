@@ -8,8 +8,14 @@ Sillo's HTTP client.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
+import re
 from datetime import UTC, datetime
 from typing import Any
+
+from sillo.storage.errors import PolicyRefused, StorageError
 
 from pawabase_server.flows.engine import FlowError, FlowResponse, observable
 from pawabase_server.flows.registry import Block, BlockResult
@@ -378,8 +384,52 @@ class Publish(Block):
 # ── storage and mail ───────────────────────────────────────────────────────
 
 
+#: ``data:<type>[;params][;base64],<payload>``: what a browser's ``FileReader.readAsDataURL`` or ``canvas.toDataURL`` produces.
+DATA_URL = re.compile(
+    r"^data:(?P<type>[\w.+-]+/[\w.+-]+)?(?P<params>(?:;[\w.+-]+=[^;,]*)*)(?P<b64>;base64)?,(?P<data>.*)$",
+    re.S,
+)
+
+
+def _decode_base64(text: str) -> bytes:
+    try:
+        return base64.b64decode("".join(text.split()), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise FlowError("content is not valid base64", status=422, code="invalid_content") from exc
+
+
+def decode_content(content: Any, encoding: str, content_type: str) -> tuple[bytes, str]:
+    """The bytes to store and their type. ``text`` stores text (JSON for anything else); ``base64`` decodes base64; ``data_url``
+    decodes a data URL and takes its type from it unless one is given."""
+    if encoding in ("base64", "data_url"):
+        if not isinstance(content, str) or not content:
+            raise FlowError(
+                f"content must be a {encoding.replace('_', ' ')} string",
+                status=422,
+                code="invalid_content",
+            )
+        if encoding == "base64":
+            return _decode_base64(content), content_type
+        match = DATA_URL.match(content.strip())
+        if match is None:
+            raise FlowError(
+                "content is not a data URL (data:<type>;base64,...)",
+                status=422,
+                code="invalid_content",
+            )
+        payload = match["data"]
+        data = _decode_base64(payload) if match["b64"] else payload.encode()
+        return data, content_type or (match["type"] or "")
+    if not isinstance(content, (str, bytes)):
+        content = json.dumps(content, default=str)
+    return (content.encode() if isinstance(content, str) else content), content_type or "text/plain"
+
+
 class StoragePut(Block):
-    """Writes text or JSON to a bucket."""
+    """Writes a file to a bucket: text or JSON, or binary (an image, a PDF) sent as base64 or a data URL.
+
+    The bucket's own rules still apply (accepted types, checked against the bytes, and its size limit). The output has the object's
+    ``key``, ``size``, ``content_type`` and ``url``: its address on the gateway, which a public bucket serves to anyone."""
 
     key = "storage.put"
     title = "Store file"
@@ -388,21 +438,30 @@ class StoragePut(Block):
         {"name": "bucket", "type": "string", "required": True},
         {"name": "key", "type": "string", "required": True},
         {"name": "content", "type": "json", "required": True},
-        {"name": "content_type", "type": "string", "default": "text/plain"},
+        {"name": "content_type", "type": "string", "default": ""},
+        {
+            "name": "encoding",
+            "type": "string",
+            "enum": ["text", "base64", "data_url"],
+            "default": "text",
+        },
     ]
 
     async def run(self, config, run):
-        import json
-
-        content = config.get("content")
-        if not isinstance(content, (str, bytes)):
-            content = json.dumps(content, default=str)
-        data = content.encode() if isinstance(content, str) else content
-        return BlockResult(
-            output=await run.runtime.storage_put(
-                config["bucket"], config["key"], data, config.get("content_type") or ""
-            )
+        data, content_type = decode_content(
+            config.get("content"),
+            config.get("encoding") or "text",
+            config.get("content_type") or "",
         )
+        try:
+            stored = await run.runtime.storage_put(
+                config["bucket"], config["key"], data, content_type
+            )
+        except PolicyRefused as exc:
+            raise FlowError(str(exc), status=403, code="storage_forbidden") from exc
+        except StorageError as exc:  # a type the bucket does not accept, too large, an unsafe key
+            raise FlowError(str(exc), status=422, code="file_refused") from exc
+        return BlockResult(output=stored)
 
 
 class StorageRead(Block):

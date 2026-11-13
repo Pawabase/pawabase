@@ -415,6 +415,7 @@ class ApiRuntime(BaseRuntime):
             "key": stored.key,
             "size": stored.size,
             "content_type": stored.content_type,
+            "url": self.platform.storage.object_url(self.state, bucket, stored.key),
         }
 
     async def storage_read(self, bucket, key, limit=1_048_576):
