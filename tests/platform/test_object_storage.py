@@ -230,9 +230,19 @@ async def test_a_hostname_serving_one_environment_refuses_anothers_urls(shop):
         host = "app.dev.example"
         path = "/storage/v1/files/staging/media/a.png"
 
-    assert edge._wrong_host(Req) is True
+    assert await edge._wrong_host(Req) is True
     Req.path = "/storage/v1/files/development/media/a.png"
-    assert edge._wrong_host(Req) is False
+    assert await edge._wrong_host(Req) is False
+    # Named by its project and its name there, or by the project alone (its default environment), it is the same environment.
+    from pawabase_server.db.models import Environment
+
+    dev = await Environment.get(name="development")
+    Req.path = f"/storage/v1/files/{dev.project_id}.development/media/a.png"
+    assert await edge._wrong_host(Req) is False
+    Req.path = f"/storage/v1/files/{dev.project_id}.staging/media/a.png"
+    assert await edge._wrong_host(Req) is True
+    Req.path = f"/storage/v1/files/{dev.project_id}/media/a.png"
+    assert await edge._wrong_host(Req) is (not dev.is_default)
 
 
 # ── policies per action ────────────────────────────────────────────────────

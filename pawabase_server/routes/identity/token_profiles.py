@@ -8,6 +8,7 @@ from sillo import HttpContext
 from sillo.exceptions import HTTPException
 
 from pawabase_server.db.models import JWTToken, SessionInfo
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.identity import token_profiles as profiles
 from pawabase_server.identity.accounts import get_user
 from pawabase_server.identity.environment import load_config
@@ -33,6 +34,7 @@ def register(r, accounts):
 
     @r.get("/token-keys/{env}/jwks", summary="Public keys for integration tokens")
     async def keys(ctx: HttpContext, env: str):
+        env = await project_keys.full_name(env) or env
         await load_config(accounts, env)
         return profiles.jwks(accounts.settings.jwt_master_secret, env)
 

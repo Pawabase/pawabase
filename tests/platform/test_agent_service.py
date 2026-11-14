@@ -103,10 +103,12 @@ async def test_keys_come_back_only_when_asked_for(service):
         headers=headers,
     )
     assert set(made.json()["environment"]["keys"]) == {"publishable", "secret"}
-    assert await ApiKey.filter(environment__project_id=PROJECT, revoked_at=None).count() == 2
+    # One pair for the whole project, reaching every environment of it.
+    keys = await ApiKey.filter(project_id=PROJECT, revoked_at=None)
+    assert len(keys) == 2 and all(k.environments == [] for k in keys)
 
 
-async def test_an_added_environment_makes_keys_only_for_a_caller_who_receives_them(service):
+async def test_a_project_gets_its_keys_once_and_only_for_a_caller_who_receives_them(service):
     headers = await make_key()
     await service.post(
         "/agent/v1/projects",
@@ -117,20 +119,24 @@ async def test_an_added_environment_makes_keys_only_for_a_caller_who_receives_th
         f"/agent/v1/projects/{PROJECT}/environments", json={"slug": "staging"}, headers=headers
     )
     assert quiet.status_code == 201, quiet.text
-    assert (
-        not quiet.json().get("keys")
-        and await ApiKey.filter(environment__slug="staging").count() == 0
-    )
+    assert not quiet.json().get("keys") and await ApiKey.filter(project_id=PROJECT).count() == 0
     loud = await service.post(
         f"/agent/v1/projects/{PROJECT}/environments",
         json={"slug": "qa", "return_keys": True},
         headers=headers,
     )
     assert loud.status_code == 201, loud.text
-    assert (
-        set(loud.json()["keys"]) == {"publishable", "secret"}
-        and await ApiKey.filter(environment__slug="qa").count() == 2
+    # The project's pair is made once, for the whole project: it reaches qa, staging and any environment added later.
+    assert set(loud.json()["keys"]) == {"publishable", "secret"}
+    pair = await ApiKey.filter(project_id=PROJECT, revoked_at=None)
+    assert len(pair) == 2 and all(k.environments == [] for k in pair)
+    again = await service.post(
+        f"/agent/v1/projects/{PROJECT}/environments",
+        json={"slug": "uat", "return_keys": True},
+        headers=headers,
     )
+    assert again.status_code == 201 and not again.json().get("keys")
+    assert await ApiKey.filter(project_id=PROJECT).count() == 2
 
 
 async def test_a_slug_belongs_to_one_project(service):

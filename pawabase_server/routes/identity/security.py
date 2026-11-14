@@ -15,6 +15,7 @@ from sillo_oauth import OAuthError, authorize_url, complete, state_cookie_name
 
 from pawabase_server.core.ratelimit import rate_limit_middleware
 from pawabase_server.db.models import AuthUser, Identity, LoginEvent, SsoConnection
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.identity import federation, links, mfa, oauth, org_access, sso
 from pawabase_server.identity.accounts import Accounts, create_account, find_by_email
 from pawabase_server.identity.environment import AuthConfig, load_config
@@ -107,6 +108,8 @@ def register(r: Router, accounts: Accounts) -> None:
 
     @r.get("/authorize/{env}/{provider}", summary="Start a social sign-in", tags=["oauth"])
     async def start(ctx: HttpContext, env: str, provider: str):
+        # The environment may be named by its project (and its name there), as clients built on project keys do.
+        env = await project_keys.full_name(env) or env
         config = await load_config(accounts, env)
         redirect_to = ctx.query_params.get("redirect_to") or config.site_url or None
         if redirect_to and not config.redirect_allowed(redirect_to):

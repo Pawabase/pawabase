@@ -91,7 +91,7 @@ async def test_a_key_is_still_held_to_its_environment_in_the_path(two):
     mine = await two.http.get(f"{ALL}/envs/development/resources", headers=key(two))
     theirs = await two.http.get(f"{ALL}/envs/someone-else/resources", headers=key(two))
     assert mine.status_code == 200
-    assert theirs.status_code == 403 and "different environment" in theirs.text
+    assert theirs.status_code == 403 and "does not reach this environment" in theirs.text
 
 
 async def test_studio_keeps_the_whole_server(two):

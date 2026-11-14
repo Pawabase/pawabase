@@ -145,7 +145,7 @@ async def _definitions(model: Any, project_id: str) -> int:
 
 
 COUNTERS: dict[str, Callable[[str], Awaitable[int]]] = {
-    "max_api_keys": lambda pid: ApiKey.filter(environment__project_id=pid, revoked_at=None).count(),
+    "max_api_keys": lambda pid: ApiKey.filter(project_id=pid, revoked_at=None).count(),
     "max_webhooks": lambda pid: _definitions(WebhookEndpoint, pid),
     "max_inbound_hooks": lambda pid: _definitions(InboundHook, pid),
     "max_scheduled_jobs": lambda pid: _definitions(Schedule, pid),

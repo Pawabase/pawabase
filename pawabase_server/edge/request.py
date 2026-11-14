@@ -79,6 +79,14 @@ class Request:
                 env = value
         return env
 
+    def project_hint(self) -> str | None:
+        """The project the caller says the key is for, if it says: optional, since a key names its own, but held to it when given."""
+        project = self.headers.get("x-project-id")
+        for name, value in self.query:
+            if name == "project" and value:
+                project = value
+        return project or None
+
     def upstream_query(self) -> str:
         """The query string sent on: everything except the key itself. The environment hint stays, since upstreams may read it."""
         return urlencode([(k, v) for k, v in self.query if k != "apikey"])

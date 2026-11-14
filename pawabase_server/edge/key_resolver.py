@@ -25,6 +25,7 @@ from sillo.cache import base as cache_base
 
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.db.models import ApiKey
+from pawabase_server.environments import keys
 
 logger = logging.getLogger("pawabase.edge.keys")
 
@@ -34,28 +35,20 @@ USAGE_WRITE_INTERVAL = timedelta(seconds=60)
 
 
 class KeyRejected(Exception):
-    """The key is not valid (unknown, revoked, expired, or for another environment). The message is safe to show the caller."""
+    """The key is not valid (unknown, revoked, expired, or for another project or environment). The message is safe to show the caller."""
 
 
-async def lookup_key(raw: str, env: str | None = None) -> dict[str, Any]:
+async def lookup_key(raw: str, env: str | None = None, project: str | None = None) -> dict[str, Any]:
     """Look *raw* up in the database and describe what it allows.
 
-    A key belongs to one environment and names it. When the caller also names one, the key is held to it and refused otherwise, rather than
-    serving another environment's data under a key meant for this one.
+    A key belongs to a project and reaches all of its environments or only some. The caller may name the project (it must be the
+    key's) and the environment it means, by its name in the project or its full name; naming none means the project's default
+    environment, or the key's only one.
 
     Raises:
-        KeyRejected: Unknown, revoked, expired, or for a different environment.
+        KeyRejected: Unknown, revoked or expired; for another project; or no environment it reaches fits the request.
     """
-    key = (
-        await ApiKey.filter(key_hash=hash_api_key(raw))
-        .select_related("environment", "environment__project")
-        .first()
-    )
-    # The environment may be named by its full name or (deprecated, as clients did before environments had names of their own)
-    # by its project's id.
-    project_id = key.environment.project_id if key is not None else None
-    if key is not None and env and key.environment.name != env and env != project_id:
-        raise KeyRejected(f"this key does not belong to environment {env!r}")
+    key = await ApiKey.filter(key_hash=hash_api_key(raw)).select_related("project").first()
     now = datetime.now(UTC)
     if (
         key is None
@@ -63,18 +56,27 @@ async def lookup_key(raw: str, env: str | None = None) -> dict[str, Any]:
         or (key.expires_at is not None and key.expires_at <= now)
     ):
         raise KeyRejected("invalid API key")
+    if project and project != key.project_id:
+        raise KeyRejected("this key belongs to a different project")
+    reachable = await keys.reachable(key)
+    try:
+        environment = keys.choose(reachable, env, project_id=key.project_id)
+    except keys.NoEnvironment as exc:
+        raise KeyRejected(str(exc)) from exc
     if key.last_used_at is None or now - key.last_used_at > USAGE_WRITE_INTERVAL:
         await ApiKey.filter(id=key.id).update(last_used_at=now, use_count=key.use_count + 1)
-    environment = key.environment
-    project = environment.project
+    project_row = key.project
     settings = environment.settings or {}
     return {
         "env": environment.name,
+        # Every environment the key reaches, by full name, and its name in the project for each: management paths may use either.
+        "environments": [e.name for e in reachable],
+        "names": {keys.short_name(e): e.name for e in reachable},
         # Edge-internal fields are cached with the key answer, avoiding a request-time
         # project lookup for limit enforcement.
-        "project_id": project.id if project is not None else None,
-        "project_limits": project.limits if project is not None else {},
-        "project_limits_version": project.limits_version if project is not None else 1,
+        "project_id": key.project_id,
+        "project_limits": project_row.limits if project_row is not None else {},
+        "project_limits_version": project_row.limits_version if project_row is not None else 1,
         "role": "service" if key.role == "secret" else "anon",
         "scopes": key.scopes or [],
         "allowed_ips": key.allowed_ips or [],
@@ -90,7 +92,7 @@ async def lookup_key(raw: str, env: str | None = None) -> dict[str, Any]:
 class KeyResolver:
     def __init__(
         self,
-        lookup: Callable[[str, str | None], Awaitable[dict[str, Any]]] = lookup_key,
+        lookup: Callable[..., Awaitable[dict[str, Any]]] = lookup_key,
         *,
         cache: BaseCache | None = None,
         ttl: int = 30,
@@ -108,32 +110,34 @@ class KeyResolver:
         self.stale_served = 0
 
     @staticmethod
-    def _key(raw: str, env: str | None) -> str:
-        # Scoping the cache key by the requested environment too means a key resolved once for the wrong environment can't shadow a later,
-        # correctly-scoped lookup of the same raw key.
-        scope = env or ""
+    def _key(raw: str, env: str | None, project: str | None = None) -> str:
+        # Scoping the cache key by the requested project and environment too means a key resolved once for the wrong one can't
+        # shadow a later, correctly-scoped lookup of the same raw key.
+        scope = f"{project or ''}/{env or ''}"
         return "key:" + hashlib.sha256(f"{scope}:{raw}".encode()).hexdigest()
 
     async def resolve(
-        self, raw: str, *, env: str | None = None
+        self, raw: str, *, env: str | None = None, project: str | None = None
     ) -> tuple[PlatformContext, dict[str, Any]]:
-        cache_key = self._key(raw, env)
+        cache_key = self._key(raw, env, project)
         cached = await self.cache.get(cache_key)
         if cached is not getattr(cache_base, "_MISSING", None) and cached is not None:
             if cached.get("rejected"):
                 raise KeyRejected(cached["rejected"])
             return self._context(cached), cached
-        info = await self._lookup(cache_key, raw, env)
+        info = await self._lookup(cache_key, raw, env, project)
         return self._context(info), info
 
-    async def _lookup(self, cache_key: str, raw: str, env: str | None) -> dict[str, Any]:
+    async def _lookup(
+        self, cache_key: str, raw: str, env: str | None, project: str | None = None
+    ) -> dict[str, Any]:
         pending = self._inflight.get(cache_key)
         if pending is not None:
             return await asyncio.shield(pending)
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._inflight[cache_key] = future
         try:
-            info = await self._ask(cache_key, raw, env)
+            info = await self._ask(cache_key, raw, env, project)
         except BaseException as exc:
             future.set_exception(exc)
             future.exception()  # marked retrieved: waiters get it through the shield, and an unawaited one must not warn
@@ -144,10 +148,12 @@ class KeyResolver:
         finally:
             self._inflight.pop(cache_key, None)
 
-    async def _ask(self, cache_key: str, raw: str, env: str | None) -> dict[str, Any]:
+    async def _ask(
+        self, cache_key: str, raw: str, env: str | None, project: str | None = None
+    ) -> dict[str, Any]:
         self.lookups += 1
         try:
-            info = await self.lookup(raw, env)
+            info = await (self.lookup(raw, env, project) if project else self.lookup(raw, env))
         except KeyRejected as exc:
             message = str(exc) or "invalid API key"
             await self.cache.set(cache_key, {"rejected": message}, ttl=NEGATIVE_TTL)
@@ -175,4 +181,6 @@ class KeyResolver:
             role=info["role"],
             key_id=info.get("key_id"),
             scopes=tuple(info.get("scopes") or ()),
+            project_id=info.get("project_id"),
+            environments=tuple(info.get("environments") or ()),
         )

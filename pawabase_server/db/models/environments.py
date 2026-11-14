@@ -54,12 +54,17 @@ class Environment(Model):
 
 
 class ApiKey(Model):
-    """An API key for one environment.
+    """An API key of a project, reaching all of its environments or only some.
 
     The plaintext is shown once at creation. Only a SHA-256 hash is stored,
     computed with Sillo's :func:`sillo.auth.apikey.hash_api_key`.
 
     Attributes:
+        project: The project the key belongs to. A request with the key may name the project (it must match) and an environment
+            of it; naming none reaches the project's default environment.
+        environments: Ids of the environments the key is limited to. Empty means every environment of the project.
+        environment: Set on keys made before keys belonged to projects (each was then limited to that one environment, see
+            ``environments``), and on a preview's keys, which go when the preview does. Never read to decide access.
         role: ``publishable`` (browser-safe, policies apply) or ``secret``
             (server-side, bypasses policies).
         prefix: The first characters of the key, so Studio can identify it.
@@ -67,8 +72,12 @@ class ApiKey(Model):
     """
 
     id = fields.UUIDField(primary_key=True)
+    project = fields.ForeignKeyField(
+        "models.Project", related_name="api_keys", null=True, on_delete=fields.CASCADE
+    )
+    environments = AnyJSONField(default=list)
     environment = fields.ForeignKeyField(
-        "models.Environment", related_name="keys", on_delete=fields.CASCADE
+        "models.Environment", related_name="keys", null=True, on_delete=fields.CASCADE
     )
     name = fields.CharField(max_length=200)
     role = fields.CharField(max_length=20, default="publishable")

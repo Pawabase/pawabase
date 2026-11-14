@@ -49,16 +49,20 @@ from pawabase_server.routes.common import (
     dump,
     get_environment,
     key_environment,
+    key_environments,
     page_params,
 )
 
 
 def own_audit_filters(ctx: HttpContext) -> dict[str, str]:
-    """The audit log's filters as asked, with an API key held to its own environment (Studio and the operator read every one)."""
+    """The audit log's filters as asked, with an API key held to environments it reaches (Studio and the operator read every one).
+
+    A key reads the environment it asks for when it reaches it, and the one it is serving otherwise.
+    """
     filters = dict(ctx.query_params)
-    own = key_environment(ctx)
-    if own:
-        filters["env"] = own
+    reached = key_environments(ctx)
+    if reached is not None and filters.get("env") not in reached:
+        filters["env"] = key_environment(ctx) or reached[0]
     return filters
 
 

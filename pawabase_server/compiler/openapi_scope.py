@@ -1,12 +1,14 @@
-"""Documents apikey auth, and the optional environment hint, on an
+"""Documents apikey auth, and the optional project and environment hints, on an
 OpenAPI spec built by Sillo (``compiled.build_openapi(...)``).
 
-An API key belongs to one environment, so the gateway resolves the environment
-from the key alone. A request may also carry ``?environment=``; the gateway
-rejects one that names a different environment than the key's (see
-``GatewayProxy._context`` in the gateway service). This module is the single
-place that documents it, so the generated OpenAPI specs can't drift from what
-the gateway enforces.
+An API key belongs to a project and reaches all of its environments or only
+some. A request names its project (``x-project-id`` or ``?project=``) and,
+when it is not the project's default, its environment (``x-environment`` or
+``?environment=``) by its name in the project. The gateway refuses a key of
+another project, or one that does not reach the environment named (see
+``pawabase_server.environments.keys.choose``). This module is the single place
+that documents it, so the generated OpenAPI specs can't drift from what the
+gateway enforces.
 """
 
 from __future__ import annotations
@@ -16,11 +18,18 @@ from typing import Any
 #: Accepted on every apikey-authenticated operation.
 SCOPE_QUERY_PARAMS: list[dict[str, Any]] = [
     {
+        "name": "project",
+        "in": "query",
+        "required": False,
+        "schema": {"type": "string"},
+        "description": "The project's id, as the x-project-id header does. A key of another project is refused.",
+    },
+    {
         "name": "environment",
         "in": "query",
         "required": False,
         "schema": {"type": "string"},
-        "description": "The environment the key belongs to, e.g. development or production. Optional: a key names its own environment, and a different one is refused.",
+        "description": "The environment by its name in the project (production), as the x-environment header does. Left out, the project's default environment; one the key does not reach is refused.",
     },
 ]
 
@@ -38,8 +47,8 @@ def add_apikey_security(spec_dict: dict[str, Any]) -> dict[str, Any]:
         "in": "header",
         "name": "apikey",
         "description": (
-            "API Key for service keys (sk_) or publishable keys (pk_). Include as: apikey: <your_key>. "
-            "The key identifies its environment."
+            "A key of the project: secret (pb_sk_) or publishable (pb_pk_). Include as: apikey: <your_key>, with "
+            "x-project-id: <project id> and, for an environment other than the project's default, x-environment: <name>."
         ),
     }
 

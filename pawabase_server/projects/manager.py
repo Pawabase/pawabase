@@ -22,7 +22,7 @@ from pawabase_server.core.crypto import SecretBox
 from pawabase_server.core.ids import new_ulid
 from pawabase_server.data.source import DataSource, DataSourceError
 from pawabase_server.db.models import Environment, Project, ProjectDatabaseBinding
-from pawabase_server.environments.keys import create_key
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.environments.state import data_schema_name, project_data_url, recheck
 from pawabase_server.projects import quotas, refs
 from pawabase_server.projects.catalogue import KEYS
@@ -417,14 +417,12 @@ class ProjectManager:
             raise ProjectError(f"the schema could not be prepared: {problem}", "unreachable")
         environment.status = "ready"
         await environment.save(update_fields=["status", "updated_at"])
+        await project_keys.adopt_default(environment)
         keys: dict[str, str] = {}
         if make_keys and created:
-            keys["publishable"], _ = await create_key(
-                environment, "Default publishable key", "publishable", created_by="project-manager"
-            )
-            keys["secret"], _ = await create_key(
-                environment, "Default secret key", "secret", created_by="project-manager"
-            )
+            # The project's keys reach every environment of it: a project gets its pair once, with its first environment.
+            made = await project_keys.ensure_default_keys(project, created_by="project-manager")
+            keys = {role: value for role, value in made.items() if value}
         return {
             "id": environment.id,
             "slug": environment.slug,

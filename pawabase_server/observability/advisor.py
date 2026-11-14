@@ -13,12 +13,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pawabase_server.db.models import (
-    ApiKey,
     AuthUser,
     Environment,
     Project,
     RequestLog,
 )
+from pawabase_server.environments.keys import keys_reaching
 from pawabase_server.observability.system_health import system_report
 
 logger = logging.getLogger("pawabase.api.advisor")
@@ -53,7 +53,7 @@ def _limit_entry(
 
 async def _limits(platform: Any, env: str, environment: Environment) -> list[dict[str, Any]]:
     """Usage against every limit this environment runs under: its own variables, and its project's plan."""
-    keys = await ApiKey.filter(environment=environment, revoked_at=None).count()
+    keys = len(await keys_reaching(environment, active=True))
     users = await AuthUser.filter(env=env, deleted_at=None).count()
     found = [
         _limit_entry(

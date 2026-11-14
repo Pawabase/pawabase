@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pawabase_server.db.models import ApiKey, Bucket, Environment
+from pawabase_server.db.models import Bucket, Environment
+from pawabase_server.environments.keys import keys_reaching
 
 if TYPE_CHECKING:
     from pawabase_server.platform import Platform
@@ -61,7 +62,7 @@ async def environment_usage(platform: Platform, environment: Environment) -> dic
     storage = platform.storage._config(state)
     usage: dict[str, Any] = {
         "name": environment.name,
-        "api_keys": await ApiKey.filter(environment=environment, revoked_at=None).count(),
+        "api_keys": len(await keys_reaching(environment, active=True)),
         "buckets": await Bucket.filter(environment=environment).count(),
         "resources": len(state.resources),
         "database": {"dialect": source.dialect, "bytes": await source.size_bytes()},

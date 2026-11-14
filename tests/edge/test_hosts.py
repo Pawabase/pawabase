@@ -61,9 +61,9 @@ async def test_the_host_tells_key_resolution_which_environment_to_expect(gateway
     seen = []
     original = gateway.edge.resolver.resolve
 
-    async def spy(raw, *, env=None):
+    async def spy(raw, *, env=None, project=None):
         seen.append(env)
-        return await original(raw, env=env)
+        return await original(raw, env=env, project=project)
 
     gateway.edge.resolver.resolve = spy
     await gateway.http.get(
@@ -77,9 +77,9 @@ async def test_an_explicit_environment_still_wins_the_lookup(gateway):
     seen = []
     original = gateway.edge.resolver.resolve
 
-    async def spy(raw, *, env=None):
+    async def spy(raw, *, env=None, project=None):
         seen.append(env)
-        return await original(raw, env=env)
+        return await original(raw, env=env, project=project)
 
     gateway.edge.resolver.resolve = spy
     await gateway.http.get(

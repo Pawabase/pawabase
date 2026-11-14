@@ -20,9 +20,10 @@ class ManagementGate(PolicyGate):
 
     Studio reaches the API with a service token. The CLI reaches it with a
     secret API key, which arrives from the gateway as a signed context. A key
-    manages *its own* environment and nothing else: the gateway proves whose
-    key it is, and this is where the path is held to it. Without that check a
-    secret key for one environment could administer any other.
+    manages the environments of its project it reaches and nothing else: the
+    gateway proves whose key it is and which those are, and this is where the
+    path is held to them. Without that check a secret key of one project could
+    administer another's.
 
     A route with no ``{env}`` in its path acts on the whole server (every environment, the audit log of all of them, the server's
     workers and code), so a key is refused there: on a shared server that would let one customer read or change another's. Only
@@ -42,9 +43,9 @@ class ManagementGate(PolicyGate):
             if env is None:
                 if not self.keys_outside_env:
                     raise HTTPException(status_code=403, detail=KEY_OUTSIDE_ENVIRONMENT)
-            elif env != platform.env:
+            elif not platform.reaches(env):
                 raise HTTPException(
-                    status_code=403, detail="This API key belongs to a different environment"
+                    status_code=403, detail="This API key does not reach this environment"
                 )
             return True
         await super().authenticate(ctx)
@@ -60,9 +61,17 @@ MANAGE_KEYS_OUTSIDE_ENV = ManagementGate(
 
 
 def key_environment(ctx: HttpContext) -> str | None:
-    """The environment of the API key behind this request, or ``None`` for Studio and the operator (who see the whole server)."""
+    """The environment the API key behind this request is serving, or ``None`` for Studio and the operator (who see the whole server)."""
     platform = current_context(ctx)
     return platform.env if platform is not None and platform.is_service else None
+
+
+def key_environments(ctx: HttpContext) -> tuple[str, ...] | None:
+    """Every environment the API key behind this request reaches (full names), or ``None`` for Studio and the operator."""
+    platform = current_context(ctx)
+    if platform is None or not platform.is_service:
+        return None
+    return platform.environments or (platform.env,)
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"

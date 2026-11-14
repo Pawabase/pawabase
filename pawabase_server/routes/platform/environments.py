@@ -29,6 +29,7 @@ from pawabase_server.db.models import (
 )
 from pawabase_server.edge import scopes as key_scopes
 from pawabase_server.environments import blueprints, env_settings
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.environments.keys import create_key
 from pawabase_server.environments.state import bump
 from pawabase_server.identity import (
@@ -54,7 +55,7 @@ from pawabase_server.routes.common import (
     dump,
     get_environment,
     get_sibling,
-    key_environment,
+    key_environments,
 )
 
 DEFAULT_ENVIRONMENTS = ["development", "production"]
@@ -98,6 +99,13 @@ class EnvironmentUpdate(BaseModel):
 class KeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     role: Literal["publishable", "secret"] = "publishable"
+    environments: Literal["all"] | list[str] | None = Field(
+        default=None,
+        description=(
+            "Which environments of the project the key reaches: 'all', or a list of their names. Left out, the key reaches "
+            "only the environment in the path, as keys always did."
+        ),
+    )
     scopes: list[str] = Field(default_factory=list)
     expires_at: datetime | None = None
     allowed_ips: list[str] = Field(default_factory=list, description="Client IPs or CIDR ranges")
@@ -180,12 +188,35 @@ class PromoteRequest(BaseModel):
 SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
 
 
-def key_view(key: ApiKey) -> dict[str, Any]:
-    data = dump(key, exclude=("key_hash",))
+def key_view(key: ApiKey, names: dict[str, str] | None = None) -> dict[str, Any]:
+    """A key as the API shows it. *names* maps the project's environment ids to their names, to say which ones it reaches."""
+    data = dump(key, exclude=("key_hash", "environment", "environment_id", "environments"))
+    data["project_id"] = key.project_id
+    limits = project_keys.limited_to(key)
+    data["environments"] = (
+        "all" if not limits else sorted((names or {}).get(i, i) for i in limits)
+    )
     data["active"] = key.revoked_at is None and (
         key.expires_at is None or key.expires_at > datetime.now(UTC)
     )
     return data
+
+
+async def environment_names(project_id: str | None) -> dict[str, str]:
+    """The project's environments, id to name in the project."""
+    if project_id is None:
+        return {}
+    return {
+        str(e.id): project_keys.short_name(e) for e in await Environment.filter(project_id=project_id)
+    }
+
+
+def within_reach(ctx: HttpContext, reached_names: Iterable[str]) -> bool:
+    """Whether the API key behind the request (if any) reaches every environment in *reached_names* (full names)."""
+    caller = current_context(ctx)
+    if caller is None or not caller.is_service or caller.key_id in (None, "studio"):
+        return True
+    return all(caller.reaches(name) for name in reached_names)
 
 
 def secret_status(secret: Secret) -> dict[str, Any]:
@@ -279,7 +310,7 @@ def register(r: Router, platform: Platform) -> None:
         keys = 0
         if env:
             environment = await get_environment(env)
-            keys = await ApiKey.filter(environment=environment, revoked_at=None).count()
+            keys = len(await project_keys.keys_reaching(environment, active=True))
         return {
             "environments": {
                 "used": len(environments),
@@ -333,28 +364,20 @@ def register(r: Router, platform: Platform) -> None:
                 status_code=409,
                 detail=f"environment {taken[0]!r} already exists; a blueprint only creates new environments",
             )
-        keys: dict[str, dict[str, str]] = {}
+        keys: dict[str, dict[str, str | None]] = {}
         environments: list[Environment] = []
         async with in_transaction():
             for name in names:
                 environment = await Environment.create(name=name, settings={"public_docs": False})
                 await attach_to_default_project(environment)
+                await project_keys.adopt_default(environment)
                 environments.append(environment)
-                publishable, _ = await create_key(
-                    environment,
-                    "Default publishable key",
-                    "publishable",
+                # The project's keys reach every new environment; only a project without any gets them, once.
+                keys[name] = await project_keys.ensure_default_keys(
+                    await project_keys.project_of(environment),
                     created_by=_actor(ctx),
                     max_keys=key_limit(environment.name),
                 )
-                secret, _ = await create_key(
-                    environment,
-                    "Default secret key",
-                    "secret",
-                    created_by=_actor(ctx),
-                    max_keys=key_limit(environment.name),
-                )
-                keys[name] = {"publishable": publishable, "secret": secret}
         try:
             report = await blueprints.apply(platform, environments, blueprint)
         except blueprints.BlueprintError as exc:
@@ -424,9 +447,9 @@ def register(r: Router, platform: Platform) -> None:
         "/envs", auth=MANAGE_KEYS_OUTSIDE_ENV, tags=["environments"], summary="List environments"
     )
     async def list_environments(ctx: HttpContext):
-        # An API key sees its own environment only; Studio and the operator see every one.
-        own = key_environment(ctx)
-        environments = await (Environment.filter(name=own) if own else Environment.all())
+        # An API key sees the environments it reaches; Studio and the operator see every one.
+        own = key_environments(ctx)
+        environments = await (Environment.filter(name__in=own) if own is not None else Environment.all())
         return {"data": [environment_view(e) for e in environments]}
 
     @r.post(
@@ -477,20 +500,14 @@ def register(r: Router, platform: Platform) -> None:
             await attach_to_project(environment, project)
         else:
             await attach_to_default_project(environment)
-        publishable, _ = await create_key(
-            environment,
-            "Default publishable key",
-            "publishable",
+        await project_keys.adopt_default(environment)
+        # The project's keys reach the new environment; only a project without whole-project keys gets them now.
+        made = await project_keys.ensure_default_keys(
+            await project_keys.project_of(environment),
             created_by=_actor(ctx),
             max_keys=key_limit(environment.name),
         )
-        secret, _ = await create_key(
-            environment,
-            "Default secret key",
-            "secret",
-            created_by=_actor(ctx),
-            max_keys=key_limit(environment.name),
-        )
+        publishable, secret = made["publishable"], made["secret"]
         copied = {}
         if body.copy_from:
             from pawabase_server.routes.platform import promote as promotion
@@ -557,18 +574,24 @@ def register(r: Router, platform: Platform) -> None:
             await attach_to_project(preview, project)
         else:
             await attach_to_default_project(preview)
+        # A preview's keys reach the preview only, expire with it, and are deleted with it.
+        preview_project = await project_keys.project_of(preview)
         publishable, _ = await create_key(
-            preview,
+            preview_project,
             "Preview publishable key",
             "publishable",
+            environments=[str(preview.id)],
+            home=preview,
             expires_at=preview.preview_expires_at,
             created_by=_actor(ctx),
             max_keys=key_limit(preview.name),
         )
         secret, _ = await create_key(
-            preview,
+            preview_project,
             "Preview secret key",
             "secret",
+            environments=[str(preview.id)],
+            home=preview,
             expires_at=preview.preview_expires_at,
             created_by=_actor(ctx),
             max_keys=key_limit(preview.name),
@@ -706,8 +729,8 @@ def register(r: Router, platform: Platform) -> None:
                 enabled_provider_names((environment.auth or {}).get("providers") or {}),
             )
         if updates.get("is_default"):
-            await Environment.all().update(is_default=False)
-            environment.is_default = True
+            # The default of its project only: other projects on this server keep theirs.
+            await project_keys.make_default(environment)
         await environment.save()
         await changed(ctx, environment, "environment.updated", env, {"sections": sorted(updates)})
         return environment_view(environment)
@@ -859,9 +882,27 @@ def register(r: Router, platform: Platform) -> None:
 
     @r.get("/envs/{env}/keys", auth=MANAGE, tags=["keys"], summary="List API keys")
     async def list_keys(ctx: HttpContext, env: str):
+        """The keys that reach this environment, or with ``?scope=project`` every key of its project."""
         environment = await get_environment(env)
-        keys = await ApiKey.filter(environment=environment).order_by("-created_at")
-        return {"data": [key_view(k) for k in keys]}
+        names = await environment_names(environment.project_id)
+        if ctx.query_params.get("scope") == "project":
+            rows = await ApiKey.filter(project_id=environment.project_id).order_by("-created_at")
+            full = {str(e.id): e.name for e in await Environment.filter(project_id=environment.project_id)}
+            rows = [k for k in rows if within_reach(ctx, reached_by(k, full))]
+        else:
+            rows = await project_keys.keys_reaching(environment)
+        return {"data": [key_view(k, names) for k in rows]}
+
+    def reached_by(key: ApiKey, full: dict[str, str]) -> list[str]:
+        """The full names of the environments *key* reaches, given the project's id-to-full-name map."""
+        limits = project_keys.limited_to(key)
+        return [name for i, name in full.items() if not limits or i in limits]
+
+    async def key_in_project(environment: Environment, key_id: str) -> ApiKey:
+        key = await ApiKey.get_or_none(id=key_id, project_id=environment.project_id)
+        if key is None:
+            raise HTTPException(status_code=404, detail="no such key")
+        return key
 
     @r.post(
         "/envs/{env}/keys",
@@ -872,16 +913,31 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def create_key_route(ctx: HttpContext, env: str, body: KeyCreate):
         environment = await get_environment(env)
+        project = await project_keys.project_of(environment)
         caller = current_context(ctx)
         if caller is not None and not key_scopes.covers(caller.scopes, body.scopes):
             raise HTTPException(
                 status_code=403,
                 detail="a key can only create keys with scopes it holds itself",
             )
+        if body.environments is None:
+            limits = [str(environment.id)]
+        elif body.environments == "all":
+            limits = []
+        else:
+            limits = await project_keys.limits_for(project, body.environments) or [str(environment.id)]
+        full_names = {str(e.id): e.name for e in await Environment.filter(project_id=project.id)}
+        reached = [name for i, name in full_names.items() if not limits or i in limits]
+        if not within_reach(ctx, reached):
+            raise HTTPException(
+                status_code=403,
+                detail="a key can only create keys for environments it reaches itself",
+            )
         full, key = await create_key(
-            environment,
+            project,
             body.name,
             body.role,
+            environments=limits,
             scopes=body.scopes,
             expires_at=body.expires_at,
             allowed_ips=body.allowed_ips,
@@ -894,9 +950,9 @@ def register(r: Router, platform: Platform) -> None:
             "key.created",
             env=env,
             target=str(key.id),
-            details={"role": body.role, "scopes": body.scopes},
+            details={"role": body.role, "scopes": body.scopes, "environments": body.environments or [env]},
         )
-        return created({**key_view(key), "key": full})
+        return created({**key_view(key, await environment_names(project.id)), "key": full})
 
     @r.post(
         "/envs/{env}/keys/{key_id}/rotate",
@@ -907,13 +963,21 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def rotate_key(ctx: HttpContext, env: str, key_id: str, body: KeyRotate):
         environment = await get_environment(env)
-        old = await ApiKey.get_or_none(id=key_id, environment=environment)
-        if old is None or old.revoked_at is not None:
+        old = await key_in_project(environment, key_id)
+        if old.revoked_at is not None:
             raise HTTPException(status_code=404, detail="no such active key")
+        full_names = {str(e.id): e.name for e in await Environment.filter(project_id=old.project_id)}
+        if not within_reach(ctx, reached_by(old, full_names)):
+            raise HTTPException(status_code=403, detail="this key reaches environments yours does not")
+        project = await project_keys.project_of(environment)
+        # A preview's key goes when the preview does, and so does its replacement.
+        home = await Environment.get_or_none(id=old.environment_id) if old.environment_id else None
         full, new = await create_key(
-            environment,
+            project,
             old.name,
             old.role,
+            environments=list(old.environments or []),
+            home=home if home is not None and home.preview_source else None,
             scopes=list(old.scopes or []),
             expires_at=None,
             allowed_ips=list(old.allowed_ips or []),
@@ -935,7 +999,7 @@ def register(r: Router, platform: Platform) -> None:
         )
         return created(
             {
-                **key_view(new),
+                **key_view(new, await environment_names(project.id)),
                 "key": full,
                 "replaces": str(old.id),
                 "old_key_ends": ends.isoformat(),
@@ -950,13 +1014,14 @@ def register(r: Router, platform: Platform) -> None:
     )
     async def revoke_key(ctx: HttpContext, env: str, key_id: str):
         environment = await get_environment(env)
-        key = await ApiKey.get_or_none(id=key_id, environment=environment)
-        if key is None:
-            raise HTTPException(status_code=404, detail="no such key")
+        key = await key_in_project(environment, key_id)
+        full_names = {str(e.id): e.name for e in await Environment.filter(project_id=key.project_id)}
+        if not within_reach(ctx, reached_by(key, full_names)):
+            raise HTTPException(status_code=403, detail="this key reaches environments yours does not")
         key.revoked_at = datetime.now(UTC)
         await key.save(update_fields=["revoked_at"])
         await audit(ctx, "key.revoked", env=env, target=key_id)
-        return key_view(key)
+        return key_view(key, await environment_names(key.project_id))
 
     # ── secrets ──────────────────────────────────────────────────────────
 

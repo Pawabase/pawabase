@@ -193,7 +193,9 @@ Check = Callable[[], Awaitable[bool]]
 async def page(env: str | None = None) -> dict[str, Any] | None:
     """The public page's data for *env*, or for the default environment; ``None`` when there is no page."""
     if env is None:
-        default = await Environment.filter(is_default=True).first()
+        # Every project has a default environment now; a page that names none is the installation's own (default) project's.
+        default = await Environment.filter(is_default=True, project__is_default=True).first()
+        default = default or await Environment.filter(is_default=True).order_by("created_at").first()
         return await build(default.name) if default else None
     return await build(env)
 

@@ -36,6 +36,7 @@ from sillo.storage.paths import normalise
 from pawabase_server.core.context import require_context
 from pawabase_server.core.principal import Principal
 from pawabase_server.core.tokens import TokenInvalid, verify_user_token
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.infra.storage import folders, shares
 from pawabase_server.infra.storage.delivery import Delivery, error
 from pawabase_server.platform import Platform
@@ -212,6 +213,8 @@ def register(app: Any, platform: Platform) -> None:
     # browser navigations; the read policy is evaluated for an anonymous caller (or the user whose bearer token came with
     # the request), exactly as it would be on /object.
     async def gateway(ctx: HttpContext, env: str, bucket: str, key: str):
+        # The environment may be named by its full name, or by its project (and its name there): see keys.full_name.
+        env = await project_keys.full_name(env) or env
         try:
             state = await platform.state(env)
         except HTTPException:

@@ -16,6 +16,7 @@ from pawabase_server.db.models import (
     RequestLog,
     Resource,
 )
+from pawabase_server.environments import keys
 from pawabase_server.identity import backup as identity_backup
 
 
@@ -57,6 +58,7 @@ class PurgeEnvironmentJob(PawabaseJob):
         for model in (RequestLog, FlowRun, EventLog, MailLog, JobRun, AuditEntry):
             await model.filter(env=self.env).delete()
 
+        await keys.hand_on_default(environment)
         await environment.delete()
         platform.envs.forget(self.env)
 

@@ -41,6 +41,7 @@ from pawabase_server.edge.quotas import RequestQuota
 from pawabase_server.edge.request import Request, plausible_key
 from pawabase_server.edge.routing import Upstream, is_clean_path, is_open, route_for
 from pawabase_server.edge.user_keys import UserKeyGate
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.identity import machines, user_keys
 from pawabase_server.settings import Settings
 
@@ -211,7 +212,7 @@ class Edge:
             )
         env = request.environment_hint() or self.served(request.host)
         try:
-            context, info = await self.resolver.resolve(raw, env=env)
+            context, info = await self.resolver.resolve(raw, env=env, project=request.project_hint())
         except KeyRejected as exc:
             self.stats["rejected_keys"] += 1
             reason = str(exc)
@@ -280,17 +281,19 @@ class Edge:
 
     # ── HTTP ─────────────────────────────────────────────────────────────
 
-    def _wrong_host(self, request: Request) -> bool:
+    async def _wrong_host(self, request: Request) -> bool:
         """Whether a keyless object URL names an environment other than the one this hostname serves.
 
         A hostname mapped to one environment answers for that environment's objects only, so another project's URL cannot be
-        opened through it.
+        opened through it. The URL may name the environment by its project (see ``keys.full_name``).
         """
         served = self.served(request.host)
         if served is None:
             return False
         parts = request.path.split("/")  # "", storage, v1, files, <env>, ...
-        return len(parts) > 4 and parts[4] != served
+        if len(parts) <= 4 or parts[4] == served:
+            return False
+        return await project_keys.full_name(parts[4]) != served
 
     async def _http(self, scope, receive, send, upstream: Upstream) -> None:
         request = self._request(scope)
@@ -303,7 +306,7 @@ class Edge:
             await respond(send, refusal, request_id)
             return
         scope[IP_SCOPE] = request.client_ip
-        if upstream.prefix == "/storage/v1/files/" and self._wrong_host(request):
+        if upstream.prefix == "/storage/v1/files/" and await self._wrong_host(request):
             await respond_json(send, 404, {"detail": "Not found"})
             return
         if context is not None:
@@ -346,7 +349,7 @@ class Edge:
             peer=peer[0] if peer else None,
         )
         inner = self._inner_scope(scope, request, headers)
-        aliased = project_alias(inner, context, info)
+        project_alias(inner, context, info)
         body = _BodyLimit(receive, limit)
         state: dict[str, Any] = {"replaced": False, "status": 200}
 
@@ -360,11 +363,6 @@ class Edge:
                 return
             if message["type"] == "http.response.start":
                 state["status"] = message["status"]
-                if aliased:
-                    message = {
-                        **message,
-                        "headers": [*message.get("headers", []), *DEPRECATED_PROJECT_ID],
-                    }
             await send(message)
 
         started = time.perf_counter()
@@ -428,22 +426,13 @@ class Edge:
         await self.admission.close()
 
 
-#: Sent back when a path named the environment by its project's id: it still works, and says it is going away.
-DEPRECATED_PROJECT_ID = [
-    (b"deprecation", b"true"),
-    (
-        b"x-pawabase-warning",
-        b"name the environment by its full name, not its project id; project ids are deprecated here",
-    ),
-]
-
-
 def project_alias(inner: dict[str, Any], context: Any, info: dict[str, Any] | None) -> bool:
-    """Accept a project id where a management path names the environment (``/platform/v1/envs/<project id>/...``): deprecated.
+    """Let a key's management path name the environment as people do, and rewrite it to the full name the API files it under.
 
-    Before environments had names of their own, clients named a project's environment by the project's id. When the id is the
-    key's own project, the path is rewritten to the key's environment, so the request is served (and held to that environment)
-    exactly as if it had used the full name. Any other id is left alone and refused as before.
+    ``/platform/v1/envs/production/...`` with a key of project ``acme`` becomes ``/platform/v1/envs/acme-production/...`` when the
+    key reaches that environment. The project's id in that place (``/platform/v1/envs/<project id>/...``) means the environment
+    the request is served by: the one it named in ``x-environment``, or the project's default. A name the key does not reach is
+    left alone, and refused by the management gate as before. Returns whether the path was rewritten.
     """
     if context is None or not info or not info.get("project_id"):
         return False
@@ -452,9 +441,14 @@ def project_alias(inner: dict[str, Any], context: Any, info: dict[str, Any] | No
     if not path.startswith(prefix):
         return False
     segment, _, rest = path[len(prefix) :].partition("/")
+    tail = f"/{rest}" if rest or path.endswith("/") else ""
+    full = (info.get("names") or {}).get(segment)
+    if full and full != segment:
+        inner["path"] = f"{prefix}{full}{tail}"
+        inner["raw_path"] = inner["path"].encode("latin-1")
+        return True
     if segment != info["project_id"] or segment == context.env:
         return False
-    rewritten = f"{prefix}{context.env}" + (f"/{rest}" if rest or path.endswith("/") else "")
-    inner["path"] = rewritten
-    inner["raw_path"] = rewritten.encode("latin-1")
+    inner["path"] = f"{prefix}{context.env}{tail}"
+    inner["raw_path"] = inner["path"].encode("latin-1")
     return True

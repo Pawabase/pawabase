@@ -31,12 +31,21 @@ class PlatformContext:
         role: ``anon`` or ``service``.
         key_id: The API key that was presented, if any.
         scopes: Scopes granted to that key. Empty means unrestricted within the role.
+        project_id: The project the key belongs to, when a key was presented.
+        environments: The full names of every environment the key reaches (``env`` among them). Empty means ``env`` alone, as
+            for Studio and contexts made inside the server.
     """
 
     env: str
     role: str = "anon"
     key_id: str | None = None
     scopes: tuple[str, ...] = field(default_factory=tuple)
+    project_id: str | None = None
+    environments: tuple[str, ...] = field(default_factory=tuple)
+
+    def reaches(self, env: str) -> bool:
+        """Whether this credential may act on environment *env* (its full name)."""
+        return env == self.env or env in self.environments
 
     @property
     def is_service(self) -> bool:
@@ -54,6 +63,7 @@ class PlatformContext:
         """The context as token claims."""
         data = asdict(self)
         data["scopes"] = list(self.scopes)
+        data["environments"] = list(self.environments)
         return data
 
     @classmethod
@@ -64,6 +74,8 @@ class PlatformContext:
             role=str(claims.get("role", "anon")),
             key_id=claims.get("key_id"),
             scopes=tuple(claims.get("scopes") or ()),
+            project_id=claims.get("project_id"),
+            environments=tuple(claims.get("environments") or ()),
         )
 
 

@@ -22,6 +22,7 @@ from pawabase_server.automation.webhooks import (
 from pawabase_server.compiler.build import REST_PREFIX
 from pawabase_server.core.context import SCOPE_KEY
 from pawabase_server.db.models import InboundHook
+from pawabase_server.environments import keys as project_keys
 from pawabase_server.platform import Platform
 
 MAX_HOOK_BYTES = 1024 * 1024
@@ -115,6 +116,8 @@ def register(app: Any, platform: Platform) -> None:
     d = Router(prefix="/docs/v1", tags=["docs"], exclude_from_schema=True)
 
     async def public_state(env: str):
+        # Named by its full name, or by its project (and its name there).
+        env = await project_keys.full_name(env) or env
         state = await platform.state(env)
         if not state.settings.get("public_docs"):
             raise HTTPException(status_code=404, detail="Not found")
