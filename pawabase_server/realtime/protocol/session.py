@@ -15,6 +15,8 @@ from sillo.exceptions import HTTPException
 
 from pawabase_server.realtime import (
     CapacityError,
+    ChannelFull,
+    ChannelRateLimited,
     Connection,
     PayloadTooLarge,
     Realtime,
@@ -81,6 +83,11 @@ class Session:
         env = self.connection.env
         try:
             await handler(self, message)
+        except ChannelRateLimited as exc:
+            await self._ack(message, False, error=codes.RATE_LIMITED, reason=str(exc))
+        except ChannelFull as exc:
+            self.realtime.stats.error(env, message.channel, message.kind, str(exc))
+            await self._ack(message, False, error=codes.CAPACITY, reason=str(exc), limit=exc.limit)
         except PermissionError as exc:
             self.realtime.stats.error(env, message.channel, message.kind, str(exc))
             await self._ack(message, False, error=codes.FORBIDDEN, reason=str(exc))
@@ -137,7 +144,7 @@ class Session:
                 what="presence meta",
                 limit=self.realtime.settings.max_presence_bytes,
             )
-        await self.realtime.join(connection, channel)
+        await self.realtime.join(connection, channel, rule)
         await self._ack(message, channel=channel)
         if message.since is not None:
             for item in await self.realtime.history(
@@ -175,7 +182,7 @@ class Session:
                 auth=connection.auth,
                 credential=connection.credential,
             )
-        await self.realtime.authorize(
+        rule = await self.realtime.authorize(
             connection.env,
             channel,
             "publish",
@@ -183,6 +190,8 @@ class Session:
             credential=connection.credential,
             payload=message.payload,
         )
+        if not service:
+            self.realtime.check_publish_rate(connection.env, channel, connection.id, rule)
         event = check_event(message.event)
         result = await self.realtime.publish(
             connection.env,

@@ -21,7 +21,7 @@ from sillo.responses import sse
 from sillo_wire import Peer
 
 from pawabase_server.core.context import SCOPE_KEY
-from pawabase_server.realtime import CapacityError, Connection, Realtime, TokenInvalid
+from pawabase_server.realtime import CapacityError, ChannelFull, Connection, Realtime, TokenInvalid
 
 logger = logging.getLogger("pawabase.realtime.sse")
 MAX_CHANNELS_PER_STREAM = 20
@@ -109,16 +109,18 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         try:
             for channel in channels:
                 try:
-                    await realtime.authorize(
+                    rule = await realtime.authorize(
                         context.env,
                         channel,
                         "subscribe",
                         auth=connection.auth,
                         credential=connection.credential,
                     )
+                    await realtime.join(connection, channel, rule)
+                except ChannelFull as exc:
+                    raise HTTPException(status_code=429, detail=str(exc)) from exc
                 except PermissionError as exc:
                     raise HTTPException(status_code=403, detail=str(exc)) from exc
-                await realtime.join(connection, channel)
                 joined.append(channel)
         except Exception:
             await realtime.disconnect(connection)

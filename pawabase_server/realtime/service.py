@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any
 
@@ -22,7 +23,12 @@ from pawabase_server.data.presentation import present_record
 from pawabase_server.projects import quotas
 from pawabase_server.realtime.authorizer import Authorizer
 from pawabase_server.realtime.connection import EXPIRY_WARNING, Connection
-from pawabase_server.realtime.errors import CapacityError, PayloadTooLarge
+from pawabase_server.realtime.errors import (
+    CapacityError,
+    ChannelFull,
+    ChannelRateLimited,
+    PayloadTooLarge,
+)
 from pawabase_server.realtime.fanout import FANOUT_CHANNEL, INSTANCE, Fanout
 from pawabase_server.realtime.flows import FlowForwarder, Forwarded
 from pawabase_server.realtime.identity import Identity, TokenInvalid, anonymous, identify
@@ -36,6 +42,9 @@ from pawabase_server.realtime.store import ConfigStore
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.realtime")
+
+#: Publish-rate buckets kept at once; past this the least recently used caller starts afresh.
+MAX_PUBLISH_BUCKETS = 20000
 
 __all__ = [
     "FANOUT_CHANNEL",
@@ -89,6 +98,8 @@ class Realtime:
         self._env_quota = Quota(settings.max_connections_per_env)
         self._identity_quota = Quota(settings.max_connections_per_identity)
         self._versions: dict[str, int] = {}
+        #: One bucket per (environment, channel, caller) for channels whose rule sets ``publish_rate_limit``; oldest dropped first.
+        self._publish_buckets: OrderedDict[tuple[str, str, str], TokenBucket] = OrderedDict()
         self._draining = False
 
     # ── lifecycle ────────────────────────────────────────────────────────
@@ -196,6 +207,27 @@ class Realtime:
             return {"id": row.id, "channel": channel, "event": event}
         return await self.fanout.publish(env, channel, event, payload, sender=sender)
 
+    def check_publish_rate(self, env: str, channel: str, caller: str, rule: ChannelRule) -> None:
+        """Spend one publish from *caller*'s allowance on *channel*, or raise :class:`ChannelRateLimited`.
+
+        Only rules with ``publish_rate_limit`` count; the burst is one second's worth, so a client can send its rate at once and no
+        more. Callers are a connection id or, over HTTP, the person or key that sent it.
+        """
+        rate = rule.publish_rate_limit
+        if not rate:
+            return
+        key = (env, channel, caller)
+        bucket = self._publish_buckets.get(key)
+        if bucket is None or bucket.rate != rate:
+            bucket = self._publish_buckets[key] = TokenBucket(rate, rate)
+            while len(self._publish_buckets) > MAX_PUBLISH_BUCKETS:
+                self._publish_buckets.popitem(last=False)
+        else:
+            self._publish_buckets.move_to_end(key)
+        if not bucket.take():
+            self.stats.bump("rate_limited", env=env)
+            raise ChannelRateLimited(channel, rate)
+
     def forward(self, connection: Connection, channel: str, event: str, payload: Any) -> bool:
         """Offer a client publication to flows. Never waits; see :class:`FlowForwarder`."""
         return self.flows.submit(
@@ -288,7 +320,9 @@ class Realtime:
         self.live.refresh(connection)
         return who
 
-    async def join(self, connection: Connection, channel: str) -> None:
+    async def join(
+        self, connection: Connection, channel: str, rule: ChannelRule | None = None
+    ) -> None:
         if (
             len(connection.channels) >= self.settings.max_channels
             and channel not in connection.channels
@@ -298,6 +332,12 @@ class Realtime:
             )
         if channel not in connection.channels:
             await self._check_channel_quota(connection, channel)
+            if rule is None:
+                rule = (await self.store.get(connection.env)).rule_for(channel)
+            # Counted on this instance, like the plan's channel quota: each instance holds its own subscribers.
+            limit = rule.subscription_limit
+            if limit and self.hub.count(room_name(connection.env, channel)) >= limit:
+                raise ChannelFull(channel, limit)
         await self.hub.join(connection.peer, room_name(connection.env, channel))
         connection.channels.setdefault(channel, {})
 
@@ -550,20 +590,56 @@ class Realtime:
     # ── inspection ───────────────────────────────────────────────────────
 
     def channels(self, env: str | None = None) -> list[dict[str, Any]]:
-        result = []
+        """Channels with subscribers now, and channels that carried traffic here recently even if no one is listening."""
+        result: dict[tuple[str, str], dict[str, Any]] = {}
         for room in self.hub.rooms():
             e, channel = split_room(room)
             if env and e != env:
                 continue
-            result.append(
-                {
-                    "env": e,
-                    "channel": channel,
-                    "subscribers": self.hub.count(room),
-                    "presence": self.presence.count(room),
-                }
+            result[(e, channel)] = {
+                "env": e,
+                "channel": channel,
+                "subscribers": self.hub.count(room),
+                "presence": self.presence.count(room),
+                **self.stats.for_channel(e, channel),
+            }
+        for (e, channel), counters in self.stats.channels.items():
+            if (env and e != env) or (e, channel) in result:
+                continue
+            result[(e, channel)] = {
+                "env": e,
+                "channel": channel,
+                "subscribers": 0,
+                "presence": 0,
+                **counters,
+            }
+        return sorted(result.values(), key=lambda item: (item["env"], item["channel"]))
+
+    def channel_stats(self, env: str, channel: str) -> dict[str, Any]:
+        """This instance's counters for one channel, whether or not anyone is subscribed to it now."""
+        return self.stats.for_channel(env, channel)
+
+    async def remove_subscriber(
+        self, env: str, channel: str, connection_id: str, reason: str
+    ) -> bool:
+        """Take one connection off one channel, telling it why with the ``channel_closed`` message clients already handle."""
+        connection = self.connections.get(connection_id)
+        if connection is None or connection.env != env or channel not in connection.channels:
+            return False
+        await self.leave(connection, channel)
+        with contextlib.suppress(Exception):
+            await connection.peer.send(
+                {"type": "channel_closed", "channel": channel, "reason": reason}
             )
-        return sorted(result, key=lambda item: (item["env"], item["channel"]))
+        return True
+
+    async def close_channel(self, env: str, channel: str, reason: str) -> int:
+        """Take every connection on this instance off *channel*. Returns how many were removed."""
+        removed = 0
+        for connection in [c for c in self.connections.values() if c.env == env]:
+            if await self.remove_subscriber(env, channel, connection.id, reason):
+                removed += 1
+        return removed
 
     def forget_rules(self, env: str | None = None) -> None:
         """Drop the cached channel rules of *env* (or all) here and in every other server process."""

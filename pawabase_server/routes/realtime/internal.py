@@ -8,8 +8,8 @@ from sillo.exceptions import HTTPException
 from pawabase_server.core import cluster
 from pawabase_server.core.context import require_context
 from pawabase_server.core.service import SERVICE_ONLY
-from pawabase_server.realtime import PayloadTooLarge, Realtime, room_name
-from pawabase_server.routes.realtime.public import PublishBody, too_large
+from pawabase_server.realtime import PayloadTooLarge, Realtime, check_channel, room_name
+from pawabase_server.routes.realtime.public import PublishBody, limit_from, too_large
 
 
 def register(app: SilloApp, realtime: Realtime) -> None:
@@ -74,6 +74,20 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             revoked += await realtime.revalidate(connection)
         return revoked
 
+    @processes.on("realtime.channel_stats")
+    def _channel_stats(payload):
+        return realtime.channel_stats(payload["env"], payload["channel"])
+
+    @processes.on("realtime.remove_subscriber")
+    async def _remove_subscriber(payload):
+        return await realtime.remove_subscriber(
+            payload["env"], payload["channel"], payload["id"], payload["reason"]
+        )
+
+    @processes.on("realtime.close_channel")
+    async def _close_channel(payload):
+        return await realtime.close_channel(payload["env"], payload["channel"], payload["reason"])
+
     @processes.on("realtime.activity")
     def _activity(payload):
         env = payload["env"]
@@ -99,10 +113,9 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         answers = await processes.gather("realtime.env_summary", {"env": env})
         merged = cluster.merge_sum(answers)
         merged["env"] = env
-        # A channel can have subscribers in several processes: count each channel once.
-        merged["channels"] = len(
-            _merge_channels(await processes.gather("realtime.channels", {"env": env}))
-        )
+        # A channel can have subscribers in several processes: count each channel once, and only while someone is on it.
+        rows = _merge_channels(await processes.gather("realtime.channels", {"env": env}))
+        merged["channels"] = sum(1 for row in rows if row.get("subscribers"))
         return merged
 
     @router.get("/realtime/{env}/channels", auth=SERVICE_ONLY)
@@ -111,13 +124,54 @@ def register(app: SilloApp, realtime: Realtime) -> None:
 
     @router.get("/realtime/{env}/channels/{channel}", auth=SERVICE_ONLY)
     async def channel_detail(ctx: HttpContext, env: str, channel: str):
-        answers = await processes.gather("realtime.subscribers", {"env": env, "channel": channel})
+        """One channel as Studio shows it: who is subscribed and present, recent messages, its counters, and the rule that governs it."""
+        try:
+            check_channel(channel)
+        except PermissionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        payload = {"env": env, "channel": channel}
+        answers = await processes.gather("realtime.subscribers", payload)
+        counters = await processes.gather("realtime.channel_stats", payload)
+        rule = (await realtime.config(env)).rule_for(channel)
         return {
             "channel": channel,
             "subscribers": [s for answer in answers for s in answer or []],
             "presence": realtime.presence_members(env, channel),
-            "history": await realtime.history(env, channel, 20),
+            "history": await realtime.history(env, channel, limit_from(ctx, 50)),
+            "stats": {
+                "published": sum(c.get("published", 0) for c in counters if c),
+                "delivered": sum(c.get("delivered", 0) for c in counters if c),
+                "last_at": max((c.get("last_at") or 0 for c in counters if c), default=0) or None,
+            },
+            "rule": rule.describe(),
         }
+
+    @router.delete(
+        "/realtime/{env}/channels/{channel}/subscribers/{connection_id}", auth=SERVICE_ONLY
+    )
+    async def remove_subscriber(ctx: HttpContext, env: str, channel: str, connection_id: str):
+        """Take one connection off a channel. It stays connected; it is told with ``channel_closed`` and may subscribe again if allowed."""
+        answers = await processes.gather(
+            "realtime.remove_subscriber",
+            {
+                "env": env,
+                "channel": channel,
+                "id": connection_id,
+                "reason": "removed by an administrator",
+            },
+        )
+        if not any(answers):
+            raise HTTPException(status_code=404, detail="that connection is not on this channel")
+        return {"channel": channel, "removed": connection_id}
+
+    @router.delete("/realtime/{env}/channels/{channel}/subscribers", auth=SERVICE_ONLY)
+    async def clear_channel(ctx: HttpContext, env: str, channel: str):
+        """Take every connection off a channel, on every server process."""
+        answers = await processes.gather(
+            "realtime.close_channel",
+            {"env": env, "channel": channel, "reason": "closed by an administrator"},
+        )
+        return {"channel": channel, "removed": sum(a or 0 for a in answers)}
 
     @router.get("/realtime/{env}/connections", auth=SERVICE_ONLY)
     async def connections(ctx: HttpContext, env: str):
@@ -154,14 +208,18 @@ def _newest(items: list[dict]) -> list[dict]:
 
 
 def _merge_channels(answers: list[list[dict]]) -> list[dict]:
-    """One row per channel: subscribers add up across processes; presence is replicated, so it is the largest count seen."""
+    """One row per channel: subscribers and traffic add up across processes; presence is replicated, so it is the largest
+    count seen; the last activity is the latest any process saw."""
     rows: dict[tuple[str, str], dict] = {}
     for answer in answers:
         for row in answer or []:
             key = (row["env"], row["channel"])
             if key not in rows:
                 rows[key] = dict(row)
-            else:
-                rows[key]["subscribers"] += row.get("subscribers", 0)
-                rows[key]["presence"] = max(rows[key].get("presence", 0), row.get("presence", 0))
+                continue
+            merged = rows[key]
+            for name in ("subscribers", "published", "delivered"):
+                merged[name] = merged.get(name, 0) + row.get(name, 0)
+            merged["presence"] = max(merged.get("presence", 0), row.get("presence", 0))
+            merged["last_at"] = max(merged.get("last_at") or 0, row.get("last_at") or 0) or None
     return sorted(rows.values(), key=lambda item: (item["env"], item["channel"]))

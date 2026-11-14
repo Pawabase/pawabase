@@ -11,7 +11,7 @@ from sillo.exceptions import HTTPException
 from pawabase_server.core.context import require_context
 from pawabase_server.core.principal import policy_auth
 from pawabase_server.policies import credential_context
-from pawabase_server.realtime import PayloadTooLarge, Realtime, check_event
+from pawabase_server.realtime import ChannelRateLimited, PayloadTooLarge, Realtime, check_event
 
 
 class PublishBody(BaseModel):
@@ -46,16 +46,22 @@ def register(app: SilloApp, realtime: Realtime) -> None:
     async def publish(ctx: HttpContext, body: PublishBody):
         context = require_context(ctx)
         auth = policy_auth(ctx.scope.get("user"))
+        credential = credential_context(ctx)
         try:
-            await realtime.authorize(
+            rule = await realtime.authorize(
                 context.env,
                 body.channel,
                 "publish",
                 auth=auth,
-                credential=credential_context(ctx),
+                credential=credential,
                 payload=body.payload,
             )
+            if not credential.get("is_service"):
+                caller = auth.get("user_id") or context.key_id or "anonymous"
+                realtime.check_publish_rate(context.env, body.channel, str(caller), rule)
             event = check_event(body.event)
+        except ChannelRateLimited as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
         except PermissionError as exc:
             raise refusal(exc) from exc
         except PayloadTooLarge as exc:

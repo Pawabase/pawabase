@@ -13,6 +13,24 @@ class PayloadTooLarge(ValueError):
         self.what = what
 
 
+class ChannelRateLimited(Exception):
+    """A publish over the channel rule's ``publish_rate_limit``. Not a refusal: the same caller may publish again shortly."""
+
+    def __init__(self, channel: str, rate: int) -> None:
+        super().__init__(f"{channel!r} allows {rate} publishes a second from one caller")
+        self.channel = channel
+        self.rate = rate
+
+
+class ChannelFull(Exception):
+    """A subscription over the channel rule's ``subscription_limit``."""
+
+    def __init__(self, channel: str, limit: int) -> None:
+        super().__init__(f"{channel!r} is full (limit {limit} subscribers)")
+        self.channel = channel
+        self.limit = limit
+
+
 class CapacityError(Exception):
     """A connection that would exceed what its environment or person may hold. ``scope`` is ``env`` or ``identity``."""
 

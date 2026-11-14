@@ -136,9 +136,14 @@ def test_server_publish_reaches_private_channel(realtime_app):
             )
         },
     ).json()
-    assert channels["data"] == [
-        {"env": "dev", "channel": "user:1", "subscribers": 1, "presence": 0}
-    ]
+    [row] = channels["data"]
+    assert {k: row[k] for k in ("env", "channel", "subscribers", "presence")} == {
+        "env": "dev",
+        "channel": "user:1",
+        "subscribers": 1,
+        "presence": 0,
+    }
+    assert row["published"] == 1 and row["delivered"] == 1 and row["last_at"]
     ada.close()
 
 

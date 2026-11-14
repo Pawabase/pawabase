@@ -5,7 +5,12 @@ tested on their own.
 """
 
 from pawabase_server.realtime.connection import Connection
-from pawabase_server.realtime.errors import CapacityError, PayloadTooLarge
+from pawabase_server.realtime.errors import (
+    CapacityError,
+    ChannelFull,
+    ChannelRateLimited,
+    PayloadTooLarge,
+)
 from pawabase_server.realtime.fanout import FANOUT_CHANNEL, INSTANCE
 from pawabase_server.realtime.identity import TokenInvalid
 from pawabase_server.realtime.names import (
@@ -23,7 +28,9 @@ __all__ = [
     "INSTANCE",
     "CapacityError",
     "ChannelConfig",
+    "ChannelFull",
     "ChannelNameError",
+    "ChannelRateLimited",
     "ChannelRule",
     "Connection",
     "PayloadTooLarge",

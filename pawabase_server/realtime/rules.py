@@ -36,6 +36,15 @@ class ChannelRule:
     kind: str = "public"
     #: Seconds a durable channel's messages are kept; 0 uses the installation default (``Settings.realtime_retention_seconds``).
     retention_seconds: int = 0
+    #: Largest payload in bytes a publish on this channel may carry; 0 keeps the installation's ``max_payload_bytes``.
+    message_size_limit: int = 0
+    #: Publishes a second one caller may make on one channel; 0 adds no limit beyond the connection's own.
+    publish_rate_limit: int = 0
+    #: Subscribers one channel may have at once on an instance; 0 for no limit.
+    subscription_limit: int = 0
+    description: str = ""
+    #: Whether this rule was configured, or stands in for the environment's default policy (see ``ChannelConfig.rule_for``).
+    configured: bool = True
 
     @property
     def durable(self) -> bool:
@@ -52,6 +61,23 @@ class ChannelRule:
         than falling through to the default policy.
         """
         return fnmatch.fnmatchcase(channel, _TEMPLATE.sub("*", self.pattern))
+
+    def describe(self) -> dict[str, Any]:
+        """The rule as data, for Studio's "which rule governs this channel"."""
+        return {
+            "pattern": self.pattern,
+            "configured": self.configured,
+            "kind": self.kind,
+            "subscribe": self.subscribe,
+            "publish": self.publish,
+            "presence": self.presence,
+            "history": self.history,
+            "retention_seconds": self.retention_seconds,
+            "message_size_limit": self.message_size_limit,
+            "publish_rate_limit": self.publish_rate_limit,
+            "subscription_limit": self.subscription_limit,
+            "description": self.description,
+        }
 
     def permits(self, channel: str, auth: Mapping[str, Any]) -> bool:
         """For templated rules, whether the rendered pattern names *channel*; other rules permit any channel they claim."""
@@ -78,7 +104,10 @@ class ChannelConfig:
             if rule.claims(channel):
                 return rule
         return ChannelRule(
-            pattern=channel, subscribe=self.default_policy, publish=self.default_policy
+            pattern=channel,
+            subscribe=self.default_policy,
+            publish=self.default_policy,
+            configured=False,
         )
 
 
@@ -87,6 +116,14 @@ def _history(value: Any) -> int:
         return max(0, min(int(value), MAX_RULE_HISTORY))
     except (TypeError, ValueError):
         return 50
+
+
+def _count(value: Any) -> int:
+    """A non-negative whole number from a stored value; anything unreadable is 0, which means no limit."""
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def build_config(payload: Mapping[str, Any]) -> ChannelConfig:
@@ -117,7 +154,11 @@ def build_config(payload: Mapping[str, Any]) -> ChannelConfig:
                 presence=bool(rule.get("presence", True)),
                 history=_history(rule.get("history", 50)),
                 kind=rule.get("kind") or "public",
-                retention_seconds=max(0, int(rule.get("retention_seconds") or 0)),
+                retention_seconds=_count(rule.get("retention_seconds")),
+                message_size_limit=_count(rule.get("message_size_limit")),
+                publish_rate_limit=_count(rule.get("publish_rate_limit")),
+                subscription_limit=_count(rule.get("subscription_limit")),
+                description=str(rule.get("description") or ""),
             )
         )
     return ChannelConfig(

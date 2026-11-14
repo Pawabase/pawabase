@@ -92,7 +92,7 @@ class Fanout:
             "from": sender,
             "sent_at": datetime.now(UTC).isoformat(),
         }
-        self.stats.bump("published", env=env)
+        self.stats.published(env, channel)
         await self._send({"kind": "message", "room": room_name(env, channel), "message": message})
         return {"id": message["id"], "channel": channel, "event": event}
 
@@ -109,7 +109,7 @@ class Fanout:
             "from": row.sender,
             "sent_at": row.created_at.isoformat() if row.created_at else None,
         }
-        self.stats.bump("published", env=env)
+        self.stats.published(env, channel)
         await self._send({"kind": "message", "room": room_name(env, channel), "message": message})
         return {"id": message["id"], "channel": channel, "event": row.event}
 

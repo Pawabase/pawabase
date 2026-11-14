@@ -58,6 +58,9 @@ class Authorizer:
             self.check_payload(payload)
         config = await self.store.get(env)
         rule = config.rule_for(channel)
+        if action == "publish" and rule.message_size_limit:
+            # The channel's own ceiling binds servers too: subscribers were promised messages no larger than this.
+            self.check_payload(payload, limit=rule.message_size_limit)
         if credential.get("is_service"):
             return rule
         if action == "publish" and channel.startswith("resource:"):

@@ -195,18 +195,46 @@ def test_reports_merge_the_way_studio_reads_them():
         ]
     )
     assert projects["p"]["connections"] == {"active": 3, "limit": 5}
+    traffic = {"published": 0, "delivered": 0, "last_at": None}
     channels = _merge_channels(
         [
-            [{"env": "e", "channel": "orders", "subscribers": 2, "presence": 3}],
             [
-                {"env": "e", "channel": "orders", "subscribers": 1, "presence": 3},
-                {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0},
+                {
+                    "env": "e",
+                    "channel": "orders",
+                    "subscribers": 2,
+                    "presence": 3,
+                    "published": 5,
+                    "delivered": 10,
+                    "last_at": 100.0,
+                }
+            ],
+            [
+                {
+                    "env": "e",
+                    "channel": "orders",
+                    "subscribers": 1,
+                    "presence": 3,
+                    "published": 0,
+                    "delivered": 5,
+                    "last_at": 120.0,
+                },
+                {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0, **traffic},
             ],
         ]
     )
+    # Subscribers and traffic add up across processes; presence is replicated; the last activity is the latest seen.
     assert channels == [
-        {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0},
-        {"env": "e", "channel": "orders", "subscribers": 3, "presence": 3},
+        {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0, **traffic},
+        {
+            "env": "e",
+            "channel": "orders",
+            "subscribers": 3,
+            "presence": 3,
+            "published": 5,
+            "delivered": 15,
+            "last_at": 120.0,
+        },
     ]
 
 
