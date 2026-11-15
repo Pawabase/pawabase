@@ -20,6 +20,7 @@ from pawabase_server.core.context import require_context
 from pawabase_server.db.models import AiModel
 from pawabase_server.platform import Platform
 from pawabase_server.policies import build_policy_context
+from pawabase_server.projects.features import FeatureLocked, is_locked
 from pawabase_server.routes.data import agents as agent_routes
 
 MAX_BODY = 4 * 1024 * 1024
@@ -59,6 +60,8 @@ def register(app: Any, platform: Platform) -> None:
     async def authorise(ctx: HttpContext, alias: str, kind: str):
         context = require_context(ctx)
         state = await platform.state_for(context)
+        if is_locked(state.project_limits, "ai"):
+            raise GatewayError(403, FeatureLocked("ai").message, "plan_feature")
         model, _ = await gateway.resolve(context.env, alias, kind)
         ok, reason, policy_context = await allowed(ctx, state, model)
         if not ok:
