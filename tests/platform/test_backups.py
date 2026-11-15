@@ -160,3 +160,35 @@ async def test_only_admins_may_download(shop):
     # A viewer/developer operator is refused by the gate; anonymous callers never reach it.
     response = await shop.http.get(f"{ENV}/backup")
     assert response.status_code in (401, 403)
+
+
+async def test_replacing_from_a_file_saves_the_environment_first_and_merging_does_not(shop):
+    from pawabase_server.db.models import BackupSnapshot
+
+    backup = await shop.studio.get(f"{ENV}/backup", params={"include": "data"})
+    merged = await shop.studio.post(f"{ENV}/restore", json={"backup": backup})
+    assert merged["safety_snapshot"] is None
+
+    replaced = await shop.studio.post(
+        f"{ENV}/restore",
+        json={"backup": backup, "strategy": "replace", "confirm": "development"},
+    )
+    saved = await BackupSnapshot.get(id=replaced["safety_snapshot"])
+    assert saved.trigger == "before-restore" and saved.status == "complete"
+    assert saved.include == ["data"]
+
+    # It can be switched off, and switched on for a merge.
+    plain = await shop.studio.post(
+        f"{ENV}/restore",
+        json={
+            "backup": backup,
+            "strategy": "replace",
+            "confirm": "development",
+            "safety_snapshot": False,
+        },
+    )
+    assert plain["safety_snapshot"] is None
+    careful = await shop.studio.post(
+        f"{ENV}/restore", json={"backup": backup, "safety_snapshot": True}
+    )
+    assert careful["safety_snapshot"]

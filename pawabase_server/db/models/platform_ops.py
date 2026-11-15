@@ -128,6 +128,11 @@ class BackupSnapshot(Model):
     counts = AnyJSONField(default=dict)
     #: A kept snapshot is never removed by retention.
     pinned = fields.BooleanField(default=False)
+    #: When it was last read back and checked, and what came of it. A snapshot is read back as soon as it is written, so a
+    #: file that could not be restored is found then, not on the day it is needed.
+    verified_at = fields.DatetimeField(null=True)
+    verified_ok = fields.BooleanField(null=True)
+    verify_error = fields.TextField(null=True)
 
     class Meta:
         table = "pb_backup_snapshots"

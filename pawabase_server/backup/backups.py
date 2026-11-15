@@ -169,6 +169,31 @@ def summarise(document: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+async def summarise_current(platform: Platform, environment: Environment) -> dict[str, Any]:
+    """What the environment holds right now, shaped like :func:`summarise`, so a restore can show "in the backup" beside "now"."""
+    snapshot = await snapshot_environment(environment)
+    summary: dict[str, Any] = {
+        "definitions": {kind: len(items) for kind, items in snapshot["definitions"].items()},
+        "settings": sorted({"auth", "settings"}),
+    }
+    state = await platform.state(environment.name)
+    tables: dict[str, int] = {}
+    for resource in snapshot["definitions"].get("resources", []):
+        try:
+            _, total = await (await state.store(resource["name"])).list(limit=1, count=True)
+        except SqlError:
+            continue  # the table does not exist yet: nothing there
+        tables[resource["name"]] = int(total or 0)
+    summary["data"] = tables
+    users = await identity_backup.export_identities(environment.name)
+    summary["users"] = {
+        "roles": len(users.get("roles", [])),
+        "users": len(users.get("users", [])),
+        "organizations": len(users.get("orgs", [])),
+    }
+    return summary
+
+
 async def restore_backup(
     platform: Platform,
     environment: Environment,
@@ -291,5 +316,6 @@ __all__ = [
     "parse_parts",
     "restore_backup",
     "summarise",
+    "summarise_current",
     "verify",
 ]

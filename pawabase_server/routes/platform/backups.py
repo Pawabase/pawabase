@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -30,6 +31,10 @@ class RestoreRequest(BaseModel):
     )
     confirm: str | None = Field(
         default=None, description="For replace: the environment's name, typed out."
+    )
+    safety_snapshot: bool | None = Field(
+        default=None,
+        description="Save the environment as it is first, so the restore can be undone. Default: yes for replace, no for merge.",
     )
 
 
@@ -122,6 +127,7 @@ def register(r: Router, platform: Platform) -> None:
                 "strategy": body.strategy,
                 "would_restore": parts,
                 "contents": backups.summarise(body.backup),
+                "current": await backups.summarise_current(platform, environment),
                 "source": body.backup.get("source", {}),
             }
         if replace and body.confirm != env:
@@ -129,6 +135,20 @@ def register(r: Router, platform: Platform) -> None:
                 status_code=422,
                 detail=f"replace removes what the chosen parts hold; set confirm to {env!r} to proceed",
             )
+        safety = None
+        if body.safety_snapshot if body.safety_snapshot is not None else replace:
+            safety = await snapshots.take(
+                platform,
+                env,
+                include=parts,
+                trigger="before-restore",
+                name="Before restoring a backup file",
+            )
+            if safety.status != "complete":
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"the safety snapshot failed, so nothing was restored: {safety.error}",
+                )
         try:
             report = await backups.restore_backup(
                 platform, environment, body.backup, parts, replace=replace
@@ -148,7 +168,7 @@ def register(r: Router, platform: Platform) -> None:
                 "from": body.backup.get("source", {}),
             },
         )
-        return report
+        return {**report, "safety_snapshot": safety.id if safety else None}
 
     async def find(env: str, snapshot_id: str) -> BackupSnapshot:
         row = await BackupSnapshot.get_or_none(id=snapshot_id, env=env)
@@ -162,11 +182,12 @@ def register(r: Router, platform: Platform) -> None:
     async def list_snapshots(ctx: HttpContext, env: str):
         await get_environment(env)
         schedule = await BackupSchedule.get_or_none(env=env)
-        rows = await BackupSnapshot.filter(env=env).order_by("-id").limit(200)
+        rows = list(await BackupSnapshot.filter(env=env).order_by("-id").limit(200))
         return {
             "data": [dump(row) for row in rows],
             "schedule": dump(schedule) if schedule else ScheduleBody().model_dump() | {"env": env},
             "stored_bytes": sum(row.size_bytes for row in rows),
+            "health": snapshots.health(schedule, rows, datetime.now(UTC)),
         }
 
     @r.post(
@@ -220,7 +241,7 @@ def register(r: Router, platform: Platform) -> None:
         summary="Read a snapshot back and check it",
     )
     async def verify_snapshot(ctx: HttpContext, env: str, snapshot_id: str):
-        return await snapshots.check(platform, await find(env, snapshot_id))
+        return await snapshots.verify(platform, await find(env, snapshot_id))
 
     @r.get(
         f"{base}/snapshots/{{snapshot_id}}/download",
@@ -270,6 +291,7 @@ def register(r: Router, platform: Platform) -> None:
                 "strategy": body.strategy,
                 "would_restore": parts,
                 "contents": backups.summarise(document),
+                "current": await backups.summarise_current(platform, environment),
             }
         if replace and body.confirm != env:
             raise HTTPException(

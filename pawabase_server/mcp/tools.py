@@ -1068,7 +1068,7 @@ async def list_versions(client: ServiceClient, env: str, args: dict[str, Any]) -
 
 @tool(
     "list_snapshots",
-    "List the environment's snapshots: name, note and when each was taken.",
+    "List the environment's snapshots (name, note, when taken, whether each read back whole), the schedule, and `health`: a plain reading of whether backups are on track.",
     {**ENV},
     probe=("GET", "/envs/{env}/snapshots"),
 )

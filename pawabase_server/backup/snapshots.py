@@ -26,6 +26,10 @@ log = logging.getLogger("pawabase.snapshots")
 
 BUCKET = "_backups"
 FREQUENCIES = ("hourly", "daily", "weekly")
+#: How long between scheduled snapshots, by frequency.
+INTERVALS = {"hourly": timedelta(hours=1), "daily": timedelta(days=1), "weekly": timedelta(days=7)}
+#: A schedule is overdue when its newest good snapshot is older than this many intervals (plus an hour for the run itself).
+OVERDUE_AFTER = 2
 #: Scheduled snapshots are the only ones retention removes.
 PRUNED = "scheduled"
 
@@ -57,12 +61,13 @@ async def take(
 ) -> BackupSnapshot:
     environment = await Environment.get(name=env)
     state = await platform.state(env)
+    replaces = None
     if trigger == "manual":
         await quotas.check_backups(state)
     else:
-        oldest = await quotas.oldest_backup_to_replace(state)
-        if oldest is not None:
-            await remove(platform, oldest)
+        # At the plan's limit a scheduled snapshot takes the place of the oldest one. That one goes only once the new one is
+        # safely stored and read back: a failed run must never leave fewer backups than it found.
+        replaces = await quotas.oldest_backup_to_replace(state)
     parts = backups.parse_parts(include)
     stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     snapshot = await BackupSnapshot.create(
@@ -88,7 +93,34 @@ async def take(
         snapshot.error = str(exc)[:500]
         log.warning("snapshot of %s failed: %s", env, exc)
     await snapshot.save()
+    if snapshot.status == "complete":
+        # Read it back now, the way a restore would. A file that cannot be read is found today, not on the day it is needed.
+        verdict = await verify(platform, snapshot)
+        if not verdict["ok"]:
+            snapshot.status = "failed"
+            snapshot.error = f"it was stored but could not be read back: {verdict['error']}"[:500]
+            await snapshot.save()
+    if snapshot.status == "complete" and replaces is not None and replaces.id != snapshot.id:
+        await remove(platform, replaces)
+    await _announce(platform, snapshot)
     return snapshot
+
+
+async def _announce(platform: Platform, snapshot: BackupSnapshot) -> None:
+    """Tell the environment's flows and webhooks, so a failed backup reaches someone (``backup.completed`` / ``backup.failed``)."""
+    name = "backup.completed" if snapshot.status == "complete" else "backup.failed"
+    payload = {
+        "snapshot_id": snapshot.id,
+        "name": snapshot.name,
+        "trigger": snapshot.trigger,
+        "parts": snapshot.include,
+        "size_bytes": snapshot.size_bytes,
+        "error": snapshot.error,
+    }
+    try:
+        await platform.emit_event(snapshot.env, name, payload)
+    except Exception as exc:  # an event nobody hears must never fail the backup
+        log.warning("could not announce %s for %s: %s", name, snapshot.env, exc)
 
 
 async def _raw(platform: Platform, snapshot: BackupSnapshot) -> bytes:
@@ -114,6 +146,16 @@ async def read(platform: Platform, snapshot: BackupSnapshot) -> dict[str, Any]:
     except (OSError, ValueError, backups.BackupError) as exc:
         raise SnapshotError(f"the snapshot cannot be used: {exc}") from exc
     return document
+
+
+async def verify(platform: Platform, snapshot: BackupSnapshot) -> dict[str, Any]:
+    """Check it and keep the answer on the snapshot: when, and whether it was whole."""
+    verdict = await check(platform, snapshot)
+    snapshot.verified_at = datetime.now(UTC)
+    snapshot.verified_ok = bool(verdict["ok"])
+    snapshot.verify_error = None if verdict["ok"] else str(verdict.get("error", ""))[:500]
+    await snapshot.save(update_fields=["verified_at", "verified_ok", "verify_error"])
+    return verdict
 
 
 async def check(platform: Platform, snapshot: BackupSnapshot) -> dict[str, Any]:
@@ -192,3 +234,71 @@ async def run_due(platform: Platform) -> int:
         await prune(platform, schedule)
         taken += 1
     return taken
+
+
+def next_slot(schedule: BackupSchedule, now: datetime) -> datetime | None:
+    """When the schedule will next take a snapshot, or ``None`` when it is off."""
+    if not schedule.enabled:
+        return None
+    return latest_slot(schedule, now) + INTERVALS[schedule.frequency]
+
+
+def health(
+    schedule: BackupSchedule | None, rows: list[BackupSnapshot], now: datetime
+) -> dict[str, Any]:
+    """One honest reading of whether this environment can be restored: what to look at, and the plain sentence that says it.
+
+    ``status`` is ``none`` (nothing saved, no schedule), ``ok``, ``off`` (saved, but nothing is taking more), ``overdue`` (a
+    schedule that has not produced a snapshot when it should have), ``failing`` (the last scheduled run failed) or ``damaged``
+    (the newest snapshot did not read back whole).
+    """
+    good = [row for row in rows if row.status == "complete"]
+    newest = good[0] if good else None
+    failed = [row for row in rows[:5] if row.status == "failed"]
+    enabled = bool(schedule and schedule.enabled)
+
+    def aware(moment: datetime) -> datetime:
+        return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+    age = (now - aware(newest.created_at)).total_seconds() if newest else None
+    result: dict[str, Any] = {
+        "last_good_at": aware(newest.created_at).isoformat() if newest else None,
+        "last_good_id": newest.id if newest else None,
+        "age_seconds": int(age) if age is not None else None,
+        "next_at": (next_slot(schedule, now).isoformat() if enabled and schedule else None),
+        "recent_failures": len(failed),
+        "unverified": sum(1 for row in good if row.verified_at is None),
+    }
+    if newest is None and not enabled:
+        return {
+            **result,
+            "status": "none",
+            "message": "Nothing is saved yet, and no schedule is on.",
+        }
+    if newest is not None and newest.verified_ok is False:
+        return {
+            **result,
+            "status": "damaged",
+            "message": "The newest backup did not read back whole. Take another before you rely on it.",
+        }
+    if enabled and schedule and schedule.last_status == "failed":
+        return {
+            **result,
+            "status": "failing",
+            "message": "The last automatic backup failed"
+            + (f": {failed[0].error}" if failed and failed[0].error else "."),
+        }
+    if enabled and schedule:
+        limit = INTERVALS[schedule.frequency] * OVERDUE_AFTER + timedelta(hours=1)
+        if newest is None or now - aware(newest.created_at) > limit:
+            return {
+                **result,
+                "status": "overdue",
+                "message": "Automatic backups are on, but none has been saved when it should have been.",
+            }
+        return {**result, "status": "ok", "message": "Backups are being taken on schedule."}
+    return {
+        **result,
+        "status": "off",
+        "message": "The last backup was taken by hand, and nothing is taking more.",
+    }
