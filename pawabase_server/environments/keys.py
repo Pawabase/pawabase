@@ -44,12 +44,16 @@ async def reachable(key: ApiKey) -> list[Environment]:
     """Every environment *key* reaches, oldest first. Empty when a limited key's environments have all been deleted."""
     if key.project_id is None:
         return []
-    environments = await Environment.filter(project_id=key.project_id).order_by("created_at", "name")
+    environments = await Environment.filter(project_id=key.project_id).order_by(
+        "created_at", "name"
+    )
     limits = limited_to(key)
     return [e for e in environments if not limits or str(e.id) in limits]
 
 
-def choose(environments: list[Environment], wanted: str | None, *, project_id: str | None) -> Environment:
+def choose(
+    environments: list[Environment], wanted: str | None, *, project_id: str | None
+) -> Environment:
     """The environment a request means, among those its key reaches.
 
     *wanted* is what the caller named: the environment's name in the project, its full name, or nothing (also when it is the
@@ -99,7 +103,9 @@ async def limits_for(project: Project, names: Iterable[str]) -> list[str]:
     for name in wanted:
         found = next((e for e in environments if name in (e.name, e.slug)), None)
         if found is None:
-            raise HTTPException(status_code=422, detail=f"{name!r} is not an environment of this project")
+            raise HTTPException(
+                status_code=422, detail=f"{name!r} is not an environment of this project"
+            )
         if str(found.id) not in ids:
             ids.append(str(found.id))
     return ids
@@ -149,9 +155,13 @@ async def create_key(
 
 async def project_of(environment: Environment) -> Project:
     """The environment's project. Every environment has one once the default project exists."""
-    project = await Project.get_or_none(id=environment.project_id) if environment.project_id else None
+    project = (
+        await Project.get_or_none(id=environment.project_id) if environment.project_id else None
+    )
     if project is None:
-        raise HTTPException(status_code=409, detail=f"environment {environment.name!r} belongs to no project")
+        raise HTTPException(
+            status_code=409, detail=f"environment {environment.name!r} belongs to no project"
+        )
     return project
 
 
@@ -164,11 +174,19 @@ async def ensure_default_keys(
     one, or one whose keys all predate project keys and are each limited to one environment) gets them here.
     """
     made: dict[str, str | None] = {"publishable": None, "secret": None}
-    for role, label in (("publishable", "Default publishable key"), ("secret", "Default secret key")):
+    for role, label in (
+        ("publishable", "Default publishable key"),
+        ("secret", "Default secret key"),
+    ):
         held = await ApiKey.filter(project_id=project.id, role=role, revoked_at=None)
-        if any(not k.environments and (k.expires_at is None or k.expires_at > datetime.now(UTC)) for k in held):
+        if any(
+            not k.environments and (k.expires_at is None or k.expires_at > datetime.now(UTC))
+            for k in held
+        ):
             continue
-        made[role], _ = await create_key(project, label, role, created_by=created_by, max_keys=max_keys)
+        made[role], _ = await create_key(
+            project, label, role, created_by=created_by, max_keys=max_keys
+        )
     return made
 
 
@@ -184,7 +202,11 @@ async def adopt_default(environment: Environment) -> None:
 
 async def make_default(environment: Environment) -> None:
     """Make *environment* the default of its project, and no other environment of it."""
-    await Environment.filter(project_id=environment.project_id).exclude(id=environment.id).update(is_default=False)
+    await (
+        Environment.filter(project_id=environment.project_id)
+        .exclude(id=environment.id)
+        .update(is_default=False)
+    )
     environment.is_default = True
 
 

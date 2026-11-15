@@ -193,9 +193,7 @@ def key_view(key: ApiKey, names: dict[str, str] | None = None) -> dict[str, Any]
     data = dump(key, exclude=("key_hash", "environment", "environment_id", "environments"))
     data["project_id"] = key.project_id
     limits = project_keys.limited_to(key)
-    data["environments"] = (
-        "all" if not limits else sorted((names or {}).get(i, i) for i in limits)
-    )
+    data["environments"] = "all" if not limits else sorted((names or {}).get(i, i) for i in limits)
     data["active"] = key.revoked_at is None and (
         key.expires_at is None or key.expires_at > datetime.now(UTC)
     )
@@ -207,7 +205,8 @@ async def environment_names(project_id: str | None) -> dict[str, str]:
     if project_id is None:
         return {}
     return {
-        str(e.id): project_keys.short_name(e) for e in await Environment.filter(project_id=project_id)
+        str(e.id): project_keys.short_name(e)
+        for e in await Environment.filter(project_id=project_id)
     }
 
 
@@ -449,7 +448,9 @@ def register(r: Router, platform: Platform) -> None:
     async def list_environments(ctx: HttpContext):
         # An API key sees the environments it reaches; Studio and the operator see every one.
         own = key_environments(ctx)
-        environments = await (Environment.filter(name__in=own) if own is not None else Environment.all())
+        environments = await (
+            Environment.filter(name__in=own) if own is not None else Environment.all()
+        )
         return {"data": [environment_view(e) for e in environments]}
 
     @r.post(
@@ -887,7 +888,10 @@ def register(r: Router, platform: Platform) -> None:
         names = await environment_names(environment.project_id)
         if ctx.query_params.get("scope") == "project":
             rows = await ApiKey.filter(project_id=environment.project_id).order_by("-created_at")
-            full = {str(e.id): e.name for e in await Environment.filter(project_id=environment.project_id)}
+            full = {
+                str(e.id): e.name
+                for e in await Environment.filter(project_id=environment.project_id)
+            }
             rows = [k for k in rows if within_reach(ctx, reached_by(k, full))]
         else:
             rows = await project_keys.keys_reaching(environment)
@@ -925,7 +929,9 @@ def register(r: Router, platform: Platform) -> None:
         elif body.environments == "all":
             limits = []
         else:
-            limits = await project_keys.limits_for(project, body.environments) or [str(environment.id)]
+            limits = await project_keys.limits_for(project, body.environments) or [
+                str(environment.id)
+            ]
         full_names = {str(e.id): e.name for e in await Environment.filter(project_id=project.id)}
         reached = [name for i, name in full_names.items() if not limits or i in limits]
         if not within_reach(ctx, reached):
@@ -950,7 +956,11 @@ def register(r: Router, platform: Platform) -> None:
             "key.created",
             env=env,
             target=str(key.id),
-            details={"role": body.role, "scopes": body.scopes, "environments": body.environments or [env]},
+            details={
+                "role": body.role,
+                "scopes": body.scopes,
+                "environments": body.environments or [env],
+            },
         )
         return created({**key_view(key, await environment_names(project.id)), "key": full})
 
@@ -966,9 +976,13 @@ def register(r: Router, platform: Platform) -> None:
         old = await key_in_project(environment, key_id)
         if old.revoked_at is not None:
             raise HTTPException(status_code=404, detail="no such active key")
-        full_names = {str(e.id): e.name for e in await Environment.filter(project_id=old.project_id)}
+        full_names = {
+            str(e.id): e.name for e in await Environment.filter(project_id=old.project_id)
+        }
         if not within_reach(ctx, reached_by(old, full_names)):
-            raise HTTPException(status_code=403, detail="this key reaches environments yours does not")
+            raise HTTPException(
+                status_code=403, detail="this key reaches environments yours does not"
+            )
         project = await project_keys.project_of(environment)
         # A preview's key goes when the preview does, and so does its replacement.
         home = await Environment.get_or_none(id=old.environment_id) if old.environment_id else None
@@ -1015,9 +1029,13 @@ def register(r: Router, platform: Platform) -> None:
     async def revoke_key(ctx: HttpContext, env: str, key_id: str):
         environment = await get_environment(env)
         key = await key_in_project(environment, key_id)
-        full_names = {str(e.id): e.name for e in await Environment.filter(project_id=key.project_id)}
+        full_names = {
+            str(e.id): e.name for e in await Environment.filter(project_id=key.project_id)
+        }
         if not within_reach(ctx, reached_by(key, full_names)):
-            raise HTTPException(status_code=403, detail="this key reaches environments yours does not")
+            raise HTTPException(
+                status_code=403, detail="this key reaches environments yours does not"
+            )
         key.revoked_at = datetime.now(UTC)
         await key.save(update_fields=["revoked_at"])
         await audit(ctx, "key.revoked", env=env, target=key_id)

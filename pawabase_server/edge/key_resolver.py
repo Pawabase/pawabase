@@ -38,7 +38,9 @@ class KeyRejected(Exception):
     """The key is not valid (unknown, revoked, expired, or for another project or environment). The message is safe to show the caller."""
 
 
-async def lookup_key(raw: str, env: str | None = None, project: str | None = None) -> dict[str, Any]:
+async def lookup_key(
+    raw: str, env: str | None = None, project: str | None = None
+) -> dict[str, Any]:
     """Look *raw* up in the database and describe what it allows.
 
     A key belongs to a project and reaches all of its environments or only some. The caller may name the project (it must be the

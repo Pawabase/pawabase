@@ -212,7 +212,9 @@ class Edge:
             )
         env = request.environment_hint() or self.served(request.host)
         try:
-            context, info = await self.resolver.resolve(raw, env=env, project=request.project_hint())
+            context, info = await self.resolver.resolve(
+                raw, env=env, project=request.project_hint()
+            )
         except KeyRejected as exc:
             self.stats["rejected_keys"] += 1
             reason = str(exc)

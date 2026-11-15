@@ -72,8 +72,6 @@ def _maintenance(value: Any) -> dict[str, Any]:
     }
 
 
-
-
 def validate(patch: dict[str, Any]) -> dict[str, Any]:
     """Check and normalise a settings patch.
 

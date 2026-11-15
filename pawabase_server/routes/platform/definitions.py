@@ -157,7 +157,9 @@ class FlowBody(BaseModel):
     timeout: float = Field(default=60.0, gt=0, le=900)
     record_runs: bool = True
     #: Labels to group and find flows by: trimmed, lower-case, no duplicates.
-    tags: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(default_factory=list, max_length=20)
+    tags: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(
+        default_factory=list, max_length=20
+    )
 
     @field_validator("tags")
     @classmethod
