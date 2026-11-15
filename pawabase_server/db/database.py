@@ -18,7 +18,7 @@ import sys
 
 from sillo.record import DatabaseConfig, DatabaseManager
 
-from pawabase_server.settings import Settings
+from pawabase_server.settings import DEFAULT_POOL_MAX, Settings
 
 MODEL_MODULES = ["pawabase_server.db.models"]
 MIGRATIONS_MODULE = "pawabase_server.db.migrations"
@@ -30,11 +30,11 @@ def database_config(settings: Settings) -> DatabaseConfig:
     )
     # Sillo sizes the pool from its own settings (pool_size, max_overflow) and ignores the URL's, so the bounds go there too: otherwise
     # db_pool_min/db_pool_max, and the budget several server processes share, would not reach the platform database at all.
-    bounds = settings.pool_bounds()
-    if bounds is not None:
-        minimum, maximum = bounds
-        config.pool_size = minimum
-        config.max_overflow = max(0, maximum - minimum)
+    # Unset, Sillo would keep pool_size (5) connections open in every process for good: a worker, the scheduler and the agent each
+    # holding five idle ones. One kept open, up to five when busy, is what the driver itself defaults to.
+    minimum, maximum = settings.pool_bounds() or (1, DEFAULT_POOL_MAX)
+    config.pool_size = minimum
+    config.max_overflow = max(0, maximum - minimum)
     return config
 
 

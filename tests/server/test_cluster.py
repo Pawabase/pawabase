@@ -238,11 +238,13 @@ def test_reports_merge_the_way_studio_reads_them():
     ]
 
 
-def test_project_databases_hold_no_idle_connections_when_several_processes_share_them():
+def test_project_databases_hold_no_idle_connections_in_any_process():
     base = dict(_env_file=None, app_env="testing")
     url = "postgres://u:p@db/env"
     alone = Settings(**base)
-    assert alone.tuned(url, data=True) == url  # one process: the driver's defaults, as before
+    # one process (a worker, the scheduler, the agent, a one-CPU server) still lets a quiet project's connections go
+    assert alone.tuned(url, data=True) == url + "?minsize=0&max_inactive_connection_lifetime=60.0"
+    assert alone.tuned(url) == url  # the platform's own database keeps the driver's defaults
     shared = Settings(**base, process_count=4)
     assert shared.tuned(url) == url + "?minsize=1&maxsize=3"
     assert (
@@ -251,3 +253,13 @@ def test_project_databases_hold_no_idle_connections_when_several_processes_share
     )
     chosen = Settings(**base, process_count=4, db_pool_min=2)
     assert "minsize=2" in chosen.tuned(url, data=True)
+
+
+def test_the_platform_database_keeps_one_idle_connection_per_process_by_default():
+    from pawabase_server.db.database import database_config
+
+    base = dict(_env_file=None, app_env="testing", database_url="postgres://u:p@db/platform")
+    alone = database_config(Settings(**base))
+    assert (alone.pool_size, alone.max_overflow) == (1, 4)  # not Sillo's five held open for good
+    capped = database_config(Settings(**base, db_pool_min=0, db_pool_max=3))
+    assert (capped.pool_size, capped.max_overflow) == (0, 3)

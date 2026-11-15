@@ -361,9 +361,10 @@ class Settings(Config):
         """
         minimum, maximum = self.pool_bounds() or (self.db_pool_min, self.db_pool_max)
         idle = None
-        if data and self.process_count > 1:
-            # A project's database (*data*): a plane serves many, and every server process would otherwise hold a connection open to
-            # each one it has served. A quiet project holds none; the first request after a pause opens one.
+        if data:
+            # A project's database (*data*): a plane serves many, and every process (each server process, each worker, the scheduler,
+            # the agent) would otherwise hold a connection open to each one it has touched, forever, until Postgres runs out of
+            # slots. A quiet project holds none; the first request after a pause opens one.
             minimum = self.db_pool_min if self.db_pool_min is not None else 0
             idle = DATA_IDLE_SECONDS
         return pooled(
