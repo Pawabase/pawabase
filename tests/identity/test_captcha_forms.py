@@ -328,3 +328,22 @@ def test_the_widgets_solver_finds_answers_the_server_accepts(tmp_path):
             if captcha.leading_zero_bits(hashlib.sha256(f"{salt}:{n}".encode()).digest()) >= bits
         )
         assert nonce == expected
+
+
+async def test_a_form_refused_for_a_blocked_address_is_listed_as_a_refusal(akz):
+    """A block on the widget's redeem is counted in the statistics and shown under Activity, as one on a sign-in route is."""
+    await configure(akz, mode="adaptive")
+    address = "198.51.100.77"
+    store = captcha.store_of(akz.accounts)
+    await store.put(f"development:block:{captcha.address_key(address)}", "1", 300)
+    refused = await akz.http.post(
+        "/auth/v1/captcha/redeem",
+        json={"action": "contact", "token": "anything"},
+        headers=page(akz, **{"x-forwarded-for": address}),
+    )
+    assert refused.status_code in (403, 429), refused.text
+    overview = await akz.admin.get(f"{ADMIN}/captcha")
+    assert overview["stats"]["totals"]["blocked"] >= 1
+    assert any(
+        e["method"] == "contact" and e["reason"].startswith("blocked") for e in overview["recent"]
+    ), overview["recent"]

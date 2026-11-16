@@ -1695,30 +1695,43 @@ class CaptchaGuard(BaseMiddleware):
     async def _record(
         self, config: AuthConfig, action: str, decision: Decision, identifier: str | None, ctx: Any
     ) -> None:
-        """Put a refusal in the sign-in history, at most once a minute per address and action so an attack cannot fill the table."""
-        ip, _ = client_info(ctx)
-        store = store_of(self.accounts)
-        kind = (
-            "blocked"
-            if decision.outcome == "block"
-            else "failed"
-            if decision.failed
-            else decision.outcome
-        )
-        if kind == "challenge" or not await store.once(
-            f"{config.env}:logged:{kind}:{action}:{address_key(ip)}", 60
-        ):
-            return
-        reason = decision.reason or kind
-        await log_event(
-            config.env,
-            "captcha",
-            email=identifier,
-            method=action,
-            success=False,
-            reason=f"{kind}: {reason}"[:255],
-            ctx=ctx,
-        )
+        await record_refusal(self.accounts, config, action, decision, identifier, ctx)
+
+
+async def record_refusal(
+    accounts: Any,
+    config: AuthConfig,
+    action: str,
+    decision: Decision,
+    identifier: str | None,
+    ctx: Any,
+) -> None:
+    """Put a refusal in the sign-in history (what Bot protection's Activity lists), at most once a minute per address and action so
+    an attack cannot fill the table. Every place that refuses a request calls it: the guard on auth routes, and the widget's redeem
+    for forms. Without it a block is counted in the statistics but never shown as a refusal."""
+    ip, _ = client_info(ctx)
+    store = store_of(accounts)
+    kind = (
+        "blocked"
+        if decision.outcome == "block"
+        else "failed"
+        if decision.failed
+        else decision.outcome
+    )
+    if kind == "challenge" or not await store.once(
+        f"{config.env}:logged:{kind}:{action}:{address_key(ip)}", 60
+    ):
+        return
+    reason = decision.reason or kind
+    await log_event(
+        config.env,
+        "captcha",
+        email=identifier,
+        method=action,
+        success=False,
+        reason=f"{kind}: {reason}"[:255],
+        ctx=ctx,
+    )
 
 
 def guard(accounts: Any, action: str) -> list[Any]:

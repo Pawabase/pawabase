@@ -123,7 +123,11 @@ def register(r: Router, accounts: Accounts) -> None:
             agent=agent,
             hostname=captcha.origin_host(ctx),
         )
-        return granted if granted is not None else captcha.refusal(decision)
+        if granted is None:
+            # a refusal on a form is listed under Bot protection's Activity, like one on a sign-in route
+            await captcha.record_refusal(accounts, config, body.action, decision, None, ctx)
+            return captcha.refusal(decision)
+        return granted
 
     @r.post("/captcha/siteverify", summary="Verify a pass (for your backend)")
     async def siteverify(ctx: HttpContext):
