@@ -7,10 +7,9 @@ ENV = "/platform/v1/envs/development"
 
 
 async def create_plain_table(api, name):
-    await api.studio.post(
-        f"{ENV}/database/query",
-        json={"sql": f'CREATE TABLE "{name}" ("id" INTEGER PRIMARY KEY)', "allow_write": True},
-    )
+    # Straight on the database: the SQL editor no longer creates tables (a leftover table is what this tests).
+    source = await (await api.platform.state("development")).source()
+    await source.execute(f'CREATE TABLE "{name}" ("id" INTEGER PRIMARY KEY)')
 
 
 async def tables(api):

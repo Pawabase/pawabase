@@ -42152,7 +42152,7 @@
      "kind": "envelope",
      "value": {
       "error": "unsupported_sql",
-      "message": "Run one query, data or schema change, or EXPLAIN/SHOW/DESCRIBE/PRAGMA; connection and transaction commands are not allowed.",
+      "message": "Run one query, data change, or EXPLAIN/SHOW/DESCRIBE/PRAGMA; connection and transaction commands are not allowed.",
       "request_id": "c1470893-b634-4da2-ae8e-a0b7036ac036"
      }
     },

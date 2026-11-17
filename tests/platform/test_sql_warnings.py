@@ -2,6 +2,7 @@
 
 import pytest
 
+from pawabase_server.core.clients import ServiceError
 from pawabase_server.data.ddl import parse
 
 ENV = "/platform/v1/envs/development"
@@ -40,29 +41,28 @@ async def tickets(api):
     return api
 
 
-async def test_a_new_table_says_how_to_import_it(api):
-    result = await sql(api, 'CREATE TABLE notes ("id" CHAR(26) PRIMARY KEY, "text" TEXT)')
-    [warning] = result["warnings"]
-    assert warning["level"] == "warn" and "notes" in warning["title"]
-    assert warning["action"]["type"] == "import" and len(warning["steps"]) >= 3
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'CREATE TABLE notes ("id" CHAR(26) PRIMARY KEY, "text" TEXT)',
+        'ALTER TABLE "tickets" ADD COLUMN "assignee" TEXT',
+        'ALTER TABLE "tickets" RENAME TO "cases"',
+        'CREATE INDEX "by_subject" ON "tickets" ("subject")',
+        'SELECT * INTO "copy" FROM "tickets"',
+        'EXPLAIN ANALYZE CREATE TABLE "sneaky" AS SELECT 1',
+    ],
+)
+async def test_the_sql_editor_never_creates_or_changes_a_table(tickets, statement):
+    """Tables are made and changed in Tables, so the API, policies and history always know about them."""
+    with pytest.raises(ServiceError) as refused:
+        await sql(tickets, statement)
+    assert refused.value.status == 403 and "Tables" in str(refused.value.body)
+    overview = await tickets.studio.get(f"{ENV}/database")
+    assert {t["name"] for t in overview["tables"]} & {"notes", "cases", "copy", "sneaky"} == set()
 
-    plain = await sql(api, 'CREATE TABLE legacy ("id" INTEGER PRIMARY KEY, "x" TEXT)')
-    assert plain["warnings"][0]["level"] == "info" and "ULID" in plain["warnings"][0]["steps"][1]
 
-
-async def test_changing_a_resources_table_points_at_its_schema(tickets):
-    api = tickets
-    altered = await sql(api, 'ALTER TABLE "tickets" ADD COLUMN "assignee" TEXT')
-    [warning] = altered["warnings"]
-    assert warning["resource"] == "tickets" and warning["action"]["type"] == "schema"
-    assert warning["changes"][0]["column"] == "assignee"
-
-    renamed = await sql(api, 'ALTER TABLE "tickets" RENAME TO "cases"')
-    assert renamed["warnings"][0]["level"] == "error"
-    assert any("RENAME TO" in step for step in renamed["warnings"][0]["steps"])
-
-    await sql(api, 'ALTER TABLE "cases" RENAME TO "tickets"')
-    dropped = await sql(api, 'DROP TABLE "tickets"')
+async def test_dropping_a_resources_table_says_what_it_breaks(tickets):
+    dropped = await sql(tickets, 'DROP TABLE "tickets"')
     assert (
         dropped["warnings"][0]["level"] == "error"
         and "backup" in " ".join(dropped["warnings"][0]["steps"]).lower()

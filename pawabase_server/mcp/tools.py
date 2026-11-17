@@ -315,7 +315,7 @@ async def describe_table(client: ServiceClient, env: str, args: dict[str, Any]) 
 
 @tool(
     "run_sql",
-    "Run SQL against the environment's database. Read-only unless allow_write is set; prefer record tools for writes so side effects fire.",
+    "Run SQL against the environment's database. Read-only unless allow_write is set; prefer record tools for writes so side effects fire. CREATE and ALTER are refused: change tables with the resource tools.",
     {
         **ENV,
         "sql": {"type": "string"},

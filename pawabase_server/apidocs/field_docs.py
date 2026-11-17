@@ -311,7 +311,7 @@ MODELS: dict[str, dict[str, str]] = {
     "QueryBody": {
         "sql": "One SQL statement. Reads are always allowed; writes need `allow_write`.",
         "params": "Values for `$1`, `$2`… placeholders, in order.",
-        "allow_write": "Permit data or schema changes.",
+        "allow_write": "Permit data changes (insert, update, delete, drop). Creating or altering tables is refused; do that in Tables.",
     },
     "SavedQueryBody": {"name": "A label for the saved query.", "sql": "The SQL to save."},
     "RestoreRequest": {

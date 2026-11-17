@@ -150,7 +150,9 @@ async def test_removing_a_declaration_drops_the_index_only_when_confirmed(orders
 
 async def test_a_hand_made_index_is_listed_left_alone_and_droppable_on_the_record(orders):
     api = orders
-    await sql(api, "CREATE INDEX hand_made ON orders (status, number)")
+    # made on the database itself: the SQL editor no longer creates anything
+    source = await (await api.platform.state("development")).source()
+    await source.execute("CREATE INDEX hand_made ON orders (status, number)")
     index = (await listed(api))["hand_made"]
     assert (
         index["origin"] == "external"
