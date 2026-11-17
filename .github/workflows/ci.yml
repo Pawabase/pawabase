@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # The image installs exactly what uv.lock pins: a dependency added to pyproject.toml without `uv lock` builds an image without it.
+      - name: uv.lock matches pyproject.toml
+        run: uv lock --check
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
