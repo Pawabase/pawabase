@@ -281,3 +281,13 @@ async def test_an_environments_infra_is_managed_by_the_hosting_service(studio):
 async def test_the_project_can_read_its_own_usage(studio):
     assert (await studio.http.get("/studio/api/project/usage")).status_code == 200
     assert studio.api.calls[-1][3] == {"project": "01JPROJECTMINE0000000001"}
+
+
+async def test_a_zip_download_passes_through_byte_for_byte(studio):
+    got = await studio.http.get("/studio/api/platform/envs/main/blueprint.zip")
+    assert got.status_code == 200
+    assert got.content == b"PK\x03\x04\x14\x00\xff\xfe binary"
+    assert got.headers["content-type"].startswith("application/zip")
+    assert got.headers["content-disposition"] == 'attachment; filename="main.zip"'
+    assert "set-cookie" not in got.headers  # only the download's own headers are passed on
+    assert studio.api.raw_call["path"] == "/platform/v1/envs/main/blueprint.zip"
