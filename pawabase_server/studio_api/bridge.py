@@ -626,6 +626,14 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
         call: dict[str, Any] = {"json": body, "params": params or None}
         if confined and target == "platform" and ctx.method == "POST" and clean == "envs":
             call["headers"] = {STUDIO_PROJECT_HEADER: confined}
+        if (
+            confined
+            and target == "platform"
+            and ctx.method == "POST"
+            and clean.endswith("/blueprint/install")
+        ):
+            # the runtime refuses a blueprint's infra: section for a hosted project
+            call["headers"] = {STUDIO_PROJECT_HEADER: confined}
         segments = clean.split("/")
         if (
             target == "realtime"

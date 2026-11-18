@@ -311,3 +311,63 @@ async def test_the_json_blueprint_routes_say_they_are_deprecated(api):
     assert response.headers.get("deprecation") and "blueprints/install" in response.headers.get(
         "link", ""
     )
+
+
+# ── installing into an environment that already exists ───────────────────
+
+
+async def test_installing_into_an_empty_environment_builds_the_app_there(api):
+    await api.studio.post(f"{P}/envs", json={"name": "fresh"})
+    answer = await api.studio.post(f"{P}/envs/fresh/blueprint/install", json=payload())
+    assert answer["environment"] == "fresh"
+    assert answer["blueprint"]["installed"]["tables"] == 1
+    tables = await api.studio.get(f"{P}/envs/fresh/resources")
+    assert "products" in [t["name"] for t in tables.get("data", tables)]
+    rows = await api.studio.get(f"{P}/envs/fresh/database/tables/products/rows")
+    assert len(rows["data"]) == 2
+    # the rehearsal environment is gone
+    envs = await api.studio.get(f"{P}/envs")
+    assert not [e for e in envs["data"] if e["name"].startswith("bp-")]
+    # a second app is refused: the environment is no longer empty
+    with pytest.raises(ServiceError) as again:
+        await api.studio.post(f"{P}/envs/fresh/blueprint/install", json=payload())
+    assert again.value.status == 409
+
+
+async def test_a_blueprint_that_fails_leaves_the_existing_environment_as_it_was(api):
+    await api.studio.post(f"{P}/envs", json={"name": "fresh"})
+    files = {
+        **FILES,
+        "tables/products.yml": PRODUCTS.replace("policy: editors", "policy: nobody_like_this"),
+    }
+    with pytest.raises(ServiceError) as caught:
+        await api.studio.post(f"{P}/envs/fresh/blueprint/install", json=payload(files))
+    assert caught.value.status == 422
+    assert caught.value.body["where"].startswith("tables[products]")
+    tables = await api.studio.get(f"{P}/envs/fresh/resources")
+    assert tables.get("data", tables) == []
+    secrets = await api.studio.get(f"{P}/envs/fresh/secrets")
+    assert not (secrets.get("data", secrets) if isinstance(secrets, dict) else secrets)
+    envs = await api.studio.get(f"{P}/envs")
+    assert [e["name"] for e in envs["data"]] == ["fresh"] or "fresh" in [
+        e["name"] for e in envs["data"]
+    ]
+    assert not [e for e in envs["data"] if e["name"].startswith("bp-")]
+    # and the fixed blueprint then installs
+    answer = await api.studio.post(f"{P}/envs/fresh/blueprint/install", json=payload())
+    assert answer["environment"] == "fresh"
+
+
+async def test_a_hosted_project_cannot_set_infrastructure_through_a_blueprint(api):
+    from pawabase_server.core.context import STUDIO_PROJECT_HEADER
+
+    await api.studio.post(f"{P}/envs", json={"name": "fresh"})
+    files = {**FILES, "blueprint.yml": BLUEPRINT + "infra:\n  storage: {driver: local}\n"}
+    with pytest.raises(ServiceError) as caught:
+        await api.studio.request(
+            "POST",
+            f"{P}/envs/fresh/blueprint/install",
+            json=payload(files),
+            headers={STUDIO_PROJECT_HEADER: "anything"},
+        )
+    assert caught.value.status == 403

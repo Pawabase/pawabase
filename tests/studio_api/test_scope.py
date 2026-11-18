@@ -27,6 +27,7 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/studio/api/object/main/avatars/a.png", "GET"),
         ("/studio/api/avatar/main/u1", "PUT"),
         ("/assets/main-abc.js", "GET"),
+        ("/studio/api/platform/envs/main/blueprint/install", "POST"),
     ]
     no = [
         ("/audit", "GET"),
@@ -38,6 +39,7 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/studio/api/platform/envs/main", "DELETE"),
         ("/studio/api/platform/envs/main/previews", "POST"),
         ("/studio/api/platform/envs/main/promote", "POST"),
+        ("/studio/api/platform/envs/other-prod/blueprint/install", "POST"),
         ("/studio/api/platform/workers", "GET"),
         ("/studio/api/platform/runtime", "POST"),
         ("/studio/api/platform/key-scopes", "POST"),

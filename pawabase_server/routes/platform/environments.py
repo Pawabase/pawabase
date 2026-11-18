@@ -29,10 +29,16 @@ from pawabase_server.core.crypto import mask
 from pawabase_server.core.records import upsert
 from pawabase_server.db.models import (
     ApiKey,
+    Bucket,
     Environment,
+    Flow,
+    MailTemplate,
+    PolicyDef,
     Project,
     ProjectDatabaseBinding,
     Resource,
+    RouteDef,
+    SchemaDef,
     Secret,
 )
 from pawabase_server.edge import scopes as key_scopes
@@ -494,6 +500,74 @@ def register(r: Router, platform: Platform) -> None:
             },
         )
         return created({"environments": names, "keys": keys, "blueprint": report})
+
+    async def _has_definitions(environment: Environment) -> bool:
+        """Whether the environment already holds an app: any table, policy, flow, route, bucket or mail template."""
+        for model in (Resource, PolicyDef, Flow, RouteDef, Bucket, MailTemplate, SchemaDef):
+            if await model.filter(environment=environment).exists():
+                return True
+        return False
+
+    @r.post(
+        "/envs/{env}/blueprint/install",
+        auth=MANAGE,
+        tags=["runtime"],
+        summary="Build an app from a blueprint zip in an environment that is still empty",
+    )
+    async def install_blueprint_into(ctx: HttpContext, env: str):
+        """Install into an existing environment (a hosted project's first one, say). The environment must hold no app yet. The
+        blueprint is first rehearsed in a scratch environment of the same project, so one that fails leaves this one as it was."""
+        environment = await get_environment(env)
+        data, variables, _ = await _bundle_request(ctx)
+        try:
+            loaded = bundle_blueprints.read_zip(data)
+            document = bundle_blueprints.prepare(loaded, variables)
+        except (bundle_blueprints.BundleError, bundle_blueprints.BlueprintError) as exc:
+            raise _bundle_problem(exc, "this blueprint can't be installed") from exc
+        if ctx.headers.get(STUDIO_PROJECT_HEADER) and document.infra:
+            raise HTTPException(
+                status_code=403,
+                detail="this blueprint sets infrastructure (infra:), which your hosting service manages",
+            )
+        if await _has_definitions(environment):
+            raise HTTPException(
+                status_code=409,
+                detail=f"environment {env!r} already has an app in it; install into an empty environment",
+            )
+        scratch = await Environment.create(
+            name=f"bp-{secrets.token_hex(5)}", settings={"public_docs": False}
+        )
+        project = (
+            await Project.get_or_none(id=environment.project_id) if environment.project_id else None
+        )
+        if project is not None:
+            await attach_to_project(scratch, project)
+        else:
+            await attach_to_default_project(scratch)
+        try:
+            await install_bundle(platform, [scratch], document)
+        except bundle_blueprints.BlueprintError as exc:
+            raise _bundle_problem(exc, "the blueprint could not be installed") from exc
+        finally:
+            await _discard([scratch])
+        try:
+            report = await install_bundle(platform, [environment], document)
+        except (
+            bundle_blueprints.BlueprintError
+        ) as exc:  # it installed in rehearsal, so this is a fault here, not in the blueprint
+            raise _bundle_problem(exc, "the blueprint could not be installed") from exc
+        await audit(
+            ctx,
+            "blueprint.installed",
+            env=env,
+            target=env,
+            details={
+                "name": document.name,
+                "version": document.version,
+                "counts": document.counts(),
+            },
+        )
+        return created({"environment": env, "blueprint": report})
 
     @r.get(
         "/envs/{env}/blueprint.zip",
