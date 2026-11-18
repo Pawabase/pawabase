@@ -10,6 +10,7 @@ check      validate the configuration and exit non-zero when something is wrong
 agent      ``agent serve|key|credentials|check``: the agent service (projects and metrics behind an API key). Alone, the poll-based runtime agent: it applies provisioning instructions and is not in the request path (``agent once`` takes one round)
 project    manage projects and their databases from this machine (``project --help``); ``env`` manages a project's environments
 copy-data  copy every environment's resource data from another database (e.g. SQLite files) into the configured one
+plane      move the plane's data without stopping it: its databases, its files, or one project's database (``plane --help``)
 mcp        serve the Model Context Protocol on stdin/stdout for local AI clients (Claude Desktop, Codex)
 version    print the version
 =========  ==============================================================================
@@ -79,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
 
         return asyncio.run(manage_projects([command, *args], Settings()))
 
+    if command == "plane":
+        from pawabase_server.plane.cli import run as move_plane
+
+        return asyncio.run(move_plane(args, Settings()))
+
     if command == "copy-data":
         from pawabase_server.data.copy_cli import run as copy_data
 
@@ -132,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print(
-        f"usage: pawabase-server [serve|worker|scheduler|agent|project|env|migrate|copy-data|mcp|check|version] (got {command!r})",
+        f"usage: pawabase-server [serve|worker|scheduler|agent|project|env|plane|migrate|copy-data|mcp|check|version] (got {command!r})",
         file=sys.stderr,
     )
     return 64

@@ -27,6 +27,13 @@ ENV PYTHONUNBUFFERED=1 \
     PAWABASE_INTERNAL_HOST=0.0.0.0 \
     PAWABASE_INTERNAL_PORT=8001 \
     PAWABASE_CODE_PATH=/code
+# pg_dump, pg_restore and pg_dumpall 16 for `pawabase-server plane` (moving a plane's databases). Debian's own are older and can't
+# dump a Postgres 16 server, so they come from the PostgreSQL project's apt repository (its key fetched with Python: no curl here).
+RUN set -eux; . /etc/os-release; \
+    python -c "import urllib.request; urllib.request.urlretrieve('https://www.postgresql.org/media/keys/ACCC4CF8.asc', '/usr/share/keyrings/pgdg.asc')"; \
+    echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; apt-get install -y --no-install-recommends postgresql-client-16; \
+    rm -rf /var/lib/apt/lists/*; pg_dump --version
 COPY --from=build /opt/venv /opt/venv
 # The package runs from source, so there is no wheel to rebuild or to leave files out of.
 COPY pawabase_server /app/pawabase_server

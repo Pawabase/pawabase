@@ -141,6 +141,52 @@ It needs a read-only deploy key for the repository behind the `github-pawabase` 
 repository); `GIT_URL=…` points it elsewhere. `ARGS=--dry-run` stops after the preflight, and `WORKERS=` sets the gateway's worker count. Each run keeps its
 bundle in `.deploy/incoming/manual-<tag>-<time>/`. A plane whose Makefile predates `make deploy` gets it from its first deploy of a release that has it.
 
+## Moving a plane's data
+`pawabase-server plane …` (wrapped by `make move-*` and `make project-*` in the plane's directory; `make help-move` prints the steps) moves a plane's
+Postgres databases, its files, or one project's database to another self-hosted server while the plane keeps serving. Afterwards it rewrites the plane's `.env`
+and redeploys the live release blue/green. Nothing on the old servers is deleted, so the way back is the `.env.before-…` backup that each switch leaves.
+
+Credentials go in `.move.env` in the plane's directory (`chmod 600`; `MOVE_ENV=` names another file), never on the command line:
+
+```bash
+PLANE_FROM_ADMIN_URL=postgres://pawabase_admin:…@10.0.0.10:5432/postgres   # a superuser on the old Postgres, direct, not PgBouncer
+PLANE_TO_ADMIN_URL=postgres://pawabase_admin:…@10.0.0.20:5432/postgres     # a superuser on the new Postgres, direct
+# PLANE_REACH_URL=…   how the NEW Postgres reaches the old one, if not at PLANE_FROM_ADMIN_URL's address
+PLANE_TO_S3_ENDPOINT=http://10.0.0.20:9000                                  # a storage move
+PLANE_TO_S3_ACCESS_KEY=…
+PLANE_TO_S3_SECRET_KEY=…
+# PLANE_TO_APP_URL=postgres://role:…@host:6432/db   a project move (optional) or a new project's own database
+```
+
+**Databases** move by logical replication: the schema is copied with `pg_dump`, then the new server follows every change on the old one.
+1. The old Postgres needs `wal_level=logical`. Data servers deployed from now on have it (`deploy/data-plane/docker-compose.yml`). An older one needs
+   that line and one restart of Postgres, which takes a few seconds. `make move-db-check` says whether it is set.
+2. `make move-db-check` checks both servers: versions, superuser, replication slots, and pgvector on the new one.
+3. `make move-db-start` copies the roles (with their passwords; roles the new server already has are kept as they are) and each database's schema, then starts replication.
+4. `make move-db-status` repeats until every database is `following`. A table or column added during the move shows as drift: run `make move-db-refresh`.
+5. `make move-db-switch [PORTS="5432:5432 6432:6432"]` refuses unless the copy is caught up. It then:
+   - moves the sequences 1000 past the old server's values
+   - points every database address in `.env` that named the old host at the new one (Redis and storage stay as they are)
+   - redeploys the live release, restoring `.env` if that fails
+   - repoints the project databases stored with the plane
+   - waits until no changes are still arriving, then removes the replication.
+
+   Writes that land on the old server during the blue/green switch still reach the new one, because replication stops only after that.
+6. Update `deploy/topology.yml` to the new host.
+
+`make move-db-abort` gives up a move before the switch: it removes the replication and drops the copies on the new server.
+
+**Files**: `make move-storage-check`, then `make move-storage-sync` as often as you like (each run copies only new or changed objects, keeping content
+types). `make move-storage-switch` syncs, points `.env` at the new S3 server, redeploys, syncs again to catch the uploads made during the switch, and verifies.
+Objects deleted from the old server during the move are reported, not deleted.
+
+**One project** gets its own database on another server, and its binding is repointed without a deploy:
+`make project-db-where PROJECT=shop`, `project-db-start`, `project-db-status`, `project-db-switch` (or `project-db-abort`). A project that shares a
+database with others moves only its own schemas, into a database named after it. Set `PLANE_TO_APP_URL` when its role on the new server differs.
+`make project-new NAME="Acme" SLUG=acme` makes a new project whose data lives at `PLANE_TO_APP_URL`.
+
+The image includes `pg_dump`, `pg_restore` and `pg_dumpall` 16. Run the commands from the plane's directory; they run inside the live agent container.
+
 ## Tests
 `deploy/tests/run.sh` (needs Docker and `sshpass`): 70 checks over a local registry (the older image-pull mode), two fake API servers reached over SSH with a password, and a stand-in image. It covers
 the topology and rollout planning, first deploy and upgrade, an unhealthy release rolling back, dry run, preflight refusal, the secret and

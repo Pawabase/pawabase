@@ -32,6 +32,10 @@ services:
       - password_encryption=scram-sha-256
       - -c
       - log_min_duration_statement=1000
+      # lets `pawabase-server plane db` move these databases to another server with no downtime (logical replication). Changing it
+      # needs one Postgres restart (a few seconds); a cell made before this line has `replica` until then (see deploy/README.md).
+      - -c
+      - wal_level=logical
     volumes:
       - postgres:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro
