@@ -481,6 +481,9 @@ def register(r: Router, accounts: Accounts) -> None:
                 link=links.link(config, "email_change", token),
             )
             changed.append("email (pending confirmation)")
+        if "password" in changed and config.policy("recovery")["notify_change"]:
+            # The notice matters most when someone else changed it from a session they took over.
+            await auth_emails.send(accounts, config, "password_changed", user.email)
         if "password" in changed:
             await accounts.emit(
                 user.env,

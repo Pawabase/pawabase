@@ -467,3 +467,11 @@ async def test_who_must_enrol_follows_the_policy_and_its_grace_period(akz):
     assert await mfa.setup_required(config(require="admins"), user)
     # Requiring a factor that cannot be enrolled would lock everyone out, so it is not required.
     assert not await mfa.setup_required(config(require="all", totp=False, email=False), user)
+
+
+async def test_authenticator_apps_follow_their_strategy_switch(akz):
+    akz.api.auth = {"directory": {"mfa": {"totp": False, "email": True}}}
+    headers = akz.headers(token=(await akz.signup())["access_token"])
+    refused = await akz.http.post("/auth/v1/mfa/totp/enroll", headers=headers)
+    assert refused.status_code == 403
+    assert (await akz.http.post("/auth/v1/mfa/email/enroll", headers=headers)).status_code == 200

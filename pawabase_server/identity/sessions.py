@@ -275,7 +275,12 @@ async def refresh_session(
     if user is None or user.is_disabled:
         raise HTTPException(status_code=401, detail="invalid refresh token")
     try:
-        pair = await user.refresh_token_pair(refresh_token, accounts.refresh_secret(config.env))
+        pair = await user.refresh_token_pair(
+            refresh_token,
+            accounts.refresh_secret(config.env),
+            access_expires=timedelta(seconds=config.access_ttl),
+            refresh_expires=timedelta(seconds=config.refresh_ttl),
+        )
     except ValueError as exc:
         await log_event(
             config.env,
@@ -314,6 +319,9 @@ async def refresh_session(
 
 
 async def revoke_session(user: AuthUser, family: str) -> bool:
+    # Only the user's own family: a session id from someone else's account must not end their session.
+    if not await JWTToken.filter(token_family=family, user_id=str(user.id)).exists():
+        return False
     revoked = await JWTToken.revoke_family(family)
     updated = await SessionInfo.filter(user=user, family=family, revoked_at=None).update(
         revoked_at=datetime.now(UTC)

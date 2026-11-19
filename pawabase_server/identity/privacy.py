@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime
+from email.utils import parseaddr
 from typing import Any
 
 from pawabase_server.db.models import (
@@ -20,6 +21,7 @@ from pawabase_server.db.models import (
     Device,
     Identity,
     LoginEvent,
+    MailLog,
     Membership,
     Organization,
     OrgAuditEvent,
@@ -176,6 +178,24 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
     removed["requests"] = await RequestLog.filter(env=env, user=uid).update(
         user=None, ip=None, user_agent=None, country=None
     )
+    # Messages sent to the person: keep the delivery record, drop the address and what the message said.
+    removed["emails"] = 0
+    if user.email:
+        address = user.email.lower()
+        # Matched here rather than with a JSON query so it runs on every database; the log is bounded by retention.
+        for row_id, to in await MailLog.filter(env=env).values_list("id", "to"):
+            recipients = [str(a) for a in (to or [])]
+            others = [a for a in recipients if parseaddr(a)[1].lower() != address]
+            if len(others) == len(recipients):
+                continue
+            await MailLog.filter(id=row_id).update(
+                to=others or ["erased"],
+                html=None,
+                text=None,
+                data=None,
+                attachments=None,
+            )
+            removed["emails"] += 1
     org_ids = await Organization.filter(env=env).values_list("id", flat=True)
     removed["organization_activity"] = await OrgAuditEvent.filter(
         organization_id__in=list(org_ids), actor=uid

@@ -562,6 +562,9 @@ def register(r: Router, accounts: Accounts) -> None:
         config = await load_config(accounts, user.env)
         if not config.mfa_enabled:
             raise HTTPException(status_code=403, detail="MFA is disabled for this environment")
+        # Like emailed codes, an authenticator app is offered only while its strategy is switched on.
+        if "totp" not in mfa.methods_offered(config):
+            raise HTTPException(status_code=403, detail="authenticator apps are not available")
         return await mfa.enroll(accounts, user, config.project_name or "Pawabase")
 
     @r.post(

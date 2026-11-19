@@ -107,8 +107,18 @@ class UlidJWTUserMixin(JWTUserMixin):
         }
 
     async def refresh_token_pair(
-        self, refresh_token: str, secret: str, algorithm: str = "HS256"
+        self,
+        refresh_token: str,
+        secret: str,
+        algorithm: str = "HS256",
+        *,
+        access_expires: timedelta | None = None,
+        refresh_expires: timedelta | None = None,
     ) -> dict:
+        """Rotate *refresh_token*. Unlike Sillo's, an expired token is refused
+        (the signature check ignores ``exp``, so the tracked row's expiry is
+        what counts) and the new pair uses the caller's lifetimes, so an
+        active session's refresh window slides forward on each rotation."""
         token = _jwt_token()
         tokens = TokenForUser(self, secret=secret, algorithm=algorithm)
         try:
@@ -124,8 +134,11 @@ class UlidJWTUserMixin(JWTUserMixin):
         if existing.consumed_at is not None:
             await token.revoke_family(existing.token_family)
             raise ValueError("Refresh token already consumed — possible token theft")
+        if existing.expires_at is not None and existing.expires_at <= datetime.now(UTC):
+            raise ValueError("Refresh token expired")
         await existing.consume()
-        access_ttl, refresh_ttl = timedelta(minutes=15), timedelta(days=7)
+        access_ttl = access_expires or timedelta(minutes=15)
+        refresh_ttl = refresh_expires or timedelta(days=7)
         access_jti, refresh_jti = secrets.token_hex(16), secrets.token_hex(16)
         access = tokens.access_token(access_ttl, jti=access_jti)
         refresh = tokens.refresh_token(refresh_ttl, jti=refresh_jti)

@@ -262,3 +262,61 @@ async def test_mfa(akz):
         headers=akz.headers(),
     )
     assert reused.status_code == 400
+
+
+async def test_refresh_refuses_expired_tokens_and_slides_the_window(akz):
+    from datetime import UTC, datetime, timedelta
+
+    from pawabase_server.core.tokens import peek_claims
+    from pawabase_server.db.models import JWTToken
+
+    body = await akz.signup(name="Ada")
+
+    async def refresh(token):
+        return await akz.http.post(
+            "/auth/v1/token",
+            json={"grant_type": "refresh_token", "refresh_token": token},
+            headers=akz.headers(),
+        )
+
+    # A rotated refresh token gets the environment's lifetime (30 days), not a fixed 7.
+    rotated = (await refresh(body["refresh_token"])).json()
+    row = await JWTToken.get(token_jti=peek_claims(rotated["refresh_token"])["jti"])
+    assert row.expires_at - datetime.now(UTC) > timedelta(days=29)
+
+    # Past its expiry, the token no longer renews the session.
+    row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await row.save(update_fields=["expires_at"])
+    assert (await refresh(rotated["refresh_token"])).status_code == 401
+
+
+async def test_a_person_cannot_revoke_someone_elses_session(akz):
+    ada = await akz.signup(name="Ada")
+    eve = await akz.signup(email="eve@example.com", name="Eve")
+    refused = await akz.http.delete(
+        f"/auth/v1/sessions/{ada['session_id']}", headers=akz.headers(token=eve["access_token"])
+    )
+    assert refused.status_code == 404
+    still = await akz.http.post(
+        "/auth/v1/token",
+        json={"grant_type": "refresh_token", "refresh_token": ada["refresh_token"]},
+        headers=akz.headers(),
+    )
+    assert still.status_code == 200
+    own = await akz.http.delete(
+        f"/auth/v1/sessions/{ada['session_id']}", headers=akz.headers(token=ada["access_token"])
+    )
+    assert own.status_code == 204
+
+
+async def test_changing_the_password_emails_a_notice(akz):
+    token = (await akz.signup())["access_token"]
+    before = len(akz.api.mail)
+    changed = await akz.http.patch(
+        "/auth/v1/user",
+        json={"password": "another-pass-2", "current_password": "correct-horse-1"},
+        headers=akz.headers(token=token),
+    )
+    assert changed.status_code == 200
+    sent = akz.api.mail[before:]
+    assert [m["to"] for m in sent] and "ada@example.com" in str(sent[-1]["to"])

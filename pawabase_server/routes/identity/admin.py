@@ -292,6 +292,8 @@ def register(
     @r.delete(f"{base}/users/{{user_id}}", auth=gate, tags=[tag], summary="Delete a user")
     async def delete(ctx: HttpContext, env: str, user_id: str):
         user = await user_or_404(env, user_id)
+        if user.avatar_url:
+            await avatars.remove(accounts.platform, await load_config(accounts, env), user)
         await revoke_all(user)
         await Identity.filter(user=user).delete()
         await mfa.disable(user)
@@ -494,6 +496,9 @@ def register(
         if body.confirm.strip().lower() != (user.email or "").lower():
             raise HTTPException(status_code=400, detail="confirm must be this user's email address")
         email = user.email
+        # An uploaded picture is a file in the avatars bucket: delete the file, not only the link.
+        if user.avatar_url:
+            await avatars.remove(accounts.platform, await load_config(accounts, env), user)
         removed = await privacy.erase_user(env, user)
         row = await privacy.record(
             env, "erase", user, requested_by="admin", result=removed, email=email

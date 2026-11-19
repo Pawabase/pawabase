@@ -98,13 +98,28 @@ async def test_erasing_needs_the_email_typed_out(akz):
 
 
 async def test_erasing_clears_everything_that_pointed_to_the_person(akz):
+    from pawabase_server.db.models import MailLog
+
     user_id = await _person(akz)
     await _request(user_id)
+    sent = await MailLog.create(
+        env="development",
+        to=["Privacy <privacy@example.com>", "team@example.com"],
+        subject="Your order",
+        status="sent",
+        html="<p>Hello Privacy, your address is 1 Main St</p>",
+        text="Hello Privacy",
+        data={"name": "Privacy"},
+    )
 
     answer = await akz.admin.post(
         f"{BASE}/users/{user_id}/privacy/erase", json={"confirm": "Privacy@Example.com"}
     )
     result = answer["request"]["result"]
+    assert result["emails"] == 1
+    sent = await MailLog.get(id=sent.id)
+    assert sent.to == ["team@example.com"] and (sent.html, sent.text, sent.data) == (None,) * 3
+    assert sent.subject == "Your order" and sent.status == "sent"
 
     assert result["requests"] == 1 and result["sign_in_records"] >= 1
     user = await AuthUser.get(id=user_id)
