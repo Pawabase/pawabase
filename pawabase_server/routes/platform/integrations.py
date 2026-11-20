@@ -63,6 +63,9 @@ class TestPayment(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     success_url: str = Field(min_length=1, max_length=500, description="Where Bachs sends the buyer afterwards. Studio sends its own Bachs page.")
     cancel_url: str | None = Field(default=None, max_length=500)
+    name: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    metadata: dict[str, Any] | None = Field(default=None, description="Anything to keep with the payment, as an object.")
 
 
 class Settings(BaseModel):

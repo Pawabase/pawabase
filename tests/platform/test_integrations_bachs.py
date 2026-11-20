@@ -910,3 +910,16 @@ async def test_studio_finds_the_payment_when_the_buyer_comes_back_with_the_check
     assert rows and rows[0]["checkout_id"], rows
     found = (await api.studio.get(f"{ENV}/resources/bachs_payments/records", params={"filter[checkout_id]": f"eq.{rows[0]['checkout_id']}"}))["data"]
     assert [r["reference"] for r in found] == [made["reference"]], (checkout, rows)
+
+
+async def test_the_studio_test_payment_keeps_the_buyer_details_and_metadata(bachs):
+    api = bachs
+    await install(api)
+    page = "https://studio.pawabase.test/envs/development/integrations/bachs?section=overview"
+    made = await api.studio.post(
+        f"{ENV}/integrations/bachs/test-payment",
+        json={"amount": "100.00", "currency": "NGN", "success_url": page, "email": "ada@example.com", "name": "Ada", "description": "Pro plan", "metadata": {"order": "77"}},
+    )
+    row = (await api.studio.get(f"{ENV}/resources/bachs_payments/records", params={"filter[reference]": f"eq.{made['reference']}"}))["data"][0]
+    assert (row["email"], row["name"], row["description"]) == ("ada@example.com", "Ada", "Pro plan")
+    assert row["metadata"] == {"order": "77"}
