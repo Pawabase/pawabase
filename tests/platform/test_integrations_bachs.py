@@ -898,3 +898,15 @@ def test_a_release_never_removes_or_retypes_what_an_earlier_one_installed():
             assert now[table].get(name) == kind, f"{table}.{name} changed: projects on an earlier release would break"
     added = {n for t, cols in now.items() for n in cols if n not in RELEASE_1[t]}
     assert added <= bachs.OPTIONAL_COLUMNS, "a new column must be optional (the code must work without it) until the owner updates"
+
+
+async def test_studio_finds_the_payment_when_the_buyer_comes_back_with_the_checkout_id(bachs):
+    api = bachs
+    await install(api)
+    page = "https://studio.pawabase.test/envs/development/integrations/bachs"
+    made = await api.studio.post(f"{ENV}/integrations/bachs/test-payment", json={"amount": "100.00", "currency": "NGN", "success_url": page})
+    checkout = made["checkout_url"]
+    rows = (await api.studio.get(f"{ENV}/resources/bachs_payments/records"))["data"]
+    assert rows and rows[0]["checkout_id"], rows
+    found = (await api.studio.get(f"{ENV}/resources/bachs_payments/records", params={"filter[checkout_id]": f"eq.{rows[0]['checkout_id']}"}))["data"]
+    assert [r["reference"] for r in found] == [made["reference"]], (checkout, rows)
