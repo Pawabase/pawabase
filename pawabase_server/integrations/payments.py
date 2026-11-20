@@ -222,14 +222,23 @@ def _answer(pay: dict[str, Any]) -> dict[str, Any]:
 async def _open_checkout(rt: ApiRuntime, creds: dict[str, str], pay: dict[str, Any], request: dict[str, Any], *, announce: bool = True) -> dict[str, Any]:
     """Ask Bachs for the payment's checkout. The payment's reference is the idempotency key, so asking again, after a crash or a retry,
     gets the same checkout and never a second one."""
+    why = "Bachs could not be reached."
+    made = None
     try:
         reply = await ask_bachs(rt, creds, "POST", "/v1/checkout-sessions", body=request, headers={"Idempotency-Key": pay["reference"]})
-        made = reply.get("body") if int(reply.get("status") or 0) in (200, 201) and isinstance(reply.get("body"), dict) else None
-    except FlowError:
-        made = None
-    if not made or not made.get("checkout_url"):
-        await rt.resource_update(bachs.PAYMENTS, pay["id"], {"status": "failed", "failure": "Bachs refused the checkout"})
-        raise refuse("The payment could not be started.", 502, "bachs_unavailable")
+        status, answer = int(reply.get("status") or 0), reply.get("body")
+        if status in (200, 201) and isinstance(answer, dict) and answer.get("checkout_url"):
+            made = answer
+        else:
+            # Say what Bachs said, so the owner can fix it (a bad address, a currency their account lacks, a wrong key).
+            said = (answer.get("detail") or answer.get("message") or answer.get("error_code")) if isinstance(answer, dict) else None
+            fields = answer.get("errors") if isinstance(answer, dict) else None
+            why = f"Bachs refused the checkout ({status}): {said or 'no reason given'}" + (f" {json.dumps(fields, default=str)[:200]}" if fields else "")
+    except FlowError as exc:
+        why = str(exc)
+    if not made:
+        await rt.resource_update(bachs.PAYMENTS, pay["id"], {"status": "failed", "failure": why[:300]})
+        raise refuse(f"The payment could not be started. {why}", 502, "bachs_unavailable")
     linked = await rt.resource_update(
         bachs.PAYMENTS,
         pay["id"],
@@ -321,7 +330,7 @@ async def start(
         "pricing": {"currency": draft["currency"], "amount": draft["amount"]},
         "success_url": draft["success_url"],
         "reference": reference,
-        "metadata": {"payment_id": str(pay["id"]), "user_id": str(user_id or "")},
+        "metadata": {"payment_id": str(pay["id"]), **({"user_id": str(user_id)} if user_id else {})},
         "expires_in_minutes": cfg["expires_in_minutes"],
     }
     if draft["email"]:
