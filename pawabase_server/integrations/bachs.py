@@ -65,6 +65,7 @@ DEFAULTS: dict[str, Any] = {
     "require_email": False,
     "before_start_flow": "",  # the name of the project's own flow, or none
     "max_pending_per_user": 20,  # unpaid payments one person may have open at once; 0 is no limit
+    "allow_guest_payments": False,  # let someone who is not signed in start a payment (a public checkout); off until the project chooses
 }
 
 
@@ -121,6 +122,10 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
         if isinstance(cap, bool) or not isinstance(cap, int) or not 0 <= cap <= 1000:
             raise ValueError("max_pending_per_user is a whole number from 0 (no limit) to 1000")
         out["max_pending_per_user"] = cap
+    if "allow_guest_payments" in body:
+        if not isinstance(body["allow_guest_payments"], bool):
+            raise ValueError("allow_guest_payments is true or false")
+        out["allow_guest_payments"] = body["allow_guest_payments"]
     if "before_start_flow" in body:
         flow = body["before_start_flow"] or ""
         if not isinstance(flow, str) or (flow and flow not in flows):

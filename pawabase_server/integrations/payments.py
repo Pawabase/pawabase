@@ -281,24 +281,30 @@ async def start(
     creds = credentials(rt.platform, rt.state.env_name, row)
     if not creds.get("api_key"):
         raise refuse("Bachs is not connected here.", 503, "not_connected")
+    user = rt.auth.get("user_id")
+    user_id = str(user) if user is not None else None
+    if user_id is None and not cfg["allow_guest_payments"]:
+        raise refuse("Sign in to start a payment.", 401, "unauthenticated")
     live = bachs.base_url(creds["api_key"]) == bachs.LIVE
     # A test from Studio comes back to Studio, which is never one of the project's own redirect hosts.
     draft = draft_of(body, {**cfg, "redirect_hosts": []} if studio else cfg, live=live)
     fingerprint = _fingerprint(draft)
-    user = rt.auth.get("user_id")
-    user_id = str(user) if user is not None else None
 
     scoped = None
     key = idempotency_key or (str(body["idempotency_key"]) if body.get("idempotency_key") else None)
     if key and _has(rt, "idempotency_key"):
         if not IDEMPOTENCY_KEY.match(key):
             raise refuse("Idempotency-Key is 1 to 128 letters, digits and _ . : -")
-        scoped = f"{user_id or 'anonymous'}:{key}"  # one person's key is never another's
+        # One person's key is never another's. A guest has no account, so their key belongs to their email.
+        who = user_id or "guest:" + hashlib.sha256((draft["email"] or "-").lower().encode()).hexdigest()[:16]
+        scoped = f"{who}:{key}"
         if found := await _find(rt, idempotency_key=scoped):
             return await _replay(rt, creds, found, fingerprint)
 
-    if user_id and cfg["max_pending_per_user"]:
-        open_now = (await rt.resource_list(bachs.PAYMENTS, filters={"user_id": user_id, "status": "pending"}, limit=1))["total"]
+    # A signed-in person is counted by account; a guest by the email they gave (a guest with none is held back by the rate limit alone).
+    owner = {"user_id": user_id} if user_id else ({"email": draft["email"]} if draft["email"] else None)
+    if owner and cfg["max_pending_per_user"]:
+        open_now = (await rt.resource_list(bachs.PAYMENTS, filters={**owner, "status": "pending"}, limit=1))["total"]
         if open_now >= cfg["max_pending_per_user"]:
             raise refuse("There are too many unpaid payments open. Finish them, or let them expire, first.", 429, "too_many_pending")
 
@@ -359,6 +365,10 @@ async def read(rt: ApiRuntime, row: Integration, reference: str) -> dict[str, An
     """One of the caller's own payments, settled first if it is still pending, so the answer does not wait for the webhook."""
     user_id = rt.auth.get("user_id")
     pay = await _find(rt, reference=reference, user_id=str(user_id)) if user_id is not None else None
+    if pay is None:
+        # A guest payment belongs to no account: whoever holds its reference (a long random token, like a receipt link) may read it.
+        guest = await _find(rt, reference=reference)
+        pay = guest if guest is not None and not guest.get("user_id") else None
     if pay is None:
         raise refuse("No such payment", 404, "not_found")
     if pay["status"] == "pending":
@@ -511,7 +521,8 @@ def register(app: SilloApp, state: EnvironmentState) -> list[str]:
     from pawabase_server.policies import build_policy_context
 
     platform = state.platform
-    gate = PlanGate("authenticated", engine=state.engine, scope="routes:invoke")
+    # Open to the public at the route; who may start a payment is a setting of the project (allow_guest_payments), checked in start().
+    gate = PlanGate("public", engine=state.engine, scope="routes:invoke")
 
     def runtime(ctx: Any) -> ApiRuntime:
         try:

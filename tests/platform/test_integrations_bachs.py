@@ -923,3 +923,88 @@ async def test_the_studio_test_payment_keeps_the_buyer_details_and_metadata(bach
     row = (await api.studio.get(f"{ENV}/resources/bachs_payments/records", params={"filter[reference]": f"eq.{made['reference']}"}))["data"][0]
     assert (row["email"], row["name"], row["description"]) == ("ada@example.com", "Ada", "Pro plan")
     assert row["metadata"] == {"order": "77"}
+
+
+# ── guests: a payment with no account behind it, only when the project allows it ──
+
+
+async def guest_start(api, key=None, **extra):
+    headers = api.context_headers("development")
+    if key:
+        headers["Idempotency-Key"] = key
+    return await api.http.post(
+        "/rest/v1/bachs/payments",
+        json={"amount": "2500.00", "currency": "ngn", "success_url": "https://shop.example.com/thanks", **extra},
+        headers=headers,
+    )
+
+
+async def guest_read(api, reference: str):
+    return await api.http.get(f"/rest/v1/bachs/payments/{reference}", headers=api.context_headers("development"))
+
+
+async def test_a_guest_cannot_start_a_payment_unless_the_project_allows_it(bachs):
+    api = bachs
+    await install(api)
+    refused = await guest_start(api, email="g@example.com")
+    assert refused.status_code == 401 and refused.json()["error"] == "unauthenticated"
+    assert (await payment_rows(api)) == []  # nothing was recorded
+    await settings(api, allow_guest_payments=True)
+    ok = await guest_start(api, email="g@example.com")
+    assert ok.status_code == 201 and ok.json()["checkout_url"].startswith("https://checkout.bachs.io/")
+    (row,) = await payment_rows(api)
+    assert row["user_id"] is None and row["email"] == "g@example.com"
+    await settings(api, allow_guest_payments=False)  # turning it off stops new guests...
+    assert (await guest_start(api, email="g@example.com")).status_code == 401
+    assert (await guest_read(api, ok.json()["reference"])).status_code == 200  # ...but a receipt link still works
+
+
+async def test_a_guest_payment_is_read_by_its_reference_and_belongs_to_nobody_else(bachs):
+    api = bachs
+    await install(api)
+    await settings(api, allow_guest_payments=True)
+    mine = (await start(api, user="u1")).json()
+    guest = (await guest_start(api, email="g@example.com")).json()
+    assert (await guest_read(api, guest["reference"])).json()["payment"]["status"] == "pending"
+    assert (await read(api, guest["reference"], user="u2")).status_code == 200  # whoever holds the reference
+    # a signed-in person's payment stays theirs alone
+    assert (await guest_read(api, mine["reference"])).status_code == 404
+    assert (await read(api, mine["reference"], user="u2")).status_code == 404
+    assert (await guest_read(api, "bp_nothing")).status_code == 404
+
+
+async def test_a_guest_payment_is_verified_and_marked_paid_like_any_other(bachs):
+    api = bachs
+    await install(api)
+    await settings(api, allow_guest_payments=True)
+    guest = (await guest_start(api, email="g@example.com")).json()
+    chk = guest["checkout_url"].rsplit("/", 1)[1]
+    api.fake.pay(chk)
+    assert (await deliver(api, "evt_g1", "collection.succeeded", chk)).status_code == 200
+    assert (await guest_read(api, guest["reference"])).json()["payment"]["status"] == "paid"
+
+
+async def test_guests_are_held_to_the_open_payment_cap_by_email_and_keys_do_not_mix(bachs):
+    api = bachs
+    await install(api)
+    await settings(api, allow_guest_payments=True, max_pending_per_user=1)
+    assert (await guest_start(api, email="a@example.com")).status_code == 201
+    assert (await guest_start(api, email="a@example.com")).status_code == 429
+    assert (await guest_start(api, email="b@example.com")).status_code == 201  # someone else is not held back
+    await settings(api, max_pending_per_user=20)
+    # the same key from two different guests starts two payments; from the same guest it replays
+    one = (await guest_start(api, key="order-1", email="c@example.com")).json()
+    two = (await guest_start(api, key="order-1", email="d@example.com")).json()
+    again = await guest_start(api, key="order-1", email="c@example.com")
+    assert one["reference"] != two["reference"]
+    assert again.status_code == 200 and again.json()["reference"] == one["reference"]
+
+
+async def test_the_guest_setting_must_be_true_or_false(bachs):
+    from pawabase_server.core.clients import ServiceError
+
+    api = bachs
+    await install(api)
+    with pytest.raises(ServiceError) as err:
+        await api.studio.put(f"{ENV}/integrations/bachs/settings", json={"allow_guest_payments": "maybe"})
+    assert err.value.status == 422

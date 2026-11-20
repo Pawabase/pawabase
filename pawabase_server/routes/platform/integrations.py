@@ -81,6 +81,7 @@ class Settings(BaseModel):
     require_email: bool | None = Field(default=None, description="Refuse a payment started without the buyer's email.")
     before_start_flow: str | None = Field(default=None, description="The name of your flow that is asked about each payment first. Empty: none.")
     max_pending_per_user: int | None = Field(default=None, description="Unpaid payments one person may have open at once. 0 is no limit.")
+    allow_guest_payments: bool | None = Field(default=None, description="Let someone who is not signed in start a payment (a public checkout). Off by default.")
 
 
 def _problem(exc: IntegrationError) -> HTTPException:
