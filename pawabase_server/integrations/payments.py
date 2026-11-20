@@ -273,7 +273,8 @@ async def start(
     if not creds.get("api_key"):
         raise refuse("Bachs is not connected here.", 503, "not_connected")
     live = bachs.base_url(creds["api_key"]) == bachs.LIVE
-    draft = draft_of(body, cfg, live=live)
+    # A test from Studio comes back to Studio, which is never one of the project's own redirect hosts.
+    draft = draft_of(body, {**cfg, "redirect_hosts": []} if studio else cfg, live=live)
     fingerprint = _fingerprint(draft)
     user = rt.auth.get("user_id")
     user_id = str(user) if user is not None else None

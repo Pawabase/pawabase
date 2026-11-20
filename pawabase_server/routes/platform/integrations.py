@@ -61,7 +61,8 @@ class TestPayment(BaseModel):
     amount: str = Field(pattern=r"^[0-9]+(\.[0-9]+)?$", description='A decimal string, such as "5000.00".')
     currency: str = Field(min_length=3, max_length=3)
     email: str | None = Field(default=None, max_length=200)
-    success_url: str = Field(default="https://example.com/thanks", max_length=500)
+    success_url: str = Field(min_length=1, max_length=500, description="Where Bachs sends the buyer afterwards. Studio sends its own Bachs page.")
+    cancel_url: str | None = Field(default=None, max_length=500)
 
 
 class Settings(BaseModel):

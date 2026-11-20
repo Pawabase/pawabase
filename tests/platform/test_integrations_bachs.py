@@ -408,8 +408,21 @@ async def test_deliveries_for_other_things_are_recorded_and_ignored(bachs):
 async def test_the_studio_test_payment_goes_through_the_same_flow(bachs):
     api = bachs
     await install(api)
-    made = await api.studio.post(f"{ENV}/integrations/bachs/test-payment", json={"amount": "100.00", "currency": "NGN"})
+    studio_page = "https://studio.pawabase.test/envs/development/integrations/bachs"
+    await settings(api, redirect_hosts=["shop.example.com"])  # the project's own hosts never include Studio
+    made = await api.studio.post(f"{ENV}/integrations/bachs/test-payment", json={"amount": "100.00", "currency": "NGN", "success_url": studio_page, "cancel_url": studio_page})
     assert made["status"] == "pending" and made["checkout_url"].startswith("https://checkout.bachs.io/")
+    sent = api.fake.calls("POST", "/v1/checkout-sessions")[-1]
+    import json as _json
+
+    body = _json.loads(sent.content)
+    assert body["success_url"] == studio_page and "example.com/thanks" not in sent.content.decode()
+    # without an address the test is refused rather than sending the buyer to a made-up one
+    from pawabase_server.core.clients import ServiceError
+
+    with pytest.raises(ServiceError) as err:
+        await api.studio.post(f"{ENV}/integrations/bachs/test-payment", json={"amount": "100.00", "currency": "NGN"})
+    assert err.value.status == 422
 
 
 async def test_the_list_shows_each_integration_and_where_it_stands(bachs):
