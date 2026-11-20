@@ -1202,6 +1202,174 @@ async def drop_table(
     )
 
 
+DELETED_OP = "delete_table"
+
+
+async def delete_table(
+    env: str,
+    source: DataSource,
+    spec: ResourceSpec,
+    definition: dict[str, Any],
+    *,
+    actor: str | None = None,
+) -> SchemaMigration:
+    """Take a table out of use: its rows are kept aside, its definition is kept in the migration, and both can be put back.
+
+    The table is renamed to a parked name (see :func:`parked_name`) instead of dropped. Its hand-made and field indexes are dropped first,
+    because index names are shared across the schema and a new table of the same name would need them; the statements that rebuild them
+    are recorded and run again by :func:`restore_deleted`. The caller removes the definition itself, using ``definition`` as what to
+    bring back.
+    """
+    seen = await observe(source, spec)
+    if not seen.exists:
+        raise SchemaError(f"the table {spec.table!r} does not exist")
+    migration_id = new_ulid()
+    parked = parked_name(migration_id, spec.table, given_up=True)
+    drops: list[str] = []
+    rebuild: list[str] = []
+    for index in seen.indexes:
+        if index.get("auto"):
+            continue
+        statement = recreate_sql(source.dialect, spec.table, index)
+        if statement is None:
+            continue  # cannot be rebuilt from what the database says; it stays with the parked table
+        drops.append(drop_index_sql(source.dialect, spec.table, index["name"]))
+        rebuild.append(statement)
+    up = [*drops, rename_table_sql(source.dialect, spec.table, parked)]
+    down = [rename_table_sql(source.dialect, parked, spec.table), *rebuild]
+    done, error = await _run(source, up)
+    if error is not None:
+        # put back what ran, so a failure leaves the table as it was
+        for statement in rebuild[:done]:
+            try:
+                await source.execute(statement)
+            except Exception:  # noqa: BLE001 - best effort; the error below is what matters
+                pass
+        raise SchemaError(f"could not delete {spec.table}: {error}") from error
+    return await SchemaMigration.create(
+        id=migration_id,
+        env=env,
+        resource=spec.name,
+        table_name=spec.table,
+        number=await _next_number(env, spec.name),
+        kind="apply",
+        status="applied",
+        source="studio",
+        summary=f"Deleted table {spec.table} and its definition",
+        changes=[
+            {
+                "id": "delete_table:",
+                "op": DELETED_OP,
+                "column": None,
+                "detail": f"Delete table {spec.table} and its definition; its rows are kept until deleted for good",
+                "safe": False,
+                "sql": up,
+                "definition": definition,
+            }
+        ],
+        up=up,
+        down=down,
+        needs=[parked],
+        columns=snapshot_of(seen.columns),
+        actor=actor,
+    )
+
+
+async def deleted_tables(env: str, source: DataSource) -> list[dict[str, Any]]:
+    """Tables deleted from the environment that can still be restored, newest first."""
+    present = set(await db_inspect.list_tables(source))
+    out = []
+    for row in await SchemaMigration.filter(env=env, kind="apply", status="applied").order_by("-created_at"):
+        change = next((c for c in (row.changes or []) if c.get("op") == DELETED_OP), None)
+        if change is None:
+            continue
+        parked = (row.needs or [None])[0]
+        if parked not in present:
+            continue
+        rows = None
+        try:
+            found = await source.fetch(f"SELECT COUNT(*) AS n FROM {quote(source.dialect, parked)}")
+            rows = int(found[0]["n"]) if found else 0
+        except Exception:  # noqa: BLE001 - a count is a courtesy
+            rows = None
+        out.append(
+            {
+                "id": row.id,
+                "name": row.resource,
+                "table": row.table_name,
+                "columns": len((change.get("definition") or {}).get("fields_") or []),
+                "rows": rows,
+                "deleted_at": row.created_at.isoformat() if row.created_at else None,
+                "actor": row.actor,
+            }
+        )
+    return out
+
+
+async def _deleted(env: str, migration_id: str) -> tuple[SchemaMigration, dict[str, Any]]:
+    row = await SchemaMigration.get_or_none(id=migration_id, env=env)
+    change = next((c for c in (row.changes if row else []) or [] if c.get("op") == DELETED_OP), None)
+    if row is None or change is None or row.kind != "apply" or row.status != "applied":
+        raise SchemaError("no such deleted table")
+    return row, change
+
+
+async def restore_deleted(
+    env: str, source: DataSource, migration_id: str, *, taken: set[str], actor: str | None = None
+) -> tuple[SchemaMigration, dict[str, Any]]:
+    """Put a deleted table back, rows and indexes included. Returns the rollback entry and the definition to recreate.
+
+    ``taken`` is the names of the definitions that exist now: the table cannot come back under a name something else uses.
+    """
+    row, change = await _deleted(env, migration_id)
+    definition = dict(change["definition"])
+    if definition["name"] in taken:
+        raise SchemaError(f"there is already a table named {definition['name']!r}; rename or delete it first")
+    tables = set(await db_inspect.list_tables(source))
+    if row.table_name in tables:
+        raise SchemaError(f"the table {row.table_name!r} already exists in the database")
+    if (row.needs or [None])[0] not in tables:
+        raise SchemaError("the rows kept for this table were deleted for good")
+    done, error = await _run(source, list(row.down))
+    if error is not None:
+        raise SchemaError(f"restoring stopped after {done} of {len(row.down)} statements: {error}")
+    entry = await SchemaMigration.create(
+        env=env,
+        resource=row.resource,
+        table_name=row.table_name,
+        number=await _next_number(env, row.resource),
+        columns=row.columns,
+        kind="rollback",
+        status="applied",
+        source="rollback",
+        summary=f"Restored table {row.table_name} and its definition"[:300],
+        changes=row.changes,
+        up=list(row.down),
+        down=[],
+        actor=actor,
+        related_id=row.id,
+    )
+    row.status = "rolled_back"
+    row.related_id = entry.id
+    await row.save()
+    return entry, definition
+
+
+async def purge_deleted(env: str, source: DataSource, migration_id: str) -> str:
+    """Remove a deleted table's kept rows for good. It can no longer be restored."""
+    row, _change = await _deleted(env, migration_id)
+    parked = (row.needs or [None])[0]
+    if parked:
+        try:
+            await source.execute(drop_table_sql(source.dialect, parked))
+        except Exception as exc:
+            raise SchemaError(f"could not remove {parked}: {exc}") from exc
+    row.status = "purged"
+    row.needs = []
+    await row.save()
+    return row.table_name
+
+
 async def roll_back(
     env: str,
     source: DataSource,

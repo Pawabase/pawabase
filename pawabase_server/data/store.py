@@ -470,6 +470,33 @@ class ResourceStore:
                 raise constraint_error(exc) from exc
         return await self._get_with(runner, record_id)
 
+    async def update_if(
+        self, record_id: Any, data: Mapping[str, Any], expect: Mapping[str, Any], *, client: Any = None
+    ) -> None:
+        """Update a record only while it still holds the values in *expect*: compare and set, done by the database in one statement.
+
+        Whether it applied is not reported (drivers disagree on row counts); put a value of your own in *data* and read the record back to
+        see who won. Two writers racing to move a record out of the same state cannot both succeed.
+        """
+        values = self._clean(data)
+        values.pop(self.spec.primary_key, None)
+        if self.spec.timestamps:
+            values["updated_at"] = now_value(self.source.dialect)
+        if not values:
+            return
+        qc = self.source.query_class
+        query = qc.update(self.table)
+        for key, value in values.items():
+            query = query.set(self.table.field(key), value)
+        query = query.where(self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id))
+        for key, value in expect.items():
+            query = query.where(self._column(key) == self._encode(key, value))
+        sql, params = query.get_parameterized_sql()
+        try:
+            await timed(client or self.source.client, "execute_query", sql, params)
+        except IntegrityError as exc:
+            raise constraint_error(exc) from exc
+
     async def delete(self, record_id: Any, *, client: Any = None) -> bool:
         qc = self.source.query_class
         query = (

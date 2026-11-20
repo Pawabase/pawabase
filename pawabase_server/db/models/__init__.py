@@ -60,6 +60,7 @@ from pawabase_server.db.models.orgs import (
     Team,
     TeamMember,
 )
+from pawabase_server.db.models.integrations import Integration
 from pawabase_server.db.models.platform_ops import (
     AlarmEvent,
     AlarmRule,
@@ -180,6 +181,7 @@ __all__ = [
     "SsoConnection",
     "Permission",
     "PolicyDef",
+    "Integration",
     "PasswordHistory",
     "RecoveryCode",
     "RequestLog",

@@ -7,9 +7,9 @@ from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
 from pawabase_server.data import cdc, schema
-from pawabase_server.db.models import SchemaMigration
+from pawabase_server.db.models import Resource, SchemaMigration
 from pawabase_server.platform import Platform
-from pawabase_server.routes.common import MANAGE, actor, audit
+from pawabase_server.routes.common import MANAGE, actor, audit, changed, get_environment
 
 
 class ApplyBody(BaseModel):
@@ -358,6 +358,84 @@ def register(r: Router, platform: Platform) -> None:
             details={"migration": migration_id, "statements": entry.up},
         )
         return {"restored": migration_id, "migration": {"id": entry.id, "number": entry.number}}
+
+    DEFINITION_FIELDS = (
+        "name", "description", "table", "primary_key", "id_type", "fields_", "operations", "relations", "transformer", "cache_ttl",
+        "rate_limit", "events", "realtime", "capture", "timestamps", "owner_field", "indexes", "tags",
+    )  # fmt: skip
+
+    @r.post(
+        f"{base}/resources/{{name}}/delete",
+        auth=MANAGE,
+        tags=["schema"],
+        request_model=DropTableBody,
+        summary="Delete a table and its definition, keeping both so they can be restored",
+    )
+    async def delete_resource_table(ctx: HttpContext, env: str, name: str, body: DropTableBody):
+        state = await platform.state(env)
+        store = await state.store(name)
+        if body.confirm != store.spec.table:
+            raise HTTPException(status_code=422, detail=f"send confirm: {store.spec.table!r} to delete the table")
+        environment = await get_environment(env)
+        item = await Resource.get_or_none(environment=environment, name=name)
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"no table {name!r}")
+        definition = {field: getattr(item, field) for field in DEFINITION_FIELDS}
+        try:
+            migration = await schema.delete_table(env, store.source, store.spec, definition, actor=actor(ctx))
+        except schema.SchemaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await item.delete()
+        await cdc.apply(platform, env, removed=[store.spec.table])
+        await changed(ctx, environment, "resources.deleted", name, {"migration": migration.id, "table": store.spec.table})
+        return {"deleted": store.spec.table, "migration": {"id": migration.id, "number": migration.number}}
+
+    @r.get(
+        f"{base}/schema/deleted",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Tables deleted from this environment that can still be restored",
+    )
+    async def deleted(ctx: HttpContext, env: str):
+        state = await platform.state(env)
+        source = await state.source()
+        return {"data": await schema.deleted_tables(env, source)}
+
+    @r.post(
+        f"{base}/schema/deleted/{{migration_id}}/restore",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Bring a deleted table back with its rows and definition",
+    )
+    async def restore_deleted(ctx: HttpContext, env: str, migration_id: str):
+        state = await platform.state(env)
+        source = await state.source()
+        environment = await get_environment(env)
+        taken = {item.name for item in await Resource.filter(environment=environment)}
+        try:
+            entry, definition = await schema.restore_deleted(env, source, migration_id, taken=taken, actor=actor(ctx))
+        except schema.SchemaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await Resource.create(environment=environment, **definition)
+        await cdc.apply(platform, env)
+        await changed(ctx, environment, "resources.restored", definition["name"], {"migration": entry.id})
+        return {"restored": definition["name"], "migration": {"id": entry.id, "number": entry.number}}
+
+    @r.delete(
+        f"{base}/schema/deleted/{{migration_id}}",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Delete a deleted table's rows for good",
+    )
+    async def purge_deleted(ctx: HttpContext, env: str, migration_id: str):
+        state = await platform.state(env)
+        source = await state.source()
+        try:
+            table = await schema.purge_deleted(env, source, migration_id)
+        except schema.SchemaError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await audit(ctx, "resource.purged", env=env, target=table, details={"migration": migration_id})
+        return {"removed": table}
 
     @r.post(
         f"{base}/resources/{{name}}/schema/purge",

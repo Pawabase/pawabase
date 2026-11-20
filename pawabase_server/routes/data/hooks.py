@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sillo import HttpContext, Query, Router, accepted, html
+from sillo import json as json_response
 from sillo.exceptions import HTTPException
 from sillo.openapi import Atlas
 from sillo.openapi.ui import DocsContext
 
+from pawabase_server import integrations
 from pawabase_server.apidocs.environment import environment_document
 from pawabase_server.automation.webhooks import (
     verify_plain_hmac,
@@ -23,6 +25,7 @@ from pawabase_server.compiler.build import REST_PREFIX
 from pawabase_server.core.context import SCOPE_KEY
 from pawabase_server.db.models import InboundHook
 from pawabase_server.environments import keys as project_keys
+from pawabase_server.flows import FlowError
 from pawabase_server.platform import Platform
 
 MAX_HOOK_BYTES = 1024 * 1024
@@ -34,6 +37,17 @@ def register(app: Any, platform: Platform) -> None:
     @r.post("/{env}/{slug}", summary="Receive an inbound webhook")
     async def receive(ctx: HttpContext, env: str, slug: str):
         state = await platform.state(env)
+        if slug in state.integrations:
+            # An installed integration's own webhook (Bachs): Pawabase's code checks the signature and acts on it.
+            raw = await ctx.body
+            if len(raw) > MAX_HOOK_BYTES:
+                raise HTTPException(status_code=413, detail="payload too large")
+            try:
+                answer = await integrations.handle_hook(platform, state, slug, raw, {k.lower(): v for k, v in ctx.headers.items()})
+            except FlowError as exc:  # a refusal (bad signature, not connected) or Bachs unreachable: answer it, so Bachs retries when it should
+                raise HTTPException(status_code=exc.status if 400 <= exc.status < 600 else 500, detail=exc.message) from exc
+            if answer is not None:
+                return json_response(answer)
         hook = state.inbound_hooks.get(slug)
         if hook is None or not hook.enabled:
             raise HTTPException(status_code=404, detail="Not found")

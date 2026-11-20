@@ -1,0 +1,194 @@
+"""Bachs (bachs.io): accept a payment and know, for certain, that it was paid.
+
+How it is built. The *logic* is Pawabase's own code (:mod:`.payments`), served by Pawabase: the two payment endpoints under ``/rest/v1``
+and the webhook at ``/hooks/v1/{env}/bachs``. None of it is a flow, route or hook in the environment, so nobody can open it, change it or
+delete it by accident. The *data* is the project's own: installing adds two ordinary tables, ``bachs_payments`` and ``bachs_events``, which
+the project reads, queries and builds on like any other.
+
+What a project may shape is offered as interfaces, never as code to edit:
+
+* **settings** (:data:`DEFAULTS`): currencies, limits, redirect hosts, expiry, whether an email is required;
+* **a "before start" flow**: the project's own flow, asked about each payment before it begins. It may refuse the payment, or price it on
+  the server (``amount``, ``currency``) and add ``metadata``;
+* **events** (:data:`PAYMENT_EVENTS`): what happened to a payment, for the project's flows to react to.
+
+How a payment is trusted. A delivery is signed (HMAC-SHA256 of ``timestamp.body``, five minutes' tolerance) and refused unless the signature
+checks. Even then it is only a nudge: the payment is settled by asking Bachs for the checkout with the API key, and marked paid only when
+the checkout is completed and succeeded and its reference, currency and amount are the ones recorded when the payment was started. A paid
+payment is never changed again, and an event id is processed once.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+KEY = "bachs"
+NAME = "Bachs"
+SANDBOX = "https://sandbox-api.bachs.io"
+LIVE = "https://api.bachs.io"
+HOOK_SLUG = "bachs"
+#: What Bachs may send that this integration acts on; anything else is recorded and ignored.
+EVENTS = ("collection.succeeded", "collection.failed", "checkout.completed", "checkout.expired")
+#: What this integration tells the project's own flows.
+PAYMENT_EVENTS = (
+    "bachs.payment.created",
+    "bachs.payment.paid",
+    "bachs.payment.flagged",
+    "bachs.payment.expired",
+    "bachs.payment.cancelled",
+)
+
+#: Bumped when a release changes what the integration keeps in a project's tables. A project stays on the version it installed until its
+#: owner chooses to update; every version keeps working on the tables it installed.
+VERSION = 2
+#: What each version added, shown to the owner before they update.
+RELEASES = {
+    2: "Safe retries (an Idempotency-Key never starts a second payment) and settlement that cannot be applied twice. Adds four internal columns to bachs_payments: idempotency_key, request_hash, settle_token, checkout_request. Your rows are kept.",
+}
+
+PAYMENTS = "bachs_payments"
+EVENTS_TABLE = "bachs_events"
+#: The project's tables this integration needs. Names that must be free to install.
+TABLES = (PAYMENTS, EVENTS_TABLE)
+
+AMOUNT = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
+
+#: The settings a project may change, and what they are until it does.
+DEFAULTS: dict[str, Any] = {
+    "currencies": [],  # empty: any currency Bachs supports
+    "min_amount": None,  # a decimal string, or none
+    "max_amount": None,
+    "redirect_hosts": [],  # empty: any address; otherwise success_url and cancel_url must be on one of these hosts
+    "expires_in_minutes": 60,
+    "require_email": False,
+    "before_start_flow": "",  # the name of the project's own flow, or none
+    "max_pending_per_user": 20,  # unpaid payments one person may have open at once; 0 is no limit
+}
+
+
+def base_url(key: str) -> str | None:
+    """Bachs's sandbox for a ``sk_sandbox_`` key and production for a ``sk_live_`` one; anything else is not a Bachs key."""
+    if key.startswith("sk_sandbox_"):
+        return SANDBOX
+    if key.startswith("sk_live_"):
+        return LIVE
+    return None
+
+
+def settings(row_config: dict[str, Any] | None) -> dict[str, Any]:
+    """The saved settings over the defaults."""
+    return {**DEFAULTS, **{k: v for k, v in (row_config or {}).items() if k in DEFAULTS}}
+
+
+def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
+    """Settings as the project sent them, checked. Raises ``ValueError`` naming the first thing that is wrong."""
+    unknown = sorted(set(body) - set(DEFAULTS))
+    if unknown:
+        raise ValueError(f"{unknown[0]} is not a setting (they are {', '.join(DEFAULTS)})")
+    out: dict[str, Any] = {}
+    if "currencies" in body:
+        values = body["currencies"]
+        if not isinstance(values, list) or not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z]{3}", v) for v in values):
+            raise ValueError("currencies is a list of three-letter codes, such as NGN and USD")
+        out["currencies"] = sorted({v.upper() for v in values})
+    for name in ("min_amount", "max_amount"):
+        if name in body:
+            value = body[name]
+            if value in (None, ""):
+                out[name] = None
+            elif isinstance(value, (str, int, float)) and AMOUNT.match(str(value)):
+                out[name] = str(value)
+            else:
+                raise ValueError(f'{name} is a decimal such as "100.00", or empty')
+    if "redirect_hosts" in body:
+        hosts = body["redirect_hosts"]
+        if not isinstance(hosts, list) or not all(isinstance(h, str) and HOST.match(h.strip().lower()) for h in hosts):
+            raise ValueError("redirect_hosts is a list of host names, such as shop.example.com")
+        out["redirect_hosts"] = sorted({h.strip().lower() for h in hosts})
+    if "expires_in_minutes" in body:
+        minutes = body["expires_in_minutes"]
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 1440:
+            raise ValueError("expires_in_minutes is a whole number from 1 to 1440")
+        out["expires_in_minutes"] = minutes
+    if "require_email" in body:
+        if not isinstance(body["require_email"], bool):
+            raise ValueError("require_email is true or false")
+        out["require_email"] = body["require_email"]
+    if "max_pending_per_user" in body:
+        cap = body["max_pending_per_user"]
+        if isinstance(cap, bool) or not isinstance(cap, int) or not 0 <= cap <= 1000:
+            raise ValueError("max_pending_per_user is a whole number from 0 (no limit) to 1000")
+        out["max_pending_per_user"] = cap
+    if "before_start_flow" in body:
+        flow = body["before_start_flow"] or ""
+        if not isinstance(flow, str) or (flow and flow not in flows):
+            raise ValueError("before_start_flow names one of your flows (or is empty)")
+        out["before_start_flow"] = flow
+    merged = {**DEFAULTS, **out}
+    low, high = merged["min_amount"], merged["max_amount"]
+    if low is not None and high is not None and float(low) > float(high):
+        raise ValueError("min_amount is more than max_amount")
+    return out
+
+
+def tables() -> list[dict[str, Any]]:
+    """The project's own tables. Payments are readable by the person who made them; nobody creates, edits or deletes one through the API."""
+
+    def field(name: str, kind: str = "string", **extra: Any) -> dict[str, Any]:
+        return {"name": name, "type": kind, **extra}
+
+    return [
+        {
+            "name": PAYMENTS,
+            "description": "Every payment started through Bachs. Only Pawabase's Bachs integration changes a payment's status, never a client.",
+            "fields": [
+                field("reference", max_length=128, required=True, unique=True, indexed=True),
+                field("user_id", max_length=128, indexed=True),
+                field("email", max_length=200),
+                field("name", max_length=200),
+                field("description", max_length=500),
+                field("amount", max_length=32, required=True),
+                field("currency", max_length=8, required=True),
+                field("status", max_length=16, default="pending", indexed=True),
+                field("checkout_id", max_length=64, indexed=True),
+                field("checkout_url", max_length=500),
+                field("expires_at", max_length=40),
+                field("charge_id", max_length=64),
+                field("payment_method", max_length=40),
+                field("paid_at", max_length=40),
+                field("failure", max_length=300),
+                field("metadata", "json"),
+                # Pawabase's own bookkeeping: never shown through the API. Tables made before these existed get them added.
+                field("idempotency_key", max_length=160, unique=True, indexed=True, write_only=True),
+                field("request_hash", max_length=64, write_only=True),
+                field("settle_token", max_length=40, write_only=True),
+                field("checkout_request", "json", write_only=True),
+            ],
+            "operations": {
+                "list": {"enabled": True, "policy": "owner:user_id"},
+                "get": {"enabled": True, "policy": "owner:user_id"},
+            },
+        },
+        {
+            "name": EVENTS_TABLE,
+            "description": "Every Bachs delivery that was handled. An event id is processed once.",
+            "fields": [
+                field("event_id", max_length=128, required=True, unique=True, indexed=True),
+                field("type", max_length=64, indexed=True),
+                field("reference", max_length=128),
+                field("outcome", max_length=32),
+                field("payload", "json"),
+            ],
+        },
+    ]
+
+
+#: Columns Pawabase added after the first release: a table without them is still usable, and gets them when the integration installs.
+OPTIONAL_COLUMNS = frozenset({"idempotency_key", "request_hash", "settle_token", "checkout_request"})
+
+
+def document() -> dict[str, Any]:
+    """The project's tables as a blueprint (format 2), for the installer. Nothing else is installed: the logic is Pawabase's own."""
+    return {"blueprint": 2, "name": "Bachs payments", "version": "1", "tables": tables()}
