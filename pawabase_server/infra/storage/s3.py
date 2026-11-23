@@ -348,6 +348,10 @@ class S3Driver(Driver):
         if cursor:
             query["continuation-token"] = cursor
         response = await self._request("GET", "", query=query)
+        if response.status_code == 404 and "NoSuchBucket" in response.text:
+            # The bucket is not made yet at this service (made on the first write, as after a move to a new storage
+            # service): nothing is stored, so the listing is empty rather than an error.
+            return Page(files=(), prefixes=(), cursor="")
         if response.status_code >= 300:
             raise StorageError(f"s3 refused the listing ({response.status_code})")
         root = ET.fromstring(response.text)

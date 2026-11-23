@@ -12,7 +12,13 @@ async def _chunks():
 
 
 def _driver(handler) -> S3Driver:
-    driver = S3Driver(bucket="b", endpoint="https://store.example", region="RegionOne", access_key="k", secret_key="s")
+    driver = S3Driver(
+        bucket="b",
+        endpoint="https://store.example",
+        region="RegionOne",
+        access_key="k",
+        secret_key="s",
+    )
     driver._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return driver
 
@@ -61,3 +67,11 @@ async def test_a_read_that_opens_on_the_second_try_streams_normally():
 
     body = b"".join([chunk async for chunk in _driver(handler).read("a.txt")])
     assert body == b"file body" and len(calls) == 2
+
+
+async def test_a_bucket_not_made_yet_lists_as_empty():
+    def handler(request):
+        return httpx.Response(404, text="<Error><Code>NoSuchBucket</Code></Error>")
+
+    page = await _driver(handler).page("env/test/")
+    assert page.files == () and page.prefixes == () and page.cursor == ""

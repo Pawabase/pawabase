@@ -361,11 +361,16 @@ def register(r: Router, platform: Platform) -> None:
     async def objects(ctx: HttpContext, env: str, bucket: str):
         state = await platform.state(env)
         held = platform.storage.bucket(state, bucket, credential={"is_service": True})
-        page = await held.page(
-            ctx.query_params.get("prefix", ""),
-            cursor=ctx.query_params.get("cursor", ""),
-            limit=min(int(ctx.query_params.get("limit", 100)), 1000),
-        )
+        try:
+            page = await held.page(
+                ctx.query_params.get("prefix", ""),
+                cursor=ctx.query_params.get("cursor", ""),
+                limit=min(int(ctx.query_params.get("limit", 100)), 1000),
+            )
+        except StorageError as exc:
+            raise HTTPException(
+                502, "the storage provider could not be reached; try again"
+            ) from exc
         return {
             "files": [
                 {
