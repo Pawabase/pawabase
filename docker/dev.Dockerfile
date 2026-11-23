@@ -8,7 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
     UV_CONCURRENT_DOWNLOADS=4 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH \
-    PYTHONPATH=/app \
+    PYTHONPATH=/app:/app/sonar \
     SILLO_ENV_FILE=
 # git: the Pawabase kit is installed from its repository (see [tool.uv.sources] in pyproject.toml).
 RUN apt-get update && apt-get install -y --no-install-recommends git \
@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     && pip install --no-cache-dir "uv>=0.8,<0.9"
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project \
+RUN uv sync --frozen --no-install-project --extra sonar \
     && uv pip install --python /opt/venv/bin/python watchfiles signxml maxminddb
 EXPOSE 8080 8001 8090
 # Restart the server whenever Python changes on the bind-mounted source. (Studio overrides the command in docker-compose.dev.yml.)

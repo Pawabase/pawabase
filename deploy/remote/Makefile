@@ -39,6 +39,21 @@ agent-check: ## can the agent reach the database and storage?
 agent-credentials: ## the Studio secret to give Pawabase Cloud (printed here once, on request)
 	@grep '^PAWABASE_STUDIO_API_SECRET=' .env | sed 's/^PAWABASE_STUDIO_API_SECRET=/studio_secret: /'
 
+# Sonar: a terminal app that follows failures across the platform. It runs inside the agent's container (the image ships it) and reads the
+# agent's traces API with a read-only key kept in .deploy/sonar.key, made the first time.
+SONAR_KEY_FILE := .deploy/sonar.key
+
+.PHONY: sonar sonar-key
+sonar: ## Sonar: every failure across the platform, live, and the full trace behind any one (q quits)  [PROJECT=slug] [TRACE=ref]
+	@test -s $(SONAR_KEY_FILE) || $(MAKE) --no-print-directory sonar-key
+	@$(COMPOSE) exec -e SONAR_KEY="$$(cat $(SONAR_KEY_FILE))" -e SONAR_URL=http://127.0.0.1:8090 agent \
+	  python -m pawabase_sonar $(if $(PROJECT),--project $(PROJECT)) $(if $(TRACE),--trace $(TRACE))
+sonar-key: ## make (or remake) the read-only key Sonar uses, kept in .deploy/sonar.key (revoke an old one: make agent-keys, agent-revoke)
+	@mkdir -p .deploy; umask 077; \
+	  $(AGENT_CLI) --json key create sonar --role read | grep -o '"key": *"pbag_[^"]*"' | sed 's/.*"\(pbag_[^"]*\)"/\1/' > $(SONAR_KEY_FILE).new; \
+	  if test -s $(SONAR_KEY_FILE).new; then mv $(SONAR_KEY_FILE).new $(SONAR_KEY_FILE); echo "made a read-only key for Sonar in $(SONAR_KEY_FILE)"; \
+	  else rm -f $(SONAR_KEY_FILE).new; echo "could not make a key: is the agent running? (make health)"; exit 1; fi
+
 .PHONY: restart-agent
 restart-agent: ## restart the agent
 	@$(COMPOSE) restart agent

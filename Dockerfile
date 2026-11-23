@@ -13,14 +13,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 WORKDIR /app
 # Dependencies first, so a code change does not reinstall them.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# `sonar`: Textual, for Sonar (the terminal app that follows failures across the platform: make sonar on the server).
+RUN uv sync --frozen --no-dev --no-install-project --extra sonar
 
 # ── Runtime ────────────────────────────────────────────────────────────────
 FROM python:3.11-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH=/opt/venv/bin:$PATH \
-    PYTHONPATH=/app \
+    PYTHONPATH=/app:/app/sonar \
     SILLO_ENV_FILE= \
     PAWABASE_HOST=0.0.0.0 \
     PAWABASE_PORT=8080 \
@@ -37,6 +38,8 @@ RUN set -eux; . /etc/os-release; \
 COPY --from=build /opt/venv /opt/venv
 # The package runs from source, so there is no wheel to rebuild or to leave files out of.
 COPY pawabase_server /app/pawabase_server
+# Sonar reads the agent's traces API like any client would; it ships here so `make sonar` needs nothing installed on the server.
+COPY sonar/pawabase_sonar /app/sonar/pawabase_sonar
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 RUN chmod +x /usr/local/bin/entrypoint \
     && useradd --create-home --uid 10001 pawabase \

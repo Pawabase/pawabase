@@ -18,6 +18,7 @@ from pawabase_server.agent.service import keys, metrics
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.agent.service.provision import Provisioner
 from pawabase_server.core.service import DatabaseContext
+from pawabase_server.observability import traces
 from pawabase_server.db.database import MIGRATIONS_MODULE, MODEL_MODULES, database_config
 from pawabase_server.settings import Settings
 
@@ -196,6 +197,39 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
     @r.get("/metrics/jobs", tags=["metrics"], summary="Jobs, flows, webhooks and workers")
     async def job_metrics(ctx: HttpContext):
         return await metrics.jobs(_minutes(ctx))
+
+    @r.get(
+        "/traces/failures",
+        tags=["traces"],
+        summary="Everything that failed across the platform, newest first: requests, jobs, flows, webhooks, mail",
+    )
+    async def trace_failures(ctx: HttpContext):
+        q = ctx.query_params
+        services = [s.strip() for s in (q.get("service") or "").split(",") if s.strip()] or None
+        try:
+            limit = int(q.get("limit", 100))
+        except ValueError:
+            raise AgentError("limit is a whole number", code="invalid") from None
+        return await traces.failures(
+            minutes=_minutes(ctx), after=q.get("after"), env=q.get("env"), project=q.get("project"),
+            services=services, query=q.get("q"), limit=limit,
+        )
+
+    @r.get("/traces/top", tags=["traces"], summary="The failures that repeat most in the window")
+    async def trace_top(ctx: HttpContext):
+        q = ctx.query_params
+        return {"data": await traces.top(minutes=_minutes(ctx), env=q.get("env"), project=q.get("project"))}
+
+    @r.get(
+        "/traces/{ref}",
+        tags=["traces"],
+        summary="One trace: a request id, or job:, flow:, event:, webhook: or mail: and an id",
+    )
+    async def trace_one(ctx: HttpContext, ref: str):
+        try:
+            return await traces.trace(ref)
+        except traces.TraceNotFound:
+            raise AgentError(f"nothing recorded for {ref!r}", status=404, code="not_found") from None
 
     @r.get("/metrics/prometheus", tags=["metrics"], summary="The overview as Prometheus text")
     async def prometheus(ctx: HttpContext):

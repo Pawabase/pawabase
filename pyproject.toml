@@ -35,6 +35,9 @@ dependencies = [
 saml = ["signxml>=4.0"]
 # Placing requests in a country from an .mmdb database (PAWABASE_GEOIP_DATABASE). A CDN country header needs nothing extra.
 geo = ["maxminddb>=2.6"]
+sonar = [
+    "textual>=6.0",
+]
 
 [project.scripts]
 pawabase-server = "pawabase_server.cli:main"
