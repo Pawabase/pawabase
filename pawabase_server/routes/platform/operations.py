@@ -32,6 +32,7 @@ from pawabase_server.db.models import (
 from pawabase_server.environments.configuration import report as configuration_report
 from pawabase_server.infra.storage import folders, transform
 from pawabase_server.infra.storage import shares as object_shares
+from pawabase_server.infra.storage.s3 import StorageUnreachable
 from pawabase_server.observability import audit_log as audit_log_store
 from pawabase_server.observability import bandwidth as bandwidth_report
 from pawabase_server.observability import countries as country_report
@@ -475,9 +476,13 @@ def register(r: Router, platform: Platform) -> None:
                     raise HTTPException(413, "the upload is larger than this environment allows")
                 yield chunk
 
-        replacing = await held.driver.exists(held_normalise(key))
         try:
+            replacing = await held.driver.exists(held_normalise(key))
             stored = await held.put(key, capped(), content_type=content_type)
+        except StorageUnreachable as exc:
+            raise HTTPException(
+                502, "the storage provider could not be reached; try the upload again"
+            ) from exc
         except (UnsafeKey, StorageError) as exc:
             raise HTTPException(400, str(exc)) from exc
         platform.storage.variants.purge(env, bucket, stored.key)

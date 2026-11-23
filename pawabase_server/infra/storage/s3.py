@@ -14,7 +14,6 @@ a few dozen lines rather than by pulling in boto3.
 from __future__ import annotations
 
 import asyncio
-
 import datetime as dt
 import hashlib
 import hmac
@@ -30,6 +29,18 @@ from sillo.storage.base import Driver, FileInfo, Page, Stored
 from sillo.storage.errors import FileNotFound, StorageError
 
 from pawabase_server.core.telemetry import span
+
+#: How long to wait for a connection to open before trying again, and how many tries. Some object stores (Nobus's, seen
+#: 2026-11-23) now and then leave a new connection unanswered; a short connect timeout and a retry hide that from uploads.
+CONNECT_TIMEOUT = 5.0
+TRIES = 3
+#: Failures where the request never reached the service, so sending it again is safe.
+UNREACHED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+class StorageUnreachable(StorageError):
+    """The storage service could not be reached (after retrying). Answered as 502 by the routes, not 500."""
+
 
 CHUNK = 64 * 1024
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -84,8 +95,12 @@ class S3Driver(Driver):
         self.prefix = prefix.strip("/") + "/" if prefix.strip("/") else ""
         self.path_style = path_style
         self.public_endpoint = public_endpoint.rstrip("/")
-        verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca_cert) if ca_cert else True
-        self._client = httpx.AsyncClient(timeout=timeout, verify=verify)
+        verify: ssl.SSLContext | bool = (
+            ssl.create_default_context(cadata=ca_cert) if ca_cert else True
+        )
+        self._client = httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout, connect=min(CONNECT_TIMEOUT, timeout)), verify=verify
+        )
 
     # ── addressing and signing ───────────────────────────────────────────
 
@@ -154,13 +169,27 @@ class S3Driver(Driver):
         extra: dict[str, str] | None = None,
     ) -> httpx.Response:
         url, path = self._url(key)
-        headers = self._headers(method, url, path, query, payload_hash=payload_hash, extra=extra)
         with span("storage", f"s3 {method} {key or self.bucket}") as step:
-            response = await self._client.request(
-                method, url, params=query, content=content, headers=headers
-            )
-            step.set(status=response.status_code)
-            return response
+            for attempt in range(TRIES):
+                # signed again each time: the signature carries the time
+                headers = self._headers(
+                    method, url, path, query, payload_hash=payload_hash, extra=extra
+                )
+                try:
+                    response = await self._client.request(
+                        method, url, params=query, content=content, headers=headers
+                    )
+                except UNREACHED as exc:
+                    if attempt + 1 == TRIES:
+                        step.set(error=type(exc).__name__)
+                        raise StorageUnreachable(
+                            f"the storage service could not be reached ({type(exc).__name__}); try again"
+                        ) from exc
+                    await asyncio.sleep(0.3 * 2**attempt)
+                    continue
+                step.set(status=response.status_code, attempts=attempt + 1)
+                return response
+        raise AssertionError("unreachable")
 
     # ── the contract ─────────────────────────────────────────────────────
 
@@ -238,27 +267,36 @@ class S3Driver(Driver):
         return Stored(key, size, resolved, response.headers.get("etag", "").strip('"'))
 
     async def read(self, key: str) -> AsyncIterator[bytes]:
+        async for chunk in self._stream_get(key):
+            yield chunk
+
+    async def _stream_get(
+        self, key: str, extra: dict[str, str] | None = None
+    ) -> AsyncIterator[bytes]:
+        """A GET streamed in chunks. Opening it is retried like any request; once bytes flow it is not (they were sent)."""
         url, path = self._url(key)
-        headers = self._headers("GET", url, path)
-        async with self._client.stream("GET", url, headers=headers) as response:
-            if response.status_code == 404:
-                raise FileNotFound(key)
-            if response.status_code >= 300:
-                raise StorageError(f"s3 refused the read ({response.status_code})")
-            async for chunk in response.aiter_bytes(CHUNK):
-                yield chunk
+        for attempt in range(TRIES):
+            headers = self._headers("GET", url, path, extra=extra)
+            try:
+                async with self._client.stream("GET", url, headers=headers) as response:
+                    if response.status_code == 404:
+                        raise FileNotFound(key)
+                    if response.status_code >= 300:
+                        raise StorageError(f"s3 refused the read ({response.status_code})")
+                    async for chunk in response.aiter_bytes(CHUNK):
+                        yield chunk
+                return
+            except UNREACHED as exc:
+                if attempt + 1 == TRIES:
+                    raise StorageUnreachable(
+                        f"the storage service could not be reached ({type(exc).__name__}); try again"
+                    ) from exc
+                await asyncio.sleep(0.3 * 2**attempt)
 
     async def read_range(self, key: str, start: int, end: int) -> AsyncIterator[bytes]:
         """Stream bytes ``start``..``end`` (inclusive) so a seek in a video fetches only what it plays."""
-        url, path = self._url(key)
-        headers = self._headers("GET", url, path, extra={"range": f"bytes={start}-{end}"})
-        async with self._client.stream("GET", url, headers=headers) as response:
-            if response.status_code == 404:
-                raise FileNotFound(key)
-            if response.status_code >= 300:
-                raise StorageError(f"s3 refused the read ({response.status_code})")
-            async for chunk in response.aiter_bytes(CHUNK):
-                yield chunk
+        async for chunk in self._stream_get(key, extra={"range": f"bytes={start}-{end}"}):
+            yield chunk
 
     async def stat(self, key: str) -> FileInfo:
         response = await self._request("HEAD", key)
