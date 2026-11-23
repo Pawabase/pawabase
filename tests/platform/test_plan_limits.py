@@ -1,10 +1,12 @@
 """A project's plan limits are enforced where things are made and used (projects/quotas.py)."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from pawabase_server.backup import snapshots
 from pawabase_server.core.clients import ServiceError
-from pawabase_server.db.models import BackupSnapshot, Environment, SessionInfo, UsageCounter
+from pawabase_server.db.models import BackupSnapshot, Environment, JobRun, SessionInfo, UsageCounter
 from pawabase_server.projects import quotas
 from pawabase_server.projects.manager import ProjectManager
 from tests.platform.test_realtime_rows import subscriber
@@ -283,3 +285,16 @@ async def test_company_logins_are_not_sign_in_providers(api):
         await api.studio.patch(ENV, json={"auth": {"providers": oidc}})
     assert error.value.status == 422 and "Enterprise sign-in" in str(error.value.body)
     assert await api.studio.get(f"{ENV}/auth/sso-connections") == {"data": []}
+
+
+async def test_jobs_waiting_past_the_plan_are_refused(api):
+    project = (await Environment.get(name="development")).project_id
+    for n, status in enumerate(("queued", "delayed", "done")):
+        await JobRun.create(id=f"wait-{n}", env="development", queue="default", job="RunFlowJob", status=status)
+    assert await quotas.COUNTERS["max_queued_jobs"](project) == 2  # finished jobs do not count
+    state = SimpleNamespace(project_id=project, project_limits={"max_queued_jobs": 3})
+    await quotas.check_count(state, "max_queued_jobs")
+    state.project_limits["max_queued_jobs"] = 2
+    with pytest.raises(quotas.QuotaExceeded) as error:
+        await quotas.check_count(state, "max_queued_jobs")
+    assert "jobs waiting to run" in str(error.value)

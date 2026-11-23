@@ -25,11 +25,13 @@ from pawabase_server.db.models import (
     Project,
     ProjectDatabaseBinding,
     RequestLog,
+    SessionInfo,
     UsageCounter,
     WebhookDelivery,
     WorkerHeartbeat,
 )
 from pawabase_server.observability.capacity import process_memory_bytes
+from pawabase_server.projects import quotas
 from pawabase_server.projects.quotas import STORAGE
 from pawabase_server.settings import Settings
 
@@ -318,6 +320,55 @@ async def projects(
             }
         )
     return out
+
+
+#: Monthly counters that become billed usage, by the name the usage report gives them.
+BILLED_COUNTERS = {"flow_runs": "flow_runs", "pawabase_emails": "emails", "realtime_messages": "realtime_messages"}
+
+
+async def usage(plane: DataPlane, *, ref: str | None = None) -> dict[str, Any]:
+    """Each project's usage this month so far, for billing: requests, bytes sent, monthly active users, flow runs, emails through
+    Pawabase mail and realtime messages (counts since the 1st), and stored file and database bytes (now). Read from the same counters
+    the project's limits are checked against."""
+    period, start = quotas.month()
+    query = Project.all()
+    if ref:
+        query = Project.filter(id=ref) if await Project.exists(id=ref) else Project.filter(slug=ref)
+    listed = await query
+    ids = [p.id for p in listed]
+    counters = {
+        (u.project_id, u.metric): int(u.value)
+        for u in await UsageCounter.filter(project_id__in=ids, period=period, metric__in=list(BILLED_COUNTERS))
+    }
+    stored = {u.project_id: int(u.value) for u in await UsageCounter.filter(project_id__in=ids, metric=STORAGE, period="")}
+    bindings = {b.project_id: b for b in await ProjectDatabaseBinding.filter(project_id__in=ids)}
+    try:  # a project whose database is on a server of its own is not measured here (and not billed for it)
+        sizes = await plane.database_sizes([names_for(i)["database"] for i in ids if not (bindings.get(i) and bindings[i].mode == "external")])
+    except Exception:  # noqa: BLE001 - usage keeps working when the database server does not answer
+        sizes = {}
+    out = []
+    for project in listed:
+        names = await quotas.environment_names(project.id)
+        traffic = await quotas.month_totals(project.id, start)
+        row: dict[str, Any] = {
+            "id": project.id,
+            "slug": project.slug,
+            "requests": traffic["requests"],
+            "bandwidth_bytes": traffic["bytes_out"],
+            "users": len(set(await SessionInfo.filter(env__in=names, created_at__gte=start).values_list("user_id", flat=True))) if names else 0,
+            "file_bytes": stored.get(project.id, 0),
+            "database_bytes": sizes.get(names_for(project.id)["database"]),
+        }
+        for metric, key in BILLED_COUNTERS.items():
+            found = counters.get((project.id, metric))
+            if found is None and metric in quotas.SEEDS:
+                try:
+                    found = await quotas.SEEDS[metric](names, start)
+                except Exception:  # noqa: BLE001 - no record to count from: nothing used
+                    found = 0
+            row[key] = int(found or 0)
+        out.append(row)
+    return {"period": period, "read_at": datetime.now(UTC).isoformat(), "projects": out}
 
 
 async def overview(settings: Settings, minutes: int) -> dict[str, Any]:

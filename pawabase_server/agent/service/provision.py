@@ -73,7 +73,12 @@ class Provisioner:
         limits: dict[str, Any] | None = None,
         environment: str | None = None,
         return_keys: bool = False,
+        data: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        if data:
+            return await self.create_external(
+                id=id, name=name, slug=slug, limits=limits, environment=environment, return_keys=return_keys, data=data
+            )
         seed = self.seed()
         names = names_for(id)
         environment = environment or self.settings.agent_default_environment
@@ -122,6 +127,66 @@ class Provisioner:
             "ready": status["ready"],
             "environment": {k: v for k, v in created.items() if k != "keys" or return_keys},
             "storage": {"bucket": names["bucket"] if self.plane.has_storage else None},
+        }
+
+    async def create_external(
+        self,
+        *,
+        id: str,
+        name: str,
+        slug: str,
+        limits: dict[str, Any] | None,
+        environment: str | None,
+        return_keys: bool,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        """A project served here whose database and storage live on a server of its own. Nothing is made on this plane's data servers:
+        the database address is sealed and tested before it is bound, the storage secret is sealed, and the storage's own certificate is
+        the only one trusted for it. Safe to repeat."""
+        if not self.settings.agent_allow_external_data:
+            raise AgentError(
+                "this plane does not take projects with their own data (PAWABASE_AGENT_ALLOW_EXTERNAL_DATA is off)",
+                status=403,
+                code="external_data_off",
+            )
+        storage = dict(data.get("storage") or {})
+        names = names_for(id)
+        environment = environment or self.settings.agent_default_environment
+        try:
+            job = {"project_id": id, "payload": {"name": name, "slug": slug, "limits": limits}}
+            if not storage:  # its files on this plane's storage, in a bucket of its own, like every other project's
+                await self.plane.create_bucket(names["bucket"])
+                if self.plane.has_storage:
+                    job["payload"]["storage"] = {"bucket": names["bucket"]}
+            made = await self.executor.project_create(job)
+            if storage:
+                await self.manager.set_external_storage(
+                    id,
+                    endpoint=str(storage.get("endpoint") or ""),
+                    bucket=str(storage.get("bucket") or ""),
+                    access_key=str(storage.get("access_key") or ""),
+                    secret_key=str(storage.get("secret_key") or ""),
+                    region=str(storage.get("region") or "us-east-1"),
+                    ca_cert=storage.get("ca_cert") or None,
+                )
+            else:
+                await self.manager.mark_external_database(id)
+            await self.manager.bind_database(id, url=str(data.get("database_url") or ""), mode="external")
+            created = await self.executor.environment_create(
+                {
+                    "project_id": id,
+                    "payload": {"slug": environment, "keys": return_keys, "return_keys": return_keys},
+                }
+            )
+            status = await self.executor.project_status({"project_id": id})
+        except (ProjectError, OperationError) as error:
+            raise translate(error) from error
+        return {
+            **await self.show(id),
+            "created": made["created"],
+            "ready": status["ready"],
+            "environment": {k: v for k, v in created.items() if k != "keys" or return_keys},
+            "storage": {"bucket": storage.get("bucket"), "external": True} if storage else {"bucket": names["bucket"] if self.plane.has_storage else None},
         }
 
     # ── read ─────────────────────────────────────────────────────────────
@@ -213,8 +278,13 @@ class Provisioner:
                 removed.append(environment.name)
                 await environment.delete()
             names = names_for(project.id)
-            await self.plane.drop_database(role=names["role"], database=names["database"])
-            await self.plane.drop_bucket(names["bucket"])
+            details = project.details or {}
+            if details.get("data") != "external":
+                # A project with its own data has nothing on this plane's data servers: its server is removed by whoever made it. One
+                # with only its database elsewhere keeps its files here, in its bucket.
+                if details.get("database") != "external":
+                    await self.plane.drop_database(role=names["role"], database=names["database"])
+                await self.plane.drop_bucket(names["bucket"])
             await ProjectDatabaseBinding.filter(project_id=project.id).delete()
             await self.manager.delete(project.id)
         except (ProjectError, OperationError) as error:

@@ -238,6 +238,10 @@ class Settings(Config):
     agent_s3_region: str = ""
     #: The environment every new project starts with.
     agent_default_environment: str = "development"
+    #: Let the agent create a project whose database and storage live elsewhere (a dedicated server Pawabase Cloud made for it): the
+    #: caller then sends the project's database address and S3 settings, which are sealed with this installation's key. Off: every
+    #: project's database and bucket are made on this plane's own data servers, as always.
+    agent_allow_external_data: bool = False
     request_retention_days: int = 14
     #: Days a guest account (anonymous sign-in) that nobody has used is kept before it is removed; 0 keeps guests for ever.
     anonymous_retention_days: int = 30

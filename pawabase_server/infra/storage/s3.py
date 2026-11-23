@@ -13,9 +13,12 @@ a few dozen lines rather than by pulling in boto3.
 
 from __future__ import annotations
 
+import asyncio
+
 import datetime as dt
 import hashlib
 import hmac
+import ssl
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterator
@@ -50,6 +53,8 @@ class S3Driver(Driver):
         public_endpoint: The origin browsers reach the service at, used only for
             presigned URLs. Set it when ``endpoint`` is an internal address (the
             ``minio`` container) that a client outside the network cannot resolve.
+        ca_cert: A PEM certificate to trust for this service alone (a server with its
+            own certificate, such as a dedicated project's storage): only it is trusted.
     """
 
     name = "s3"
@@ -66,6 +71,7 @@ class S3Driver(Driver):
         path_style: bool = True,
         public_endpoint: str = "",
         timeout: float = 60.0,
+        ca_cert: str = "",
     ) -> None:
         super().__init__()
         if not bucket:
@@ -78,7 +84,8 @@ class S3Driver(Driver):
         self.prefix = prefix.strip("/") + "/" if prefix.strip("/") else ""
         self.path_style = path_style
         self.public_endpoint = public_endpoint.rstrip("/")
-        self._client = httpx.AsyncClient(timeout=timeout)
+        verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca_cert) if ca_cert else True
+        self._client = httpx.AsyncClient(timeout=timeout, verify=verify)
 
     # ── addressing and signing ───────────────────────────────────────────
 
@@ -282,10 +289,16 @@ class S3Driver(Driver):
     async def delete(self, key: str) -> bool:
         if not await self.exists(key):
             return False
-        response = await self._request("DELETE", key)
-        if response.status_code >= 300 and response.status_code != 404:
-            raise StorageError(f"s3 refused the delete ({response.status_code})")
-        return True
+        # An eventually consistent service (OpenStack Swift's S3 API, as Nobus runs) can answer a delete with 404 just after a write while
+        # the object is still there: a 404 counts only once the object is really gone.
+        for attempt in range(4):
+            response = await self._request("DELETE", key)
+            if response.status_code >= 300 and response.status_code != 404:
+                raise StorageError(f"s3 refused the delete ({response.status_code})")
+            if response.status_code != 404 or not await self.exists(key):
+                return True
+            await asyncio.sleep(0.5 * (attempt + 1))
+        raise StorageError("s3 kept the object after deleting it")
 
     async def page(self, prefix: str = "", *, cursor: str = "", limit: int = 100) -> Page:
         query = {

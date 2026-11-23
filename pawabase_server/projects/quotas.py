@@ -41,6 +41,7 @@ from pawabase_server.db.models import (
     BackupSnapshot,
     Environment,
     InboundHook,
+    JobRun,
     MailLog,
     MetricCounter,
     MfaFactor,
@@ -82,6 +83,7 @@ NOUNS = {
     "max_pawabase_emails_per_month": "emails this month through Pawabase mail",
     "max_realtime_messages_per_month": "realtime messages this month",
     "monthly_bandwidth_bytes": "bytes of bandwidth this month",
+    "max_queued_jobs": "jobs waiting to run",
 }
 
 
@@ -140,6 +142,11 @@ async def environment_names(project_id: str) -> list[str]:
 # ── counts ──────────────────────────────────────────────────────────────
 
 
+async def _waiting_jobs(project_id: str) -> int:
+    """Jobs of the project's environments not yet started (queued or delayed). Environment names are unique across the installation."""
+    return await JobRun.filter(env__in=await environment_names(project_id), status__in=("queued", "delayed")).count()
+
+
 async def _definitions(model: Any, project_id: str) -> int:
     return await model.filter(environment__project_id=project_id).count()
 
@@ -151,6 +158,7 @@ COUNTERS: dict[str, Callable[[str], Awaitable[int]]] = {
     "max_scheduled_jobs": lambda pid: _definitions(Schedule, pid),
     "max_environments": lambda pid: Environment.filter(project_id=pid).count(),
     "max_buckets": lambda pid: _definitions(BucketRecord, pid),
+    "max_queued_jobs": lambda pid: _waiting_jobs(pid),
 }
 
 

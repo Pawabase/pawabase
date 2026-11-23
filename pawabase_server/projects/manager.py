@@ -200,6 +200,48 @@ class ProjectManager:
         logger.info("project %s created (%s)", project.slug, project.id)
         return project, True
 
+    async def set_external_storage(
+        self,
+        ref: str,
+        *,
+        endpoint: str,
+        bucket: str,
+        access_key: str,
+        secret_key: str,
+        region: str = "us-east-1",
+        ca_cert: str | None = None,
+    ) -> None:
+        """Point the project's storage at an S3 service of its own (a dedicated project's server). Only https is accepted; the secret key is
+        sealed with this installation's key; ``ca_cert`` (PEM) becomes the only certificate trusted for that service."""
+        project = await self.find(ref)
+        if not endpoint.startswith("https://"):
+            raise ProjectError("a project's own storage must be reached over https")
+        if not re.match(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", bucket):
+            raise ProjectError("a bucket name is 3 to 63 lowercase letters, digits and hyphens")
+        if not access_key or not secret_key:
+            raise ProjectError("the storage needs an access key and a secret key")
+        if ca_cert and "BEGIN CERTIFICATE" not in ca_cert:
+            raise ProjectError("ca_cert must be a PEM certificate")
+        project.details = {
+            **(project.details or {}),
+            "data": "external",
+            "storage": {
+                "bucket": bucket,
+                "endpoint": endpoint.rstrip("/"),
+                "region": region or "us-east-1",
+                "access_key": access_key,
+                "secret_key_sealed": self.box.seal(secret_key),
+                "ca_cert": ca_cert or None,
+            },
+        }
+        await project.save()
+
+    async def mark_external_database(self, ref: str) -> None:
+        """The project's database is on a server of its own (a dedicated project); its files are on this plane's storage."""
+        project = await self.find(ref)
+        project.details = {**(project.details or {}), "database": "external"}
+        await project.save()
+
     async def update(
         self, ref: str, *, name: str | None = None, limits: dict[str, Any] | None = None
     ) -> dict[str, Any]:

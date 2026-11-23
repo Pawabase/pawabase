@@ -27,6 +27,7 @@ from pawabase_server.db.models import InboundHook
 from pawabase_server.environments import keys as project_keys
 from pawabase_server.flows import FlowError
 from pawabase_server.platform import Platform
+from pawabase_server.projects import quotas
 
 MAX_HOOK_BYTES = 1024 * 1024
 
@@ -92,6 +93,7 @@ def register(app: Any, platform: Platform) -> None:
         if hook.target_type == "flow":
             from pawabase_server.automation.jobs.flows import RunFlowJob
 
+            await quotas.check_count(state, "max_queued_jobs")
             job_id = await platform.dispatch(
                 RunFlowJob,
                 env=env,

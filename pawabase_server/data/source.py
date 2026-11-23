@@ -9,10 +9,14 @@ classes (the engine under Sillo Record) and kept in a pool keyed by URL.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import importlib
 import os
+import ssl
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from tortoise.backends.base.config_generator import expand_db_url
 
@@ -40,6 +44,28 @@ class DataSourceError(RuntimeError):
     """The environment's database is unreachable or misconfigured."""
 
 
+#: A URL setting of Pawabase's own (not Postgres's): the one certificate to trust for this database, as base64url DER. A dedicated
+#: project's server has a certificate of its own for its IP, which no public authority signed; this pins exactly that one.
+PINNED_CA = "ssl_ca"
+
+
+def pinned_ca(url: str) -> tuple[str, ssl.SSLContext | None]:
+    """The URL without ``ssl_ca``, and a TLS context that trusts only that certificate (and checks the address against it), if it was set."""
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    found = [value for key, value in query if key == PINNED_CA]
+    if not found:
+        return url, None
+    try:
+        der = base64.urlsafe_b64decode(found[-1] + "=" * (-len(found[-1]) % 4))
+        context = ssl.create_default_context(cadata=der)
+    except (binascii.Error, ValueError, ssl.SSLError) as exc:
+        raise DataSourceError(f"invalid {PINNED_CA} in the database URL: {exc}") from exc
+    context.check_hostname = True
+    rest = urlencode([(key, value) for key, value in query if key != PINNED_CA])
+    return urlunsplit(parts._replace(query=rest)), context
+
+
 class DataSource:
     """One open connection to a developer database.
 
@@ -64,11 +90,14 @@ class DataSource:
         async with self._lock:
             if self.client is not None:
                 return self
+            url, pinned = pinned_ca(self.url)
             try:
-                info = expand_db_url(self.url)
+                info = expand_db_url(url)
             except Exception as exc:
                 raise DataSourceError(f"invalid database URL: {exc}") from exc
             credentials = dict(info["credentials"])
+            if pinned is not None:
+                credentials["ssl"] = pinned  # asyncpg takes a context; Tortoise would only pass ``ssl`` as true (the public authorities)
             file_path = credentials.get("file_path")
             if file_path and file_path != ":memory:":
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)

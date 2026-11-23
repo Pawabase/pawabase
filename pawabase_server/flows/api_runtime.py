@@ -298,6 +298,7 @@ class ApiRuntime(BaseRuntime):
 
         if flow not in self.state.flows:
             raise FlowError(f"no flow {flow!r}", code="unknown_flow")
+        await quotas.check_count(self.state, "max_queued_jobs")
         return await self.platform.dispatch(
             RunFlowJob,
             env=self.state.env_name,

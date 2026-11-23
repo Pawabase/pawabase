@@ -114,8 +114,12 @@ class StorageManager:
                 config["driver"] = "s3" if config.get("endpoint") else "local"
         else:
             config = self.platform.settings.default_storage()
+        own = getattr(state, "project_storage", None)
+        if own:
+            # A dedicated project: its storage is its own server's, not this deployment's.
+            config = dict(own)
         project_bucket = getattr(state, "project_bucket", None)
-        if project_bucket and config.get("driver") == "s3":
+        if not own and project_bucket and config.get("driver") == "s3":
             # A project made by a control plane has a bucket of its own on the deployment's S3 server.
             config["bucket"] = project_bucket
 
@@ -219,6 +223,7 @@ class StorageManager:
                 prefix=prefix,
                 path_style=bool(config.get("path_style", True)),
                 public_endpoint=config.get("public_endpoint", ""),
+                ca_cert=config.get("ca_cert", ""),
             )
         elif kind == "local":
             root = config.get("root") or self.platform.settings.storage_root

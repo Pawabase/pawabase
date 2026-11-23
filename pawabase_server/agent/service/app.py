@@ -26,6 +26,24 @@ logger = logging.getLogger("pawabase.agent.service")
 PUBLIC = ("/health", "/docs", "/openapi.json")
 
 
+class ExternalStorage(BaseModel):
+    endpoint: str = Field(description="The S3 service, such as https://102.209.46.90:9000")
+    bucket: str
+    access_key: str
+    secret_key: str = Field(description="Sealed with this installation's key as soon as it arrives; never shown again")
+    region: str = "us-east-1"
+    ca_cert: str | None = Field(default=None, description="A PEM certificate: the only one trusted for this service")
+
+
+class ExternalData(BaseModel):
+    """Where a project's data lives when it is not on this plane: a dedicated server of its own. Accepted only with
+    ``PAWABASE_AGENT_ALLOW_EXTERNAL_DATA=true``. Without ``storage`` the project's files go to this plane's storage, like any project's;
+    only its database is elsewhere."""
+
+    database_url: str = Field(description="postgres://role:password@host:5432/database?ssl=require; sealed, and tested before it is bound")
+    storage: ExternalStorage | None = None
+
+
 class ProjectCreate(BaseModel):
     id: str = Field(
         description="The caller's own id for the project (8 to 64 letters, digits, - or _); the names of its database, role and bucket come from it"
@@ -38,6 +56,9 @@ class ProjectCreate(BaseModel):
     )
     return_keys: bool = Field(
         default=False, description="Put the new environment's API keys in the answer (shown once)"
+    )
+    data: ExternalData | None = Field(
+        default=None, description="The project's own database and storage, when they are not this plane's (a dedicated project)"
     )
 
 
@@ -156,6 +177,10 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
     )
     async def project_metrics(ctx: HttpContext):
         return {"data": await metrics.projects(_minutes(ctx), plane)}
+
+    @r.get("/usage", tags=["metrics"], summary="Each project's usage this month so far, for billing")
+    async def project_usage(ctx: HttpContext):
+        return await metrics.usage(plane, ref=ctx.query_params.get("project"))
 
     @r.get("/metrics/projects/{ref}", tags=["metrics"], summary="One project's numbers")
     async def one_project_metrics(ctx: HttpContext, ref: str):

@@ -120,6 +120,8 @@ class EnvironmentState:
     project_database: str | None = None
     #: The bucket the project's own storage lives in, when its control plane made one (the S3 credentials stay the deployment's).
     project_bucket: str | None = None
+    #: The project's own S3 service, when its data lives on a server of its own (a dedicated project): endpoint, bucket, keys, certificate.
+    project_storage: dict[str, Any] | None = None
     project_limits: dict[str, int] = field(default_factory=dict)
     project_limits_version: int = 1
     project_problem: str | None = None
@@ -242,7 +244,17 @@ async def attach_project(platform: Platform, state: EnvironmentState) -> None:
     state.project_name = project.name if project else None
     state.project_is_default = bool(project and project.is_default)
     if project is not None:
-        state.project_bucket = ((project.details or {}).get("storage") or {}).get("bucket")
+        storage = (project.details or {}).get("storage") or {}
+        state.project_bucket = storage.get("bucket")
+        if storage.get("endpoint") and storage.get("secret_key_sealed"):
+            try:
+                state.project_storage = {
+                    "driver": "s3", "endpoint": storage["endpoint"], "bucket": storage.get("bucket", ""), "region": storage.get("region") or "us-east-1",
+                    "access_key": storage.get("access_key", ""), "secret_key": platform.box.open(storage["secret_key_sealed"]),
+                    "path_style": True, "public_endpoint": "", "prefix": "", "ca_cert": storage.get("ca_cert") or "",
+                }
+            except Exception:  # noqa: BLE001 - a key that cannot be opened: storage says why when it is used
+                state.project_problem = "the project's storage credentials cannot be opened with this installation's key"
         state.project_limits = dict(project.limits or {})
         state.project_limits_version = project.limits_version
     binding = await ProjectDatabaseBinding.get_or_none(project_id=project_id)
