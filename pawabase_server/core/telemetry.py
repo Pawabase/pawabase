@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qsl
 
 from sillo.core.http import HttpContext
 from sillo.http import RequestIdMiddleware, get_request_id_from_request
@@ -48,6 +49,65 @@ SKIP_PREFIXES = ("/internal/v1/telemetry",)
 MAX_SPANS = 200
 MAX_LOGS = 200
 MAX_TEXT = 2_000
+
+
+#: Most headers kept per side of a request, and the longest value kept: one request with huge headers stays a small record.
+MAX_HEADERS = 64
+MAX_HEADER_VALUE = 512
+#: Headers that carry a credential: their value is never stored, only its kind and first characters (enough to tell keys apart).
+SECRET_HEADERS = frozenset({
+    "authorization", "proxy-authorization", "cookie", "set-cookie", "apikey", "x-api-key", "x-pawabase-key", "x-service-key",
+    "x-studio-token", "x-hub-signature", "x-hub-signature-256", "stripe-signature", "x-paystack-signature",
+})
+#: Words that mark a header or query parameter as secret wherever they appear in its name.
+SECRET_WORDS = ("secret", "token", "password", "passwd", "signature", "credential", "session")
+#: Query parameters whose value is a credential (Studio's image links carry ``access_token``).
+SECRET_PARAMS = frozenset({"access_token", "token", "apikey", "api_key", "key", "code", "password", "secret", "signature", "sig"})
+
+
+def is_secret(name: str, *, param: bool = False) -> bool:
+    lowered = name.lower()
+    if lowered in (SECRET_PARAMS if param else SECRET_HEADERS) or any(word in lowered for word in SECRET_WORDS):
+        return True
+    if not param and lowered.startswith("x-pawabase-"):  # the platform's own hops (x-pawabase-context is a signed pass the API trusts)
+        return True
+    return not param and (lowered.endswith("-key") or lowered.endswith("_key"))
+
+
+def redact(value: str) -> str:
+    """``Bearer pb_sk_… (hidden, 48 characters)`` for a credential: its scheme and first characters, never the rest."""
+    text = str(value or "").strip()
+    first, _, rest = text.partition(" ")
+    scheme, secret = (first, rest.strip()) if rest and first.isalpha() and len(first) <= 10 else ("", text)
+    shown = secret[:6] if len(secret) > 12 else ""
+    return f"{scheme + ' ' if scheme else ''}{shown}… (hidden, {len(secret)} characters)"
+
+
+def header_pairs(raw: Any) -> list[list[str]]:
+    """``[[name, value], …]`` in the order sent (a name can repeat), credentials hidden, long values cut."""
+    pairs: list[list[str]] = []
+    for item in list(raw or [])[:MAX_HEADERS]:
+        try:
+            name, value = item
+            name = name.decode("latin-1") if isinstance(name, bytes) else str(name)
+            value = value.decode("latin-1") if isinstance(value, bytes) else str(value)
+        except (TypeError, ValueError):
+            continue
+        if is_secret(name):
+            value = redact(value)
+        elif len(value) > MAX_HEADER_VALUE:
+            value = value[:MAX_HEADER_VALUE] + "…"
+        pairs.append([name.lower(), value])
+    return pairs
+
+
+def query_pairs(query: bytes | str | None) -> list[list[str]]:
+    """The query string as ``[[name, value], …]``, credentials hidden."""
+    text = query.decode("latin-1") if isinstance(query, bytes) else str(query or "")
+    pairs: list[list[str]] = []
+    for name, value in parse_qsl(text, keep_blank_values=True)[:MAX_HEADERS]:
+        pairs.append([name, redact(value) if is_secret(name, param=True) else (value[:MAX_HEADER_VALUE] + "…" if len(value) > MAX_HEADER_VALUE else value)])
+    return pairs
 
 
 def should_skip(path: str) -> bool:
@@ -227,7 +287,7 @@ class TelemetryRecorder:
             return
         started = time.perf_counter()
         started_at = datetime.now(UTC).isoformat()
-        status_holder = {"status": 500}
+        status_holder: dict[str, Any] = {"status": 500, "headers": []}
         trace: dict[str, Any] = {}
         token = _trace.set(trace)
         origin_token = _origin.set(started)
@@ -245,6 +305,7 @@ class TelemetryRecorder:
         async def capture(message):
             if message["type"] == "http.response.start":
                 status_holder["status"] = message["status"]
+                status_holder["headers"] = message.get("headers") or []
             elif message["type"] == "http.response.body":
                 traffic["out"] += len(message.get("body") or b"")
             await send(message)
@@ -263,6 +324,7 @@ class TelemetryRecorder:
                     scope,
                     receive,
                     status_holder["status"],
+                    status_holder["headers"],
                     started,
                     started_at,
                     trace,
@@ -272,7 +334,7 @@ class TelemetryRecorder:
             )
 
     def _build(
-        self, scope, receive, status, started, started_at, trace, error, traffic
+        self, scope, receive, status, response_headers, started, started_at, trace, error, traffic
     ) -> RequestRecord:
         ctx = HttpContext(scope, receive)
         context = scope.get(SCOPE_KEY)
@@ -294,6 +356,17 @@ class TelemetryRecorder:
             request_id = headers.get("x-request-id")
         if trace.get("error") and not error:
             error = str(trace.pop("error"))
+        try:  # what was sent and answered, for the request inspector: credentials hidden (see header_pairs)
+            trace["http"] = {
+                "scheme": scope.get("scheme"),
+                "version": scope.get("http_version"),
+                "host": headers.get("host"),
+                "query": query_pairs(scope.get("query_string")),
+                "request_headers": header_pairs(scope.get("headers")),
+                "response_headers": header_pairs(response_headers),
+            }
+        except Exception:  # telemetry must never fail a request
+            pass
         return RequestRecord(
             service=self.telemetry.service,
             request_id=request_id,

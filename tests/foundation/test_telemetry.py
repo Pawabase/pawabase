@@ -117,3 +117,55 @@ def test_logs_are_capped(request_scope, log_capture):
     for n in range(MAX_LOGS + 3):
         log_capture.info("line %s", n)
     assert len(request_scope["logs"]) == MAX_LOGS and request_scope["logs_dropped"] == 3
+
+
+def test_headers_and_query_are_kept_with_every_credential_hidden():
+    pairs = telemetry.header_pairs([
+        (b"Host", b"api.test"), (b"Authorization", b"Bearer pb_sk_abcdefghijklmnop"), (b"Cookie", b"sid=1234567890abcdef"),
+        (b"X-Request-ID", b"r1"), (b"apikey", b"pb_pk_123456789012345"), (b"X-Paystack-Signature", b"deadbeefdeadbeef"),
+        (b"Content-Type", b"application/json"), (b"X-Long", b"x" * 2000), (b"X-Pawabase-Context", b"eyJhbGciOiJIUzI1NiJ9.e30.signature"),
+    ])
+    found = dict(pairs)
+    assert found["host"] == "api.test" and found["x-request-id"] == "r1" and found["content-type"] == "application/json"
+    assert found["authorization"] == "Bearer pb_sk_… (hidden, 22 characters)"
+    for name in ("cookie", "apikey", "x-paystack-signature", "x-pawabase-context"):
+        assert "hidden" in found[name] and found[name].count("1234567890") == 0
+    assert "abcdefghijklmnop" not in str(pairs) and "pb_pk_123456789012345" not in str(pairs)
+    assert len(found["x-long"]) == telemetry.MAX_HEADER_VALUE + 1  # cut, with an ellipsis
+    assert len(telemetry.header_pairs([(b"h", b"v")] * 500)) == telemetry.MAX_HEADERS
+    query = dict(telemetry.query_pairs(b"limit=20&access_token=eyJhbGciOiJIUzI1NiJ9.x.y&q=shoes"))
+    assert query["limit"] == "20" and query["q"] == "shoes" and "eyJhbGciOiJIUzI1NiJ9" not in query["access_token"]
+
+
+async def test_a_served_request_records_what_was_sent_and_answered():
+    """Through the recorder: the request's query and headers and the response's headers land in the record's ``http`` note."""
+    seen = []
+    record = telemetry.Telemetry("api")
+
+    async def sink(item):
+        seen.append(item)
+
+    record.sinks.append(sink)
+    recorder = telemetry.TelemetryRecorder(record)
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 201, "headers": [(b"content-type", b"application/json"), (b"set-cookie", b"sid=abcdef1234567890")]})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    recorder.app = app
+    scope = {"type": "http", "method": "POST", "path": "/rest/v1/orders", "scheme": "https", "http_version": "1.1",
+             "query_string": b"expand=items", "headers": [(b"host", b"api.test"), (b"authorization", b"Bearer pb_sk_abcdefghijklmnop")]}
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message):
+        return None
+
+    await recorder(scope, receive, send)
+    http = seen[0].notes["http"]
+    assert http["scheme"] == "https" and http["version"] == "1.1" and http["host"] == "api.test"
+    assert http["query"] == [["expand", "items"]]
+    assert dict(http["request_headers"])["authorization"].startswith("Bearer pb_sk_… (hidden")
+    response = dict(http["response_headers"])
+    assert response["content-type"] == "application/json" and "abcdef1234567890" not in response["set-cookie"]

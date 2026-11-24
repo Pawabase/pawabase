@@ -175,6 +175,10 @@ async def erase_user(env: str, user: AuthUser) -> dict[str, int]:
     removed["sign_in_records"] = await LoginEvent.filter(env=env, user_id=user.id).update(
         user_id=None, email=None, ip=None, user_agent=None, reason=None
     )
+    # The headers a request kept can carry the person's address (x-forwarded-for) and browser: they go with the rest of who it was.
+    for row_id, notes in await RequestLog.filter(env=env, user=uid).values_list("id", "notes"):
+        if isinstance(notes, dict) and "http" in notes:
+            await RequestLog.filter(id=row_id).update(notes={k: v for k, v in notes.items() if k != "http"})
     removed["requests"] = await RequestLog.filter(env=env, user=uid).update(
         user=None, ip=None, user_agent=None, country=None
     )
