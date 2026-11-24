@@ -19,7 +19,7 @@ from tortoise.exceptions import IntegrityError
 
 from pawabase_server.agent.protocol import ALLOWED
 from pawabase_server.core.crypto import SecretBox
-from pawabase_server.db.models import AgentOperation, Environment, ProjectDatabaseBinding
+from pawabase_server.db.models import AgentOperation, Environment
 from pawabase_server.projects import refs
 from pawabase_server.projects.manager import ProjectError, ProjectManager, view
 from pawabase_server.settings import Settings
@@ -186,8 +186,3 @@ class Executor:
         return result
 
 
-async def count_unfinished() -> int:
-    return (
-        await AgentOperation.filter(status="running").count()
-        + await ProjectDatabaseBinding.filter(status="pending").count()
-    )

@@ -125,19 +125,11 @@ class GatewayRegistry:
 
     # ── reading the fleet ────────────────────────────────────────────────
 
-    async def list_instances(self, *, include_draining: bool = True) -> list[GatewayInstance]:
-        query = GatewayInstance.all().order_by("host")
-        if not include_draining:
-            query = query.filter(draining=False)
-        return await query
 
     async def is_ready(self) -> bool:
         """Whether *this* instance should keep receiving new traffic: it has not asked to drain."""
         return not self._draining
 
-    @staticmethod
-    def stale_cutoff(settings: Settings) -> datetime:
-        return datetime.now(UTC) - timedelta(seconds=settings.gateway_stale_seconds)
 
     async def prune_stale(self, *, older_than_seconds: float) -> int:
         """Delete rows whose heartbeat is far older than the staleness window (housekeeping, not correctness: a stale row is already

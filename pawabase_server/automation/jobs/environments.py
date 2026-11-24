@@ -57,9 +57,6 @@ class PurgeEnvironmentJob(PawabaseJob):
             platform, self.env, requested_by=self.params.get("requested_by")
         )
 
-    async def _empty_bucket(self, bucket: Any, prefix: str) -> int:
-        return await empty_bucket(bucket, prefix)
-
 
 async def purge_environment(
     platform: Platform, env: str, *, requested_by: Any = None

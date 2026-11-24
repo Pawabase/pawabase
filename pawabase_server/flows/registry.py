@@ -17,7 +17,6 @@ installed package can add blocks without touching Pawabase::
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -138,6 +137,3 @@ def default_registry() -> BlockRegistry:
     return _default
 
 
-def describe_config(block: type[Block]) -> Mapping[str, Any]:
-    """The block's configuration fields by name."""
-    return {spec["name"]: spec for spec in block.config}

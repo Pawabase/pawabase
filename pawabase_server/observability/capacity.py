@@ -59,13 +59,17 @@ def directory_bytes(path: Path, limit: int = FILE_LIMIT) -> tuple[int, bool]:
 async def environment_usage(platform: Platform, environment: Environment) -> dict[str, Any]:
     state = await platform.state(environment.name)
     source = await state.source()
+    size = await source.size_bytes()
+    if size is None and source.dialect in ("postgres", "mysql"):
+        # a size it cannot tell is not a failure, but a database that does not answer is: this raises, and report() names it
+        await source.fetch("SELECT 1")
     storage = platform.storage._config(state)
     usage: dict[str, Any] = {
         "name": environment.name,
         "api_keys": len(await keys_reaching(environment, active=True)),
         "buckets": await Bucket.filter(environment=environment).count(),
         "resources": len(state.resources),
-        "database": {"dialect": source.dialect, "bytes": await source.size_bytes()},
+        "database": {"dialect": source.dialect, "bytes": size},
         "storage": {"driver": storage.get("driver"), "bytes": None, "truncated": False},
     }
     if storage.get("driver") == "local":

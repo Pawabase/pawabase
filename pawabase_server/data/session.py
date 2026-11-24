@@ -110,12 +110,6 @@ class DbSession:
         rows = await self.fetch(statement, params)
         return rows[0] if rows else None
 
-    async def scalar(self, statement: str, params: Sequence[Any] = (), default: Any = None) -> Any:
-        row = await self.one(statement, params)
-        if not row:
-            return default
-        value = next(iter(row.values()))
-        return default if value is None else value
 
     # ── writing ──────────────────────────────────────────────────────────
 

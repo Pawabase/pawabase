@@ -46,10 +46,6 @@ def is_locked(limits: dict[str, Any] | None, feature: str) -> bool:
     return bool((limits or {}).get(lock_key(feature)))
 
 
-def locked_features(limits: dict[str, Any] | None) -> list[str]:
-    return [name for name in FEATURES if is_locked(limits, name)]
-
-
 class FeatureLocked(PawabaseError):
     """The project's plan does not include this feature."""
 

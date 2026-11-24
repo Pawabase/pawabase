@@ -163,11 +163,6 @@ def _infer(
     return {}
 
 
-def _literal_example(value: Any) -> Any:
-    """The body template with nothing resolved, kept only where it is plain data."""
-    return value
-
-
 def analyse_flow(
     definition: dict[str, Any], state: EnvironmentState, document: dict[str, Any]
 ) -> FlowContract:

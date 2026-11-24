@@ -227,16 +227,6 @@ async def check_monthly_user(state: Any, user: Any) -> None:
     require_room("max_users_per_month", allowed, len(set(active)))
 
 
-async def sessions_to_revoke(state: Any, user: Any) -> list[str]:
-    """The families to revoke so that a new session keeps the user within ``max_auth_sessions_per_user``: oldest first."""
-    allowed = allowance(state.project_limits, "max_auth_sessions_per_user")
-    if not allowed:
-        return []
-    live = await SessionInfo.filter(user_id=user.id, revoked_at=None).order_by("created_at")
-    surplus = len(live) - allowed + 1
-    return [s.family for s in live[:surplus]] if surplus > 0 else []
-
-
 async def check_mfa_factors(state: Any, user: Any) -> None:
     allowed = allowance(state.project_limits, "max_mfa_factors_per_user")
     if allowed:

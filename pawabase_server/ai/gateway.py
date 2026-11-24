@@ -26,7 +26,6 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.wrapper import WrapperModel
 
 from pawabase_server.ai import providers, wire
-from pawabase_server.ai.catalog import PROVIDERS
 from pawabase_server.ai.providers import ProviderError, Usage
 from pawabase_server.db.models import AiModel, AiProvider, AiRequest
 from pawabase_server.infra.outbound import OutboundRefused, check_target
@@ -478,6 +477,3 @@ class RecordedModel(WrapperModel):
             await self._record(started, used, status=status, error=error_text)
 
 
-def provider_kinds_for(kind: str) -> list[str]:
-    """The provider kinds that serve a model kind."""
-    return [name for name, info in PROVIDERS.items() if kind in info["kinds"]]

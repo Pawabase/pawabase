@@ -43,11 +43,6 @@ def transformer(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]
     return decorator
 
 
-def python_transformers() -> dict[str, Callable[..., Any]]:
-    """Every Python transformer registered in this process."""
-    return dict(_python)
-
-
 def validate_transformer(definition: Mapping[str, Any]) -> None:
     """Refuse an unknown step or a malformed argument."""
     for key, value in definition.items():

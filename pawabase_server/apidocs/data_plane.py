@@ -415,16 +415,6 @@ def _route_items(state: EnvironmentState) -> dict[tuple[str, str], Any]:
     return {(route.method.upper(), route.path): route for route in state.routes}
 
 
-def _object_schema(
-    properties: dict[str, dict[str, Any]], required: list[str] | None = None
-) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": properties,
-        **({"required": required} if required else {}),
-    }
-
-
 def _document_route(
     spec_doc: dict[str, Any],
     operation: dict[str, Any],

@@ -320,12 +320,22 @@ async def test_the_mail_setup_says_where_each_part_comes_from(api, monkeypatch):
     monkeypatch.setenv("DEVELOPMENT_MAIL_PASSWORD", "never-shown")
     described = await api.studio.get(f"{ENV}/mail/config")
     rows = {row["setting"]: row for row in described["settings"]}
-    assert described["configured"] is True and described["suppressed"] is False
-    assert (rows["host"]["value"], rows["host"]["source"]) == ("smtp.global.example", "deployment")
+    # Only the deployment's server is set: the environment sends through Pawabase mail, whose server and login it never sees.
+    assert described["configured"] is True and described["suppressed"] is False and described["provider"] == "pawabase"
+    assert (rows["host"]["value"], rows["host"]["source"]) == ("Pawabase mail", "pawabase")
+    assert (rows["port"]["value"], rows["port"]["source"]) == (None, "pawabase")
     assert (rows["from"]["value"], rows["from"]["source"]) == ("dev@example.com", "environment")
-    assert rows["port"]["source"] == "default" and rows["port"]["value"] == 587
     assert rows["from"]["variable"] == "DEVELOPMENT_MAIL_FROM"
     assert rows["from"]["global_variable"] == "PAWABASE_MAIL_FROM"
+    assert "smtp.global.example" not in str(described) and "never-shown" not in str(described)
+
+    # Its own server, from variables: each part says where it came from.
+    monkeypatch.setenv("DEVELOPMENT_MAIL_HOST", "smtp.dev.example")
+    described = await api.studio.get(f"{ENV}/mail/config")
+    rows = {row["setting"]: row for row in described["settings"]}
+    assert described["provider"] == "own"
+    assert (rows["host"]["value"], rows["host"]["source"]) == ("smtp.dev.example", "environment")
+    assert rows["port"]["source"] == "default" and rows["port"]["value"] == 587
     assert rows["password"]["value"] is True  # whether one is set, never what it is
     assert "never-shown" not in str(described)
     assert described["environment_prefix"] == "DEVELOPMENT_MAIL_"

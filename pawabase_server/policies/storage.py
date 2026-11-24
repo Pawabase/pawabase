@@ -88,9 +88,6 @@ class PolicyStorage:
         }
         return evaluate(policy.condition, context)
 
-    def allows_update(self, key: str, user: Any = None) -> bool:
-        """Whether this caller may replace an object that already exists."""
-        return self.allows("update", key, user)
 
     def signable(self, action: Any) -> bool:
         name = getattr(action, "value", str(action))

@@ -13,10 +13,6 @@ from pawabase_server.core.clients import ServiceError
 MAX_JSON_BODY = 25 * 1024 * 1024
 
 
-def detail_of(exc: ServiceError) -> str:
-    return str(exc.body.get("detail") if isinstance(exc.body, dict) else exc.body)
-
-
 def error_response(exc: ServiceError) -> JSONResponse:
     """A service's error, as the browser should see it: the service's own body and status."""
     body = exc.body if isinstance(exc.body, dict) else {"detail": exc.body}

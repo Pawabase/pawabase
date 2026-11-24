@@ -156,13 +156,6 @@ class UlidJWTUserMixin(JWTUserMixin):
     async def revoke_all_tokens(self) -> int:
         return await _jwt_token().revoke_all_for_user(self._subject())
 
-    async def active_token_count(self) -> int:
-        return (
-            await _jwt_token()
-            .filter(user_id=self._subject(), revoked=False, expires_at__gt=datetime.now(UTC))
-            .count()
-        )
-
 
 class UlidUserMixin:
     """``UserBaseModel.load_user`` for ULID keys: no integer parse of the identity."""
