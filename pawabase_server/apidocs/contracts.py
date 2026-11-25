@@ -17,6 +17,7 @@ from typing import Any
 from pawabase_server.apidocs import errors as err
 from pawabase_server.apidocs.examples import example_for
 from pawabase_server.apidocs.field_docs import describe_schema
+from pawabase_server.apidocs.request_bodies import fix_body
 
 CONTRACTS = Path(__file__).with_name("contracts.json")
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -81,7 +82,20 @@ def _success(status: str, entry: dict[str, Any], method: str) -> dict[str, Any]:
     if code in (204, 302):
         return response
     kind = entry.get("media", "application/json")
-    response["content"] = {kind: _media(entry.get("schema"), entry.get("example"))}
+    if "json" not in kind:
+        binary = not kind.startswith("text/") and "javascript" not in kind
+        response["content"] = {
+            kind: {"schema": {"type": "string", **({"format": "binary"} if binary else {})}}
+        }
+        return response
+    schema, example = entry.get("schema"), entry.get("example")
+    if example is None and schema and schema.get("properties"):
+        # Nothing has called it yet: the shape read from the handler, filled with realistic values.
+        response["content"] = {
+            kind: _media(schema, example_for({}, schema), "The shape of the response")
+        }
+        return response
+    response["content"] = {kind: _media(schema, example)}
     return response
 
 
@@ -172,8 +186,8 @@ def _request_example(
 ) -> None:
     request = operation.get("requestBody")
     media = (request or {}).get("content", {}).get("application/json")
-    if not media:
-        return
+    if not media or media.get("examples"):
+        return  # nothing to show, or written by hand (request_bodies)
     schema = media.get("schema") or {}
     observed = contract.get("request_example")
     has_fields = (
@@ -241,6 +255,8 @@ def _describe_components(document: dict[str, Any]) -> None:
 
 
 def apply_contracts(document: dict[str, Any]) -> dict[str, Any]:
+    # The schemas are JSON Schema (3.1): "examples" lists, type lists, "const".  Sillo labels the document 3.0.0.
+    document["openapi"] = "3.1.0"
     _describe_components(document)
     contracts = load()
     if not contracts:
@@ -252,8 +268,20 @@ def apply_contracts(document: dict[str, Any]) -> dict[str, Any]:
             operation = item.get(method)
             if not isinstance(operation, dict):
                 continue
-            contract = contracts.get(f"{(method if method != 'head' else 'get').upper()} {path}")
+            route = f"{(method if method != 'head' else 'get').upper()} {path}"
+            fix_body(route, operation)
+            # Field descriptions don't depend on recorded traffic: a route added since the contracts were last built still explains its body.
+            request_schema = (
+                ((operation.get("requestBody") or {}).get("content") or {})
+                .get("application/json", {})
+                .get("schema")
+            )
+            if isinstance(request_schema, dict) and "$ref" not in request_schema:
+                describe_schema(request_schema, request_schema.get("title"))
+            contract = contracts.get(route)
             if not contract:
+                if method != "head":
+                    _request_example(operation, document, {})
                 continue
             responses = dict(operation.get("responses") or {})
             documented: dict[str, Any] = {}
@@ -285,13 +313,6 @@ def apply_contracts(document: dict[str, Any]) -> dict[str, Any]:
             operation["responses"] = dict(sorted(documented.items()))
             if str(operation.get("description", "")).startswith("Pawabase API operation at"):
                 operation["description"] = describe_operation(path, method, operation, contract)
-            request_schema = (
-                ((operation.get("requestBody") or {}).get("content") or {})
-                .get("application/json", {})
-                .get("schema")
-            )
-            if isinstance(request_schema, dict) and "$ref" not in request_schema:
-                describe_schema(request_schema, request_schema.get("title"))
             if method != "head":
                 _request_example(operation, document, contract)
     return document

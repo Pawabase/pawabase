@@ -12,6 +12,8 @@ import copy
 import re
 from typing import Any
 
+#: A whole API key (not just its short prefix): secret, publishable, machine or user keys.
+FULL_KEY_RE = re.compile(r"^(pb_sk_|pb_pk_|pbm_|pbu_)[A-Za-z0-9_-]{24,}$")
 ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}")
@@ -277,6 +279,9 @@ def clean_example(value: Any, key: str | None = None, depth: int = 0) -> Any:
             return value.removeprefix("sqlite_autoindex_").removesuffix("_1") + "_key"
         if value.startswith("eyJ"):
             return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature"
+        whole_key = FULL_KEY_RE.match(value)
+        if whole_key:  # a key shown once on creation, whatever its field is called
+            return f"{whole_key.group(1)}example_key_shown_once"
         value = re.sub(r"(token|sig|signature)=[^&\s]+", r"\1=…", value).replace(
             "http://gateway.test", "https://api.example.com"
         )

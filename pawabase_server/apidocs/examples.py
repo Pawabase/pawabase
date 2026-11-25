@@ -47,7 +47,7 @@ _BY_NAME: dict[str, Any] = {
     "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
     "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
     "refresh_token": "rt_7d1f0c9b2a4e4c5f9d3e",
-    "key": "sk_live_example_key_shown_once",
+    "key": "invoices/2026/1042.pdf",
     "secret": "whsec_example_secret",
     "currency": "USD",
     "country": "NG",
@@ -63,6 +63,119 @@ _BY_NAME: dict[str, Any] = {
     "reason": "Requested by the account owner.",
     "note": "Added during onboarding.",
     "notes": "Added during onboarding.",
+    "org": "acme",
+    "organization": "acme",
+    "domain": "acme.com",
+    "redirect_to": "https://app.example.com/welcome",
+    "default_role": "member",
+    "groups_attribute": "groups",
+    "event": "order.created",
+    "channel": "orders:42",
+    "sql": "select id, status from orders where status = 'paid'",
+    "table": "orders",
+    "owner_field": "owner_id",
+    "provider": "openai",
+    "upstream": "gpt-4o-mini",
+    "model": "assistant",
+    "alias": "assistant",
+    "fallback": "assistant-backup",
+    "embedding_model": "embed",
+    "metric": "cosine",
+    "text": "How do refunds work?",
+    "query": "How do refunds work?",
+    "input": "Summarise my last order.",
+    "thread": ULID,
+    "to": "ada@example.com",
+    "reply_to": "support@example.com",
+    "html": "<p>Hello {{ user.name }}</p>",
+    "template": "welcome",
+    "cron": "0 9 * * 1",
+    "copy_from": "production",
+    "from_env": "staging",
+    "host": "api.example.com",
+    "hostname": "api.example.com",
+    "audience": "https://api.example.com",
+    "action": "signup",
+    "profile": "billing-api",
+    "current_password": "correct-horse-battery-staple",
+    "client_secret": "pbm_example_secret_shown_once",
+    "scope": "orders:read orders:write",
+    "filename": "report.pdf",
+    "content": "Thanks for your order.",
+    "prefix": "invoices/",
+    "queue": "default",
+    "endpoint": "https://example.com/webhooks",
+    "min_amount": "100",
+    "max_amount": "500000",
+    "before_start_flow": "check-cart",
+    "confirm": "orders",
+    # lists and mappings, by the field's name
+    "permissions": ["orders:read", "orders:write"],
+    "roles": ["editor"],
+    "scopes": ["orders:read"],
+    "tags": ["billing"],
+    "events": ["order.created"],
+    "recipients": ["ada@example.com"],
+    "cc": ["finance@example.com"],
+    "bcc": ["audit@example.com"],
+    "ids": [ULID],
+    "environments": ["staging"],
+    "currencies": ["NGN"],
+    "redirect_hosts": ["shop.example.com"],
+    "knowledge": ["help-center"],
+    "allowed_ips": ["192.0.2.0/24"],
+    "allowed_routes": ["/rest/v1/orders"],
+    "folders": ["invoices"],
+    "role_mapping": {"Engineering": "admin", "Finance": "billing"},
+}
+
+#: Where a field's name means different things in different bodies: the example by the body's schema title, then field.
+_BY_MODEL: dict[str, dict[str, Any]] = {
+    "PromoteRequest": {"include": ["resources", "flows"]},
+    "SnapshotBody": {"include": ["definitions", "settings"]},
+    "SnapshotRestore": {"include": ["definitions"]},
+    "SubscriptionBody": {"target": "notify-customer"},
+    "InboundHookBody": {"target": "payment.received"},
+    "ScheduleBody": {"target": "nightly-report"},
+    "MoveBody": {"source": "invoices/2026/1042.pdf", "target": "invoices/2026/1042-paid.pdf"},
+    "TextDocument": {
+        "source": "help/refunds",
+        "title": "Refunds",
+        "text": "Refunds reach your card in 5 to 10 days.",
+    },
+    "SecretPut": {"value": "sk_test_4eC39HqLyjWDarjtT1zdp7dc"},
+    "SecretRotate": {"value": "sk_test_4eC39HqLyjWDarjtT1zdp7dc"},
+    "Condition": {"field": "country", "value": "NG"},
+    "SearchBody": {"field": "embedding"},
+    "SchemaBody": {"fields": [{"name": "title", "type": "string", "required": True}]},
+    "ResourceBody": {
+        "fields": [
+            {"name": "title", "type": "string", "required": True},
+            {"name": "enrolled", "type": "integer", "default": 0},
+        ]
+    },
+    "RouteBody": {
+        "input_schema": "order-input",
+        "response_schema": "order",
+        "handler": "place-order",
+    },
+    "BucketBody": {"accepts": ["image/*", "application/pdf"]},
+    "PreviewCreate": {"ref": "pr-42"},
+    "ChannelBody": {
+        "pattern": "orders:*",
+        "subscribe": "authenticated",
+        "publish": "authenticated",
+    },
+    "ChannelPatch": {"subscribe": "authenticated", "publish": "authenticated"},
+    "RunBody": {"entry": "start"},
+    "ReplayBody": {"job": "mail.send"},
+    "InvalidateBody": {"resources": ["orders"]},
+    "ConnectionBody": {"password_secret": "DB_PASSWORD"},
+    "IncidentBody": {"components": ["API", "Dashboard"]},
+    "AdminDomain": {"join": "suggest"},
+    "AdminDomainUpdate": {"join": "suggest"},
+    "OrgDomainBody": {"join": "suggest"},
+    "OrgDomainUpdate": {"join": "suggest"},
 }
 
 
@@ -160,10 +273,11 @@ def _matches(pattern: str, value: str) -> bool:
 
 #: Plausible values tried, in order, when a field's pattern rejects the first guess.
 _CANDIDATES = (
-    "example",
-    "my_example",
-    "my-example",
-    "example1",
+    "billing",
+    "orders",
+    "order_notes",
+    "order-notes",
+    "orders1",
     "Example",
     "ExampleName",
     "example.com",
@@ -231,6 +345,11 @@ def example_for(
     kind = schema.get("type")
     if isinstance(kind, list):
         kind = next((item for item in kind if item != "null"), None)
+    named = _name_example(name)
+    if (kind == "array" and isinstance(named, list)) or (
+        kind == "object" and not schema.get("properties") and isinstance(named, dict)
+    ):
+        return copy.deepcopy(named)
     if kind == "object" or "properties" in schema:
         properties = schema.get("properties") or {}
         required = set(schema.get("required") or [])
@@ -239,6 +358,10 @@ def example_for(
             if required_only and key not in required:
                 continue
             if resolve(document, sub).get("readOnly") and required_only:
+                continue
+            chosen = _BY_MODEL.get(str(schema.get("title") or ""), {})
+            if key in chosen:
+                result[key] = copy.deepcopy(chosen[key])
                 continue
             result[key] = example_for(
                 document, sub, key, depth=depth + 1, required_only=required_only

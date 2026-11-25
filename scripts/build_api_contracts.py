@@ -124,6 +124,15 @@ def contract_for(
     for status in success:
         samples = [body for body in by_status[status] if body is not None]
         entry: dict[str, Any] = {}
+        kinds = {
+            str(record.get("rtype") or "").split(";")[0].strip()
+            for record in records
+            if record["status"] == status
+        } - {""}
+        if kinds and not any("json" in kind for kind in kinds):
+            entry["media"] = sorted(kinds)[0]  # a file, a script or a page: not JSON
+            responses[str(status)] = entry
+            continue
         if samples:
             entry["schema"] = infer(samples)
             entry["example"] = best_example(samples)
@@ -178,6 +187,51 @@ def contract_for(
     return contract
 
 
+def _has_success_example(contract: dict[str, Any] | None) -> bool:
+    return bool(contract) and any(
+        status.startswith("2") and entry.get("example") is not None
+        for status, entry in contract["responses"].items()
+    )
+
+
+#: Operations that only ever answer with a redirect (to the identity provider).
+ONLY_REDIRECTS = ("GET /auth/v1/authorize/{env}/{provider}",)
+
+#: Operations that return the same view as another one the suite does drive (checked against the handlers).
+SAME_BODY = {
+    "PUT /auth/v1/user/avatar": "GET /auth/v1/user",
+    "PUT /admin/v1/envs/{env}/users/{user_id}/avatar": "GET /admin/v1/envs/{env}/users/{user_id}",
+    "DELETE /admin/v1/envs/{env}/users/{user_id}/avatar": "GET /admin/v1/envs/{env}/users/{user_id}",
+    "PUT /platform/v1/envs/{env}/auth/users/{user_id}/avatar": "GET /platform/v1/envs/{env}/auth/users/{user_id}",
+    "DELETE /platform/v1/envs/{env}/auth/users/{user_id}/avatar": "GET /platform/v1/envs/{env}/auth/users/{user_id}",
+    "GET /platform/v1/envs/{env}/agent-runs/{run_id}": "POST /platform/v1/envs/{env}/agents/{name}/runs",
+    "POST /ai/v1/agents/{name}/runs": "POST /platform/v1/envs/{env}/agents/{name}/runs",
+    "GET /ai/v1/agent-runs/{run_id}": "POST /platform/v1/envs/{env}/agents/{name}/runs",
+    "POST /ai/v1/agent-runs/{run_id}/decide": "POST /platform/v1/envs/{env}/agent-runs/{run_id}/decide",
+    "POST /ai/v1/knowledge/{name}/search": "POST /platform/v1/envs/{env}/knowledge-bases/{name}/search",
+    "POST /ai/v1/knowledge/{name}/documents": "POST /platform/v1/envs/{env}/knowledge-bases/{name}/documents",
+    "GET /ai/v1/knowledge/{name}/documents/{document_id}": "POST /platform/v1/envs/{env}/knowledge-bases/{name}/documents",
+    "GET /platform/v1/envs/{env}/knowledge-bases/{name}/documents/{document_id}": "POST /platform/v1/envs/{env}/knowledge-bases/{name}/documents",
+    "PATCH /platform/v1/envs/{env}/ai/providers/{name}": "POST /platform/v1/envs/{env}/ai/providers",
+    "GET /platform/v1/envs/{env}/ai/providers/{name}": "POST /platform/v1/envs/{env}/ai/providers",
+}
+
+
+def _twins(key: str) -> list[str]:
+    """Operations that answer with the same body as *key*."""
+    method, path = key.split(" ", 1)
+    found = [SAME_BODY[key]] if key in SAME_BODY else []
+    auth, admin = "/platform/v1/envs/{env}/auth/", "/admin/v1/envs/{env}/"
+    if path.startswith(auth):
+        found.append(f"{method} {admin}{path[len(auth) :]}")
+    elif path.startswith(admin):
+        found.append(f"{method} {auth}{path[len(admin) :]}")
+    if path.endswith("/{key}"):
+        base = path[: -len("/{key}")]
+        found += [f"POST {base}", f"GET {base}/{{name}}", f"PUT {base}/{{name}}"]
+    return found
+
+
 def main() -> None:
     traffic_file = os.environ.get("PAWABASE_TRAFFIC")
     operations = routes()
@@ -188,6 +242,18 @@ def main() -> None:
         contracts[f"{method} {path}"] = contract_for(
             method, path, route, traffic.get((method, path), [])
         )
+    for key, contract in contracts.items():
+        if _has_success_example(contract):
+            continue
+        twin = next((t for t in _twins(key) if _has_success_example(contracts.get(t))), None)
+        if twin:  # the same handler mounted elsewhere, or the record a create returns: it answers the same body
+            for status, entry in contracts[twin]["responses"].items():
+                if status.startswith("2") and entry.get("example") is not None:
+                    contract["responses"] = {
+                        **{s: e for s, e in contract["responses"].items() if not s.startswith("2")},
+                        (status if key.split(" ")[0] == "POST" else "200"): dict(entry),
+                    }
+                    break
     for key, curated in CURATED.items():
         if key not in contracts:
             raise SystemExit(f"curated contract for an operation that does not exist: {key}")
@@ -203,6 +269,8 @@ def main() -> None:
             elif isinstance(example, str):
                 merged["schema"] = {"type": "string"}
             contracts[key]["responses"][status] = merged
+    for key in ONLY_REDIRECTS:
+        contracts[key]["responses"].pop("200", None)
     OUT.write_text(json.dumps(dict(sorted(contracts.items())), indent=1, ensure_ascii=False) + "\n")
     observed = sum(1 for c in contracts.values() if c["observed"])
     print(f"{len(contracts)} operations, {observed} with recorded traffic -> {OUT}")

@@ -551,4 +551,91 @@ CURATED: dict[str, dict[str, Any]] = {
             ],
         },
     ),
+    # ── needs a real AI provider, an outside service or a solved check ─────────
+    "POST /ai/v1/chat/completions": one(
+        200,
+        {
+            "id": "chatcmpl-01M5Y1G7AF0N78A9EP71BV68MT",
+            "object": "chat.completion",
+            "created": 1793085600,
+            "model": "assistant",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "A webhook is a request one service sends another when something happens.",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 24, "completion_tokens": 16, "total_tokens": 40},
+        },
+    ),
+    "POST /auth/v1/captcha/redeem": one(
+        200, {"pass": "pass_7d1f0c9b2a4e4c5f9d3e", "action": "signup", "expires_at": 1793085900}
+    ),
+    "POST /auth/v1/captcha/siteverify": one(
+        200,
+        {
+            "success": True,
+            "challenge_ts": "2026-10-27T09:30:00Z",
+            "hostname": "app.example.com",
+            "action": "signup",
+            "provider": "pawabase",
+            "score": 0.9,
+            "unverified": False,
+            "same_address": True,
+            "error-codes": [],
+        },
+    ),
+    "POST /auth/v1/token-profiles/issue": one(
+        200,
+        {
+            "token": TOKEN,
+            "token_type": "bearer",
+            "expires_in": 300,
+            "expires_at": 1793085900,
+            "audience": "https://api.example.com",
+        },
+    ),
+    "POST /platform/v1/envs/{env}/knowledge-bases/{name}/sync": one(
+        200, {"pages": 12, "added": 3, "unchanged": 9, "failed": 0}
+    ),
+    "POST /platform/v1/envs/{env}/integrations/bachs/check": one(
+        200, {"mode": "sandbox", "base_url": "https://sandbox-api.bachs.io"}
+    ),
+    "POST /platform/v1/blueprints/plan": one(
+        200,
+        {
+            "name": "shop",
+            "description": "A small shop: products, orders and an order email.",
+            "version": "1.0.0",
+            "files": ["blueprint.yaml", "data/products.json"],
+            "variables": [
+                {
+                    "name": "STRIPE_KEY",
+                    "description": "Payments key",
+                    "secret": True,
+                    "required": True,
+                    "default": None,
+                    "provided": False,
+                },
+                {
+                    "name": "SUPPORT_EMAIL",
+                    "description": "Where replies go",
+                    "secret": False,
+                    "required": False,
+                    "default": "help@example.com",
+                    "provided": False,
+                },
+            ],
+            "missing": ["STRIPE_KEY"],
+            "inline_credentials": [],
+            "problem": None,
+            "environments": ["shop"],
+            "counts": {"tables": 1, "flows": 1, "data_rows": 2},
+            "ok": True,
+        },
+    ),
 }

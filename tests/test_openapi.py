@@ -102,3 +102,30 @@ def test_request_body_fields_are_explained(document):
     assert not missing, "document these in pawabase_server/apidocs/field_docs.py:\n" + "\n".join(
         sorted(set(missing))
     )
+
+
+def test_no_route_keeps_the_frameworks_stand_in_body(document):
+    """A route without a request model reads no body, or one written up in apidocs/request_bodies.py."""
+    left = []
+    for path, method, operation in operations(document):
+        schema = (
+            (operation.get("requestBody") or {}).get("content", {}).get("application/json") or {}
+        ).get("schema") or {}
+        if schema.get("example") == {"example": "This is an example request body"}:
+            left.append(f"{method.upper()} {path}")
+    assert not left, left
+
+
+def test_a_body_the_handler_reads_is_documented(document):
+    chat = document["paths"]["/ai/v1/chat/completions"]["post"]["requestBody"]["content"][
+        "application/json"
+    ]
+    assert {"model", "messages"} <= set(chat["schema"]["properties"])
+    assert chat["examples"]["typical"]["value"]["model"]
+    run = document["paths"]["/ai/v1/agents/{name}/runs"]["post"]["requestBody"]["content"][
+        "application/json"
+    ]
+    assert "input" in resolve(document, run["schema"])["properties"]
+    upload = document["paths"]["/storage/v1/object/{bucket}/{key}"]["put"]["requestBody"]["content"]
+    assert "application/octet-stream" in upload
+    assert "requestBody" not in document["paths"]["/auth/v1/mfa/email/enroll"]["post"]
