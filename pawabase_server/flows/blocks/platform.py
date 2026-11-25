@@ -184,6 +184,31 @@ class ResourceUpdate(Block):
         return BlockResult(output=record, handle="next" if record is not None else "missing")
 
 
+class ResourceIncrement(Block):
+    """Adds to number fields of a record in one step (a negative amount subtracts); follows ``missing`` when it does not exist.
+
+    Use it for counters (stock, seats taken, likes, views): the database does the addition, so runs at the same moment all count.
+    Reading a record, adding in the flow and writing it back loses updates when two runs overlap.
+    """
+
+    key = "resource.increment"
+    title = "Add to a number"
+    category = "resources"
+    handles = ["next", "missing"]
+    config = [
+        {"name": "resource", "type": "string", "required": True},
+        {"name": "id", "type": "string", "required": True},
+        {"name": "amounts", "type": "json", "required": True, "description": "{field: amount}, e.g. {\"enrolled\": 1}"},
+    ]
+
+    async def run(self, config, run):
+        amounts = config.get("amounts")
+        if not isinstance(amounts, dict) or not amounts:
+            raise FlowError("amounts is {field: amount}, e.g. {\"enrolled\": 1}", code="bad_config")
+        record = await run.runtime.resource_increment(config["resource"], config.get("id"), amounts)
+        return BlockResult(output=record, handle="next" if record is not None else "missing")
+
+
 class ResourceDelete(Block):
     """Deletes a record."""
 
@@ -755,6 +780,7 @@ BLOCKS = [
     ResourceGet,
     ResourceCreate,
     ResourceUpdate,
+    ResourceIncrement,
     ResourceDelete,
     DatabaseQuery,
     DatabaseTransaction,

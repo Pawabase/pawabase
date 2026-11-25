@@ -24,6 +24,7 @@ from typing import Any
 from sillo.storage import chunks, collect
 
 from pawabase_server.data.console import fetch_read_only
+from pawabase_server.data.resources import after_write
 from pawabase_server.data.inspect import is_read_only
 from pawabase_server.data.isolation import developer_source
 from pawabase_server.data.store import Filter
@@ -172,6 +173,22 @@ class ApiRuntime(BaseRuntime):
 
         store = await self.state.store(resource)
         record = await store.update(record_id, dict(data))
+        if record is not None:
+            await after_write(
+                self.platform,
+                self.state,
+                resource,
+                "updated",
+                record,
+                actor=self.auth.get("user_id"),
+                request_id=self.request_id,
+            )
+        return record
+
+    async def resource_increment(self, resource, record_id, amounts):
+        """Add to number fields atomically (``store.increment``), then tell the rest of the platform, as an update does."""
+        store = await self.state.store(resource)
+        record = await store.increment(record_id, dict(amounts))
         if record is not None:
             await after_write(
                 self.platform,

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pypika_tortoise import Order, Table
-from pypika_tortoise.functions import Count, Star
+from pypika_tortoise.functions import Coalesce, Count, Star
 from tortoise.exceptions import IntegrityError
 
 from pawabase_server.core.errors import PawabaseError
@@ -496,6 +496,44 @@ class ResourceStore:
             await timed(client or self.source.client, "execute_query", sql, params)
         except IntegrityError as exc:
             raise constraint_error(exc) from exc
+
+    async def increment(
+        self, record_id: Any, amounts: Mapping[str, Any], *, client: Any = None
+    ) -> dict[str, Any] | None:
+        """Add to number fields in one statement, ``SET f = COALESCE(f, 0) + n``: the database does the arithmetic, so increments that
+        run at the same moment all count (reading, adding and writing back loses some of them). A negative amount subtracts. Returns the
+        record as it is afterwards, or None when there is no record with that id.
+        """
+        if not amounts:
+            raise PawabaseError("Name at least one field to add to.", status=422, code="invalid_field")
+        changes: dict[str, int | float] = {}
+        for name, amount in amounts.items():
+            spec = self.spec.field_map.get(name)
+            if spec is None or name == self.spec.primary_key:
+                raise PawabaseError(f"There is no field {name!r} to add to.", status=422, code="invalid_field", details={"field": name})
+            kind = spec.get("type")
+            if kind not in ("integer", "number"):
+                raise PawabaseError(f"Field {name!r} is not a number.", status=422, code="invalid_field", details={"field": name})
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+                raise PawabaseError(f"The amount for {name!r} must be a number.", status=422, code="invalid_field", details={"field": name})
+            if kind == "integer" and not float(amount).is_integer():
+                raise PawabaseError(f"Field {name!r} holds whole numbers.", status=422, code="invalid_field", details={"field": name})
+            changes[name] = int(amount) if kind == "integer" else float(amount)
+        runner = client or self.source.client
+        qc = self.source.query_class
+        query = qc.update(self.table)
+        for name, amount in changes.items():
+            column = self.table.field(name)
+            query = query.set(column, Coalesce(column, 0) + amount)
+        if self.spec.timestamps:
+            query = query.set(self.table.field("updated_at"), now_value(self.source.dialect))
+        query = query.where(self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id))
+        sql, params = query.get_parameterized_sql()
+        try:
+            await timed(runner, "execute_query", sql, params)
+        except IntegrityError as exc:
+            raise constraint_error(exc) from exc
+        return await self._get_with(runner, record_id)
 
     async def delete(self, record_id: Any, *, client: Any = None) -> bool:
         qc = self.source.query_class
