@@ -125,7 +125,8 @@ async def create_key(
     created_by: str | None = None,
     max_keys: int = 0,
 ) -> tuple[str, ApiKey]:
-    """Mint a project key with Sillo's API-key generator; only the hash is stored.
+    """Mint a project key with Sillo's API-key generator. A secret key is stored only as a hash; a publishable one, made to be public,
+    keeps its value too so it can be shown again.
 
     Args:
         environments: Ids of the environments it is limited to; empty or ``None`` for the whole project.
@@ -144,6 +145,7 @@ async def create_key(
         role=role,
         prefix=full[:14],
         key_hash=digest,
+        publishable_value=full if role == "publishable" else None,
         scopes=scopes or [],
         expires_at=expires_at,
         allowed_ips=allowed_ips or [],

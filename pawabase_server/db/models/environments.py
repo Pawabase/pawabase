@@ -68,6 +68,8 @@ class ApiKey(Model):
         role: ``publishable`` (browser-safe, policies apply) or ``secret``
             (server-side, bypasses policies).
         prefix: The first characters of the key, so Studio can identify it.
+        publishable_value: A publishable key's whole value, which is made to be public (it sits in browser code), so it can be
+            shown again. Never set for a secret key, and empty on publishable keys made before 0054.
         scopes: Optional restrictions (``resource:read``, ``storage:*``…).
     """
 
@@ -83,6 +85,7 @@ class ApiKey(Model):
     role = fields.CharField(max_length=20, default="publishable")
     prefix = fields.CharField(max_length=24)
     key_hash = fields.CharField(max_length=128, unique=True, db_index=True)
+    publishable_value = fields.CharField(max_length=128, null=True)
     scopes = AnyJSONField(default=list)
     #: CIDRs and route rules evaluated by the public gateway before proxying.
     #: An empty list means unrestricted for backwards compatibility.

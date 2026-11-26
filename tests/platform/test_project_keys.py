@@ -142,6 +142,19 @@ async def test_listing_keys_shows_what_reaches_the_environment_or_the_whole_proj
     assert all("key_hash" not in k and "environment_id" not in k for k in everything)
 
 
+async def test_a_publishable_key_can_be_read_again_and_a_secret_one_never(project):
+    public = await project.studio.post(f"{DEV}/keys", json={"name": "web", "role": "publishable"})
+    secret = await make(project, {"name": "server"})
+    assert public["key"].startswith("pb_pk_") and secret["key"].startswith("pb_sk_")
+    listed = {k["name"]: k for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]}
+    assert listed["web"]["key"] == public["key"]
+    assert listed["server"]["key"] is None
+    assert all("publishable_value" not in k for k in listed.values())
+    rotated = await project.studio.post(f"{DEV}/keys/{public['id']}/rotate", json={"grace_hours": 0})
+    again = {k["id"]: k for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]}
+    assert again[rotated["id"]]["key"] == rotated["key"] != public["key"]
+
+
 async def test_rotating_keeps_what_the_key_reaches(project):
     made = await make(project, {"environments": ["staging", "production"]})
     rotated = await project.studio.post(f"{DEV}/keys/{made['id']}/rotate", json={"grace_hours": 0})
