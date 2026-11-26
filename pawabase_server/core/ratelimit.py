@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from sillo import json as json_response
@@ -21,8 +22,12 @@ class RouteRateLimit(BaseMiddleware):
     headers Sillo does.
     """
 
-    def __init__(self, *, limit: int, window: int, namespace: str, backend: Any = "memory") -> None:
+    def __init__(
+        self, *, limit: int, window: int, namespace: str, backend: Any = "memory", applies: Callable[[Any], bool] | None = None
+    ) -> None:
         super().__init__()
+        #: When set, only requests it says yes to are counted (and limited); the rest pass straight through.
+        self.applies = applies
         self.limiter = RateLimitMiddleware(
             RateLimitConfig(
                 limit=limit,
@@ -34,6 +39,8 @@ class RouteRateLimit(BaseMiddleware):
         )
 
     async def dispatch(self, ctx, call_next):
+        if self.applies is not None and not self.applies(ctx):
+            return await call_next()
         result = await self.limiter.check(ctx)
         if result is not None and not result.allowed:
             retry_after = max(int(result.retry_after), 1)
@@ -74,7 +81,7 @@ def _client_key(ctx) -> str:
 
 
 def rate_limit_middleware(
-    settings: dict[str, Any] | None, namespace: str, redis_url: str
+    settings: dict[str, Any] | None, namespace: str, redis_url: str, *, applies: Callable[[Any], bool] | None = None
 ) -> list[Any]:
     if not settings or not settings.get("limit"):
         return []
@@ -89,5 +96,6 @@ def rate_limit_middleware(
             window=int(settings.get("window", 60)),
             namespace=scoped(namespace),
             backend=backend,
+            applies=applies,
         )
     ]

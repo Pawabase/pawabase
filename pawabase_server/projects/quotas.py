@@ -345,6 +345,19 @@ class UsageMeter:
             ]:
                 self._leased.pop(stale, None)
 
+    async def exhausted(self, state: Any, limit: str) -> tuple[int, int] | None:
+        """``(allowed, used)`` when *limit* is used up for this month, else ``None``. Uses nothing: a check before queueing work."""
+        allowed = allowance(state.project_limits, limit)
+        if not state.project_id or not allowed:
+            return None
+        metric = METERED[limit]
+        period, _ = month()
+        if self._leased.get((state.project_id, metric, period), 0) > 0:
+            return None
+        row = await UsageCounter.get_or_none(project_id=state.project_id, metric=metric, period=period)
+        used = row.value if row else 0
+        return (allowed, used) if used >= allowed else None
+
     async def _lease(
         self, project_id: str, metric: str, period: str, start: datetime, allowed: int
     ) -> int:

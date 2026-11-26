@@ -206,6 +206,13 @@ class DataSourcePool:
             source = self._sources[url] = DataSource(url, alias)
         return await source.connect()
 
+    async def forget(self, fragment: str) -> int:
+        """Close and drop every connection whose address contains *fragment* (a database connector's tunnel that ended). Returns how many."""
+        gone = [url for url in self._sources if fragment in url]
+        for url in gone:
+            await self._sources.pop(url).close()
+        return len(gone)
+
     async def close(self) -> None:
         for source in list(self._sources.values()):
             await source.close()

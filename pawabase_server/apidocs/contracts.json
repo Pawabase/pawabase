@@ -33,7 +33,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /admin/v1/envs/{env}/api-keys/{key_id}": {
   "responses": {
@@ -113,7 +113,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "DELETE /admin/v1/envs/{env}/org-roles/{key}": {
   "responses": {
@@ -133,7 +133,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "DELETE /admin/v1/envs/{env}/orgs/{slug}": {
   "responses": {
@@ -147,7 +147,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "DELETE /admin/v1/envs/{env}/orgs/{slug}/domains/{domain}": {
   "responses": {
@@ -263,7 +263,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "DELETE /admin/v1/envs/{env}/sessions/{family}": {
   "responses": {
@@ -305,7 +305,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "DELETE /admin/v1/envs/{env}/users/{user_id}/avatar": {
   "responses": {
@@ -426,7 +426,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -439,15 +439,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -462,7 +463,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /admin/v1/envs/{env}/users/{user_id}/devices/{device_id}": {
   "responses": {
@@ -529,7 +530,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /admin/v1/envs/{env}/users/{user_id}/sessions/{session_id}": {
   "responses": {
@@ -597,6 +598,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -617,7 +622,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /auth/v1/orgs/{slug}/domains/{domain}": {
   "responses": {
@@ -627,11 +632,11 @@
    "401": [
     {
      "kind": "string",
-     "value": "sign in first"
+     "value": "the account is not available"
     },
     {
      "kind": "string",
-     "value": "the account is not available"
+     "value": "sign in first"
     }
    ],
    "403": [
@@ -647,7 +652,7 @@
     }
    ]
   },
-  "observed": 0
+  "observed": 1
  },
  "DELETE /auth/v1/orgs/{slug}/invitations/{invitation_id}": {
   "responses": {
@@ -721,7 +726,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "DELETE /auth/v1/orgs/{slug}/roles/{key}": {
   "responses": {
@@ -757,7 +762,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "DELETE /auth/v1/orgs/{slug}/teams/{team}": {
   "responses": {
@@ -787,7 +792,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "DELETE /auth/v1/orgs/{slug}/teams/{team}/members/{user_id}": {
   "responses": {
@@ -894,7 +899,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "DELETE /auth/v1/user/api-keys/{key_id}": {
   "responses": {
@@ -1053,7 +1058,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /auth/v1/user/devices/{device_id}": {
   "responses": {
@@ -1108,7 +1113,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "DELETE /internal/v1/realtime/{env}/channels/{channel}/subscribers": {
   "responses": {
@@ -1134,7 +1139,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /internal/v1/realtime/{env}/channels/{channel}/subscribers/{connection_id}": {
   "responses": {
@@ -1243,7 +1248,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "DELETE /platform/v1/envs/{env}/agent-runs/{run_id}": {
   "responses": {
@@ -1530,7 +1535,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth": {
   "responses": {
@@ -1566,7 +1571,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/api-keys/{key_id}": {
   "responses": {
@@ -1646,7 +1651,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/org-roles/{key}": {
   "responses": {
@@ -1666,7 +1671,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/orgs/{slug}": {
   "responses": {
@@ -1680,7 +1685,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/orgs/{slug}/domains/{domain}": {
   "responses": {
@@ -1792,7 +1797,7 @@
     }
    ]
   },
-  "observed": 0
+  "observed": 2
  },
  "DELETE /platform/v1/envs/{env}/auth/sessions/{family}": {
   "responses": {
@@ -1834,7 +1839,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/users/{user_id}/avatar": {
   "responses": {
@@ -1955,7 +1960,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -1968,15 +1973,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -1991,7 +1997,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/users/{user_id}/devices/{device_id}": {
   "responses": {
@@ -2058,7 +2064,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/auth/users/{user_id}/sessions/{session_id}": {
   "responses": {
@@ -2447,7 +2453,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/connections/{key}": {
   "responses": {
@@ -2570,7 +2576,65 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
+ },
+ "DELETE /platform/v1/envs/{env}/database/connector": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "connector": {
+       "type": "null"
+      },
+      "using_connector": {
+       "type": "boolean"
+      },
+      "removed": {
+       "type": "string"
+      },
+      "database": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "connector",
+      "using_connector",
+      "removed",
+      "database"
+     ]
+    },
+    "example": {
+     "connector": null,
+     "using_connector": false,
+     "removed": "01M8AE0HQPYQC4ZXPP0VR8GPWZ",
+     "database": null
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "this project has no connector"
+    },
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "this environment's project no longer exists"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": "this environment belongs to no project"
+    }
+   ]
+  },
+  "observed": 4
  },
  "DELETE /platform/v1/envs/{env}/database/queries/{query_id}": {
   "responses": {
@@ -2584,7 +2648,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/database/tables/{table}": {
   "responses": {
@@ -2640,7 +2704,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/failed-jobs/{job_id}": {
   "responses": {
@@ -2654,7 +2718,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "DELETE /platform/v1/envs/{env}/flows/{key}": {
   "responses": {
@@ -3142,7 +3206,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "DELETE /platform/v1/envs/{env}/inbound-hooks/{key}": {
   "responses": {
@@ -3261,7 +3325,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/incidents/{incident_id}": {
   "responses": {
@@ -3275,7 +3339,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/integrations/bachs": {
   "responses": {
@@ -3296,7 +3360,7 @@
     }
    ]
   },
-  "observed": 11
+  "observed": 13
  },
  "DELETE /platform/v1/envs/{env}/knowledge-bases/{key}": {
   "responses": {
@@ -3619,7 +3683,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/policies/{key}": {
   "responses": {
@@ -3801,7 +3865,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "DELETE /platform/v1/envs/{env}/previews/{preview}": {
   "responses": {
@@ -3837,7 +3901,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/resources/{key}": {
   "responses": {
@@ -4411,7 +4475,7 @@
     }
    ]
   },
-  "observed": 10
+  "observed": 12
  },
  "DELETE /platform/v1/envs/{env}/resources/{name}/records/{record_id}": {
   "responses": {
@@ -4421,11 +4485,15 @@
    "404": [
     {
      "kind": "string",
+     "value": "no resource 'billing'"
+    },
+    {
+     "kind": "string",
      "value": "no such record"
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "DELETE /platform/v1/envs/{env}/routes/{key}": {
   "responses": {
@@ -4569,7 +4637,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/schedules/{key}": {
   "responses": {
@@ -4716,7 +4784,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/schema/deleted/{migration_id}": {
   "responses": {
@@ -4845,7 +4913,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/secrets/{name}": {
   "responses": {
@@ -4877,7 +4945,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/subscriptions/{key}": {
   "responses": {
@@ -4972,7 +5040,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /platform/v1/envs/{env}/webhooks/{key}": {
   "responses": {
@@ -5084,7 +5152,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "DELETE /storage/v1/object/{bucket}/{key}": {
   "responses": {
@@ -5138,7 +5206,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /admin/v1/envs/{env}/backup": {
   "responses": {
@@ -5590,7 +5658,7 @@
      "roles": [],
      "users": [
       {
-       "id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "id": "01M8AE0PKGS97V20S7DFKK1AEF",
        "email": "ada@example.com",
        "username": "ada",
        "name": "",
@@ -5601,8 +5669,8 @@
        "is_staff": false,
        "is_superuser": false,
        "email_verified_at": null,
-       "last_login": "2026-11-25T18:40:38.425505+00:00",
-       "created_at": "2026-11-25T18:40:37.659513+00:00",
+       "last_login": "2026-11-25T22:42:58.412249+00:00",
+       "created_at": "2026-11-25T22:42:57.611310+00:00",
        "user_metadata": {},
        "app_metadata": {},
        "disabled_at": null,
@@ -5621,7 +5689,7 @@
        "recovery_codes": []
       },
       {
-       "id": "01M8A04ZTKGWFGWW0QDABC8019",
+       "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
        "email": "grace@example.com",
        "username": "grace",
        "name": "Grace Hopper",
@@ -5632,15 +5700,16 @@
        "is_staff": false,
        "is_superuser": false,
        "email_verified_at": null,
-       "last_login": "2026-11-25T18:40:38.065343+00:00",
-       "created_at": "2026-11-25T18:40:38.058834+00:00",
+       "last_login": "2026-11-25T22:42:58.021811+00:00",
+       "created_at": "2026-11-25T22:42:58.014639+00:00",
        "user_metadata": {},
        "app_metadata": {},
        "disabled_at": null,
        "mfa_enabled": false,
        "roles": [],
        "permissions": [
-        "example"
+        "orders:read",
+        "orders:write"
        ],
        "identities": [],
        "mfa_factors": [],
@@ -5656,10 +5725,10 @@
        "require_mfa": false,
        "max_members": null,
        "suspended": false,
-       "created_by": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "created_by": "01M8AE0PKGS97V20S7DFKK1AEF",
        "members": [
         {
-         "user_id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+         "user_id": "01M8AE0PKGS97V20S7DFKK1AEF",
          "role": "owner"
         }
        ],
@@ -5673,7 +5742,15 @@
         }
        ],
        "roles": [],
-       "domains": [],
+       "domains": [
+        {
+         "domain": "acme.com",
+         "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+         "verified": false,
+         "join": "off",
+         "role": "member"
+        }
+       ],
        "sso": []
       }
      ],
@@ -5682,7 +5759,7 @@
     }
    }
   },
-  "observed": 8
+  "observed": 10
  },
  "GET /admin/v1/envs/{env}/captcha": {
   "responses": {
@@ -6525,7 +6602,7 @@
     }
    }
   },
-  "observed": 17
+  "observed": 19
  },
  "GET /admin/v1/envs/{env}/captcha/keys": {
   "responses": {
@@ -6567,7 +6644,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /admin/v1/envs/{env}/devices": {
   "responses": {
@@ -6684,7 +6761,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /admin/v1/envs/{env}/events": {
   "responses": {
@@ -6790,7 +6867,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /admin/v1/envs/{env}/invitations": {
   "responses": {
@@ -6864,7 +6941,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /admin/v1/envs/{env}/machines": {
   "responses": {
@@ -6966,7 +7043,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /admin/v1/envs/{env}/machines/{machine_id}": {
   "responses": {
@@ -7192,7 +7269,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /admin/v1/envs/{env}/org-roles": {
   "responses": {
@@ -7284,7 +7361,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /admin/v1/envs/{env}/orgs": {
   "responses": {
@@ -7360,7 +7437,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /admin/v1/envs/{env}/orgs/{slug}": {
   "responses": {
@@ -7538,8 +7615,15 @@
           "type": "boolean"
          },
          "verified_at": {
-          "type": "string",
-          "format": "date-time"
+          "anyOf": [
+           {
+            "type": "string",
+            "format": "date-time"
+           },
+           {
+            "type": "null"
+           }
+          ]
          },
          "join": {
           "type": "string"
@@ -7548,7 +7632,31 @@
           "type": "string"
          },
          "dns_record": {
-          "type": "null"
+          "anyOf": [
+           {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string"
+             },
+             "name": {
+              "type": "string",
+              "description": "The name."
+             },
+             "value": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "type",
+             "name",
+             "value"
+            ]
+           },
+           {
+            "type": "null"
+           }
+          ]
          }
         },
         "required": [
@@ -7665,7 +7773,7 @@
     }
    ]
   },
-  "observed": 9
+  "observed": 11
  },
  "GET /admin/v1/envs/{env}/orgs/{slug}/audit": {
   "responses": {
@@ -7802,7 +7910,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /admin/v1/envs/{env}/privacy/requests": {
   "responses": {
@@ -7955,7 +8063,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /admin/v1/envs/{env}/roles": {
   "responses": {
@@ -8009,19 +8117,26 @@
     "example": {
      "data": [
       {
-       "name": "example",
+       "name": "billing",
+       "description": "",
+       "permissions": [],
+       "members": 0
+      },
+      {
+       "name": "editor",
        "description": "",
        "permissions": [],
        "members": 1
       }
      ],
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ]
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /admin/v1/envs/{env}/sessions": {
   "responses": {
@@ -8121,7 +8236,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /admin/v1/envs/{env}/sso-connections": {
   "responses": {
@@ -8297,7 +8412,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /admin/v1/envs/{env}/sso-connections/{name}": {
   "responses": {
@@ -8557,7 +8672,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /admin/v1/envs/{env}/users": {
   "responses": {
@@ -8870,7 +8985,7 @@
     }
    }
   },
-  "observed": 12
+  "observed": 16
  },
  "GET /admin/v1/envs/{env}/users/{user_id}": {
   "responses": {
@@ -8991,7 +9106,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -9004,15 +9119,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -9027,7 +9143,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /admin/v1/envs/{env}/users/{user_id}/activity": {
   "responses": {
@@ -9123,11 +9239,36 @@
           "account",
           "request"
          ]
+        },
+        "2026-11-26": {
+         "type": "object",
+         "properties": {
+          "total": {
+           "type": "integer",
+           "description": "Total number of matching items."
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "signin": {
+           "type": "integer"
+          },
+          "account": {
+           "type": "integer"
+          },
+          "request": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "total",
+          "failed",
+          "signin",
+          "account",
+          "request"
+         ]
         }
-       },
-       "required": [
-        "2026-11-25"
-       ]
+       }
       },
       "summary": {
        "type": "object",
@@ -9245,7 +9386,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /admin/v1/envs/{env}/users/{user_id}/api-keys": {
   "responses": {
@@ -9275,7 +9416,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /admin/v1/envs/{env}/users/{user_id}/devices": {
   "responses": {
@@ -9373,7 +9514,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /admin/v1/envs/{env}/users/{user_id}/history": {
   "responses": {
@@ -9468,7 +9609,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /admin/v1/envs/{env}/users/{user_id}/timeline": {
   "responses": {
@@ -9601,7 +9742,7 @@
     }
    ]
   },
-  "observed": 6
+  "observed": 8
  },
  "GET /admin/v1/users/{user_id}": {
   "responses": {
@@ -10038,7 +10179,15 @@
     }
    }
   },
-  "observed": 2
+  "errors": {
+   "401": [
+    {
+     "kind": "string",
+     "value": "An API key is required"
+    }
+   ]
+  },
+  "observed": 6
  },
  "GET /ai/v1/knowledge/{name}/documents/{document_id}": {
   "responses": {
@@ -10169,7 +10318,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/authorize/{env}/{provider}": {
   "responses": {
@@ -10209,7 +10358,7 @@
     "media": "text/javascript"
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/history": {
   "responses": {
@@ -10308,7 +10457,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/joinable-orgs": {
   "responses": {
@@ -10352,7 +10501,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/links/{env}/{kind}": {
   "responses": {
@@ -10462,7 +10611,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/orgs": {
   "responses": {
@@ -10586,7 +10735,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}": {
   "responses": {
@@ -10691,6 +10840,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -10705,7 +10858,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/orgs/{slug}/audit": {
   "responses": {
@@ -10774,24 +10927,24 @@
     "example": {
      "data": [
       {
-       "id": "01M8A0518M5FNQY4EJNHKVAP7Q",
+       "id": "01M8BKMTM0S8NTD0WE58C82TKY",
+       "action": "domain.added",
+       "actor": "01M8BKMRQBPT265KBTQ783F879",
+       "actor_email": "ada@example.com",
+       "target": "acme.com",
+       "data": {},
+       "created_at": "2026-11-26T09:40:34.048370+00:00"
+      },
+      {
+       "id": "01M8BKMTKN40KSF405T3R7S9SJ",
        "action": "team.created",
-       "actor": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "actor": "01M8BKMRQBPT265KBTQ783F879",
        "actor_email": "ada@example.com",
        "target": "quarterly-report",
        "data": {
         "role": null
        },
-       "created_at": "2026-11-25T18:40:39.188770+00:00"
-      },
-      {
-       "id": "01M8A050M1KQ2TSCE5M8JM80FT",
-       "action": "org.created",
-       "actor": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
-       "actor_email": "ada@example.com",
-       "target": "quarterly-report",
-       "data": {},
-       "created_at": "2026-11-25T18:40:38.529657+00:00"
+       "created_at": "2026-11-26T09:40:34.037770+00:00"
       }
      ],
      "next": null
@@ -10802,6 +10955,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -10816,7 +10973,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/orgs/{slug}/domains": {
   "responses": {
@@ -10826,6 +10983,59 @@
      "properties": {
       "data": {
        "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Unique identifier."
+         },
+         "domain": {
+          "type": "string"
+         },
+         "verified": {
+          "type": "boolean"
+         },
+         "verified_at": {
+          "type": "null"
+         },
+         "join": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         },
+         "dns_record": {
+          "type": "object",
+          "properties": {
+           "type": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string",
+            "description": "The name."
+           },
+           "value": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "name",
+           "value"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "domain",
+         "verified",
+         "verified_at",
+         "join",
+         "role",
+         "dns_record"
+        ]
+       },
        "description": "The items."
       }
      },
@@ -10834,12 +11044,30 @@
      ]
     },
     "example": {
-     "data": []
+     "data": [
+      {
+       "id": "01M8BKMTKZ4T3827DG51SQS4JW",
+       "domain": "acme.com",
+       "verified": false,
+       "verified_at": null,
+       "join": "off",
+       "role": "member",
+       "dns_record": {
+        "type": "TXT",
+        "name": "_pawabase-verification.acme.com",
+        "value": "pawabase-verification=ae5142762f616372323ce081b912787f"
+       }
+      }
+     ]
     }
    }
   },
   "errors": {
    "401": [
+    {
+     "kind": "string",
+     "value": "An API key is required"
+    },
     {
      "kind": "string",
      "value": "sign in first"
@@ -10856,7 +11084,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}/invitations": {
   "responses": {
@@ -10886,6 +11114,10 @@
     },
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     }
    ],
@@ -10896,7 +11128,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}/members": {
   "responses": {
@@ -10972,6 +11204,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -10986,7 +11222,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}/permissions": {
   "responses": {
@@ -11043,6 +11279,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -11057,7 +11297,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/orgs/{slug}/roles": {
   "responses": {
@@ -11159,6 +11399,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -11173,7 +11417,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}/teams": {
   "responses": {
@@ -11236,6 +11480,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -11250,7 +11498,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/orgs/{slug}/teams/{team}/members": {
   "responses": {
@@ -11325,7 +11573,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /auth/v1/passkeys": {
   "responses": {
@@ -11369,7 +11617,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/saml/{env}/{provider}/metadata": {
   "responses": {
@@ -11496,7 +11744,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/settings": {
   "responses": {
@@ -11656,7 +11904,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/token-keys/{env}/jwks": {
   "responses": {
@@ -11717,7 +11965,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/user": {
   "responses": {
@@ -11852,7 +12100,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /auth/v1/user/api-keys": {
   "responses": {
@@ -11896,7 +12144,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /auth/v1/user/devices": {
   "responses": {
@@ -12008,7 +12256,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /dashboards/v1/{env}/{slug}": {
   "responses": {
@@ -12140,7 +12388,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /internal/v1/gateway/instances": {
   "responses": {
@@ -12245,7 +12493,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /internal/v1/gateway/stats": {
   "responses": {
@@ -12313,10 +12561,42 @@
        ]
       }
      }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "1b480aaa-3a6a-4b46-bf1c-07d2a1eaba65",
+      "failure": {
+       "kind": "KeyError",
+       "message": "'edge'",
+       "where": [
+        "public/internal.py:23 in _stats",
+        "core/cluster.py:98 in _run"
+       ]
+      }
+     }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "11ecfd91-954b-4f9c-8b47-78156466a52a",
+      "failure": {
+       "kind": "KeyError",
+       "message": "'edge'",
+       "where": [
+        "public/internal.py:23 in _stats",
+        "core/cluster.py:98 in _run"
+       ]
+      }
+     }
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/gateway/usage": {
   "responses": {
@@ -12399,10 +12679,40 @@
        ]
       }
      }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "fe926fdb-7b6b-435b-9ec8-cb60b3914ee1",
+      "failure": {
+       "kind": "KeyError",
+       "message": "'request_quota'",
+       "where": [
+        "public/internal.py:56 in usage"
+       ]
+      }
+     }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "77b8fc06-d2f7-463c-8638-79085fa0bb60",
+      "failure": {
+       "kind": "KeyError",
+       "message": "'request_quota'",
+       "where": [
+        "public/internal.py:56 in usage"
+       ]
+      }
+     }
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/realtime/summary": {
   "responses": {
@@ -12573,7 +12883,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/realtime/{env}/activity": {
   "responses": {
@@ -12646,7 +12956,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/realtime/{env}/channels": {
   "responses": {
@@ -12714,7 +13024,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /internal/v1/realtime/{env}/channels/{channel}": {
   "responses": {
@@ -12906,7 +13216,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/realtime/{env}/connections": {
   "responses": {
@@ -12928,7 +13238,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /internal/v1/realtime/{env}/summary": {
   "responses": {
@@ -12995,7 +13305,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /internal/v1/telemetry/requests": {
   "responses": {
@@ -13272,7 +13582,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /internal/v1/telemetry/summary": {
   "responses": {
@@ -13304,6 +13614,9 @@
         },
         "4xx": {
          "type": "integer"
+        },
+        "5xx": {
+         "type": "integer"
         }
        },
        "required": [
@@ -13334,22 +13647,23 @@
      ]
     },
     "example": {
-     "service": "test",
-     "uptime_seconds": 0.0,
-     "total": 4,
-     "errors": 0,
-     "window": 4,
+     "service": "pawabase",
+     "uptime_seconds": 23098.6,
+     "total": 239,
+     "errors": 1,
+     "window": 239,
      "by_status": {
-      "2xx": 2,
-      "4xx": 2
+      "2xx": 124,
+      "4xx": 114,
+      "5xx": 1
      },
-     "p50_ms": 0.39,
-     "p95_ms": 0.501,
-     "p99_ms": 0.501
+     "p50_ms": 3.796,
+     "p95_ms": 48.544,
+     "p99_ms": 371.445
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /mcp/v1": {
   "responses": {
@@ -13579,6 +13893,15 @@
             "type": "string",
             "format": "date-time",
             "description": "When it stops being valid."
+           },
+           "created": {
+            "type": "integer"
+           },
+           "updated": {
+            "type": "integer"
+           },
+           "failed": {
+            "type": "integer"
            }
           }
          }
@@ -13643,7 +13966,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/audit/export": {
   "responses": {
@@ -13667,7 +13990,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/blocks": {
   "responses": {
@@ -13846,7 +14169,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/cache": {
   "responses": {
@@ -13874,7 +14197,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/capacity": {
   "responses": {
@@ -14029,7 +14352,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs": {
   "responses": {
@@ -14246,7 +14569,7 @@
     }
    }
   },
-  "observed": 35
+  "observed": 37
  },
  "GET /platform/v1/envs/{env}": {
   "responses": {
@@ -14464,7 +14787,7 @@
     }
    ]
   },
-  "observed": 9
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/advisor": {
   "responses": {
@@ -14594,7 +14917,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/agent-runs": {
   "responses": {
@@ -14729,7 +15052,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/agent-runs/{run_id}": {
   "responses": {
@@ -15178,7 +15501,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/agents": {
   "responses": {
@@ -15208,7 +15531,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/agents/{key}": {
   "responses": {
@@ -15578,7 +15901,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/ai/models": {
   "responses": {
@@ -15693,7 +16016,7 @@
     }
    ]
   },
-  "observed": 8
+  "observed": 14
  },
  "GET /platform/v1/envs/{env}/ai/providers": {
   "responses": {
@@ -15794,7 +16117,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 13
  },
  "GET /platform/v1/envs/{env}/ai/providers/{name}/models": {
   "responses": {
@@ -16003,7 +16326,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/ai/usage": {
   "responses": {
@@ -16107,7 +16430,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/ai/vectors": {
   "responses": {
@@ -16198,7 +16521,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/alarm-events": {
   "responses": {
@@ -16305,7 +16628,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/alarms": {
   "responses": {
@@ -16503,7 +16826,7 @@
     }
    ]
   },
-  "observed": 6
+  "observed": 12
  },
  "GET /platform/v1/envs/{env}/alarms/{alarm_id}/events": {
   "responses": {
@@ -16618,7 +16941,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/analytics": {
   "responses": {
@@ -16981,7 +17304,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/api-keys": {
   "responses": {
@@ -17003,7 +17326,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/backup": {
   "responses": {
@@ -17246,7 +17569,34 @@
           "description": "Role names."
          },
          "domains": {
-          "type": "array"
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "domain": {
+             "type": "string"
+            },
+            "token": {
+             "type": "string"
+            },
+            "verified": {
+             "type": "boolean"
+            },
+            "join": {
+             "type": "string"
+            },
+            "role": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "domain",
+            "token",
+            "verified",
+            "join",
+            "role"
+           ]
+          }
          },
          "sso": {
           "type": "array"
@@ -17290,7 +17640,7 @@
      "roles": [],
      "users": [
       {
-       "id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "id": "01M8AE0PKGS97V20S7DFKK1AEF",
        "email": "ada@example.com",
        "username": "ada",
        "name": "",
@@ -17301,8 +17651,8 @@
        "is_staff": false,
        "is_superuser": false,
        "email_verified_at": null,
-       "last_login": "2026-11-25T18:40:38.425505+00:00",
-       "created_at": "2026-11-25T18:40:37.659513+00:00",
+       "last_login": "2026-11-25T22:42:58.412249+00:00",
+       "created_at": "2026-11-25T22:42:57.611310+00:00",
        "user_metadata": {},
        "app_metadata": {},
        "disabled_at": null,
@@ -17321,7 +17671,7 @@
        "recovery_codes": []
       },
       {
-       "id": "01M8A04ZTKGWFGWW0QDABC8019",
+       "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
        "email": "grace@example.com",
        "username": "grace",
        "name": "Grace Hopper",
@@ -17332,15 +17682,16 @@
        "is_staff": false,
        "is_superuser": false,
        "email_verified_at": null,
-       "last_login": "2026-11-25T18:40:38.065343+00:00",
-       "created_at": "2026-11-25T18:40:38.058834+00:00",
+       "last_login": "2026-11-25T22:42:58.021811+00:00",
+       "created_at": "2026-11-25T22:42:58.014639+00:00",
        "user_metadata": {},
        "app_metadata": {},
        "disabled_at": null,
        "mfa_enabled": false,
        "roles": [],
        "permissions": [
-        "example"
+        "orders:read",
+        "orders:write"
        ],
        "identities": [],
        "mfa_factors": [],
@@ -17356,10 +17707,10 @@
        "require_mfa": false,
        "max_members": null,
        "suspended": false,
-       "created_by": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "created_by": "01M8AE0PKGS97V20S7DFKK1AEF",
        "members": [
         {
-         "user_id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+         "user_id": "01M8AE0PKGS97V20S7DFKK1AEF",
          "role": "owner"
         }
        ],
@@ -17373,7 +17724,15 @@
         }
        ],
        "roles": [],
-       "domains": [],
+       "domains": [
+        {
+         "domain": "acme.com",
+         "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+         "verified": false,
+         "join": "off",
+         "role": "member"
+        }
+       ],
        "sso": []
       }
      ],
@@ -17382,7 +17741,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/captcha": {
   "responses": {
@@ -17893,10 +18252,7 @@
             "unverified"
            ]
           }
-         },
-         "required": [
-          "example"
-         ]
+         }
         }
        },
        "required": [
@@ -18069,7 +18425,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/captcha/keys": {
   "responses": {
@@ -18102,7 +18458,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/devices": {
   "responses": {
@@ -18219,7 +18575,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/events": {
   "responses": {
@@ -18318,7 +18674,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/invitations": {
   "responses": {
@@ -18340,7 +18696,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/machines": {
   "responses": {
@@ -18362,7 +18718,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/machines/{machine_id}": {
   "responses": {
@@ -18588,7 +18944,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/auth/org-roles": {
   "responses": {
@@ -18680,7 +19036,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/auth/orgs": {
   "responses": {
@@ -18756,7 +19112,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/orgs/{slug}": {
   "responses": {
@@ -18920,7 +19276,60 @@
        }
       },
       "domains": {
-       "type": "array"
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Unique identifier."
+         },
+         "domain": {
+          "type": "string"
+         },
+         "verified": {
+          "type": "boolean"
+         },
+         "verified_at": {
+          "type": "null"
+         },
+         "join": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         },
+         "dns_record": {
+          "type": "object",
+          "properties": {
+           "type": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string",
+            "description": "The name."
+           },
+           "value": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "name",
+           "value"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "domain",
+         "verified",
+         "verified_at",
+         "join",
+         "role",
+         "dns_record"
+        ]
+       }
       }
      },
      "required": [
@@ -18941,22 +19350,22 @@
      ]
     },
     "example": {
-     "id": "01M8A050K5C8EBWPR2WPVE2TSN",
+     "id": "01M8AE0QS0PCT5J55HC5J1DPZW",
      "slug": "quarterly-report",
      "name": "Ada Lovelace",
      "members": [
       {
-       "user_id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "user_id": "01M8AE0PKGS97V20S7DFKK1AEF",
        "email": "ada@example.com",
        "name": "",
        "role": "owner",
-       "joined_at": "2026-11-25T18:40:38.504843+00:00"
+       "joined_at": "2026-11-25T22:42:58.476396+00:00"
       }
      ],
      "max_members": null,
      "require_mfa": false,
      "suspended": false,
-     "created_at": "2026-11-25T18:40:38.502100+00:00",
+     "created_at": "2026-11-25T22:42:58.465340+00:00",
      "metadata": {},
      "app_metadata": {},
      "seats_used": 1,
@@ -18996,7 +19405,21 @@
        "members": []
       }
      ],
-     "domains": []
+     "domains": [
+      {
+       "id": "01M8AE0RH4XECRKH9XYWBC2GGA",
+       "domain": "acme.com",
+       "verified": false,
+       "verified_at": null,
+       "join": "off",
+       "role": "member",
+       "dns_record": {
+        "type": "TXT",
+        "name": "_pawabase-verification.acme.com",
+        "value": "pawabase-verification=9c5d2110fe2d635fb3981f09ea6ef138"
+       }
+      }
+     ]
     }
    }
   },
@@ -19008,7 +19431,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/orgs/{slug}/audit": {
   "responses": {
@@ -19077,24 +19500,24 @@
     "example": {
      "data": [
       {
-       "id": "01M8A0518M5FNQY4EJNHKVAP7Q",
+       "id": "01M8AE0RH5T9G5VEF0NQRKJBPA",
+       "action": "domain.added",
+       "actor": "01M8AE0PKGS97V20S7DFKK1AEF",
+       "actor_email": "ada@example.com",
+       "target": "acme.com",
+       "data": {},
+       "created_at": "2026-11-25T22:42:59.237728+00:00"
+      },
+      {
+       "id": "01M8AE0RGV11R90KYDA28GXT5R",
        "action": "team.created",
-       "actor": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "actor": "01M8AE0PKGS97V20S7DFKK1AEF",
        "actor_email": "ada@example.com",
        "target": "quarterly-report",
        "data": {
         "role": null
        },
-       "created_at": "2026-11-25T18:40:39.188770+00:00"
-      },
-      {
-       "id": "01M8A050M1KQ2TSCE5M8JM80FT",
-       "action": "org.created",
-       "actor": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
-       "actor_email": "ada@example.com",
-       "target": "quarterly-report",
-       "data": {},
-       "created_at": "2026-11-25T18:40:38.529657+00:00"
+       "created_at": "2026-11-25T22:42:59.227250+00:00"
       }
      ],
      "next": null
@@ -19109,7 +19532,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/privacy/requests": {
   "responses": {
@@ -19232,7 +19655,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/roles": {
   "responses": {
@@ -19242,6 +19665,32 @@
      "properties": {
       "data": {
        "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "The name."
+         },
+         "description": {
+          "type": "string",
+          "description": "A description."
+         },
+         "permissions": {
+          "type": "array",
+          "description": "Permission names."
+         },
+         "members": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "name",
+         "description",
+         "permissions",
+         "members"
+        ]
+       },
        "description": "The items."
       },
       "permissions": {
@@ -19258,14 +19707,22 @@
      ]
     },
     "example": {
-     "data": [],
+     "data": [
+      {
+       "name": "editor",
+       "description": "",
+       "permissions": [],
+       "members": 1
+      }
+     ],
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ]
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/auth/sessions": {
   "responses": {
@@ -19365,7 +19822,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/sso-connections": {
   "responses": {
@@ -19387,7 +19844,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/auth/sso-connections/{name}": {
   "responses": {
@@ -19647,7 +20104,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/users": {
   "responses": {
@@ -19807,7 +20264,7 @@
     "example": {
      "data": [
       {
-       "id": "01M8A04ZTKGWFGWW0QDABC8019",
+       "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
        "email": "grace@example.com",
        "is_anonymous": false,
        "username": "grace",
@@ -19820,21 +20277,22 @@
        "roles": [],
        "mfa_enabled": false,
        "identities": [],
-       "created_at": "2026-11-25T18:40:38.058834+00:00",
-       "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+       "created_at": "2026-11-25T22:42:58.014639+00:00",
+       "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
        "disabled": false,
        "disabled_at": null,
        "locked_until": null,
        "last_sign_in_ip": null,
        "has_password": true,
        "permissions": [
-        "example"
+        "orders:read",
+        "orders:write"
        ],
        "organizations": [],
        "mfa_factors": []
       },
       {
-       "id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+       "id": "01M8AE0PKGS97V20S7DFKK1AEF",
        "email": "ada@example.com",
        "is_anonymous": false,
        "username": "ada",
@@ -19847,8 +20305,8 @@
        "roles": [],
        "mfa_enabled": false,
        "identities": [],
-       "created_at": "2026-11-25T18:40:37.659513+00:00",
-       "last_sign_in_at": "2026-11-25T18:40:38.425505+00:00",
+       "created_at": "2026-11-25T22:42:57.611310+00:00",
+       "last_sign_in_at": "2026-11-25T22:42:58.412249+00:00",
        "disabled": false,
        "disabled_at": null,
        "locked_until": null,
@@ -19869,7 +20327,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}": {
   "responses": {
@@ -19990,7 +20448,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -20003,15 +20461,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -20026,7 +20485,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}/activity": {
   "responses": {
@@ -20094,11 +20553,36 @@
           "account",
           "request"
          ]
+        },
+        "2026-11-26": {
+         "type": "object",
+         "properties": {
+          "total": {
+           "type": "integer",
+           "description": "Total number of matching items."
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "signin": {
+           "type": "integer"
+          },
+          "account": {
+           "type": "integer"
+          },
+          "request": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "total",
+          "failed",
+          "signin",
+          "account",
+          "request"
+         ]
         }
-       },
-       "required": [
-        "2026-11-25"
-       ]
+       }
       },
       "summary": {
        "type": "object",
@@ -20184,7 +20668,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}/api-keys": {
   "responses": {
@@ -20214,7 +20698,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}/devices": {
   "responses": {
@@ -20312,7 +20796,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}/history": {
   "responses": {
@@ -20407,7 +20891,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/auth/users/{user_id}/timeline": {
   "responses": {
@@ -20500,7 +20984,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/backup": {
   "responses": {
@@ -21776,7 +22260,34 @@
             "description": "Role names."
            },
            "domains": {
-            "type": "array"
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "domain": {
+               "type": "string"
+              },
+              "token": {
+               "type": "string"
+              },
+              "verified": {
+               "type": "boolean"
+              },
+              "join": {
+               "type": "string"
+              },
+              "role": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "domain",
+              "token",
+              "verified",
+              "join",
+              "role"
+             ]
+            }
            },
            "sso": {
             "type": "array"
@@ -21864,6 +22375,33 @@
         },
         "example": {
          "type": "array"
+        },
+        "billing": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "Unique identifier."
+           },
+           "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created (UTC)."
+           },
+           "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last changed (UTC)."
+           }
+          },
+          "required": [
+           "id",
+           "created_at",
+           "updated_at"
+          ]
+         }
         }
        },
        "required": [
@@ -21903,7 +22441,7 @@
     "example": {
      "format": "pawabase.backup",
      "version": 1,
-     "created_at": "2026-11-25T18:40:41.212054+00:00",
+     "created_at": "2026-11-26T05:07:51.883922+00:00",
      "source": {
       "env": "development",
       "definitions_version": 15
@@ -21915,7 +22453,28 @@
      "definitions": {
       "resources": [
        {
-        "id": "01M8A04ZB719AATCHMJ7CVH0Z6",
+        "id": "01M8AE0R3MSCPKKT2Q0FV95BFP",
+        "name": "billing",
+        "description": "",
+        "table": "billing",
+        "primary_key": "id",
+        "id_type": "ulid",
+        "fields_": [],
+        "operations": {},
+        "relations": [],
+        "transformer": null,
+        "cache_ttl": 0,
+        "rate_limit": {},
+        "events": true,
+        "realtime": false,
+        "capture": false,
+        "timestamps": true,
+        "owner_field": null,
+        "indexes": [],
+        "tags": []
+       },
+       {
+        "id": "01M8AE0PGB4RQTTQHCAERSJC87",
         "name": "comments",
         "description": "",
         "table": "comments",
@@ -21958,32 +22517,11 @@
         "owner_field": null,
         "indexes": [],
         "tags": []
-       },
-       {
-        "id": "01M8A050XA51DWJZV1B7EJ1J37",
-        "name": "example",
-        "description": "",
-        "table": "example",
-        "primary_key": "id",
-        "id_type": "ulid",
-        "fields_": [],
-        "operations": {},
-        "relations": [],
-        "transformer": null,
-        "cache_ttl": 0,
-        "rate_limit": {},
-        "events": true,
-        "realtime": false,
-        "capture": false,
-        "timestamps": true,
-        "owner_field": null,
-        "indexes": [],
-        "tags": []
        }
       ],
       "routes": [
        {
-        "id": "01M8A050XV06W9XFW2T8ZA72CP",
+        "id": "01M8AE0R4EP6FTN38SS2NFGX41",
         "name": "Ping",
         "description": "",
         "method": "POST",
@@ -22003,7 +22541,7 @@
       ],
       "flows": [
        {
-        "id": "01M8A050Y2GH5HXAD2AAE2G1RT",
+        "id": "01M8AE0R5MQN4HWQVQP2S2JD0P",
         "name": "ping",
         "description": "Answers ok",
         "definition": {
@@ -22047,8 +22585,8 @@
       ],
       "schemas": [
        {
-        "id": "01M8A050WMD5AMK3QH85XWBB27",
-        "name": "example",
+        "id": "01M8AE0R2W495RTM6NRQRACJFP",
+        "name": "billing",
         "description": "",
         "fields_": []
        }
@@ -22056,7 +22594,7 @@
       "transformers": [],
       "policies": [
        {
-        "id": "01M8A050WT9D2C0TT1YSGR2AFP",
+        "id": "01M8AE0R322BZ96SS6JNB717DT",
         "name": "staff_only",
         "description": "Only signed-in staff",
         "condition": {
@@ -22069,7 +22607,7 @@
       ],
       "buckets": [
        {
-        "id": "01M8A050Z0F462JGQ3X0HYA93E",
+        "id": "01M8AE0R6Z1C8PF6C6VVNDYQ3A",
         "name": "avatars",
         "description": "",
         "public": false,
@@ -22090,8 +22628,8 @@
       ],
       "mail_templates": [
        {
-        "id": "01M8A050Z969G9N22M53EK57FK",
-        "name": "example",
+        "id": "01M8AE0R7F8PS4NNRM5T2HXAD5",
+        "name": "billing",
         "description": "",
         "subject": "Welcome",
         "preheader": "",
@@ -22109,7 +22647,7 @@
       ],
       "subscriptions": [
        {
-        "id": "01M8A050ZG15Z5XGSNW50VPMNS",
+        "id": "01M8AE0R7RBQ73SQT45D3CN28T",
         "name": "on_post",
         "description": "",
         "event": "posts.created",
@@ -22121,7 +22659,7 @@
       ],
       "webhooks": [
        {
-        "id": "01M8A051046EGES1PKJVR8ERF2",
+        "id": "01M8AE0R8FB744YWAG8VVTFPZ3",
         "name": "notify",
         "description": "",
         "url": "https://example.com/hooks/pawabase",
@@ -22136,7 +22674,7 @@
       ],
       "inbound_hooks": [
        {
-        "id": "01M8A0510QDM3D2H9Y0Q2GCYMN",
+        "id": "01M8AE0R95XV1Z0DFSQDX1QWJR",
         "name": "stripe",
         "description": "",
         "slug": "stripe",
@@ -22152,7 +22690,7 @@
       ],
       "schedules": [
        {
-        "id": "01M8A0511JNPMW4ETXZ6HBGANX",
+        "id": "01M8AE0R9ZA5TDEBQEZTP1M9M1",
         "name": "nightly",
         "description": "",
         "cron": "0 3 * * *",
@@ -22161,7 +22699,7 @@
         "target": "ping",
         "payload": null,
         "enabled": true,
-        "last_run_at": "2026-11-25T18:40:39.771109+00:00",
+        "last_run_at": "2026-11-25T22:42:59.545085+00:00",
         "last_status": "queued",
         "run_count": 1,
         "timezone": null,
@@ -22181,7 +22719,7 @@
       "roles": [],
       "users": [
        {
-        "id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+        "id": "01M8AE0PKGS97V20S7DFKK1AEF",
         "email": "ada@example.com",
         "username": "ada",
         "name": "",
@@ -22192,8 +22730,8 @@
         "is_staff": false,
         "is_superuser": false,
         "email_verified_at": null,
-        "last_login": "2026-11-25T18:40:38.425505+00:00",
-        "created_at": "2026-11-25T18:40:37.659513+00:00",
+        "last_login": "2026-11-25T22:42:58.412249+00:00",
+        "created_at": "2026-11-25T22:42:57.611310+00:00",
         "user_metadata": {},
         "app_metadata": {},
         "disabled_at": null,
@@ -22212,7 +22750,7 @@
         "recovery_codes": []
        },
        {
-        "id": "01M8A04ZTKGWFGWW0QDABC8019",
+        "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
         "email": "grace@example.com",
         "username": "grace",
         "name": "Grace Hopper",
@@ -22223,15 +22761,16 @@
         "is_staff": false,
         "is_superuser": false,
         "email_verified_at": null,
-        "last_login": "2026-11-25T18:40:38.065343+00:00",
-        "created_at": "2026-11-25T18:40:38.058834+00:00",
+        "last_login": "2026-11-25T22:42:58.021811+00:00",
+        "created_at": "2026-11-25T22:42:58.014639+00:00",
         "user_metadata": {},
         "app_metadata": {},
         "disabled_at": null,
         "mfa_enabled": false,
         "roles": [],
         "permissions": [
-         "example"
+         "orders:read",
+         "orders:write"
         ],
         "identities": [],
         "mfa_factors": [],
@@ -22247,10 +22786,10 @@
         "require_mfa": false,
         "max_members": null,
         "suspended": false,
-        "created_by": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+        "created_by": "01M8AE0PKGS97V20S7DFKK1AEF",
         "members": [
          {
-          "user_id": "01M8A04ZE2DZFQZ5D8GDYPQHEV",
+          "user_id": "01M8AE0PKGS97V20S7DFKK1AEF",
           "role": "owner"
          }
         ],
@@ -22264,7 +22803,15 @@
          }
         ],
         "roles": [],
-        "domains": [],
+        "domains": [
+         {
+          "domain": "acme.com",
+          "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+          "verified": false,
+          "join": "off",
+          "role": "member"
+         }
+        ],
         "sso": []
        }
       ],
@@ -22272,15 +22819,26 @@
       "org_permissions": []
      },
      "data": {
+      "billing": [
+       {
+        "id": "01M8AE0RRQHH4ZH7GXVVTB6ZNT",
+        "created_at": "2026-11-25T22:42:59.480024+00:00",
+        "updated_at": "2026-11-25T22:42:59.480024+00:00"
+       },
+       {
+        "id": "01M8AE0RRY8221H7FW21FZQQ5E",
+        "created_at": "2026-11-25T22:42:59.486359+00:00",
+        "updated_at": "2026-11-25T22:42:59.486359+00:00"
+       }
+      ],
       "comments": [],
-      "example": [],
       "posts": []
      },
      "not_included": {
       "secrets": [],
       "note": "API keys, secret values, stored files, sessions, logs and jobs are not part of a backup. Recreate secrets and keys after restoring into a new installation."
      },
-     "checksum": "f3bdea45cde38820a1b4dbe9f6de7e1cc681b4953e30209188fb738e696b9d0c"
+     "checksum": "f02202c4f3740a7e52727f76a8db2591ce06b77950d02b183786d78c4238c2de"
     }
    }
   },
@@ -22314,7 +22872,7 @@
     }
    ]
   },
-  "observed": 10
+  "observed": 12
  },
  "GET /platform/v1/envs/{env}/blueprint": {
   "responses": {
@@ -23726,7 +24284,7 @@
     }
    ]
   },
-  "observed": 9
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/blueprint.zip": {
   "responses": {
@@ -23748,7 +24306,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/buckets": {
   "responses": {
@@ -23892,7 +24450,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/buckets/{bucket}/object": {
   "responses": {
@@ -24088,7 +24646,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/buckets/{bucket}/objects": {
   "responses": {
@@ -24177,7 +24735,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/buckets/{bucket}/shares": {
   "responses": {
@@ -24298,7 +24856,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/buckets/{key}": {
   "responses": {
@@ -24441,7 +24999,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/configuration": {
   "responses": {
@@ -24629,7 +25187,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/connections": {
   "responses": {
@@ -24659,7 +25217,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/connections/{key}": {
   "responses": {
@@ -24899,7 +25457,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/dashboards/{dashboard_id}": {
   "responses": {
@@ -25007,7 +25565,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/database": {
   "responses": {
@@ -25070,7 +25628,151 @@
     }
    }
   },
-  "observed": 11
+  "observed": 13
+ },
+ "GET /platform/v1/envs/{env}/database/connector": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "connector": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "Unique identifier."
+        },
+        "name": {
+         "type": "string",
+         "description": "The name."
+        },
+        "status": {
+         "type": "string",
+         "description": "Current status."
+        },
+        "in_use": {
+         "type": "boolean"
+        },
+        "version": {
+         "type": "null"
+        },
+        "database": {
+         "type": "null"
+        },
+        "host": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "os": {
+             "type": "string"
+            },
+            "arch": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "os",
+            "arch"
+           ]
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "connected_at": {
+         "type": "null"
+        },
+        "last_seen_at": {
+         "type": "null"
+        },
+        "last_error": {
+         "type": "null"
+        },
+        "enroll_expires_at": {
+         "anyOf": [
+          {
+           "type": "string",
+           "format": "date-time"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "created_at": {
+         "type": "string",
+         "format": "date-time",
+         "description": "When it was created (UTC)."
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "status",
+        "in_use",
+        "version",
+        "database",
+        "host",
+        "connected_at",
+        "last_seen_at",
+        "last_error",
+        "enroll_expires_at",
+        "created_at"
+       ]
+      },
+      "using_connector": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "connector",
+      "using_connector"
+     ]
+    },
+    "example": {
+     "connector": {
+      "id": "01M8AE0HQPYQC4ZXPP0VR8GPWZ",
+      "name": "office-db",
+      "status": "offline",
+      "in_use": false,
+      "version": null,
+      "database": null,
+      "host": {
+       "os": "windows",
+       "arch": "arm64"
+      },
+      "connected_at": null,
+      "last_seen_at": null,
+      "last_error": null,
+      "enroll_expires_at": null,
+      "created_at": "2026-11-25T22:42:52.278938+00:00"
+     },
+     "using_connector": false
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "this environment's project no longer exists"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": "this environment belongs to no project"
+    }
+   ]
+  },
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/database/queries": {
   "responses": {
@@ -25158,7 +25860,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/database/tables/{table}": {
   "responses": {
@@ -25538,7 +26240,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/events": {
   "responses": {
@@ -25755,6 +26457,36 @@
              },
              "method": {
               "type": "string"
+             },
+             "resource": {
+              "type": "string"
+             },
+             "change": {
+              "type": "string"
+             },
+             "record": {
+              "type": "object",
+              "properties": {
+               "id": {
+                "type": "string",
+                "description": "Unique identifier."
+               },
+               "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was created (UTC)."
+               },
+               "updated_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was last changed (UTC)."
+               }
+              },
+              "required": [
+               "id",
+               "created_at",
+               "updated_at"
+              ]
              }
             }
            },
@@ -25888,7 +26620,7 @@
     }
    ]
   },
-  "observed": 28
+  "observed": 32
  },
  "GET /platform/v1/envs/{env}/events-graph": {
   "responses": {
@@ -25966,7 +26698,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/events/{event_id}": {
   "responses": {
@@ -26082,7 +26814,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/failed-jobs": {
   "responses": {
@@ -26172,7 +26904,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/flow-runs": {
   "responses": {
@@ -26214,130 +26946,149 @@
           "description": "Current status."
          },
          "input": {
-          "type": "object",
-          "properties": {
-           "event": {
+          "anyOf": [
+           {
             "type": "object",
             "properties": {
-             "name": {
-              "type": "string",
-              "description": "The name."
+             "event": {
+              "type": "object",
+              "properties": {
+               "name": {
+                "type": "string",
+                "description": "The name."
+               },
+               "env": {
+                "type": "string",
+                "description": "The environment name."
+               },
+               "payload": {
+                "type": "object",
+                "properties": {
+                 "id": {
+                  "type": "string",
+                  "description": "Unique identifier."
+                 },
+                 "total": {
+                  "type": "number",
+                  "description": "Total number of matching items."
+                 }
+                },
+                "required": [
+                 "id",
+                 "total"
+                ]
+               },
+               "source": {
+                "type": "string"
+               },
+               "actor": {
+                "type": "string"
+               },
+               "id": {
+                "type": "string",
+                "description": "Unique identifier."
+               },
+               "occurred_at": {
+                "type": "string",
+                "format": "date-time"
+               },
+               "request_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Identifier to quote when contacting support."
+               }
+              },
+              "required": [
+               "name",
+               "env",
+               "payload",
+               "source",
+               "actor",
+               "id",
+               "occurred_at",
+               "request_id"
+              ]
              },
-             "env": {
-              "type": "string",
-              "description": "The environment name."
-             },
-             "payload": {
+             "params": {
               "type": "object",
               "properties": {
                "id": {
                 "type": "string",
                 "description": "Unique identifier."
-               },
-               "total": {
-                "type": "number",
-                "description": "Total number of matching items."
                }
               },
               "required": [
-               "id",
-               "total"
+               "id"
               ]
              },
-             "source": {
-              "type": "string"
+             "query": {
+              "type": "object",
+              "properties": {},
+              "required": []
              },
-             "actor": {
-              "type": "string"
+             "body": {
+              "type": "null"
              },
-             "id": {
-              "type": "string",
-              "description": "Unique identifier."
+             "headers": {
+              "type": "object",
+              "properties": {
+               "host": {
+                "type": "string"
+               },
+               "content-length": {
+                "type": "string"
+               },
+               "accept": {
+                "type": "string"
+               },
+               "accept-encoding": {
+                "type": "string"
+               },
+               "connection": {
+                "type": "string"
+               },
+               "user-agent": {
+                "type": "string"
+               },
+               "authorization": {
+                "type": "string"
+               }
+              },
+              "required": [
+               "host",
+               "content-length",
+               "accept",
+               "accept-encoding",
+               "connection",
+               "user-agent",
+               "authorization"
+              ]
              },
-             "occurred_at": {
+             "client_ip": {
+              "type": "null"
+             },
+             "scheduled_at": {
               "type": "string",
               "format": "date-time"
-             },
-             "request_id": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier to quote when contacting support."
              }
-            },
-            "required": [
-             "name",
-             "env",
-             "payload",
-             "source",
-             "actor",
-             "id",
-             "occurred_at",
-             "request_id"
-            ]
+            }
            },
-           "params": {
+           {
             "type": "object",
             "properties": {
-             "id": {
+             "scheduled_at": {
               "type": "string",
-              "description": "Unique identifier."
+              "format": "date-time"
              }
             },
             "required": [
-             "id"
+             "scheduled_at"
             ]
            },
-           "query": {
-            "type": "object",
-            "properties": {},
-            "required": []
-           },
-           "body": {
-            "type": "null"
-           },
-           "headers": {
-            "type": "object",
-            "properties": {
-             "host": {
-              "type": "string"
-             },
-             "content-length": {
-              "type": "string"
-             },
-             "accept": {
-              "type": "string"
-             },
-             "accept-encoding": {
-              "type": "string"
-             },
-             "connection": {
-              "type": "string"
-             },
-             "user-agent": {
-              "type": "string"
-             },
-             "authorization": {
-              "type": "string"
-             }
-            },
-            "required": [
-             "host",
-             "content-length",
-             "accept",
-             "accept-encoding",
-             "connection",
-             "user-agent",
-             "authorization"
-            ]
-           },
-           "client_ip": {
-            "type": "null"
-           },
-           "scheduled_at": {
-            "type": "string",
-            "format": "date-time"
+           {
+            "type": "string"
            }
-          }
+          ]
          },
          "output": {
           "anyOf": [
@@ -26548,7 +27299,7 @@
     }
    ]
   },
-  "observed": 6
+  "observed": 10
  },
  "GET /platform/v1/envs/{env}/flow-runs/{run_id}": {
   "responses": {
@@ -26791,7 +27542,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/flows": {
   "responses": {
@@ -27072,7 +27823,7 @@
     }
    ]
   },
-  "observed": 17
+  "observed": 21
  },
  "GET /platform/v1/envs/{env}/flows/{key}": {
   "responses": {
@@ -27303,7 +28054,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/inbound-hooks": {
   "responses": {
@@ -27421,7 +28172,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/inbound-hooks/{key}": {
   "responses": {
@@ -27531,7 +28282,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/inbound-hooks/{slug}/url": {
   "responses": {
@@ -27565,7 +28316,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/incidents": {
   "responses": {
@@ -27695,7 +28446,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/integrations": {
   "responses": {
@@ -27795,7 +28546,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/integrations/bachs": {
   "responses": {
@@ -28052,6 +28803,9 @@
         },
         "allow_guest_payments": {
          "type": "boolean"
+        },
+        "guest_starts_per_minute": {
+         "type": "integer"
         }
        },
        "required": [
@@ -28174,7 +28928,7 @@
     }
    ]
   },
-  "observed": 27
+  "observed": 29
  },
  "GET /platform/v1/envs/{env}/jobs": {
   "responses": {
@@ -28344,6 +29098,36 @@
                  },
                  "value": {
                   "type": "number"
+                 },
+                 "resource": {
+                  "type": "string"
+                 },
+                 "change": {
+                  "type": "string"
+                 },
+                 "record": {
+                  "type": "object",
+                  "properties": {
+                   "id": {
+                    "type": "string",
+                    "description": "Unique identifier."
+                   },
+                   "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was created (UTC)."
+                   },
+                   "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was last changed (UTC)."
+                   }
+                  },
+                  "required": [
+                   "id",
+                   "created_at",
+                   "updated_at"
+                  ]
                  }
                 }
                },
@@ -28492,8 +29276,15 @@
           "format": "date-time"
          },
          "started_at": {
-          "type": "string",
-          "format": "date-time"
+          "anyOf": [
+           {
+            "type": "string",
+            "format": "date-time"
+           },
+           {
+            "type": "null"
+           }
+          ]
          },
          "finished_at": {
           "anyOf": [
@@ -28517,7 +29308,14 @@
           ]
          },
          "worker": {
-          "type": "string"
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
          }
         },
         "required": [
@@ -28644,7 +29442,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/jobs/{job_id}": {
   "responses": {
@@ -28861,7 +29659,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/keys": {
   "responses": {
@@ -29045,7 +29843,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/knowledge-bases": {
   "responses": {
@@ -29075,7 +29873,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/knowledge-bases/{key}": {
   "responses": {
@@ -29474,7 +30272,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/mail-templates": {
   "responses": {
@@ -29617,7 +30415,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/mail-templates/{key}": {
   "responses": {
@@ -29756,7 +30554,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/mail-templates/{name}/versions": {
   "responses": {
@@ -29884,7 +30682,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/mail-templates/{name}/versions/{number}": {
   "responses": {
@@ -30051,7 +30849,7 @@
     }
    ]
   },
-  "observed": 6
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/mail/kit": {
   "responses": {
@@ -30188,7 +30986,7 @@
     }
    ]
   },
-  "observed": 6
+  "observed": 10
  },
  "GET /platform/v1/envs/{env}/mail/log": {
   "responses": {
@@ -30425,7 +31223,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/mail/log/{id}": {
   "responses": {
@@ -30827,7 +31625,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/mail/stats": {
   "responses": {
@@ -30955,7 +31753,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/mail/templates/usage": {
   "responses": {
@@ -31020,6 +31818,33 @@
           "last_sent_at",
           "flows"
          ]
+        },
+        "billing": {
+         "type": "object",
+         "properties": {
+          "sent": {
+           "type": "integer"
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "last_30_days": {
+           "type": "integer"
+          },
+          "last_sent_at": {
+           "type": "null"
+          },
+          "flows": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "sent",
+          "failed",
+          "last_30_days",
+          "last_sent_at",
+          "flows"
+         ]
         }
        },
        "description": "The items."
@@ -31050,7 +31875,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/mcp/activity": {
   "responses": {
@@ -31184,7 +32009,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/metric-catalog": {
   "responses": {
@@ -31250,7 +32075,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/metric-series": {
   "responses": {
@@ -31369,7 +32194,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/metrics": {
   "responses": {
@@ -31436,7 +32261,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/observability/bandwidth": {
   "responses": {
@@ -31692,7 +32517,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/observability/countries": {
   "responses": {
@@ -31795,7 +32620,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/observability/errors": {
   "responses": {
@@ -31922,7 +32747,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/observability/routes": {
   "responses": {
@@ -32160,7 +32985,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/observability/routes/detail": {
   "responses": {
@@ -32625,7 +33450,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/observability/system": {
   "responses": {
@@ -33821,7 +34646,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/openapi": {
   "responses": {
@@ -33981,7 +34806,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/overview": {
   "responses": {
@@ -34576,7 +35401,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/plan-usage": {
   "responses": {
@@ -34685,7 +35510,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/policies": {
   "responses": {
@@ -34801,7 +35626,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/policies/{key}": {
   "responses": {
@@ -34898,7 +35723,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/queues": {
   "responses": {
@@ -34978,7 +35803,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/realtime-channels": {
   "responses": {
@@ -35080,7 +35905,7 @@
     }
    ]
   },
-  "observed": 8
+  "observed": 14
  },
  "GET /platform/v1/envs/{env}/requests": {
   "responses": {
@@ -35645,7 +36470,7 @@
     }
    ]
   },
-  "observed": 9
+  "observed": 13
  },
  "GET /platform/v1/envs/{env}/requests/{request_id}": {
   "responses": {
@@ -38160,7 +38985,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/resources": {
   "responses": {
@@ -38592,7 +39417,7 @@
     }
    ]
   },
-  "observed": 23
+  "observed": 28
  },
  "GET /platform/v1/envs/{env}/resources/{key}": {
   "responses": {
@@ -39070,7 +39895,7 @@
     }
    ]
   },
-  "observed": 15
+  "observed": 17
  },
  "GET /platform/v1/envs/{env}/resources/{name}/export": {
   "responses": {
@@ -39115,8 +39940,6 @@
         },
         "required": [
          "id",
-         "title",
-         "stars",
          "created_at",
          "updated_at"
         ]
@@ -39174,7 +39997,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "GET /platform/v1/envs/{env}/resources/{name}/indexes": {
   "responses": {
@@ -39500,7 +40323,7 @@
     }
    }
   },
-  "observed": 17
+  "observed": 21
  },
  "GET /platform/v1/envs/{env}/resources/{name}/migrations": {
   "responses": {
@@ -39761,7 +40584,7 @@
     }
    }
   },
-  "observed": 5
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/resources/{name}/openapi": {
   "responses": {
@@ -40355,10 +41178,7 @@
           "head"
          ]
         }
-       },
-       "required": [
-        "/rest/v1/comments"
-       ]
+       }
       }
      },
      "required": [
@@ -40605,7 +41425,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/resources/{name}/records": {
   "responses": {
@@ -41075,7 +41895,7 @@
     }
    ]
   },
-  "observed": 62
+  "observed": 66
  },
  "GET /platform/v1/envs/{env}/resources/{name}/schema": {
   "responses": {
@@ -41144,19 +41964,26 @@
        "type": "array"
       },
       "since": {
-       "type": "object",
-       "properties": {
-        "number": {
-         "type": "integer"
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "number": {
+           "type": "integer"
+          },
+          "at": {
+           "type": "string",
+           "format": "date-time"
+          }
+         },
+         "required": [
+          "number",
+          "at"
+         ]
         },
-        "at": {
-         "type": "string",
-         "format": "date-time"
+        {
+         "type": "null"
         }
-       },
-       "required": [
-        "number",
-        "at"
        ]
       },
       "proposal": {
@@ -41496,7 +42323,15 @@
     }
    }
   },
-  "observed": 7
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no resource 'archived'"
+    }
+   ]
+  },
+  "observed": 12
  },
  "GET /platform/v1/envs/{env}/routes": {
   "responses": {
@@ -41648,7 +42483,7 @@
     }
    ]
   },
-  "observed": 11
+  "observed": 15
  },
  "GET /platform/v1/envs/{env}/routes/{key}": {
   "responses": {
@@ -41792,7 +42627,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/schedules": {
   "responses": {
@@ -41945,7 +42780,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/schedules/{key}": {
   "responses": {
@@ -42076,7 +42911,165 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
+ },
+ "GET /platform/v1/envs/{env}/schedules/{name}/runs": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "schedule": {
+       "type": "string"
+      },
+      "runs": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Unique identifier."
+         },
+         "fired_at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "status": {
+          "type": "string",
+          "description": "Current status."
+         },
+         "manual": {
+          "type": "boolean"
+         },
+         "result": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "duration_ms": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "error": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "job_id": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "flow_run": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "finished_at": {
+          "anyOf": [
+           {
+            "type": "string",
+            "format": "date-time"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "fired_at",
+         "status",
+         "manual",
+         "result",
+         "duration_ms",
+         "error",
+         "job_id",
+         "flow_run",
+         "finished_at"
+        ]
+       }
+      }
+     },
+     "required": [
+      "schedule",
+      "runs"
+     ]
+    },
+    "example": {
+     "schedule": "tick",
+     "runs": [
+      {
+       "id": "01M8BKJ9D42J2VC864RS14854E",
+       "fired_at": "2026-11-26T09:39:10.884634+00:00",
+       "status": "skipped",
+       "manual": false,
+       "result": null,
+       "duration_ms": null,
+       "error": "its previous run had not started yet",
+       "job_id": null,
+       "flow_run": null,
+       "finished_at": null
+      },
+      {
+       "id": "01M8BKJ9CXAZNV4AMQ8X3DC65Q",
+       "fired_at": "2026-11-26T09:39:10.877223+00:00",
+       "status": "queued",
+       "manual": true,
+       "result": "succeeded",
+       "duration_ms": 11.0,
+       "error": null,
+       "job_id": "job-ok",
+       "flow_run": "fr-1",
+       "finished_at": null
+      }
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "limit is a number from 1 to 200"
+    }
+   ]
+  },
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/schema": {
   "responses": {
@@ -42454,7 +43447,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/schema/deleted": {
   "responses": {
@@ -42525,7 +43518,7 @@
     }
    }
   },
-  "observed": 9
+  "observed": 13
  },
  "GET /platform/v1/envs/{env}/schema/migrations": {
   "responses": {
@@ -42715,7 +43708,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/schema/tables": {
   "responses": {
@@ -42737,7 +43730,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/schemas": {
   "responses": {
@@ -42819,7 +43812,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/schemas/{key}": {
   "responses": {
@@ -42893,7 +43886,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/secrets": {
   "responses": {
@@ -42992,7 +43985,7 @@
     }
    ]
   },
-  "observed": 18
+  "observed": 24
  },
  "GET /platform/v1/envs/{env}/service-health": {
   "responses": {
@@ -43094,7 +44087,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/snapshots": {
   "responses": {
@@ -43467,7 +44460,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 11
  },
  "GET /platform/v1/envs/{env}/snapshots/{snapshot_id}/download": {
   "responses": {
@@ -44808,7 +45801,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/envs/{env}/status-page": {
   "responses": {
@@ -44923,7 +45916,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 8
  },
  "GET /platform/v1/envs/{env}/subscriptions": {
   "responses": {
@@ -45026,7 +46019,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "GET /platform/v1/envs/{env}/subscriptions/{key}": {
   "responses": {
@@ -45121,7 +46114,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/types": {
   "responses": {
@@ -45147,7 +46140,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/envs/{env}/versions": {
   "responses": {
@@ -45240,6 +46233,155 @@
     {
      "kind": "string",
      "value": "no environment 'development'"
+    }
+   ]
+  },
+  "observed": 8
+ },
+ "GET /platform/v1/envs/{env}/versions/{name}/restore": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "version": {
+       "type": "string"
+      },
+      "changes": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         },
+         "label": {
+          "type": "string"
+         },
+         "added": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "removed": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "changed": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string",
+             "description": "The name."
+            },
+            "fields": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           },
+           "required": [
+            "name",
+            "fields"
+           ]
+          }
+         },
+         "unchanged": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "kind",
+         "label",
+         "added",
+         "removed",
+         "changed",
+         "unchanged"
+        ]
+       }
+      },
+      "identical": {
+       "type": "boolean"
+      },
+      "check": {
+       "type": "object",
+       "properties": {
+        "ok": {
+         "type": "boolean",
+         "description": "Whether the operation succeeded."
+        },
+        "problems": {
+         "type": "array"
+        },
+        "changes": {
+         "type": "array"
+        }
+       },
+       "required": [
+        "ok",
+        "problems",
+        "changes"
+       ]
+      }
+     },
+     "required": [
+      "version",
+      "changes",
+      "identical",
+      "check"
+     ]
+    },
+    "example": {
+     "version": "v2",
+     "changes": [
+      {
+       "kind": "resources",
+       "label": "Tables",
+       "added": [
+        "widgets"
+       ],
+       "removed": [
+        "comments"
+       ],
+       "changed": [
+        {
+         "name": "posts",
+         "fields": [
+          "fields"
+         ]
+        }
+       ],
+       "unchanged": 0
+      }
+     ],
+     "identical": false,
+     "check": {
+      "ok": true,
+      "problems": [],
+      "changes": []
+     }
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no version 'v1'"
+    },
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "no version 'example'"
     }
    ]
   },
@@ -45446,7 +46588,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 9
  },
  "GET /platform/v1/envs/{env}/webhooks": {
   "responses": {
@@ -45557,7 +46699,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 7
  },
  "GET /platform/v1/envs/{env}/webhooks/{key}": {
   "responses": {
@@ -45660,7 +46802,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "GET /platform/v1/integrations": {
   "responses": {
@@ -45772,7 +46914,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /platform/v1/key-scopes": {
   "responses": {
@@ -45935,7 +47077,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/overview": {
   "responses": {
@@ -46018,7 +47160,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/retry-policies": {
   "responses": {
@@ -46094,7 +47236,7 @@
     }
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "GET /platform/v1/runtime": {
   "responses": {
@@ -46406,7 +47548,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /platform/v1/usage": {
   "responses": {
@@ -46504,7 +47646,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /platform/v1/workers": {
   "responses": {
@@ -46579,7 +47721,7 @@
     }
    }
   },
-  "observed": 4
+  "observed": 6
  },
  "GET /realtime/v1/channels/{channel}/history": {
   "responses": {
@@ -46900,7 +48042,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "GET /storage/v1/files/{env}/{bucket}/{key}": {
   "responses": {
@@ -47107,7 +48249,7 @@
     }
    }
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /admin/v1/envs/{env}/machines/{machine_id}": {
   "responses": {
@@ -47308,7 +48450,7 @@
    "max_members": 1,
    "suspended": true
   },
-  "observed": 10
+  "observed": 12
  },
  "PATCH /admin/v1/envs/{env}/orgs/{slug}/domains/{domain}": {
   "responses": {
@@ -47924,7 +49066,7 @@
    ],
    "unlock": true
   },
-  "observed": 6
+  "observed": 8
  },
  "PATCH /auth/v1/orgs/{slug}": {
   "responses": {
@@ -48019,6 +49161,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -48037,20 +49183,11 @@
    "name": "Ada Lovelace",
    "metadata": {}
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /auth/v1/orgs/{slug}/domains/{domain}": {
   "responses": {
    "200": {
-    "example": {
-     "id": "01M5Y1G7AF0N78A9EP71BV68MT",
-     "domain": "acme.com",
-     "verified": true,
-     "verified_at": "2026-10-27T09:30:00+00:00",
-     "join": "suggest",
-     "role": "member",
-     "dns_record": null
-    },
     "schema": {
      "type": "object",
      "properties": {
@@ -48065,8 +49202,7 @@
        "type": "boolean"
       },
       "verified_at": {
-       "type": "string",
-       "format": "date-time"
+       "type": "null"
       },
       "join": {
        "type": "string"
@@ -48075,7 +49211,24 @@
        "type": "string"
       },
       "dns_record": {
-       "type": "null"
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string",
+         "description": "The name."
+        },
+        "value": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "type",
+        "name",
+        "value"
+       ]
       }
      },
      "required": [
@@ -48087,6 +49240,19 @@
       "role",
       "dns_record"
      ]
+    },
+    "example": {
+     "id": "01M8BKMTKZ4T3827DG51SQS4JW",
+     "domain": "acme.com",
+     "verified": false,
+     "verified_at": null,
+     "join": "suggest",
+     "role": "member",
+     "dns_record": {
+      "type": "TXT",
+      "name": "_pawabase-verification.acme.com",
+      "value": "pawabase-verification=ae5142762f616372323ce081b912787f"
+     }
     }
    }
   },
@@ -48124,7 +49290,11 @@
     }
    ]
   },
-  "observed": 0
+  "request_example": {
+   "join": "suggest",
+   "role": "member"
+  },
+  "observed": 1
  },
  "PATCH /auth/v1/orgs/{slug}/security": {
   "responses": {
@@ -48174,7 +49344,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /auth/v1/orgs/{slug}/teams/{team}": {
   "responses": {
@@ -48251,7 +49421,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "PATCH /auth/v1/user": {
   "responses": {
@@ -48413,7 +49583,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /platform/v1/envs/{env}": {
   "responses": {
@@ -48772,7 +49942,7 @@
     }
    }
   },
-  "observed": 51
+  "observed": 53
  },
  "PATCH /platform/v1/envs/{env}/ai/models/{alias}": {
   "responses": {
@@ -49168,7 +50338,7 @@
   "request_example": {
    "mute_minutes": 30
   },
-  "observed": 2
+  "observed": 4
  },
  "PATCH /platform/v1/envs/{env}/auth/machines/{machine_id}": {
   "responses": {
@@ -49354,7 +50524,7 @@
    "max_members": 1,
    "suspended": true
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /platform/v1/envs/{env}/auth/orgs/{slug}/domains/{domain}": {
   "responses": {
@@ -49843,30 +51013,31 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
      "name": "Ada Lovelace",
      "avatar_url": null,
      "email_verified": true,
-     "email_verified_at": "2026-11-25T18:40:43.207029+00:00",
+     "email_verified_at": "2026-11-26T05:07:55.649920+00:00",
      "user_metadata": {},
      "app_metadata": {},
      "roles": [
-      "example"
+      "editor"
      ],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": true,
-     "disabled_at": "2026-11-25T18:40:43.550455+00:00",
+     "disabled_at": "2026-11-26T05:07:55.874089+00:00",
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": []
     }
@@ -49898,7 +51069,7 @@
    ],
    "unlock": true
   },
-  "observed": 1
+  "observed": 3
  },
  "PATCH /platform/v1/envs/{env}/dashboards/{dashboard_id}": {
   "responses": {
@@ -50077,7 +51248,7 @@
   "request_example": {
    "enabled": false
   },
-  "observed": 2
+  "observed": 4
  },
  "PATCH /platform/v1/envs/{env}/realtime-channels/{channel_id}": {
   "responses": {
@@ -50179,7 +51350,7 @@
    "retention_seconds": 1,
    "description": "A short description."
   },
-  "observed": 2
+  "observed": 4
  },
  "PATCH /platform/v1/envs/{env}/resources/{name}/records/{record_id}": {
   "responses": {
@@ -50224,7 +51395,6 @@
      },
      "required": [
       "id",
-      "title",
       "created_at",
       "updated_at"
      ]
@@ -50257,7 +51427,7 @@
   "request_example": {
    "title": "Changed"
   },
-  "observed": 2
+  "observed": 4
  },
  "PATCH /platform/v1/envs/{env}/secrets/{name}": {
   "responses": {
@@ -50502,7 +51672,7 @@
    "note": "Added during onboarding.",
    "pinned": true
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /admin/v1/envs/{env}/invitations/{invitation_id}/resend": {
   "responses": {
@@ -50678,7 +51848,7 @@
    ],
    "description": "Nightly report agent"
   },
-  "observed": 28
+  "observed": 32
  },
  "POST /admin/v1/envs/{env}/machines/{machine_id}/keys": {
   "responses": {
@@ -50851,7 +52021,7 @@
    "name": "Acme",
    "owner_email": "ada@example.com"
   },
-  "observed": 29
+  "observed": 31
  },
  "POST /admin/v1/envs/{env}/orgs/{slug}/domains": {
   "responses": {
@@ -50975,7 +52145,7 @@
    "domain": "acme.com",
    "verified": true
   },
-  "observed": 18
+  "observed": 22
  },
  "POST /admin/v1/envs/{env}/orgs/{slug}/domains/{domain}/verify": {
   "responses": {
@@ -51117,7 +52287,7 @@
    "email": "bob@example.com",
    "role": "admin"
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /admin/v1/envs/{env}/orgs/{slug}/members": {
   "responses": {
@@ -51181,7 +52351,7 @@
    "email": "bob@example.com",
    "role": "admin"
   },
-  "observed": 14
+  "observed": 18
  },
  "POST /admin/v1/envs/{env}/restore": {
   "responses": {
@@ -51330,7 +52500,7 @@
    "replace": true,
    "dry_run": true
   },
-  "observed": 6
+  "observed": 8
  },
  "POST /admin/v1/envs/{env}/sso-connections": {
   "responses": {
@@ -51607,7 +52777,7 @@
     "Engineering Leads": "admin"
    }
   },
-  "observed": 40
+  "observed": 44
  },
  "POST /admin/v1/envs/{env}/sso-connections/{name}/test": {
   "responses": {
@@ -51850,7 +53020,7 @@
    },
    "user_id": "04HGKKJM01000000000000018G"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /admin/v1/envs/{env}/users": {
   "responses": {
@@ -52054,7 +53224,7 @@
     "plan": "pro"
    }
   },
-  "observed": 41
+  "observed": 43
  },
  "POST /admin/v1/envs/{env}/users/{user_id}/avatar": {
   "responses": {
@@ -52103,7 +53273,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /admin/v1/envs/{env}/users/{user_id}/permissions": {
   "responses": {
@@ -52141,10 +53311,11 @@
   },
   "request_example": {
    "permissions": [
-    "reports:read"
+    "orders:read",
+    "orders:write"
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "POST /admin/v1/envs/{env}/users/{user_id}/privacy/erase": {
   "responses": {
@@ -52297,7 +53468,7 @@
   "request_example": {
    "confirm": "Privacy@example.com"
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /admin/v1/envs/{env}/users/{user_id}/privacy/export": {
   "responses": {
@@ -52844,7 +54015,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /admin/v1/envs/{env}/users/{user_id}/sessions/revoke": {
   "responses": {
@@ -52876,7 +54047,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /ai/v1/agent-runs/{run_id}/decide": {
   "responses": {
@@ -53484,6 +54655,18 @@
      "value": "An API key is required"
     }
    ],
+   "404": [
+    {
+     "kind": "envelope",
+     "value": {
+      "error": {
+       "message": "no model named 'assistant'",
+       "type": "invalid_request_error",
+       "code": "model_not_found"
+      }
+     }
+    }
+   ],
    "422": [
     {
      "kind": "envelope",
@@ -53497,7 +54680,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /ai/v1/embeddings": {
   "responses": {
@@ -53539,10 +54722,20 @@
        "code": "bad_request"
       }
      }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": {
+       "message": "input must be a string or a list of strings",
+       "type": "invalid_request_error",
+       "code": "bad_request"
+      }
+     }
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /ai/v1/knowledge/{name}/documents": {
   "responses": {
@@ -53923,7 +55116,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/anonymous/upgrade": {
   "responses": {
@@ -54086,7 +55279,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/callback/{env}/{provider}": {
   "responses": {
@@ -54143,7 +55336,7 @@
    "action": "signin",
    "email": "ada@example.com"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/captcha/redeem": {
   "responses": {
@@ -54200,10 +55393,46 @@
        }
       }
      }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "captcha_required",
+      "message": "Complete the security check to continue.",
+      "details": {
+       "captcha": {
+        "provider": "pawabase",
+        "action": "signup",
+        "algorithm": "sha256",
+        "challenge": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+        "salt": "DNHluKIY4xijTccCAtnXyw",
+        "bits": 16,
+        "expires_at": 1795646878
+       }
+      }
+     }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "captcha_required",
+      "message": "Complete the security check to continue.",
+      "details": {
+       "captcha": {
+        "provider": "pawabase",
+        "action": "signup",
+        "algorithm": "sha256",
+        "challenge": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+        "salt": "QWA6lxHyb8KTusz-ha4Lwg",
+        "bits": 16,
+        "expires_at": 1795686333
+       }
+      }
+     }
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/captcha/siteverify": {
   "responses": {
@@ -54301,7 +55530,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/email-code": {
   "responses": {
@@ -54342,7 +55571,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/email-code/verify": {
   "responses": {
@@ -54528,7 +55757,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/email/confirm": {
   "responses": {
@@ -54734,7 +55963,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/identities/link": {
   "responses": {
@@ -54784,7 +56013,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/invitations/accept": {
   "responses": {
@@ -54931,7 +56160,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/joinable-orgs/{slug}/join": {
   "responses": {
@@ -55158,7 +56387,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/magic-link": {
   "responses": {
@@ -55232,7 +56461,7 @@
   "request_example": {
    "email": "ada@example.com"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/magic-link/verify": {
   "responses": {
@@ -55438,7 +56667,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/challenge": {
   "responses": {
@@ -55477,7 +56706,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/disable": {
   "responses": {
@@ -55530,7 +56759,7 @@
   "request_example": {
    "code": "ABC123"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/email/enroll": {
   "responses": {
@@ -55583,7 +56812,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/recovery-codes": {
   "responses": {
@@ -55638,7 +56867,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/setup/complete": {
   "responses": {
@@ -55837,7 +57066,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/setup/start": {
   "responses": {
@@ -55888,7 +57117,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/totp/enroll": {
   "responses": {
@@ -55952,7 +57181,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/mfa/totp/verify": {
   "responses": {
@@ -56013,7 +57242,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/orgs": {
   "responses": {
@@ -56144,24 +57373,11 @@
    "slug": "quarterly-report",
    "name": "Ada Lovelace"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/orgs/{slug}/domains": {
   "responses": {
    "201": {
-    "example": {
-     "id": "01M5Y1G7AF0N78A9EP71BV68MT",
-     "domain": "acme.com",
-     "verified": false,
-     "verified_at": null,
-     "join": "suggest",
-     "role": "member",
-     "dns_record": {
-      "type": "TXT",
-      "name": "_pawabase-verification.acme.com",
-      "value": "pawabase-verification=3f9c1d0e7a4b2f6c8d5e1a9b7c3d2e4f"
-     }
-    },
     "schema": {
      "type": "object",
      "properties": {
@@ -56214,11 +57430,28 @@
       "role",
       "dns_record"
      ]
+    },
+    "example": {
+     "id": "01M8AE0RH4XECRKH9XYWBC2GGA",
+     "domain": "acme.com",
+     "verified": false,
+     "verified_at": null,
+     "join": "off",
+     "role": "member",
+     "dns_record": {
+      "type": "TXT",
+      "name": "_pawabase-verification.acme.com",
+      "value": "pawabase-verification=9c5d2110fe2d635fb3981f09ea6ef138"
+     }
     }
    }
   },
   "errors": {
    "401": [
+    {
+     "kind": "string",
+     "value": "An API key is required"
+    },
     {
      "kind": "string",
      "value": "sign in first"
@@ -56259,7 +57492,10 @@
     }
    ]
   },
-  "observed": 2
+  "request_example": {
+   "domain": "acme.com"
+  },
+  "observed": 5
  },
  "POST /auth/v1/orgs/{slug}/domains/{domain}/verify": {
   "responses": {
@@ -56337,12 +57573,20 @@
    ],
    "422": [
     {
-     "kind": "string",
-     "value": null
+     "kind": "envelope",
+     "value": {
+      "code": "dns_record_missing",
+      "message": "the TXT record was not found yet; DNS changes can take a while to appear",
+      "dns_record": {
+       "type": "TXT",
+       "name": "_pawabase-verification.acme.com",
+       "value": "pawabase-verification=ae5142762f616372323ce081b912787f"
+      }
+     }
     }
    ]
   },
-  "observed": 0
+  "observed": 1
  },
  "POST /auth/v1/orgs/{slug}/invitations": {
   "responses": {
@@ -56397,6 +57641,10 @@
     },
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     }
    ],
@@ -56413,7 +57661,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /auth/v1/orgs/{slug}/teams": {
   "responses": {
@@ -56460,6 +57708,10 @@
    "401": [
     {
      "kind": "string",
+     "value": "An API key is required"
+    },
+    {
+     "kind": "string",
      "value": "sign in first"
     },
     {
@@ -56490,7 +57742,7 @@
    "slug": "quarterly-report",
    "name": "Ada Lovelace"
   },
-  "observed": 1
+  "observed": 4
  },
  "POST /auth/v1/orgs/{slug}/transfer": {
   "responses": {
@@ -56550,7 +57802,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/passkeys/authenticate/options": {
   "responses": {
@@ -56621,7 +57873,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/passkeys/authenticate/verify": {
   "responses": {
@@ -56807,7 +58059,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/passkeys/register/options": {
   "responses": {
@@ -56949,7 +58201,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/passkeys/register/verify": {
   "responses": {
@@ -57058,7 +58310,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/recover": {
   "responses": {
@@ -57114,7 +58366,7 @@
   "request_example": {
    "email": "ada@example.com"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/recover/confirm": {
   "responses": {
@@ -57320,7 +58572,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/saml/{env}/{provider}/acs": {
   "responses": {
@@ -57620,7 +58872,7 @@
    "password": "••••••••",
    "name": "Grace Hopper"
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /auth/v1/sso/lookup": {
   "responses": {
@@ -57665,7 +58917,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/token": {
   "responses": {
@@ -57974,7 +59226,7 @@
    "email": "ada@example.com",
    "password": "••••••••"
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /auth/v1/token-profiles/issue": {
   "responses": {
@@ -58057,7 +59309,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/user/api-keys": {
   "responses": {
@@ -58173,7 +59425,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /auth/v1/user/avatar": {
   "responses": {
@@ -58413,7 +59665,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /auth/v1/verify/request": {
   "responses": {
@@ -58457,7 +59709,30 @@
   "request_example": {
    "email": "ada@example.com"
   },
-  "observed": 1
+  "observed": 3
+ },
+ "POST /connect/v1/enroll": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "connector": {},
+      "key": {},
+      "name": {}
+     }
+    }
+   }
+  },
+  "errors": {
+   "401": [
+    {
+     "kind": "string",
+     "value": "that is not a connector enrollment token"
+    }
+   ]
+  },
+  "observed": 2
  },
  "POST /flows/v1/{name}": {
   "responses": {
@@ -58591,7 +59866,7 @@
   "request_example": {
    "id": "far-away"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /internal/v1/publish": {
   "responses": {
@@ -58637,7 +59912,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /internal/v1/realtime/{env}/refresh": {
   "responses": {
@@ -58667,7 +59942,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /mcp/v1": {
   "responses": {
@@ -58950,7 +60225,7 @@
     "sig": "e4b8619e18d90e114922a84bde59388099dfa6256f06aa150c5d7d9e0f5ee091"
    }
   },
-  "observed": 8
+  "observed": 10
  },
  "POST /platform/v1/blueprints/apply": {
   "responses": {
@@ -59578,7 +60853,7 @@
     "production"
    ]
   },
-  "observed": 9
+  "observed": 11
  },
  "POST /platform/v1/blueprints/install": {
   "responses": {
@@ -59768,15 +61043,15 @@
     },
     {
      "kind": "string",
+     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
+    },
+    {
+     "kind": "string",
      "value": "send the blueprint zip in a 'file' form field"
     },
     {
      "kind": "string",
      "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
     },
     {
      "kind": "string",
@@ -59833,7 +61108,7 @@
     "shop-copy"
    ]
   },
-  "observed": 13
+  "observed": 15
  },
  "POST /platform/v1/blueprints/plan": {
   "responses": {
@@ -60009,15 +61284,15 @@
     },
     {
      "kind": "string",
+     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
+    },
+    {
+     "kind": "string",
      "value": "send the blueprint zip in a 'file' form field"
     },
     {
      "kind": "string",
      "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
     },
     {
      "kind": "string",
@@ -60029,7 +61304,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/code/reload": {
   "responses": {
@@ -60063,7 +61338,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs": {
   "responses": {
@@ -60169,8 +61444,68 @@
       },
       "copied": {
        "type": "object",
-       "properties": {},
-       "required": []
+       "properties": {
+        "schemas": {
+         "type": "integer"
+        },
+        "transformers": {
+         "type": "integer"
+        },
+        "policies": {
+         "type": "integer"
+        },
+        "resources": {
+         "type": "integer"
+        },
+        "routes": {
+         "type": "integer"
+        },
+        "flows": {
+         "type": "integer"
+        },
+        "buckets": {
+         "type": "integer"
+        },
+        "mail_templates": {
+         "type": "integer"
+        },
+        "subscriptions": {
+         "type": "integer"
+        },
+        "webhooks": {
+         "type": "integer"
+        },
+        "inbound_hooks": {
+         "type": "integer"
+        },
+        "schedules": {
+         "type": "integer"
+        },
+        "connections": {
+         "type": "integer"
+        },
+        "knowledge_bases": {
+         "type": "integer"
+        },
+        "agents": {
+         "type": "integer"
+        },
+        "tables": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "integer"
+          },
+          "failed": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "created",
+          "failed"
+         ]
+        }
+       }
       }
      },
      "required": [
@@ -60195,12 +61530,12 @@
      ]
     },
     "example": {
-     "created_at": "2026-11-25T07:09:32.169458+00:00",
-     "updated_at": "2026-11-25T07:09:32.171612+00:00",
-     "id": "04HGKKJM010000000000000317",
-     "name": "fresh",
-     "slug": "fresh",
-     "schema_name": "fresh",
+     "created_at": "2026-11-26T09:40:15.551135+00:00",
+     "updated_at": "2026-11-26T09:40:15.553508+00:00",
+     "id": "01M8BKM8HYZXB3HZP3E5WVMETD",
+     "name": "qa",
+     "slug": "qa",
+     "schema_name": "qa",
      "status": "ready",
      "is_default": false,
      "infra": {},
@@ -60211,13 +61546,33 @@
      "version": 1,
      "preview_source": null,
      "preview_expires_at": null,
-     "project_id": "04HGKKJM010000000000000314",
+     "project_id": "01M8BKM8ETDS3C9KMQPWMQZGAX",
      "deprecations": [],
      "keys": {
-      "publishable": "pb_pk_example_key_shown_once",
-      "secret": "••••••••"
+      "publishable": null,
+      "secret": null
      },
-     "copied": {}
+     "copied": {
+      "schemas": 0,
+      "transformers": 0,
+      "policies": 0,
+      "resources": 2,
+      "routes": 0,
+      "flows": 0,
+      "buckets": 0,
+      "mail_templates": 0,
+      "subscriptions": 0,
+      "webhooks": 0,
+      "inbound_hooks": 0,
+      "schedules": 0,
+      "connections": 0,
+      "knowledge_bases": 0,
+      "agents": 0,
+      "tables": {
+       "created": 2,
+       "failed": []
+      }
+     }
     }
    }
   },
@@ -60239,6 +61594,10 @@
     },
     {
      "kind": "string",
+     "value": "'development' belongs to a different project"
+    },
+    {
+     "kind": "string",
      "value": "the installation environment limit has been reached"
     },
     {
@@ -60257,6 +61616,10 @@
     }
    ],
    "409": [
+    {
+     "kind": "string",
+     "value": "environment 'test' already exists in this project"
+    },
     {
      "kind": "string",
      "value": "environment 'acme' already exists in this project"
@@ -60282,9 +61645,10 @@
    ]
   },
   "request_example": {
-   "name": "fresh"
+   "name": "qa",
+   "copy_from": "development"
   },
-  "observed": 81
+  "observed": 102
  },
  "POST /platform/v1/envs/{env}/agent-runs/{run_id}/decide": {
   "responses": {
@@ -60741,6 +62105,10 @@
     },
     {
      "kind": "string",
+     "value": "no chat model 'assistant'"
+    },
+    {
+     "kind": "string",
      "value": "no chat model '<model>'"
     },
     {
@@ -60758,10 +62126,6 @@
     {
      "kind": "string",
      "value": "<where>: a table can't <join>"
-    },
-    {
-     "kind": "string",
-     "value": "<where>: no flow '<get>'"
     }
    ]
   },
@@ -60785,7 +62149,7 @@
     "guard_untrusted": false
    }
   },
-  "observed": 68
+  "observed": 72
  },
  "POST /platform/v1/envs/{env}/agents/{name}/runs": {
   "responses": {
@@ -61297,7 +62661,7 @@
    "fallback": null,
    "enabled": true
   },
-  "observed": 243
+  "observed": 247
  },
  "POST /platform/v1/envs/{env}/ai/models/{alias}/try": {
   "responses": {
@@ -61493,7 +62857,7 @@
    "base_url": "",
    "key": "x"
   },
-  "observed": 143
+  "observed": 147
  },
  "POST /platform/v1/envs/{env}/ai/search/{resource}": {
   "responses": {
@@ -61760,7 +63124,7 @@
    ],
    "breaches_needed": 2
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/alarms/{alarm_id}/check": {
   "responses": {
@@ -62029,7 +63393,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 7
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/alarms/{alarm_id}/test": {
   "responses": {
@@ -62066,7 +63430,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/invitations/{invitation_id}/resend": {
   "responses": {
@@ -62219,7 +63583,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/auth/machines/{machine_id}/keys": {
   "responses": {
@@ -62376,7 +63740,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/orgs/{slug}/domains": {
   "responses": {
@@ -62496,7 +63860,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/auth/orgs/{slug}/domains/{domain}/verify": {
   "responses": {
@@ -62628,7 +63992,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/orgs/{slug}/members": {
   "responses": {
@@ -62680,7 +64044,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/auth/restore": {
   "responses": {
@@ -62752,7 +64116,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/sso-connections": {
   "responses": {
@@ -63006,7 +64370,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/auth/sso-connections/{name}/test": {
   "responses": {
@@ -63232,7 +64596,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users": {
   "responses": {
@@ -63423,7 +64787,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users/{user_id}/avatar": {
   "responses": {
@@ -63472,7 +64836,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users/{user_id}/permissions": {
   "responses": {
@@ -63494,7 +64858,8 @@
     },
     "example": {
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ]
     }
    }
@@ -63509,10 +64874,11 @@
   },
   "request_example": {
    "permissions": [
-    "example"
+    "orders:read",
+    "orders:write"
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users/{user_id}/privacy/erase": {
   "responses": {
@@ -63662,7 +65028,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users/{user_id}/privacy/export": {
   "responses": {
@@ -64042,10 +65408,10 @@
     },
     "example": {
      "request": {
-      "id": "01M8A052VRVV0451BGKXQ2K0KP",
+      "id": "01M8B41EQJFRSCXD1WS2Y99GD5",
       "kind": "export",
       "status": "completed",
-      "subject_id": "01M8A04ZTKGWFGWW0QDABC8019",
+      "subject_id": "01M8AE0Q088XQKCMHVATJ5YHKA",
       "subject_hash": "$argon2id$v=19$m=65536,t=3,p=4$…",
       "requested_by": "admin",
       "result": {
@@ -64054,14 +65420,14 @@
        "sessions": 1,
        "linked_accounts": 0
       },
-      "created_at": "2026-11-25T18:40:40.824301+00:00",
-      "completed_at": "2026-11-25T18:40:40.824072+00:00"
+      "created_at": "2026-11-26T05:07:50.642797+00:00",
+      "completed_at": "2026-11-26T05:07:50.642299+00:00"
      },
      "data": {
-      "exported_at": "2026-11-25T18:40:40.819718+00:00",
+      "exported_at": "2026-11-26T05:07:50.635794+00:00",
       "environment": "development",
       "profile": {
-       "id": "01M8A04ZTKGWFGWW0QDABC8019",
+       "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
        "email": "grace@example.com",
        "is_anonymous": false,
        "username": "grace",
@@ -64074,15 +65440,16 @@
        "roles": [],
        "mfa_enabled": false,
        "identities": [],
-       "created_at": "2026-11-25T18:40:38.058834+00:00",
-       "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+       "created_at": "2026-11-25T22:42:58.014639+00:00",
+       "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
        "disabled": false,
        "disabled_at": null,
        "locked_until": null,
        "last_sign_in_ip": null,
        "has_password": true,
        "permissions": [
-        "example"
+        "orders:read",
+        "orders:write"
        ],
        "organizations": []
       },
@@ -64093,9 +65460,9 @@
         "aal": "aal1",
         "ip": null,
         "user_agent": "python-httpx/0.28.1",
-        "created_at": "2026-11-25T18:40:38.064601+00:00",
+        "created_at": "2026-11-25T22:42:58.021125+00:00",
         "last_refreshed_at": null,
-        "revoked_at": "2026-11-25T18:40:40.765199+00:00"
+        "revoked_at": "2026-11-26T05:07:50.430715+00:00"
        }
       ],
       "devices": [
@@ -64105,8 +65472,8 @@
         "first_ip": null,
         "last_ip": null,
         "sign_ins": 1,
-        "created_at": "2026-11-25T18:40:38.069505+00:00",
-        "last_seen_at": "2026-11-25T18:40:38.068108+00:00"
+        "created_at": "2026-11-25T22:42:58.027280+00:00",
+        "last_seen_at": "2026-11-25T22:42:58.025214+00:00"
        }
       ],
       "passkeys": [],
@@ -64120,7 +65487,7 @@
         "reason": null,
         "ip": null,
         "user_agent": "python-httpx/0.28.1",
-        "created_at": "2026-11-25T18:40:38.066206+00:00"
+        "created_at": "2026-11-25T22:42:58.022912+00:00"
        }
       ],
       "requests": {
@@ -64144,7 +65511,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/auth/users/{user_id}/sessions/revoke": {
   "responses": {
@@ -64176,7 +65543,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/blueprint/install": {
   "responses": {
@@ -64306,15 +65673,15 @@
     },
     {
      "kind": "string",
+     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
+    },
+    {
+     "kind": "string",
      "value": "send the blueprint zip in a 'file' form field"
     },
     {
      "kind": "string",
      "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
     },
     {
      "kind": "string",
@@ -64365,7 +65732,7 @@
     "STRIPE_KEY": "sk_test_1"
    }
   },
-  "observed": 11
+  "observed": 13
  },
  "POST /platform/v1/envs/{env}/buckets": {
   "responses": {
@@ -64644,7 +66011,7 @@
     ]
    }
   },
-  "observed": 105
+  "observed": 107
  },
  "POST /platform/v1/envs/{env}/buckets/{bucket}/folders": {
   "responses": {
@@ -64698,7 +66065,7 @@
   "request_example": {
    "prefix": "example"
   },
-  "observed": 2
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/buckets/{bucket}/object/move": {
   "responses": {
@@ -64754,7 +66121,7 @@
    "source": "7/a.png",
    "target": "7/b.png"
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/buckets/{bucket}/shares": {
   "responses": {
@@ -64866,7 +66233,7 @@
    "expires_in": 3600,
    "permissions": "both"
   },
-  "observed": 8
+  "observed": 12
  },
  "POST /platform/v1/envs/{env}/buckets/{bucket}/sign": {
   "responses": {
@@ -64908,7 +66275,7 @@
    "content_type": "audio/mpeg",
    "max_bytes": 512
   },
-  "observed": 7
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/cache/invalidate": {
   "responses": {
@@ -64937,7 +66304,7 @@
     "example"
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/connections": {
   "responses": {
@@ -65079,7 +66446,7 @@
    },
    "secret": "••••••••"
   },
-  "observed": 16
+  "observed": 20
  },
  "POST /platform/v1/envs/{env}/connections/{name}/test": {
   "responses": {
@@ -65354,7 +66721,198 @@
     ]
    }
   },
-  "observed": 10
+  "observed": 12
+ },
+ "POST /platform/v1/envs/{env}/database/connector": {
+  "responses": {
+   "201": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "connector": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "Unique identifier."
+        },
+        "name": {
+         "type": "string",
+         "description": "The name."
+        },
+        "status": {
+         "type": "string",
+         "description": "Current status."
+        },
+        "in_use": {
+         "type": "boolean"
+        },
+        "version": {
+         "type": "null"
+        },
+        "database": {
+         "type": "null"
+        },
+        "host": {
+         "type": "null"
+        },
+        "connected_at": {
+         "type": "null"
+        },
+        "last_seen_at": {
+         "type": "null"
+        },
+        "last_error": {
+         "type": "null"
+        },
+        "enroll_expires_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "created_at": {
+         "type": "string",
+         "format": "date-time",
+         "description": "When it was created (UTC)."
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "status",
+        "in_use",
+        "version",
+        "database",
+        "host",
+        "connected_at",
+        "last_seen_at",
+        "last_error",
+        "enroll_expires_at",
+        "created_at"
+       ]
+      },
+      "using_connector": {
+       "type": "boolean"
+      },
+      "token": {
+       "type": "string"
+      },
+      "install": {
+       "type": "object",
+       "properties": {
+        "unix": {
+         "type": "string"
+        },
+        "windows": {
+         "type": "string"
+        },
+        "docker": {
+         "type": "string"
+        },
+        "token": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "unix",
+        "windows",
+        "docker",
+        "token"
+       ]
+      }
+     },
+     "required": [
+      "connector",
+      "using_connector",
+      "token",
+      "install"
+     ]
+    },
+    "example": {
+     "connector": {
+      "id": "01M8AE0HQPYQC4ZXPP0VR8GPWZ",
+      "name": "office-db",
+      "status": "pending",
+      "in_use": false,
+      "version": null,
+      "database": null,
+      "host": null,
+      "connected_at": null,
+      "last_seen_at": null,
+      "last_error": null,
+      "enroll_expires_at": "2026-11-26T22:42:52.278621+00:00",
+      "created_at": "2026-11-25T22:42:52.278938+00:00"
+     },
+     "using_connector": false,
+     "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+     "install": {
+      "unix": "curl -fsSL https://raw.githubusercontent.com/Pawabase/connector/main/install.sh | sh\nsudo pawabase-connector enroll --server https://api.example.com --token pbc…",
+      "windows": "irm https://raw.githubusercontent.com/Pawabase/connector/main/install.ps1 | iex\n# in a PowerShell window opened as Administrator:\npawabase-connector enroll --se…",
+      "docker": "docker run -d --name pawabase-connector --restart unless-stopped \\\n  -v pawabase-connector:/var/lib/pawabase-connector \\\n  -e PAWABASE_SERVER=https://api.exampl…",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature"
+     }
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "this environment's project no longer exists"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": "this environment belongs to no project"
+    }
+   ]
+  },
+  "request_example": {
+   "name": "office-db"
+  },
+  "observed": 3
+ },
+ "POST /platform/v1/envs/{env}/database/connector/use": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": true
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "this environment's project no longer exists"
+    },
+    {
+     "kind": "string",
+     "value": "this project has no connector: make one first"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": "the connector is not connected: start it next to the database first"
+    },
+    {
+     "kind": "string",
+     "value": "this environment belongs to no project"
+    }
+   ]
+  },
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/database/queries": {
   "responses": {
@@ -65436,7 +66994,7 @@
    "name": "Ada Lovelace",
    "sql": "example"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/database/query": {
   "responses": {
@@ -65591,7 +67149,7 @@
    "params": [],
    "allow_write": false
   },
-  "observed": 15
+  "observed": 17
  },
  "POST /platform/v1/envs/{env}/domains": {
   "responses": {
@@ -65709,7 +67267,7 @@
   "request_example": {
    "hostname": "API.Acme.com."
   },
-  "observed": 8
+  "observed": 10
  },
  "POST /platform/v1/envs/{env}/domains/{domain_id}/verify": {
   "responses": {
@@ -65815,7 +67373,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/events": {
   "responses": {
@@ -65839,7 +67397,7 @@
   "request_example": {
    "name": "Ada Lovelace"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/flows": {
   "responses": {
@@ -66384,7 +67942,7 @@
     ]
    }
   },
-  "observed": 107
+  "observed": 109
  },
  "POST /platform/v1/envs/{env}/flows/{name}/run": {
   "responses": {
@@ -66618,6 +68176,10 @@
              "distance"
             ]
            }
+          },
+          "ok": {
+           "type": "boolean",
+           "description": "Whether the operation succeeded."
           }
          }
         },
@@ -66677,13 +68239,12 @@
             },
             "by": {
              "type": "null"
+            },
+            "ok": {
+             "type": "boolean",
+             "description": "Whether the operation succeeded."
             }
-           },
-           "required": [
-            "paid",
-            "order",
-            "by"
-           ]
+           }
           },
           "headers": {
            "type": "object",
@@ -66879,13 +68440,12 @@
              },
              "by": {
               "type": "null"
+             },
+             "ok": {
+              "type": "boolean",
+              "description": "Whether the operation succeeded."
              }
-            },
-            "required": [
-             "paid",
-             "order",
-             "by"
-            ]
+            }
            },
            "amounts": {
             "type": "object",
@@ -67526,6 +69086,18 @@
                 ]
                }
               }
+             },
+             {
+              "type": "object",
+              "properties": {
+               "ok": {
+                "type": "boolean",
+                "description": "Whether the operation succeeded."
+               }
+              },
+              "required": [
+               "ok"
+              ]
              }
             ]
            },
@@ -67781,7 +69353,7 @@
     }
    }
   },
-  "observed": 118
+  "observed": 120
  },
  "POST /platform/v1/envs/{env}/inbound-hooks": {
   "responses": {
@@ -67907,7 +69479,7 @@
    "verification": "hmac-sha256-ts",
    "signature_header": "sha256=3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
   },
-  "observed": 15
+  "observed": 17
  },
  "POST /platform/v1/envs/{env}/incidents": {
   "responses": {
@@ -68019,7 +69591,7 @@
   "request_example": {
    "title": "Quarterly report"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/incidents/{incident_id}/updates": {
   "responses": {
@@ -68137,7 +69709,7 @@
    "status": "investigating",
    "message": "Something worth knowing."
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/check": {
   "responses": {
@@ -68181,7 +69753,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/install": {
   "responses": {
@@ -68681,7 +70253,7 @@
    "public_url": "https://api.example.com",
    "replace_legacy": true
   },
-  "observed": 133
+  "observed": 135
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/key": {
   "responses": {
@@ -69034,7 +70606,7 @@
   "request_example": {
    "api_key": "sk_live_example_key_shown_once"
   },
-  "observed": 9
+  "observed": 11
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/payments/{reference}/check": {
   "responses": {
@@ -69305,7 +70877,7 @@
     "order": "77"
    }
   },
-  "observed": 9
+  "observed": 11
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/update": {
   "responses": {
@@ -69363,7 +70935,7 @@
     }
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "POST /platform/v1/envs/{env}/integrations/bachs/webhook": {
   "responses": {
@@ -69714,7 +71286,7 @@
   "request_example": {
    "secret": "••••••••"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/jobs/replay": {
   "responses": {
@@ -69781,7 +71353,7 @@
    "limit": 200,
    "dry_run": false
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/jobs/{job_id}/retry": {
   "responses": {
@@ -69819,7 +71391,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/keys": {
   "responses": {
@@ -70035,7 +71607,7 @@
     "GET /rest/v1/*"
    ]
   },
-  "observed": 25
+  "observed": 27
  },
  "POST /platform/v1/envs/{env}/keys/{key_id}/revoke": {
   "responses": {
@@ -70194,7 +71766,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/keys/{key_id}/rotate": {
   "responses": {
@@ -70357,7 +71929,7 @@
   "request_example": {
    "grace_hours": 0
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/knowledge-bases": {
   "responses": {
@@ -70450,6 +72022,10 @@
     },
     {
      "kind": "string",
+     "value": "no embedding model 'embed'"
+    },
+    {
+     "kind": "string",
      "value": "no embedding model '<embedding_model>'"
     },
     {
@@ -70471,7 +72047,7 @@
    "embedding_model": "embed",
    "policy": "authenticated"
   },
-  "observed": 19
+  "observed": 23
  },
  "POST /platform/v1/envs/{env}/knowledge-bases/{name}/documents": {
   "responses": {
@@ -71050,7 +72626,7 @@
     }
    ]
   },
-  "observed": 12
+  "observed": 14
  },
  "POST /platform/v1/envs/{env}/mail-templates/{name}/publish": {
   "responses": {
@@ -71196,7 +72772,7 @@
   "request_example": {
    "note": "first"
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/mail-templates/{name}/rename": {
   "responses": {
@@ -71354,7 +72930,7 @@
   "request_example": {
    "to": "hello"
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/mail-templates/{name}/versions/{number}/restore": {
   "responses": {
@@ -71576,7 +73152,7 @@
    "host": "127.0.0.1",
    "port": 1
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/mail/log/{id}/cancel": {
   "responses": {
@@ -71605,7 +73181,7 @@
     }
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/mail/log/{id}/retry": {
   "responses": {
@@ -71677,7 +73253,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/mail/render": {
   "responses": {
@@ -71730,7 +73306,7 @@
     "vip": true
    }
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/mail/send": {
   "responses": {
@@ -71825,7 +73401,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/mail/test": {
   "responses": {
@@ -71899,7 +73475,7 @@
     }
    }
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/policies": {
   "responses": {
@@ -72101,7 +73677,7 @@
     ]
    }
   },
-  "observed": 21
+  "observed": 23
  },
  "POST /platform/v1/envs/{env}/previews": {
   "responses": {
@@ -72392,6 +73968,10 @@
     },
     {
      "kind": "string",
+     "value": "environment 'pr-pr-42' already exists"
+    },
+    {
+     "kind": "string",
      "value": "environment 'example' already exists"
     }
    ],
@@ -72409,7 +73989,7 @@
     "database_url": "sqlite://preview.db"
    }
   },
-  "observed": 5
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/promote": {
   "responses": {
@@ -72495,38 +74075,507 @@
       },
       "needs_review": {
        "type": "array"
+      },
+      "dry_run": {
+       "type": "boolean"
+      },
+      "definitions": {
+       "type": "object",
+       "properties": {
+        "schemas": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "transformers": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "policies": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "resources": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "updated": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "routes": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "flows": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "buckets": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "mail_templates": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "subscriptions": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "webhooks": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "inbound_hooks": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "schedules": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "connections": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "knowledge_bases": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        },
+        "agents": {
+         "type": "object",
+         "properties": {
+          "created": {
+           "type": "array"
+          },
+          "updated": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "created",
+          "updated",
+          "unchanged"
+         ]
+        }
+       },
+       "required": [
+        "mail_templates"
+       ]
+      },
+      "tables": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "resource": {
+          "type": "string"
+         },
+         "applies": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string",
+             "description": "Unique identifier."
+            },
+            "op": {
+             "type": "string"
+            },
+            "column": {
+             "anyOf": [
+              {
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "detail": {
+             "type": "string"
+            },
+            "safe": {
+             "type": "boolean"
+            },
+            "sql": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "blocked": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "id",
+            "op",
+            "column",
+            "detail",
+            "safe",
+            "sql"
+           ]
+          }
+         },
+         "needs_review": {
+          "type": "array"
+         }
+        },
+        "required": [
+         "resource",
+         "applies",
+         "needs_review"
+        ]
+       }
+      },
+      "blocked": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
       }
      },
      "required": [
       "from",
-      "to",
-      "copied",
-      "tables_changed",
-      "needs_review"
+      "to"
      ]
     },
     "example": {
-     "from": "dev",
-     "to": "prod",
-     "copied": {
-      "schemas": 0,
-      "transformers": 0,
-      "policies": 1,
-      "resources": 0,
-      "routes": 0,
-      "flows": 0,
-      "buckets": 0,
-      "mail_templates": 0,
-      "subscriptions": 0,
-      "webhooks": 0,
-      "inbound_hooks": 0,
-      "schedules": 0,
-      "connections": 0,
-      "knowledge_bases": 0,
-      "agents": 0
+     "from": "development",
+     "to": "staging",
+     "dry_run": true,
+     "definitions": {
+      "schemas": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "transformers": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "policies": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "resources": {
+       "created": [
+        "posts",
+        "widgets"
+       ],
+       "updated": [],
+       "unchanged": 0
+      },
+      "routes": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "flows": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "buckets": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "mail_templates": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "subscriptions": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "webhooks": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "inbound_hooks": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "schedules": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "connections": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "knowledge_bases": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      },
+      "agents": {
+       "created": [],
+       "updated": [],
+       "unchanged": 0
+      }
      },
-     "tables_changed": 0,
-     "needs_review": []
+     "tables": [
+      {
+       "resource": "posts",
+       "applies": [
+        {
+         "id": "create_table:",
+         "op": "create_table",
+         "column": null,
+         "detail": "Create table posts",
+         "safe": true,
+         "sql": [
+          "CREATE TABLE IF NOT EXISTS \"posts\" (\"id\" TEXT PRIMARY KEY, \"title\" TEXT, \"created_at\" TEXT, \"updated_at\" TEXT)"
+         ]
+        }
+       ],
+       "needs_review": []
+      },
+      {
+       "resource": "widgets",
+       "applies": [
+        {
+         "id": "create_table:",
+         "op": "create_table",
+         "column": null,
+         "detail": "Create table widgets",
+         "safe": true,
+         "sql": [
+          "CREATE TABLE IF NOT EXISTS \"widgets\" (\"id\" TEXT PRIMARY KEY, \"label\" TEXT, \"created_at\" TEXT, \"updated_at\" TEXT)"
+         ]
+        }
+       ],
+       "needs_review": []
+      }
+     ],
+     "blocked": []
     }
    }
   },
@@ -72545,8 +74594,13 @@
    ],
    "409": [
     {
-     "kind": "string",
-     "value": null
+     "kind": "envelope",
+     "value": {
+      "message": "a table change cannot be made as things stand",
+      "problems": [
+       "posts: isbn is required and posts already has rows. Give it a default value so they can be filled in, or make the column optional."
+      ]
+     }
     }
    ],
    "422": [
@@ -72557,9 +74611,13 @@
    ]
   },
   "request_example": {
-   "to": "prod"
+   "to": "staging",
+   "include": [
+    "mail-templates"
+   ],
+   "dry_run": true
   },
-  "observed": 3
+  "observed": 11
  },
  "POST /platform/v1/envs/{env}/realtime-channels": {
   "responses": {
@@ -72664,7 +74722,7 @@
    "retention_seconds": 0,
    "description": ""
   },
-  "observed": 18
+  "observed": 20
  },
  "POST /platform/v1/envs/{env}/resources": {
   "responses": {
@@ -73232,6 +75290,10 @@
    "409": [
     {
      "kind": "string",
+     "value": "resource already exists"
+    },
+    {
+     "kind": "string",
      "value": "<path> already exists"
     }
    ],
@@ -73337,7 +75399,7 @@
    ],
    "cache_ttl": 30
   },
-  "observed": 170
+  "observed": 200
  },
  "POST /platform/v1/envs/{env}/resources/{name}/delete": {
   "responses": {
@@ -73401,6 +75463,10 @@
     },
     {
      "kind": "string",
+     "value": "send confirm: 'billing' to delete the table"
+    },
+    {
+     "kind": "string",
      "value": "send confirm: '<table>' to delete the table"
     }
    ]
@@ -73408,7 +75474,7 @@
   "request_example": {
    "confirm": "widgets"
   },
-  "observed": 7
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/resources/{name}/import": {
   "responses": {
@@ -73485,7 +75551,7 @@
    ],
    "dry_run": true
   },
-  "observed": 7
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/resources/{name}/indexes/{index}/drop": {
   "responses": {
@@ -73539,6 +75605,10 @@
     },
     {
      "kind": "string",
+     "value": "send confirm: 'billing' to drop an index"
+    },
+    {
+     "kind": "string",
      "value": "send confirm: 'example' to drop an index"
     }
    ]
@@ -73546,7 +75616,7 @@
   "request_example": {
    "confirm": "orders"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/resources/{name}/migrate": {
   "responses": {
@@ -73594,7 +75664,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 156
+  "observed": 162
  },
  "POST /platform/v1/envs/{env}/resources/{name}/migrations/{migration_id}/restore": {
   "responses": {
@@ -73619,6 +75689,10 @@
     {
      "kind": "string",
      "value": "no resource 'comments'"
+    },
+    {
+     "kind": "string",
+     "value": "no resource 'billing'"
     }
    ],
    "422": [
@@ -73628,7 +75702,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/resources/{name}/migrations/{migration_id}/rollback": {
   "responses": {
@@ -73678,7 +75752,7 @@
     }
    ]
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/resources/{name}/records": {
   "responses": {
@@ -73853,7 +75927,7 @@
    },
    "placed": "2026-10-01T10:00:00+00:00"
   },
-  "observed": 70
+  "observed": 72
  },
  "POST /platform/v1/envs/{env}/resources/{name}/schema/acknowledge": {
   "responses": {
@@ -73901,7 +75975,7 @@
   "request_example": {
    "note": "Added during onboarding."
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/resources/{name}/schema/apply": {
   "responses": {
@@ -73995,7 +76069,7 @@
    ],
    "confirm": "orders"
   },
-  "observed": 18
+  "observed": 43
  },
  "POST /platform/v1/envs/{env}/resources/{name}/schema/drop": {
   "responses": {
@@ -74003,14 +76077,36 @@
     "schema": {
      "type": "object",
      "properties": {
-      "dropped": {},
+      "dropped": {
+       "type": "string"
+      },
       "migration": {
        "type": "object",
        "properties": {
-        "id": {},
-        "number": {}
-       }
+        "id": {
+         "type": "string",
+         "description": "Unique identifier."
+        },
+        "number": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "id",
+        "number"
+       ]
       }
+     },
+     "required": [
+      "dropped",
+      "migration"
+     ]
+    },
+    "example": {
+     "dropped": "archived",
+     "migration": {
+      "id": "01M8BKMDWNZ5YV491K15QH5C6G",
+      "number": 2
      }
     }
    }
@@ -74023,11 +76119,18 @@
     },
     {
      "kind": "string",
+     "value": "send confirm: 'billing' to drop the table"
+    },
+    {
+     "kind": "string",
      "value": "send confirm: '<table>' to drop the table"
     }
    ]
   },
-  "observed": 1
+  "request_example": {
+   "confirm": "archived"
+  },
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/resources/{name}/schema/purge": {
   "responses": {
@@ -74048,11 +76151,15 @@
     },
     {
      "kind": "string",
+     "value": "send confirm: 'billing' to remove the kept data for good"
+    },
+    {
+     "kind": "string",
      "value": "send confirm: 'example' to remove the kept data for good"
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/envs/{env}/restore": {
   "responses": {
@@ -74679,7 +76786,7 @@
    "strategy": "replace",
    "confirm": "development"
   },
-  "observed": 12
+  "observed": 14
  },
  "POST /platform/v1/envs/{env}/routes": {
   "responses": {
@@ -74851,7 +76958,7 @@
    "input_schema": "PostInput",
    "policy": "public"
   },
-  "observed": 43
+  "observed": 45
  },
  "POST /platform/v1/envs/{env}/schedules": {
   "responses": {
@@ -75039,7 +77146,7 @@
     "kind": "daily"
    }
   },
-  "observed": 13
+  "observed": 15
  },
  "POST /platform/v1/envs/{env}/schedules/{name}/run": {
   "responses": {
@@ -75080,7 +77187,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 3
+  "observed": 5
  },
  "POST /platform/v1/envs/{env}/schema/deleted/{migration_id}/restore": {
   "responses": {
@@ -75254,7 +77361,7 @@
     }
    ]
   },
-  "observed": 7
+  "observed": 9
  },
  "POST /platform/v1/envs/{env}/secrets/{name}/rollback": {
   "responses": {
@@ -75593,7 +77700,7 @@
     "definitions"
    ]
   },
-  "observed": 10
+  "observed": 12
  },
  "POST /platform/v1/envs/{env}/snapshots/{snapshot_id}/restore": {
   "responses": {
@@ -75971,7 +78078,7 @@
     "data"
    ]
   },
-  "observed": 6
+  "observed": 8
  },
  "POST /platform/v1/envs/{env}/snapshots/{snapshot_id}/verify": {
   "responses": {
@@ -76106,7 +78213,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 4
+  "observed": 6
  },
  "POST /platform/v1/envs/{env}/subscriptions": {
   "responses": {
@@ -76215,7 +78322,7 @@
    "target_type": "flow",
    "target": "echo"
   },
-  "observed": 11
+  "observed": 13
  },
  "POST /platform/v1/envs/{env}/versions": {
   "responses": {
@@ -76305,6 +78412,19 @@
    ],
    "409": [
     {
+     "kind": "envelope",
+     "value": {
+      "message": "this version cannot be served over the current tables",
+      "problems": [
+       "posts: Change title from text to integer; the old values are kept until purged. The live version still uses that column, so a side-by-side version can only add …"
+      ]
+     }
+    },
+    {
+     "kind": "string",
+     "value": "v2 already exists in development; a version name is never reused"
+    },
+    {
      "kind": "string",
      "value": "example already exists in development; a version name is never reused"
     }
@@ -76321,7 +78441,7 @@
    "name": "v2",
    "notes": "Second API version"
   },
-  "observed": 1
+  "observed": 12
  },
  "POST /platform/v1/envs/{env}/versions/check": {
   "responses": {
@@ -76334,16 +78454,57 @@
        "description": "Whether the operation succeeded."
       },
       "problems": {
-       "type": "array"
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
       },
       "changes": {
-       "type": "array"
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "resource": {
+          "type": "string"
+         },
+         "id": {
+          "type": "string",
+          "description": "Unique identifier."
+         },
+         "op": {
+          "type": "string"
+         },
+         "column": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "detail": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "resource",
+         "id",
+         "op",
+         "column",
+         "detail"
+        ]
+       }
       },
       "difference": {
        "type": "object",
        "properties": {
         "resources_added": {
-         "type": "array"
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
         },
         "resources_left_out": {
          "type": "array",
@@ -76379,16 +78540,29 @@
     "example": {
      "ok": true,
      "problems": [],
-     "changes": [],
+     "changes": [
+      {
+       "resource": "posts",
+       "id": "add_column:subtitle",
+       "op": "add_column",
+       "column": "subtitle",
+       "detail": "Add column subtitle (text)"
+      },
+      {
+       "resource": "widgets",
+       "id": "create_table:",
+       "op": "create_table",
+       "column": null,
+       "detail": "Create table widgets"
+      }
+     ],
      "difference": {
-      "resources_added": [],
-      "resources_left_out": [
-       "example"
+      "resources_added": [
+       "widgets"
       ],
+      "resources_left_out": [],
       "routes_added": [],
-      "routes_left_out": [
-       "POST /ping"
-      ]
+      "routes_left_out": []
      }
     }
    }
@@ -76403,6 +78577,10 @@
    "404": [
     {
      "kind": "string",
+     "value": "no environment 'staging'"
+    },
+    {
+     "kind": "string",
      "value": "no environment 'development'"
     }
    ]
@@ -76410,23 +78588,171 @@
   "request_example": {
    "from_env": "example"
   },
-  "observed": 1
+  "observed": 5
+ },
+ "POST /platform/v1/envs/{env}/versions/{name}/restore": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "version": {
+       "type": "string"
+      },
+      "restored": {
+       "type": "boolean"
+      },
+      "backup": {
+       "type": "string"
+      },
+      "changes": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         },
+         "label": {
+          "type": "string"
+         },
+         "added": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "removed": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "changed": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string",
+             "description": "The name."
+            },
+            "fields": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           },
+           "required": [
+            "name",
+            "fields"
+           ]
+          }
+         },
+         "unchanged": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "kind",
+         "label",
+         "added",
+         "removed",
+         "changed",
+         "unchanged"
+        ]
+       }
+      },
+      "table_changes": {
+       "type": "integer"
+      },
+      "message": {
+       "type": "string",
+       "description": "A human-readable message."
+      }
+     },
+     "required": [
+      "version",
+      "restored",
+      "changes"
+     ]
+    },
+    "example": {
+     "version": "v2",
+     "restored": true,
+     "backup": "01M8BKMK32G97RRX3XCRBWT1CJ",
+     "changes": [
+      {
+       "kind": "resources",
+       "label": "Tables",
+       "added": [
+        "widgets"
+       ],
+       "removed": [
+        "comments"
+       ],
+       "changed": [
+        {
+         "name": "posts",
+         "fields": [
+          "fields"
+         ]
+        }
+       ],
+       "unchanged": 0
+      }
+     ],
+     "table_changes": 0
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "no version 'example'"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": null
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "type the version's name (v2) to confirm"
+    },
+    {
+     "kind": "string",
+     "value": "type the version's name (v1) to confirm"
+    },
+    {
+     "kind": "string",
+     "value": "type the version's name (example) to confirm"
+    }
+   ],
+   "503": [
+    {
+     "kind": "string",
+     "value": "the live definitions could not be backed up first, so nothing was restored"
+    }
+   ]
+  },
+  "request_example": {
+   "confirm": "v2"
+  },
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/versions/{name}/retire": {
   "responses": {
    "200": {
-    "example": {
-     "name": "v2",
-     "status": "retired",
-     "live": false,
-     "from_env": "development",
-     "notes": "Second API version",
-     "created_by": "ada@example.com",
-     "created_at": "2026-10-27T09:30:00+00:00",
-     "retired_at": "2026-10-27T09:30:00+00:00",
-     "resources": 4,
-     "routes": 2
-    },
     "schema": {
      "type": "object",
      "properties": {
@@ -76448,8 +78774,7 @@
        "type": "string"
       },
       "created_by": {
-       "type": "string",
-       "format": "email"
+       "type": "string"
       },
       "created_at": {
        "type": "string",
@@ -76479,6 +78804,18 @@
       "resources",
       "routes"
      ]
+    },
+    "example": {
+     "name": "v2",
+     "status": "retired",
+     "live": false,
+     "from_env": "development",
+     "notes": "",
+     "created_by": "studio",
+     "created_at": "2026-11-26T09:39:59.831100+00:00",
+     "retired_at": "2026-11-26T09:39:59.873999+00:00",
+     "resources": 1,
+     "routes": 0
     }
    }
   },
@@ -76498,7 +78835,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 4
  },
  "POST /platform/v1/envs/{env}/webhook-deliveries/redeliver": {
   "responses": {
@@ -76558,7 +78895,7 @@
    "limit": 100,
    "dry_run": false
   },
-  "observed": 5
+  "observed": 7
  },
  "POST /platform/v1/envs/{env}/webhook-deliveries/{delivery_id}/redeliver": {
   "responses": {
@@ -76732,7 +79069,7 @@
    ],
    "enabled": true
   },
-  "observed": 16
+  "observed": 18
  },
  "POST /platform/v1/envs/{env}/webhooks/{name}/test": {
   "responses": {
@@ -76773,7 +79110,7 @@
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /platform/v1/flows/validate": {
   "responses": {
@@ -76799,10 +79136,46 @@
     }
    }
   },
+  "errors": {
+   "500": [
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "6030d570-940b-43d1-97ce-28efffef8266",
+      "failure": {
+       "kind": "JSONDecodeError",
+       "message": "Expecting value: line 1 column 1 (char 0)",
+       "where": [
+        "platform/automation.py:136 in validate",
+        "projects/features.py:129 in gate"
+       ]
+      }
+     }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "error": "internal_error",
+      "message": "Something went wrong on our side.",
+      "request_id": "d973ddc5-78c0-48c6-afed-bc7ede4bc376",
+      "failure": {
+       "kind": "JSONDecodeError",
+       "message": "Expecting value: line 1 column 1 (char 0)",
+       "where": [
+        "platform/automation.py:138 in validate",
+        "projects/features.py:129 in gate"
+       ]
+      }
+     }
+    }
+   ]
+  },
   "request_example": {
    "example": "This is an example request body"
   },
-  "observed": 1
+  "observed": 3
  },
  "POST /realtime/v1/publish": {
   "responses": {
@@ -76928,7 +79301,7 @@
   "request_example": {
    "a": 1
   },
-  "observed": 2
+  "observed": 4
  },
  "POST /storage/v1/object/{bucket}/{key}": {
   "responses": {
@@ -77243,7 +79616,7 @@
   "request_example": {
    "description": "See projects"
   },
-  "observed": 2
+  "observed": 4
  },
  "PUT /admin/v1/envs/{env}/org-roles/{key}": {
   "responses": {
@@ -77376,7 +79749,7 @@
     "invoices.write"
    ]
   },
-  "observed": 5
+  "observed": 7
  },
  "PUT /admin/v1/envs/{env}/orgs/{slug}/roles/{key}": {
   "responses": {
@@ -77691,7 +80064,7 @@
     "posts.publish"
    ]
   },
-  "observed": 8
+  "observed": 10
  },
  "PUT /admin/v1/envs/{env}/users/{user_id}/avatar": {
   "responses": {
@@ -77812,7 +80185,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -77825,15 +80198,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -77860,7 +80234,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /auth/v1/orgs/{slug}/members/{user_id}": {
   "responses": {
@@ -77925,7 +80299,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "PUT /auth/v1/orgs/{slug}/roles/{key}": {
   "responses": {
@@ -78026,7 +80400,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 2
  },
  "PUT /auth/v1/orgs/{slug}/teams/{team}/members/{user_id}": {
   "responses": {
@@ -78224,7 +80598,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/agents/{key}": {
   "responses": {
@@ -78488,7 +80862,7 @@
   "request_example": {
    "description": "Read the organization's invoices"
   },
-  "observed": 21
+  "observed": 23
  },
  "PUT /platform/v1/envs/{env}/auth/org-roles/{key}": {
   "responses": {
@@ -78617,7 +80991,7 @@
     "invoices.read"
    ]
   },
-  "observed": 21
+  "observed": 23
  },
  "PUT /platform/v1/envs/{env}/auth/orgs/{slug}/roles/{key}": {
   "responses": {
@@ -78837,7 +81211,7 @@
     "products.write"
    ]
   },
-  "observed": 21
+  "observed": 23
  },
  "PUT /platform/v1/envs/{env}/auth/users/{user_id}/avatar": {
   "responses": {
@@ -78958,7 +81332,7 @@
      ]
     },
     "example": {
-     "id": "01M8A04ZTKGWFGWW0QDABC8019",
+     "id": "01M8AE0Q088XQKCMHVATJ5YHKA",
      "email": "grace@example.com",
      "is_anonymous": false,
      "username": "grace",
@@ -78971,15 +81345,16 @@
      "roles": [],
      "mfa_enabled": false,
      "identities": [],
-     "created_at": "2026-11-25T18:40:38.058834+00:00",
-     "last_sign_in_at": "2026-11-25T18:40:38.065343+00:00",
+     "created_at": "2026-11-25T22:42:58.014639+00:00",
+     "last_sign_in_at": "2026-11-25T22:42:58.021811+00:00",
      "disabled": false,
      "disabled_at": null,
      "locked_until": null,
      "last_sign_in_ip": null,
      "has_password": true,
      "permissions": [
-      "example"
+      "orders:read",
+      "orders:write"
      ],
      "organizations": [],
      "sessions": []
@@ -79006,7 +81381,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/backup-schedule": {
   "responses": {
@@ -79121,7 +81496,7 @@
     "settings"
    ]
   },
-  "observed": 3
+  "observed": 5
  },
  "PUT /platform/v1/envs/{env}/buckets/{bucket}/object": {
   "responses": {
@@ -79203,7 +81578,7 @@
     }
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "PUT /platform/v1/envs/{env}/buckets/{key}": {
   "responses": {
@@ -79449,7 +81824,7 @@
    "signed_uploads": true,
    "signed_downloads": true
   },
-  "observed": 15
+  "observed": 17
  },
  "PUT /platform/v1/envs/{env}/connections/{key}": {
   "responses": {
@@ -79761,7 +82136,7 @@
    "public": true,
    "publishable_key": "pk_test_abcdefgh"
   },
-  "observed": 7
+  "observed": 9
  },
  "PUT /platform/v1/envs/{env}/database/queries/{query_id}": {
   "responses": {
@@ -79843,7 +82218,7 @@
    "name": "Ada Lovelace",
    "sql": "example"
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/flows/{key}": {
   "responses": {
@@ -80348,7 +82723,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/inbound-hooks/{key}": {
   "responses": {
@@ -80474,7 +82849,7 @@
    "slug": "quarterly-report",
    "target": "example"
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/integrations/bachs/settings": {
   "responses": {
@@ -80630,7 +83005,7 @@
    "require_email": true,
    "expires_in_minutes": 30
   },
-  "observed": 37
+  "observed": 39
  },
  "PUT /platform/v1/envs/{env}/knowledge-bases/{key}": {
   "responses": {
@@ -80941,7 +83316,7 @@
    "environment_id": "04HGKKJM0100000000000005Y2",
    "version": 1
   },
-  "observed": 2
+  "observed": 4
  },
  "PUT /platform/v1/envs/{env}/mail/kit": {
   "responses": {
@@ -81095,7 +83470,7 @@
     "Auth"
    ]
   },
-  "observed": 2
+  "observed": 4
  },
  "PUT /platform/v1/envs/{env}/policies/{key}": {
   "responses": {
@@ -81186,7 +83561,7 @@
    "condition": true,
    "description": "open"
   },
-  "observed": 2
+  "observed": 4
  },
  "PUT /platform/v1/envs/{env}/resources/{key}": {
   "responses": {
@@ -81864,7 +84239,7 @@
     }
    ]
   },
-  "observed": 15
+  "observed": 20
  },
  "PUT /platform/v1/envs/{env}/routes/{key}": {
   "responses": {
@@ -82036,7 +84411,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/schedules/{key}": {
   "responses": {
@@ -82203,7 +84578,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/schemas/{key}": {
   "responses": {
@@ -82292,7 +84667,7 @@
   "request_example": {
    "name": "example"
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/secrets/{name}": {
   "responses": {
@@ -82454,7 +84829,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/subscriptions/{key}": {
   "responses": {
@@ -82565,7 +84940,7 @@
     }
    ]
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /platform/v1/envs/{env}/webhooks/{key}": {
   "responses": {
@@ -82684,7 +85059,7 @@
    "name": "example",
    "url": "https://example.com/resource"
   },
-  "observed": 1
+  "observed": 3
  },
  "PUT /storage/v1/object/{bucket}/{key}": {
   "responses": {

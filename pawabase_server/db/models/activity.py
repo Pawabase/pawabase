@@ -220,3 +220,26 @@ class WorkerHeartbeat(Model):
     class Meta:
         table = "pb_workers"
         ordering = ["-last_seen"]
+
+
+class ScheduleRun(Model):
+    """One firing of a schedule: when, what happened, and the job it queued (whose outcome, timing and error are on its JobRun).
+
+    Keyed by environment and schedule name rather than the schedule's row, so the history outlives the schedule being saved again (a
+    version, a promotion). A flow with its own schedule trigger is ``flow:<name>``. The newest 200 per schedule are kept.
+    """
+
+    id = ulid_pk()
+    env = fields.CharField(max_length=63)
+    schedule = fields.CharField(max_length=200)
+    fired_at = fields.DatetimeField(auto_now_add=True)
+    #: ``queued`` (a job was queued), ``emitted`` (an event), ``skipped`` (the last run was still going), ``limit`` (this month's flow
+    #: runs are used up), ``failed`` (it could not be fired).
+    status = fields.CharField(max_length=16)
+    manual = fields.BooleanField(default=False)
+    job_id = fields.CharField(max_length=64, null=True)
+    error = fields.TextField(null=True)
+
+    class Meta:
+        table = "pb_schedule_runs"
+        indexes = (("env", "schedule", "fired_at"),)

@@ -1008,3 +1008,24 @@ async def test_the_guest_setting_must_be_true_or_false(bachs):
     with pytest.raises(ServiceError) as err:
         await api.studio.put(f"{ENV}/integrations/bachs/settings", json={"allow_guest_payments": "maybe"})
     assert err.value.status == 422
+
+
+async def test_guests_have_a_stricter_rate_limit_of_their_own(bachs):
+    api = bachs
+    await install(api)
+    await settings(api, allow_guest_payments=True, guest_starts_per_minute=2)
+    codes = [(await guest_start(api, email=f"g{i}@example.com")).status_code for i in range(3)]
+    assert codes == [201, 201, 429]
+    refused = await guest_start(api, email="g9@example.com")
+    assert refused.json()["error"] == "rate_limit_exceeded" and refused.headers["retry-after"]
+    # signed-in people keep the normal limit: the guest limit is not theirs
+    assert (await start(api, user="u1")).status_code == 201
+    from pawabase_server.core.clients import ServiceError
+
+    for wrong in (0, 61):
+        try:
+            await settings(api, guest_starts_per_minute=wrong)
+        except ServiceError as exc:
+            assert exc.status == 422 and "guest_starts_per_minute" in str(exc.body)
+        else:
+            raise AssertionError(f"{wrong!r} should be refused")

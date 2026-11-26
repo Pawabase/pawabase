@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from sillo.exceptions import HTTPException
 from tortoise.expressions import F
 
+from pawabase_server.connectors import address as connectors
 from pawabase_server.core import cluster, envvars
 from pawabase_server.core.schemas import compile_schemas
 from pawabase_server.data.source import DataSource
@@ -259,6 +260,11 @@ async def attach_project(platform: Platform, state: EnvironmentState) -> None:
         state.project_limits_version = project.limits_version
     binding = await ProjectDatabaseBinding.get_or_none(project_id=project_id)
     if binding is None:
+        return
+    connector_id = connectors.connector_id_of(binding.connection_ref)
+    if connector_id:
+        # The owner's own database, through the connector they run next to it: reachable only while its tunnel is up.
+        state.project_database, state.project_problem = await connectors.address(platform.box, connector_id)
         return
     try:
         state.project_database = resolve_ref(platform.box, binding.connection_ref)

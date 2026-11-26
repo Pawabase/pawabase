@@ -8,6 +8,7 @@ from pawabase_server.db.models.activity import (
     MailLog,
     MetricCounter,
     RequestLog,
+    ScheduleRun,
     WebhookDelivery,
     WorkerHeartbeat,
 )
@@ -80,6 +81,7 @@ from pawabase_server.db.models.platform_ops import (
 from pawabase_server.db.models.projects import (
     AgentKey,
     AgentOperation,
+    DatabaseConnector,
     Project,
     ProjectDatabaseBinding,
     UsageCounter,
@@ -121,6 +123,7 @@ __all__ = [
     "AiRequest",
     "AgentKey",
     "AgentOperation",
+    "DatabaseConnector",
     "Project",
     "ProjectDatabaseBinding",
     "UsageCounter",
@@ -191,6 +194,7 @@ __all__ = [
     "SavedQuery",
     "Schedule",
     "SchemaDef",
+    "ScheduleRun",
     "SchemaMigration",
     "Secret",
     "SessionInfo",

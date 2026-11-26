@@ -287,3 +287,38 @@ async def test_a_clone_keeps_source_deleted_tables_deleted(two):
     history = await api.studio.get(f"{ENVS}/deleted-copy/schema/migrations")
     assert history["pending"] == []
     assert all(row["resource"] != "archived" for row in history["data"])
+
+
+async def test_restoring_a_version_previews_the_change_then_backs_up_and_applies_it(two):
+    from pawabase_server.db.models import BackupSnapshot, Resource
+
+    api = two
+    await define(api, "staging", resource("posts", ("title", "string", {})))
+    await define(api, "staging", resource("widgets", ("label", "string", {})))
+    await api.studio.post(f"{ENVS}/development/versions", json={"from_env": "staging", "name": "v2"})
+    # since then, development grew a table of its own and changed posts
+    await define(api, "development", resource("comments", ("body", "string", {})))
+    await define(api, "development", resource("posts", ("title", "string", {}), ("draft", "boolean", {})))
+
+    preview = await api.studio.get(f"{ENVS}/development/versions/v2/restore")
+    assert preview["identical"] is False and preview["check"]["ok"] is True
+    tables = next(c for c in preview["changes"] if c["kind"] == "resources")
+    assert tables["added"] == ["widgets"] and tables["removed"] == ["comments"]
+    assert [c["name"] for c in tables["changed"]] == ["posts"] and "fields" in tables["changed"][0]["fields"]
+
+    with pytest.raises(ServiceError) as refused:
+        await api.studio.post(f"{ENVS}/development/versions/v2/restore", json={"confirm": "v3"})
+    assert refused.value.status == 422
+
+    done = await api.studio.post(f"{ENVS}/development/versions/v2/restore", json={"confirm": "v2"})
+    assert done["restored"] is True and done["backup"]
+    environment = await (await api.platform.state("development")).environment.__class__.get(name="development")
+    names = sorted(await Resource.filter(environment=environment).values_list("name", flat=True))
+    assert names == ["posts", "widgets"]
+    backup = await BackupSnapshot.get(id=done["backup"])
+    assert backup.status == "complete" and backup.trigger == "before-restore" and backup.include == ["definitions"]
+    assert (await rest(api, "development", "v1", "/widgets")).status_code == 200  # live now serves the restored definitions
+
+    again = await api.studio.post(f"{ENVS}/development/versions/v2/restore", json={"confirm": "v2"})
+    assert again["restored"] is False
+    assert (await api.studio.get(f"{ENVS}/development/versions/v2/restore"))["identical"] is True

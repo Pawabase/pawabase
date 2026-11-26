@@ -23,6 +23,7 @@ from sillo.cache import base as cache_base
 from tortoise.exceptions import IntegrityError
 
 from pawabase_server.ai.gateway import Gateway
+from pawabase_server.connectors.hub import ConnectorHub
 from pawabase_server.core import cluster, envvars, namespace
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.crypto import SecretBox, is_reference, reference_name
@@ -71,6 +72,8 @@ class Platform:
         self._deprecations: set[tuple[str, str]] = set()
         self.box = SecretBox(settings.master_key)
         self.sources = DataSourcePool()
+        #: Tunnels from database connectors that this process holds (see ``connectors/hub.py``).
+        self.connectors = ConnectorHub(self.box, self.sources)
         self.envs = EnvironmentCache(self)
         self.storage = StorageManager(self)
         self.ai = Gateway(self)
@@ -167,6 +170,7 @@ class Platform:
         await self.records.stop()  # before the database closes
         await self.usage.flush()
         await self.bus.stop()
+        await self.connectors.close()
         await self.sources.close()
         await self.storage.close()
         await self.mail.close()

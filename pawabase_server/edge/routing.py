@@ -44,6 +44,8 @@ ROUTES: tuple[Upstream, ...] = (
     Upstream("/ai/v1/", "ai"),
     Upstream("/hooks/v1/", "hooks", "none"),
     Upstream("/docs/v1/", "docs", "none"),
+    # Database connectors enroll and keep their tunnel here; they prove themselves with their own token or key, not an API key.
+    Upstream("/connect/v1/", "connect", "none"),
     # Liveness check for the key's environment. Requires an apikey (default "required") so it also proves the key itself resolves.
     Upstream("/health/v1/", "health"),
     Upstream("/realtime/v1/", "realtime"),

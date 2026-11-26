@@ -25,7 +25,7 @@ from pawabase_server.routes.common import MANAGE
 def register_routes(
     app: SilloApp, platform: Platform, accounts: Accounts, realtime: Realtime
 ) -> None:
-    from pawabase_server.routes import identity, public
+    from pawabase_server.routes import connect, identity, public
     from pawabase_server.routes import realtime as realtime_routes
     from pawabase_server.routes.data import ai as ai_routes
     from pawabase_server.routes.data import hooks, invoke, storage
@@ -37,6 +37,7 @@ def register_routes(
         ai,
         automation,
         backups,
+        connectors,
         dashboards,
         data,
         definitions,
@@ -65,6 +66,7 @@ def register_routes(
         data,
         backups,
         automation,
+        connectors,
         operations,
         mail,
         insights,
@@ -93,6 +95,7 @@ def register_routes(
     ai_routes.register(app, platform)
     invoke.register(app, platform)
     hooks.register(app, platform)
+    connect.register(app, platform)
     identity.register_routes(app, accounts)
     realtime_routes.register_routes(app, realtime)
     public.register_routes(app, platform.settings)

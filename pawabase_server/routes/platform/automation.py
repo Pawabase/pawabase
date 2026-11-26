@@ -22,7 +22,9 @@ from pawabase_server.db.models import (
     EventLog,
     FlowRun,
     InboundHook,
+    JobRun,
     Schedule,
+    ScheduleRun,
     WebhookDelivery,
     WebhookEndpoint,
 )
@@ -497,3 +499,46 @@ def register(r: Router, platform: Platform) -> None:
         await PlatformScheduler(platform).fire(spec, manual=True)
         await schedule.refresh_from_db()
         return {"last_status": schedule.last_status, "run_count": schedule.run_count}
+
+    @r.get(
+        f"{base}/schedules/{{name}}/runs",
+        auth=MANAGE,
+        tags=["schedules"],
+        summary="A schedule's run history, newest first",
+    )
+    async def schedule_runs(ctx: HttpContext, env: str, name: str):
+        """The last firings of a schedule (``?limit=`` up to 200, default 50). ``name`` is a schedule, or ``flow:<flow>`` for a flow with
+        its own schedule trigger. Each firing has what the scheduler did (``queued``, ``emitted``, ``skipped``, ``limit``, ``failed``) and,
+        for a queued job, how that job ended: ``result`` (``succeeded``, ``failed``, ``running``, ``waiting``), its time and its error, and
+        the flow run it made (open it in Activity)."""
+        await get_environment(env)
+        try:
+            limit = max(1, min(200, int(ctx.query_params.get("limit") or 50)))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="limit is a number from 1 to 200") from exc
+        rows = await ScheduleRun.filter(env=env, schedule=name).order_by("-fired_at").limit(limit)
+        job_ids = [row.job_id for row in rows if row.job_id]
+        jobs = {job.id: job for job in await JobRun.filter(id__in=job_ids)} if job_ids else {}
+        flows = {run.job_id: run for run in await FlowRun.filter(job_id__in=job_ids)} if job_ids else {}
+        results = {"completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "dead": "failed",
+                   "active": "running", "retrying": "running", "queued": "waiting", "delayed": "waiting"}
+        runs = []
+        for row in rows:
+            job = jobs.get(row.job_id) if row.job_id else None
+            flow = flows.get(row.job_id) if row.job_id else None
+            result = results.get(job.status, job.status) if job else None
+            if flow is not None and flow.status in ("succeeded", "failed"):
+                result = flow.status
+            runs.append({
+                "id": row.id,
+                "fired_at": row.fired_at.isoformat() if row.fired_at else None,
+                "status": row.status,
+                "manual": row.manual,
+                "result": result,
+                "duration_ms": (flow.duration_ms if flow else None) or (job.duration_ms if job else None),
+                "error": row.error or (flow.error if flow else None) or (job.error if job else None),
+                "job_id": row.job_id,
+                "flow_run": flow.id if flow else None,
+                "finished_at": job.finished_at.isoformat() if job and job.finished_at else None,
+            })
+        return {"schedule": name, "runs": runs}

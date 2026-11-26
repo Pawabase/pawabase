@@ -66,6 +66,7 @@ DEFAULTS: dict[str, Any] = {
     "before_start_flow": "",  # the name of the project's own flow, or none
     "max_pending_per_user": 20,  # unpaid payments one person may have open at once; 0 is no limit
     "allow_guest_payments": False,  # let someone who is not signed in start a payment (a public checkout); off until the project chooses
+    "guest_starts_per_minute": 5,  # payments one address may start in a minute without signing in (signed-in people get 20)
 }
 
 
@@ -126,6 +127,11 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
         if not isinstance(body["allow_guest_payments"], bool):
             raise ValueError("allow_guest_payments is true or false")
         out["allow_guest_payments"] = body["allow_guest_payments"]
+    if "guest_starts_per_minute" in body:
+        rate = body["guest_starts_per_minute"]
+        if isinstance(rate, bool) or not isinstance(rate, int) or not 1 <= rate <= 60:
+            raise ValueError("guest_starts_per_minute is a whole number from 1 to 60")
+        out["guest_starts_per_minute"] = rate
     if "before_start_flow" in body:
         flow = body["before_start_flow"] or ""
         if not isinstance(flow, str) or (flow and flow not in flows):

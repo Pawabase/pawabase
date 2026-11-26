@@ -119,3 +119,43 @@ class AgentKey(Model):
 
     class Meta:
         table = "pb_agent_keys"
+
+
+class DatabaseConnector(Model):
+    """A program the project's owner runs next to their own database, so Pawabase can use it without ever holding its credentials.
+
+    The connector dials out to Pawabase over a WebSocket (``/connect/v1/tunnel``) and answers as a Postgres server, logging into the real
+    database itself with the address only it knows. While it is connected, the process holding its tunnel listens on a local port;
+    the project's binding (``connector:<id>``) resolves to that port and a per-connection secret. Only hashes of the enrollment token and
+    the connector key are kept; the local secret is sealed with the installation's key.
+    """
+
+    id = ulid_pk()
+    project = fields.ForeignKeyField("models.Project", related_name="connectors", on_delete=fields.CASCADE)
+    name = fields.CharField(max_length=80, default="connector")
+    #: ``pending`` (made, not enrolled), ``offline`` (enrolled, not connected), ``online``, ``revoked``.
+    status = fields.CharField(max_length=16, default="pending", db_index=True)
+    enroll_hash = fields.CharField(max_length=64, null=True, db_index=True)
+    enroll_expires_at = fields.DatetimeField(null=True)
+    key_hash = fields.CharField(max_length=64, null=True)
+    #: Where the tunnel is reachable while it is up: the host and port of the listener, the instance holding it, and its sealed secret.
+    local_host = fields.CharField(max_length=64, null=True)
+    local_port = fields.IntField(null=True)
+    local_secret = fields.TextField(null=True)
+    instance = fields.CharField(max_length=120, null=True)
+    session = fields.CharField(max_length=26, null=True)
+    version = fields.CharField(max_length=40, null=True)
+    #: What the connector says about itself and the database it reached: os, arch, hostname, server_version, database, user.
+    info = AnyJSONField(default=dict)
+    last_error = fields.CharField(max_length=500, null=True)
+    connected_at = fields.DatetimeField(null=True)
+    last_seen_at = fields.DatetimeField(null=True)
+    #: The project's binding before it was switched to this connector, restored when the connector is removed.
+    previous_ref = fields.TextField(null=True)
+    previous_mode = fields.CharField(max_length=16, null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "pb_database_connectors"
+        ordering = ["-created_at"]

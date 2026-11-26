@@ -17,9 +17,12 @@ from pawabase_server.db.models import (
     Environment,
     Project,
     RequestLog,
+    Schedule,
+    UsageCounter,
 )
 from pawabase_server.environments.keys import keys_reaching
 from pawabase_server.observability.system_health import system_report
+from pawabase_server.projects.quotas import METERED, month
 
 logger = logging.getLogger("pawabase.api.advisor")
 
@@ -84,6 +87,17 @@ async def _limits(platform: Any, env: str, environment: Environment) -> list[dic
         found.append(
             _limit_entry("plan_api_keys", "API keys (plan)", keys, plan.get("max_api_keys"), "keys")
         )
+        if plan.get("max_flow_runs_per_month"):
+            period, _ = month()
+            counter = await UsageCounter.get_or_none(
+                project_id=project.id, metric=METERED["max_flow_runs_per_month"], period=period
+            )
+            found.append(
+                _limit_entry(
+                    "plan_flow_runs", "Flow runs this month", counter.value if counter else 0,
+                    plan.get("max_flow_runs_per_month"), "flows",
+                )
+            )
     # The public entry point keeps each project's request counters; it is absent when only the internal app runs.
     app = getattr(platform, "app", None)
     edge = app.state.get("edge") if app is not None else None
@@ -227,6 +241,27 @@ def _limit_findings(limits: list[dict[str, Any]]) -> list[dict[str, str]]:
     return found
 
 
+async def _skipped_schedules(environment: Environment) -> list[dict[str, str]]:
+    """Schedules whose runs are being skipped this month because the project's flow runs are used up (see the scheduler)."""
+    _, start = month()
+    names = await Schedule.filter(environment=environment, last_status="limit", last_run_at__gte=start).values_list(
+        "name", flat=True
+    )
+    if not names:
+        return []
+    shown = ", ".join(sorted(names)[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return [
+        _finding(
+            "warning",
+            "schedules",
+            f"{len(names)} schedule{'s' if len(names) != 1 else ''} skipping runs",
+            f"{shown}: this month's flow runs are used up, so scheduled runs are skipped. They start again on their own "
+            "next month, or as soon as the project's allowance grows.",
+            "schedules",
+        )
+    ]
+
+
 async def advise(platform: Any, env: str, minutes: int = 60) -> dict[str, Any]:
     """Findings for one environment over the last *minutes*, most urgent first, and its usage against its limits.
 
@@ -242,6 +277,7 @@ async def advise(platform: Any, env: str, minutes: int = 60) -> dict[str, Any]:
     for area, section in (
         ("requests", _requests(env, since, window)),
         ("system", _system(platform, env, minutes, window)),
+        ("schedules", _skipped_schedules(environment)),
     ):
         try:
             found.extend(await section)

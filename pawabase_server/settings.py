@@ -99,6 +99,8 @@ class Settings(Config):
     debug: bool = False
     project_name: str = "Pawabase"
     public_url: str = "http://127.0.0.1:8080"
+    #: Where the database connector's install scripts are fetched from (install.sh, install.ps1); empty means its GitHub repository.
+    connector_install_url: str = ""
     public_gateway_url: str = "http://localhost:8080"
 
     internal_secret: str = "dev-internal-secret-change-me-please"

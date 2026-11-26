@@ -13,7 +13,7 @@ import re
 from typing import Any
 
 #: A whole API key (not just its short prefix): secret, publishable, machine or user keys.
-FULL_KEY_RE = re.compile(r"^(pb_sk_|pb_pk_|pbm_|pbu_)[A-Za-z0-9_-]{24,}$")
+FULL_KEY_RE = re.compile(r"^(pb_sk_|pb_pk_|pbm_|pbu_|pbce_|pbcn_)[A-Za-z0-9_-]{24,}$")
 ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}")

@@ -542,7 +542,16 @@ def register(app: SilloApp, state: EnvironmentState) -> list[str]:
         return json_response(await read(runtime(ctx), row, ctx.path_params["reference"]))
 
     def limits(name: str, limit: int) -> Any:
-        return rate_limit_middleware({"limit": limit, "window": 60}, f"rl:{state.env_name}:bachs:{name}", platform.settings.redis_url)
+        found = rate_limit_middleware({"limit": limit, "window": 60}, f"rl:{state.env_name}:bachs:{name}", platform.settings.redis_url)
+        cfg = bachs.settings(state.integrations[bachs.KEY].config if bachs.KEY in state.integrations else None)
+        if name == "start" and cfg["allow_guest_payments"]:
+            # A public checkout: someone not signed in gets a stricter limit of their own, decided the way start() decides who is a
+            # guest (the verified sign-in, not whether an Authorization header was sent).
+            found += rate_limit_middleware(
+                {"limit": cfg["guest_starts_per_minute"], "window": 60}, f"rl:{state.env_name}:bachs:start-guest",
+                platform.settings.redis_url, applies=lambda ctx: build_policy_context(ctx)["auth"].get("user_id") is None,
+            )
+        return found
 
     served = []
     for method, path, handler, name, summary, text, rate, reads_json in (

@@ -31,7 +31,7 @@ from sillo.work.scheduler import CronTrigger, IntervalTrigger, SchedulerManager
 
 from pawabase_server.backup import snapshots
 from pawabase_server.core import leases
-from pawabase_server.db.models import Environment, JobRun, Schedule
+from pawabase_server.db.models import Environment, JobRun, Schedule, ScheduleRun
 from pawabase_server.identity import guests
 from pawabase_server.observability import alarms, retention
 from pawabase_server.observability import status as status_page
@@ -40,6 +40,9 @@ from pawabase_server.platform import Platform
 HEARTBEAT_SECONDS = 10
 
 logger = logging.getLogger("pawabase.scheduler")
+
+#: How many firings of one schedule its history keeps.
+HISTORY = 200
 
 RECONCILE_SECONDS = 15
 LEASE = "scheduler"
@@ -58,6 +61,8 @@ class PlatformScheduler:
         self._running = False
         #: Whether this process holds the scheduler lease and so fires schedules.
         self.leader = False
+        #: Environment -> the month its flow-run limit was last announced (``schedule.limit_reached`` goes out once a month).
+        self._limit_noted: dict[str, str] = {}
 
     # ── desired state ────────────────────────────────────────────────────
 
@@ -154,18 +159,22 @@ class PlatformScheduler:
         platform = self.platform
         env = spec["env"]
         status = "queued"
+        job_id: str | None = None
+        error: str | None = None
         if not manual and spec.get("overlap") == "skip" and await self._still_running(spec):
-            await self._record(spec, "skipped")
+            await self._record(spec, "skipped", error="its previous run was still going")
             logger.info("schedule %s skipped: its previous run is still going", spec["name"])
             return
         if not manual and await self._still_running(spec, queued_only=True):
             # Whatever the overlap policy, a second copy of a job nothing has picked up yet only deepens the queue.
-            await self._record(spec, "skipped")
+            await self._record(spec, "skipped", error="its previous run had not started yet")
             logger.info("schedule %s skipped: its previous run has not started", spec["name"])
+            return
+        if (spec["kind"] == "flow" or spec.get("target_type") == "flow") and await self._out_of_runs(spec):
             return
         try:
             if spec["kind"] == "flow":
-                await platform.dispatch(
+                job_id = await platform.dispatch(
                     RunFlowJob,
                     env=env,
                     target=spec["flow"],
@@ -177,7 +186,7 @@ class PlatformScheduler:
                     auth={"authenticated": False, "kind": "system"},
                 )
             elif spec["target_type"] == "flow":
-                await platform.dispatch(
+                job_id = await platform.dispatch(
                     RunFlowJob,
                     env=env,
                     target=spec["target"],
@@ -192,12 +201,51 @@ class PlatformScheduler:
                     env, spec["target"], spec.get("payload"), actor="scheduler"
                 )
                 status = "emitted"
-        except Exception:
+        except Exception as exc:
             logger.exception("schedule %s failed to fire", spec["name"])
             status = "failed"
-        await self._record(spec, status)
+            error = f"{type(exc).__name__}: {exc}"[:1000]
+        await self._record(spec, status, job_id=job_id, error=error, manual=manual)
 
-    async def _record(self, spec: dict[str, Any], status: str) -> None:
+    async def _out_of_runs(self, spec: dict[str, Any]) -> bool:
+        """Whether this month's flow runs are used up. Then the run is skipped (status ``limit``), not queued to fail: the schedule
+        starts again by itself when the month turns or the project's allowance grows. The first skip of a month emits
+        ``schedule.limit_reached`` (once per environment), and the advisor tells the owner."""
+        try:
+            state = await self.platform.state(spec["env"])
+            over = await self.platform.usage.exhausted(state, "max_flow_runs_per_month")
+        except Exception:  # noqa: BLE001 - a check that cannot be made never stops a schedule
+            logger.debug("could not check the flow-run allowance for %s", spec["name"], exc_info=True)
+            return False
+        if over is None:
+            return False
+        await self._record(spec, "limit", error="this month's flow runs are used up")
+        period = datetime.now(UTC).strftime("%Y-%m")
+        if self._limit_noted.get(spec["env"]) != period:
+            self._limit_noted[spec["env"]] = period
+            allowed, used = over
+            logger.info("%s: this month's %s flow runs are used up; scheduled runs are skipped", spec["env"], allowed)
+            try:
+                await self.platform.emit_event(
+                    spec["env"], "schedule.limit_reached",
+                    {"allowed": allowed, "used": used, "period": period, "schedule": spec["name"]}, actor="scheduler",
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("could not emit schedule.limit_reached", exc_info=True)
+        return True
+
+    async def _record(
+        self, spec: dict[str, Any], status: str, *, job_id: str | None = None, error: str | None = None, manual: bool = False
+    ) -> None:
+        """Note one firing: on the schedule's own row (its last status and count) and in its run history."""
+        name = spec["name"].split("/", 1)[1] if spec["kind"] == "schedule" else f"flow:{spec['flow']}"
+        try:
+            await ScheduleRun.create(env=spec["env"], schedule=name, status=status, job_id=job_id, error=error, manual=manual)
+            old = await ScheduleRun.filter(env=spec["env"], schedule=name).order_by("-fired_at").offset(HISTORY).values_list("id", flat=True)
+            if old:
+                await ScheduleRun.filter(id__in=list(old)).delete()
+        except Exception:  # noqa: BLE001 - history is a record of what happened, never a reason a schedule fails
+            logger.debug("could not record a run of %s", spec["name"], exc_info=True)
         if spec["kind"] != "schedule":
             return
         schedule = await Schedule.get_or_none(id=spec["id"])
