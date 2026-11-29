@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -28,8 +29,12 @@ if TYPE_CHECKING:
     from pawabase_server.platform import Platform
 
 HISTORY = 30
-#: A declaration larger than this gets a file of its own, and a file that has reached FULL takes no
-#: more: an editor stays quick on many small files and stalls on one enormous one.
+#: How new code is laid out. While a file's worth of code is under SPLIT it stays in one file
+#: (``flows.pwa``). Past that, things whose names start alike, GROUP or more of them, get a file per
+#: feature (``flows_orders.pwa``). Anything over ALONE has its own file, and a file that has reached
+#: FULL takes no more: an editor stays quick on many small files and stalls on one enormous one.
+SPLIT = 40_000
+GROUP = 3
 ALONE = 20_000
 FULL = 150_000
 
@@ -219,20 +224,54 @@ def _print(kind: kinds.Kind, row: dict[str, Any], known: dict[str, list[str]]) -
     return syntax.print_declaration(kind.word, data, known)
 
 
-def _file_for(files: dict[str, str], kind: kinds.Kind, key: str, block: str) -> str:
-    """Where a declaration no file has yet is written."""
-    if len(block) > ALONE:
-        own = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{kind.word}_{key}").strip("_")[:60]
-        name, n = f"{own}.pwa", 1
-        while name in files:
-            n += 1
-            name = f"{own}_{n}.pwa"
-        return name
-    name, n = f"{kind.file}.pwa", 1
-    while len(files.get(name, "")) + len(block) > FULL:
+def _feature(kind: kinds.Kind, key: str, row: dict[str, Any]) -> str:
+    """The first word of a name: ``orders`` for ``orders.show`` or ``orders_refund``. A route goes
+    by what handles it, so it sits in a file named like its flow's."""
+    name = key
+    if kind.word == "route":
+        handler = row.get("handler")
+        name = handler.split(":")[-1] if isinstance(handler, str) and handler else ""
+        if not name:
+            parts = str(row.get("path", "")).split("/")
+            name = next((part for part in parts if part and not part.startswith("{")), "")
+    words = [word for word in re.split(r"[^A-Za-z0-9]+", name) if word]
+    return words[0].lower()[:40] if words else ""
+
+
+def _named(files: dict[str, str], stem: str, block: str) -> str:
+    """*stem*.pwa, or the next numbered file once that one is full."""
+    name, n = f"{stem}.pwa", 1
+    while files.get(name, "").strip() and len(files[name]) + len(block) > FULL:
         n += 1
-        name = f"{kind.file}_{n}.pwa"
+        name = f"{stem}_{n}.pwa"
     return name
+
+
+def _place(files: dict[str, str], new: list[tuple[kinds.Kind, str, dict[str, Any], str]]) -> None:
+    """Write the declarations no file has yet into the files they belong in."""
+    sizes: Counter[str] = Counter()
+    alike: Counter[tuple[str, str]] = Counter()
+    for kind, key, row, block in new:
+        if len(block) <= ALONE:
+            sizes[kind.file] += len(block)
+            alike[kind.file, _feature(kind, key, row)] += 1
+    for kind, key, row, block in new:
+        feature = _feature(kind, key, row)
+        if len(block) > ALONE:
+            own = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{kind.file}_{key}").strip("_")[:60]
+            name, n = f"{own}.pwa", 1
+            while name in files:
+                n += 1
+                name = f"{own}_{n}.pwa"
+        else:
+            stem = kind.file
+            grouped = f"{kind.file}_{feature}"
+            large = sizes[kind.file] > SPLIT and alike[kind.file, feature] >= GROUP
+            # A feature that already has a file keeps getting its new things there.
+            if feature and (large or f"{grouped}.pwa" in files):
+                stem = grouped
+            name = _named(files, stem, block)
+        files[name] = f"{files[name].rstrip()}\n\n{block}" if files.get(name, "").strip() else block
 
 
 def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
@@ -267,15 +306,13 @@ def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
         body = "".join(out).strip("\n")
         files[name] = body + "\n" if body else ""
 
-    for kind in kinds.ALL:
-        for key, row in live.items.get(kind.word, {}).items():
-            if (kind.word, key) in written:
-                continue
-            block = _print(kind, row, known)
-            name = _file_for(files, kind, key, block)
-            files[name] = (
-                f"{files[name].rstrip()}\n\n{block}" if files.get(name, "").strip() else block
-            )
+    new = [
+        (kind, key, row, _print(kind, row, known))
+        for kind in kinds.ALL
+        for key, row in live.items.get(kind.word, {}).items()
+        if (kind.word, key) not in written
+    ]
+    _place(files, new)
     return files
 
 

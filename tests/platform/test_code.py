@@ -476,11 +476,28 @@ async def test_a_very_large_declaration_gets_its_own_file_and_files_stay_moderat
             f"{ENV}/mail-templates", json={"name": f"m{i}", "subject": "s", "html": "y" * 15_000}
         )
     files = (await pull(api))["files"]
-    assert "mail_template_huge.pwa" in files
-    assert all(
-        len(text) <= project.FULL
-        for name, text in files.items()
-        if name != "mail_template_huge.pwa"
-    )
+    assert "mail_huge.pwa" in files
+    assert all(len(text) <= project.FULL for name, text in files.items() if name != "mail_huge.pwa")
     assert {"mail.pwa", "mail_2.pwa"} <= set(files)
     assert (await plan(api, files))["changes"] == []
+
+
+async def test_a_large_project_is_laid_out_by_feature(api):
+    names = [f"{group}_{i}" for group in ("orders", "pages") for i in range(4)] + ["lonely"]
+    for name in names:
+        await api.studio.post(
+            f"{ENV}/mail-templates", json={"name": name, "subject": "s", "html": "y" * 6_000}
+        )
+    files = (await pull(api))["files"]
+    assert {"mail_orders.pwa", "mail_pages.pwa", "mail.pwa"} <= set(files)
+    assert files["mail_orders.pwa"].count("mail_template ") == 4
+    assert "lonely" in files["mail.pwa"]
+    assert (await plan(api, files))["changes"] == []
+
+
+async def test_a_small_project_keeps_one_file_for_each_kind(api):
+    for i in range(4):
+        await api.studio.post(
+            f"{ENV}/mail-templates", json={"name": f"orders_{i}", "subject": "s", "html": "hi"}
+        )
+    assert [name for name in (await pull(api))["files"] if name.startswith("mail")] == ["mail.pwa"]
