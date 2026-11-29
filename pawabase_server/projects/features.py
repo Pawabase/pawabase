@@ -80,7 +80,6 @@ RULES: tuple[Rule, ...] = (
     _rule("backups", r"^snapshots/", None),
     _rule("backups", r"^snapshots$", WRITES),
     _rule("export", r"^resources/[^/]+/export$"),
-    _rule("export", r"^blueprint(\.zip)?$"),
     # The list of requests stays open on every plan; opening one (its steps, logs, flows and events) is a paid feature.
     _rule("request_details", r"^requests/[^/]+$"),
     _rule("promote", r"^promote$"),

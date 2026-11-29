@@ -23,7 +23,7 @@ async def test_creating_keys_validates_scopes_and_lists_the_catalog(api):
 
 #: Management routes only an admin key may reach: the environment itself and anything that spans environments.
 ADMIN_ONLY = (
-    "/platform/v1/agent/", "/platform/v1/audit", "/platform/v1/blueprints", "/platform/v1/cache", "/platform/v1/capacity",
+    "/platform/v1/agent/", "/platform/v1/audit", "/platform/v1/code", "/platform/v1/cache", "/platform/v1/capacity",
     "/platform/v1/code", "/platform/v1/envs", "/platform/v1/integrations", "/platform/v1/key-scopes", "/platform/v1/overview",
     "/platform/v1/retry-policies",
     "/platform/v1/runtime", "/platform/v1/usage", "/platform/v1/workers",

@@ -62,9 +62,6 @@ async def test_locked_backups_and_export_answer_plan_feature(api):
     with pytest.raises(ServiceError) as error:
         await api.studio.get(f"{ENV}/backup")
     locked(error.value, "backups")
-    with pytest.raises(ServiceError) as error:
-        await api.studio.get(f"{ENV}/blueprint")
-    locked(error.value, "export")
     # reading what is there still works, so the page can draw itself
     assert "data" in await api.studio.get(f"{ENV}/snapshots")
 

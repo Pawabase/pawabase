@@ -602,40 +602,42 @@ CURATED: dict[str, dict[str, Any]] = {
     "POST /platform/v1/envs/{env}/knowledge-bases/{name}/sync": one(
         200, {"pages": 12, "added": 3, "unchanged": 9, "failed": 0}
     ),
-    "POST /platform/v1/envs/{env}/integrations/bachs/check": one(
-        200, {"mode": "sandbox", "base_url": "https://sandbox-api.bachs.io"}
-    ),
-    "POST /platform/v1/blueprints/plan": one(
+    "POST /platform/v1/code/check": one(
         200,
         {
-            "name": "shop",
-            "description": "A small shop: products, orders and an order email.",
-            "version": "1.0.0",
-            "files": ["blueprint.yaml", "data/products.json"],
+            "ok": True,
+            "errors": [],
+            "counts": {"resource": 1, "flow": 1, "route": 1, "seed_rows": 2},
+            "project": {
+                "name": "Shop",
+                "description": "A small shop: products, orders and an order email.",
+                "version": "1.0.0",
+                "environments": ["development", "production"],
+            },
             "variables": [
-                {
-                    "name": "STRIPE_KEY",
-                    "description": "Payments key",
-                    "secret": True,
-                    "required": True,
-                    "default": None,
-                    "provided": False,
-                },
                 {
                     "name": "SUPPORT_EMAIL",
                     "description": "Where replies go",
                     "secret": False,
-                    "required": False,
                     "default": "help@example.com",
-                    "provided": False,
-                },
+                    "set": True,
+                }
             ],
-            "missing": ["STRIPE_KEY"],
-            "inline_credentials": [],
-            "problem": None,
-            "environments": ["shop"],
-            "counts": {"tables": 1, "flows": 1, "data_rows": 2},
-            "ok": True,
         },
+    ),
+    "POST /platform/v1/code/install": one(
+        201,
+        {
+            "environments": ["development", "production"],
+            "keys": {},
+            "revealed": {},
+            "counts": {"resource": 1, "flow": 1, "route": 1},
+        },
+    ),
+    "POST /platform/v1/envs/{env}/code/install": one(
+        201, {"environment": "development", "revealed": {}, "counts": {"resource": 1, "flow": 1}}
+    ),
+    "POST /platform/v1/envs/{env}/integrations/bachs/check": one(
+        200, {"mode": "sandbox", "base_url": "https://sandbox-api.bachs.io"}
     ),
 }

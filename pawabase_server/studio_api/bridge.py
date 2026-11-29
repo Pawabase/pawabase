@@ -27,7 +27,6 @@ from pawabase_server.studio_api.support import error_response, failure_response,
 KNOWLEDGE_BASE = re.compile(r"[a-z][a-z0-9_-]{0,59}")
 
 #: Paths that are files to download rather than JSON: relayed as bytes.
-DOWNLOADS = (".zip",)
 
 #: Bridge targets and the path prefix calls are confined to.
 BRIDGE: dict[str, str] = {
@@ -629,14 +628,6 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
         call: dict[str, Any] = {"json": body, "params": params or None}
         if confined and target == "platform" and ctx.method == "POST" and clean == "envs":
             call["headers"] = {STUDIO_PROJECT_HEADER: confined}
-        if (
-            confined
-            and target == "platform"
-            and ctx.method == "POST"
-            and clean.endswith("/blueprint/install")
-        ):
-            # the runtime refuses a blueprint's infra: section for a hosted project
-            call["headers"] = {STUDIO_PROJECT_HEADER: confined}
         segments = clean.split("/")
         if (
             target == "realtime"
@@ -647,25 +638,6 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
             # Broadcasting acts inside one environment, which realtime reads from the platform context rather than from the path.
             prefix, clean = "/internal/v1/publish", ""
             call["context"] = PlatformContext(env=segments[0], role="service", key_id="studio")
-        if ctx.method == "GET" and clean.endswith(DOWNLOADS):
-            # A file (a blueprint's zip): passed on byte for byte with its type, never decoded as text and re-encoded as JSON.
-            try:
-                got = await core.request_raw(
-                    "GET", prefix + clean, params=call["params"], headers=call.get("headers")
-                )
-            except ServiceError as exc:
-                return error_response(exc)
-            kept = {
-                k: v
-                for k, v in got["headers"].items()
-                if k.lower() in ("content-disposition", "cache-control")
-            }
-            return stream(
-                _once(got["content"]),
-                status_code=got["status"],
-                content_type=got["headers"].get("content-type", "application/octet-stream"),
-                headers=kept,
-            )
         try:
             result = await core.request(ctx.method, prefix + clean, **call)
         except ServiceError as exc:

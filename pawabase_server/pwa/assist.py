@@ -504,6 +504,9 @@ STARTERS = {
     "policy": "policy ${name} {\n    condition: ${record.owner_id == auth.user_id}\n}",
     "schedule": 'schedule ${name} {\n    cron: "${0 1 * * *}"\n    target_type: "flow"\n    target: "${flow}"\n}',
     "bucket": "bucket ${name} {\n    public: ${false}\n}",
+    "project": 'project "${name}" {\n    version: "${1.0.0}"\n    environments: ["development", "production"]\n}',
+    "variable": 'variable ${NAME} {\n    default: "${value}"\n}',
+    "seed": "seed ${table} {\n    rows: [\n        { ${} }\n    ]\n}",
 }
 
 

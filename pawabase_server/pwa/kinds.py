@@ -5,12 +5,12 @@ checked exactly as strictly.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from pawabase_server.blueprints.document import CREDENTIAL, NOT_CREDENTIAL
 from pawabase_server.identity.org_access import BUILTIN_ROLES
 from pawabase_server.pwa import syntax
 from pawabase_server.routes.identity.admin import RoleBody
@@ -23,6 +23,24 @@ from pawabase_server.routes.platform.insights import AlarmBody
 from pawabase_server.routes.platform.mail import KitBody
 from pawabase_server.routes.platform.realtime_channels import ChannelBody
 from pawabase_server.routes.platform.status import PageBody
+
+#: Keys whose values are credentials, wherever they sit: they belong to the environment, never to the code.
+CREDENTIAL = re.compile(
+    r"(^|_)(secret|password|passwd|private_key|api_key|client_secret|token|key|credentials?|dsn)$",
+    re.I,
+)
+#: …except these, which only look like it.
+NOT_CREDENTIAL = {
+    "key_field",
+    "sort_key",
+    "public_key",
+    "site_key",
+    "primary_key",
+    "idempotency_key",
+    "key_id",
+    "kid",
+    "token_profiles",
+}
 
 #: Request fields that are never part of the code.
 NEVER = {"id", "secret", "provision_table", "apply_schema"}
@@ -188,7 +206,8 @@ def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict
     out = {k: v for k, v in out.items() if k not in NEVER and v not in (None,)}
     name_property = syntax.NAME_PROPERTY.get(kind.word, "name")
     for key in (name_property, "method", "path"):
-        if clean.get(key) not in (None, "") and key in kind.model.model_fields:
+        named = key == name_property or key in kind.model.model_fields
+        if clean.get(key) not in (None, "") and named:
             out[key] = clean[key]
     if kind.word == "flow":
         out["definition"] = flow_definition(out.get("definition"))

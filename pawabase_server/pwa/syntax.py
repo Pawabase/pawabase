@@ -19,6 +19,7 @@ NAMED = {
     "resource", "schema", "policy", "mail_template", "bucket", "subscription", "webhook", "inbound_hook", "schedule",
     "connection", "knowledge_base", "agent", "role", "org_role", "org_permission", "ai_provider", "ai_model",
     "realtime_channel", "alarm", "machine", "dashboard", "secret",
+    "project", "variable", "seed",  # the app itself, see pwa/app.py
 }  # fmt: skip
 #: Declarations there is only one of: ``<keyword> { ... }``.
 SINGLE = {"settings", "auth", "status_page", "mail_kit"}

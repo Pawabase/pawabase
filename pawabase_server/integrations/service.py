@@ -1,6 +1,6 @@
 """Connecting an environment to Bachs, installing what it needs, and reporting where that stands.
 
-Installing adds the project's two tables (an ordinary install, through the same installer a blueprint uses, refusing rather than overwrite
+Installing adds the project's two tables (an ordinary install, through the Platform API, refusing rather than overwrite
 anything) and a private record of the integration: its sealed key and signing secret, and the project's settings. The logic is Pawabase's
 own code, so nothing else is created for the owner to edit. See :mod:`.bachs`.
 """
@@ -11,8 +11,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from pawabase_server.blueprints import document as blueprint_document
-from pawabase_server.blueprints.install import install as install_definitions
+from pawabase_server.core.clients import ServiceError
 from pawabase_server.data import schema as table_schema
 from pawabase_server.data.store import SqlError
 from pawabase_server.db.models import (
@@ -28,6 +27,7 @@ from pawabase_server.environments.state import bump
 from pawabase_server.flows import FlowError
 from pawabase_server.infra.outbound import OutboundRefused, check_target, request_with_retries
 from pawabase_server.integrations import bachs, payments
+from pawabase_server.pwa.project import PlatformApi, problem_text
 
 if TYPE_CHECKING:
     from pawabase_server.platform import Platform
@@ -126,6 +126,26 @@ async def check_key(platform: Platform, api_key: str) -> dict[str, str]:
 async def record(environment: Environment) -> Integration | None:
     """Pawabase's record of the integration here, read fresh."""
     return await Integration.get_or_none(environment=environment, key=bachs.KEY)
+
+
+async def _add_tables(
+    platform: Platform, environment: Environment, tables: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Make the integration's tables through the Platform API. Relations are linked once all exist."""
+    async with PlatformApi(platform, environment.name) as api:
+        try:
+            for table in tables:
+                body = {**table, "relations": [], "provision_table": True}
+                await api.call("POST", "resources", body)
+            for table in tables:
+                if table.get("relations"):
+                    await api.call("PUT", f"resources/{table['name']}", dict(table))
+        except ServiceError as exc:
+            raise IntegrationError(
+                f"Installing stopped: {problem_text(exc)}", 500, code="install_failed"
+            ) from exc
+    await bump(environment.id)
+    return {"installed": {"tables": len(tables)}}
 
 
 async def installed(environment: Environment) -> dict[str, bool]:
@@ -346,14 +366,7 @@ async def install(
     reused = [name for name, state in states.items() if state == "usable"]
     report: dict[str, Any] = {}
     if missing:
-        try:
-            doc = blueprint_document.read({**bachs.document(), "tables": missing})
-            blueprint_document.check(doc)
-            report = await install_definitions(platform, [environment], doc)
-        except blueprint_document.BlueprintError as exc:
-            raise IntegrationError(
-                f"Installing stopped at {exc}", 500, code="install_failed"
-            ) from exc
+        report = await _add_tables(platform, environment, missing)
     if reused:
         # The project's own table is kept, with its data. A table from before the internal columns existed gets them added; if its
         # database table is gone (dropped by hand), it is made again.

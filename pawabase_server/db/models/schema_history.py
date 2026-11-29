@@ -22,7 +22,7 @@ class SchemaMigration(Model):
     kind = fields.CharField(max_length=16, default="apply")
     #: ``applied``, ``failed`` or ``rolled_back`` (an ``apply`` that was undone).
     status = fields.CharField(max_length=16, default="applied")
-    #: Where it came from: ``studio``, ``api``, ``blueprint``, ``restore`` or ``rollback``.
+    #: Where it came from: ``studio``, ``api``, ``restore`` or ``rollback``.
     source = fields.CharField(max_length=24, default="studio")
     summary = fields.CharField(max_length=300, default="")
     #: What changed: ``[{"id", "op", "column", "detail", "safe"}]``.

@@ -325,10 +325,9 @@ async def test_its_table_isnt_part_of_the_public_data_api(api, base):
 
 async def test_promoting_and_exporting_leave_its_table_to_make_itself(api, base):
     await add(api, base, text="A note about a cat.")
-    blueprint = await api.studio.get(f"{ENV}/blueprint")
-    definitions = blueprint["definitions"]
-    assert base in {b["name"] for b in definitions["knowledge-bases"]}
-    assert f"kb_{base}" not in {r["name"] for r in definitions.get("resources", [])}
+    code = "".join((await api.studio.get(f"{ENV}/code"))["files"].values())
+    assert f"knowledge_base {base}" in code
+    assert f"resource kb_{base}" not in code
 
 
 async def test_deleting_a_base_takes_its_table_and_documents_with_it(api, fake):

@@ -22874,1440 +22874,6 @@
   },
   "observed": 12
  },
- "GET /platform/v1/envs/{env}/blueprint": {
-  "responses": {
-   "200": {
-    "schema": {
-     "type": "object",
-     "properties": {
-      "format": {
-       "type": "string"
-      },
-      "version": {
-       "type": "integer"
-      },
-      "name": {
-       "type": "string",
-       "description": "The name."
-      },
-      "description": {
-       "type": "string",
-       "description": "A description."
-      },
-      "exported_at": {
-       "type": "string",
-       "format": "date-time"
-      },
-      "source": {
-       "type": "object",
-       "properties": {
-        "env": {
-         "type": "string",
-         "description": "The environment name."
-        },
-        "definitions_version": {
-         "type": "integer"
-        }
-       },
-       "required": [
-        "env",
-        "definitions_version"
-       ]
-      },
-      "definitions": {
-       "type": "object",
-       "properties": {
-        "schemas": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           }
-          },
-          "required": [
-           "name",
-           "description"
-          ]
-         }
-        },
-        "policies": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "condition": {
-            "type": "object",
-            "properties": {
-             "role": {
-              "type": "string"
-             },
-             "eq": {
-              "type": "array",
-              "items": {
-               "type": "string"
-              }
-             }
-            }
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "condition"
-          ]
-         }
-        },
-        "resources": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "table": {
-            "type": "string"
-           },
-           "primary_key": {
-            "type": "string"
-           },
-           "id_type": {
-            "type": "string"
-           },
-           "fields": {
-            "type": "array",
-            "items": {
-             "type": "object",
-             "properties": {
-              "name": {
-               "type": "string",
-               "description": "The name."
-              },
-              "type": {
-               "type": "string"
-              },
-              "required": {
-               "type": "boolean"
-              },
-              "max_length": {
-               "type": "integer"
-              },
-              "enum": {
-               "type": "array",
-               "items": {
-                "type": "string"
-               }
-              },
-              "default": {
-               "anyOf": [
-                {
-                 "type": "string"
-                },
-                {
-                 "type": "integer"
-                }
-               ]
-              },
-              "items": {
-               "type": "object",
-               "properties": {
-                "type": {
-                 "type": "string"
-                }
-               },
-               "required": [
-                "type"
-               ]
-              },
-              "minimum": {
-               "type": "integer"
-              },
-              "indexed": {
-               "type": "boolean"
-              }
-             },
-             "required": [
-              "name",
-              "type"
-             ]
-            }
-           },
-           "operations": {
-            "type": "object",
-            "properties": {
-             "list": {
-              "type": "object",
-              "properties": {
-               "enabled": {
-                "type": "boolean",
-                "description": "Whether it is switched on."
-               },
-               "policy": {
-                "anyOf": [
-                 {
-                  "type": "string"
-                 },
-                 {
-                  "type": "object",
-                  "properties": {
-                   "any": {}
-                  },
-                  "required": [
-                   "any"
-                  ]
-                 }
-                ]
-               },
-               "search": {
-                "type": "null"
-               }
-              },
-              "required": [
-               "enabled",
-               "policy",
-               "search"
-              ]
-             },
-             "create": {
-              "type": "object",
-              "properties": {
-               "enabled": {
-                "type": "boolean",
-                "description": "Whether it is switched on."
-               },
-               "policy": {
-                "type": "string"
-               },
-               "search": {
-                "type": "null"
-               }
-              },
-              "required": [
-               "enabled",
-               "policy",
-               "search"
-              ]
-             },
-             "get": {
-              "type": "object",
-              "properties": {
-               "enabled": {
-                "type": "boolean",
-                "description": "Whether it is switched on."
-               },
-               "policy": {
-                "type": "object",
-                "properties": {
-                 "any": {}
-                },
-                "required": [
-                 "any"
-                ]
-               },
-               "search": {
-                "type": "null"
-               }
-              },
-              "required": [
-               "enabled",
-               "policy",
-               "search"
-              ]
-             },
-             "update": {
-              "type": "object",
-              "properties": {
-               "enabled": {
-                "type": "boolean",
-                "description": "Whether it is switched on."
-               },
-               "policy": {
-                "type": "string"
-               },
-               "search": {
-                "type": "null"
-               }
-              },
-              "required": [
-               "enabled",
-               "policy",
-               "search"
-              ]
-             },
-             "delete": {
-              "type": "object",
-              "properties": {
-               "enabled": {
-                "type": "boolean",
-                "description": "Whether it is switched on."
-               },
-               "policy": {
-                "type": "string"
-               },
-               "search": {
-                "type": "null"
-               }
-              },
-              "required": [
-               "enabled",
-               "policy",
-               "search"
-              ]
-             }
-            }
-           },
-           "relations": {
-            "type": "array",
-            "items": {
-             "type": "object",
-             "properties": {
-              "name": {
-               "type": "string",
-               "description": "The name."
-              },
-              "type": {
-               "type": "string"
-              },
-              "resource": {
-               "type": "string"
-              },
-              "field": {
-               "type": "string"
-              }
-             },
-             "required": [
-              "name",
-              "resource",
-              "field"
-             ]
-            }
-           },
-           "transformer": {
-            "type": "null"
-           },
-           "cache_ttl": {
-            "type": "integer"
-           },
-           "rate_limit": {
-            "type": "object",
-            "properties": {},
-            "required": []
-           },
-           "events": {
-            "type": "boolean"
-           },
-           "realtime": {
-            "type": "boolean"
-           },
-           "capture": {
-            "type": "boolean"
-           },
-           "timestamps": {
-            "type": "boolean"
-           },
-           "owner_field": {
-            "anyOf": [
-             {
-              "type": "string"
-             },
-             {
-              "type": "null"
-             }
-            ]
-           },
-           "indexes": {
-            "type": "array"
-           },
-           "tags": {
-            "type": "array"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "table",
-           "primary_key",
-           "id_type",
-           "fields",
-           "operations",
-           "relations",
-           "transformer",
-           "cache_ttl",
-           "rate_limit",
-           "events",
-           "realtime",
-           "capture",
-           "timestamps",
-           "owner_field",
-           "indexes",
-           "tags"
-          ]
-         }
-        },
-        "mail-templates": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "subject": {
-            "type": "string"
-           },
-           "preheader": {
-            "type": "string"
-           },
-           "html": {
-            "type": "string"
-           },
-           "text": {
-            "type": "string"
-           },
-           "design": {
-            "type": "null"
-           },
-           "draft": {
-            "type": "null"
-           },
-           "status": {
-            "type": "string",
-            "description": "Current status."
-           },
-           "category": {
-            "type": "string"
-           },
-           "tags": {
-            "type": "array"
-           },
-           "folder": {
-            "type": "string"
-           },
-           "favorite": {
-            "type": "boolean"
-           },
-           "variables": {
-            "type": "array"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "subject",
-           "preheader",
-           "html",
-           "text",
-           "design",
-           "draft",
-           "status",
-           "category",
-           "tags",
-           "folder",
-           "favorite",
-           "variables"
-          ]
-         }
-        },
-        "flows": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "definition": {
-            "type": "object",
-            "properties": {
-             "nodes": {
-              "type": "array",
-              "items": {
-               "type": "object",
-               "properties": {
-                "id": {
-                 "type": "string",
-                 "description": "Unique identifier."
-                },
-                "data": {
-                 "description": "The items."
-                },
-                "position": {}
-               },
-               "required": [
-                "id",
-                "data"
-               ]
-              }
-             },
-             "edges": {
-              "type": "array",
-              "items": {
-               "type": "object",
-               "properties": {
-                "source": {
-                 "type": "string"
-                },
-                "target": {
-                 "type": "string"
-                },
-                "id": {
-                 "type": "string",
-                 "description": "Unique identifier."
-                }
-               },
-               "required": [
-                "source",
-                "target"
-               ]
-              }
-             }
-            },
-            "required": [
-             "nodes",
-             "edges"
-            ]
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           },
-           "timeout": {
-            "type": "number"
-           },
-           "record_runs": {
-            "type": "boolean"
-           },
-           "tags": {
-            "type": "array"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "definition",
-           "enabled",
-           "timeout",
-           "record_runs",
-           "tags"
-          ]
-         }
-        },
-        "routes": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "method": {
-            "type": "string"
-           },
-           "path": {
-            "type": "string"
-           },
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "policy": {
-            "type": "string"
-           },
-           "input_fields": {
-            "type": "null"
-           },
-           "input_schema": {
-            "anyOf": [
-             {
-              "type": "string"
-             },
-             {
-              "type": "null"
-             }
-            ]
-           },
-           "response_schema": {
-            "type": "null"
-           },
-           "transformer": {
-            "type": "null"
-           },
-           "handler_type": {
-            "type": "string"
-           },
-           "handler": {
-            "type": "string"
-           },
-           "rate_limit": {
-            "type": "object",
-            "properties": {},
-            "required": []
-           },
-           "cache_ttl": {
-            "type": "integer"
-           },
-           "tags": {
-            "type": "array"
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           }
-          },
-          "required": [
-           "method",
-           "path",
-           "name",
-           "description",
-           "policy",
-           "input_fields",
-           "input_schema",
-           "response_schema",
-           "transformer",
-           "handler_type",
-           "handler",
-           "rate_limit",
-           "cache_ttl",
-           "tags",
-           "enabled"
-          ]
-         }
-        },
-        "buckets": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "public": {
-            "type": "boolean"
-           },
-           "read_policy": {
-            "type": "null"
-           },
-           "write_policy": {
-            "anyOf": [
-             {
-              "type": "string"
-             },
-             {
-              "type": "null"
-             }
-            ]
-           },
-           "accepts": {
-            "type": "array",
-            "items": {
-             "type": "string"
-            }
-           },
-           "max_bytes": {
-            "type": "integer"
-           },
-           "signed_uploads": {
-            "type": "boolean"
-           },
-           "signed_downloads": {
-            "type": "boolean"
-           },
-           "list_policy": {
-            "type": "null"
-           },
-           "update_policy": {
-            "type": "null"
-           },
-           "delete_policy": {
-            "type": "null"
-           },
-           "transforms": {
-            "type": "object",
-            "properties": {},
-            "required": []
-           },
-           "cache_max_age": {
-            "type": "integer"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "public",
-           "read_policy",
-           "write_policy",
-           "accepts",
-           "max_bytes",
-           "signed_uploads",
-           "signed_downloads",
-           "list_policy",
-           "update_policy",
-           "delete_policy",
-           "transforms",
-           "cache_max_age"
-          ]
-         }
-        },
-        "subscriptions": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "event": {
-            "type": "string"
-           },
-           "target_type": {
-            "type": "string"
-           },
-           "target": {
-            "type": "string"
-           },
-           "condition": {
-            "type": "null"
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "event",
-           "target_type",
-           "target",
-           "condition",
-           "enabled"
-          ]
-         }
-        },
-        "webhooks": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "url": {
-            "type": "string",
-            "format": "uri"
-           },
-           "events": {
-            "type": "array",
-            "items": {
-             "type": "string"
-            }
-           },
-           "headers": {
-            "type": "object",
-            "properties": {},
-            "required": []
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           },
-           "max_attempts": {
-            "type": "integer"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "url",
-           "events",
-           "headers",
-           "enabled",
-           "max_attempts"
-          ]
-         }
-        },
-        "inbound-hooks": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "slug": {
-            "type": "string"
-           },
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "verification": {
-            "type": "string"
-           },
-           "signature_header": {
-            "type": "string"
-           },
-           "target_type": {
-            "type": "string"
-           },
-           "target": {
-            "type": "string"
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           }
-          },
-          "required": [
-           "slug",
-           "name",
-           "description",
-           "verification",
-           "signature_header",
-           "target_type",
-           "target",
-           "enabled"
-          ]
-         }
-        },
-        "schedules": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "cron": {
-            "type": "string"
-           },
-           "interval_seconds": {
-            "type": "null"
-           },
-           "target_type": {
-            "type": "string"
-           },
-           "target": {
-            "type": "string"
-           },
-           "payload": {
-            "type": "null"
-           },
-           "enabled": {
-            "type": "boolean",
-            "description": "Whether it is switched on."
-           },
-           "timezone": {
-            "type": "null"
-           },
-           "overlap": {
-            "type": "string"
-           },
-           "catch_up": {
-            "type": "boolean"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "cron",
-           "interval_seconds",
-           "target_type",
-           "target",
-           "payload",
-           "enabled",
-           "timezone",
-           "overlap",
-           "catch_up"
-          ]
-         }
-        },
-        "knowledge-bases": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "name": {
-            "type": "string",
-            "description": "The name."
-           },
-           "description": {
-            "type": "string",
-            "description": "A description."
-           },
-           "embedding_model": {
-            "type": "string"
-           },
-           "policy": {
-            "type": "string"
-           },
-           "chunk_size": {
-            "type": "integer"
-           },
-           "chunk_overlap": {
-            "type": "integer"
-           }
-          },
-          "required": [
-           "name",
-           "description",
-           "embedding_model",
-           "policy",
-           "chunk_size",
-           "chunk_overlap"
-          ]
-         }
-        }
-       }
-      },
-      "roles": {
-       "type": "array",
-       "items": {
-        "type": "object",
-        "properties": {
-         "name": {
-          "type": "string",
-          "description": "The name."
-         },
-         "description": {
-          "type": "string",
-          "description": "A description."
-         },
-         "permissions": {
-          "type": "array",
-          "items": {
-           "type": "string"
-          },
-          "description": "Permission names."
-         }
-        },
-        "required": [
-         "name",
-         "description",
-         "permissions"
-        ]
-       },
-       "description": "Role names."
-      },
-      "auth": {
-       "type": "object",
-       "properties": {},
-       "required": []
-      },
-      "settings": {
-       "type": "object",
-       "properties": {
-        "public_docs": {
-         "type": "boolean"
-        }
-       },
-       "required": [
-        "public_docs"
-       ]
-      },
-      "data": {
-       "type": "object",
-       "properties": {
-        "posts": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "id": {
-            "type": "string",
-            "description": "Unique identifier."
-           },
-           "title": {
-            "type": "string"
-           },
-           "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it was created (UTC)."
-           },
-           "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it was last changed (UTC)."
-           }
-          },
-          "required": [
-           "id",
-           "title",
-           "created_at",
-           "updated_at"
-          ]
-         }
-        },
-        "comments": {
-         "type": "array",
-         "items": {
-          "type": "object",
-          "properties": {
-           "id": {
-            "type": "string",
-            "description": "Unique identifier."
-           },
-           "post_id": {
-            "type": "string"
-           },
-           "text": {
-            "type": "string"
-           },
-           "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it was created (UTC)."
-           },
-           "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it was last changed (UTC)."
-           }
-          },
-          "required": [
-           "id",
-           "post_id",
-           "text",
-           "created_at",
-           "updated_at"
-          ]
-         }
-        }
-       },
-       "description": "The items."
-      }
-     },
-     "required": [
-      "format",
-      "version",
-      "name",
-      "description",
-      "exported_at",
-      "source",
-      "definitions",
-      "roles",
-      "auth",
-      "settings",
-      "data"
-     ]
-    },
-    "example": {
-     "format": "pawabase.blueprint",
-     "version": 1,
-     "name": "Pawabase",
-     "description": "",
-     "exported_at": "2026-11-25T18:40:41.090995+00:00",
-     "source": {
-      "env": "development",
-      "definitions_version": 15
-     },
-     "definitions": {
-      "schemas": [
-       {
-        "name": "example",
-        "description": ""
-       }
-      ],
-      "policies": [
-       {
-        "name": "staff_only",
-        "description": "Only signed-in staff",
-        "condition": {
-         "eq": [
-          "$auth.role",
-          "staff"
-         ]
-        }
-       }
-      ],
-      "resources": [
-       {
-        "name": "posts",
-        "description": "",
-        "table": "posts",
-        "primary_key": "id",
-        "id_type": "ulid",
-        "fields": [
-         {
-          "name": "title",
-          "type": "string",
-          "required": true,
-          "max_length": 120
-         },
-         {
-          "name": "body",
-          "type": "text"
-         }
-        ],
-        "operations": {
-         "list": {
-          "enabled": true,
-          "policy": {
-           "any": [
-            null,
-            null
-           ]
-          },
-          "search": null
-         },
-         "get": {
-          "enabled": true,
-          "policy": {
-           "any": [
-            null,
-            null
-           ]
-          },
-          "search": null
-         },
-         "create": {
-          "enabled": true,
-          "policy": "authenticated",
-          "search": null
-         },
-         "update": {
-          "enabled": true,
-          "policy": "owner",
-          "search": null
-         },
-         "delete": {
-          "enabled": true,
-          "policy": "owner",
-          "search": null
-         }
-        },
-        "relations": [
-         {
-          "name": "comments",
-          "resource": "comments",
-          "field": "post_id",
-          "type": "has_many"
-         }
-        ],
-        "transformer": null,
-        "cache_ttl": 30,
-        "rate_limit": {},
-        "events": true,
-        "realtime": false,
-        "capture": false,
-        "timestamps": true,
-        "owner_field": "owner_id",
-        "indexes": [],
-        "tags": []
-       },
-       {
-        "name": "comments",
-        "description": "",
-        "table": "comments",
-        "primary_key": "id",
-        "id_type": "ulid",
-        "fields": [
-         {
-          "name": "post_id",
-          "type": "ulid",
-          "required": true,
-          "indexed": true
-         },
-         {
-          "name": "text",
-          "type": "string",
-          "required": true
-         }
-        ],
-        "operations": {
-         "list": {
-          "enabled": true,
-          "policy": "public",
-          "search": null
-         }
-        },
-        "relations": [
-         {
-          "name": "post",
-          "resource": "posts",
-          "field": "post_id"
-         }
-        ],
-        "transformer": null,
-        "cache_ttl": 0,
-        "rate_limit": {},
-        "events": true,
-        "realtime": false,
-        "capture": false,
-        "timestamps": true,
-        "owner_field": null,
-        "indexes": [],
-        "tags": []
-       }
-      ],
-      "mail-templates": [
-       {
-        "name": "example",
-        "description": "",
-        "subject": "Welcome",
-        "preheader": "",
-        "html": "",
-        "text": "",
-        "design": null,
-        "draft": null,
-        "status": "published",
-        "category": "",
-        "tags": [],
-        "folder": "",
-        "favorite": false,
-        "variables": []
-       }
-      ],
-      "flows": [
-       {
-        "name": "ping",
-        "description": "Answers ok",
-        "definition": {
-         "nodes": [
-          {
-           "id": "start",
-           "data": {
-            "block": null,
-            "config": null
-           },
-           "position": {
-            "x": null,
-            "y": null
-           }
-          },
-          {
-           "id": "reply",
-           "data": {
-            "block": null,
-            "config": null
-           },
-           "position": {
-            "x": null,
-            "y": null
-           }
-          }
-         ],
-         "edges": [
-          {
-           "id": "start-reply",
-           "source": "start",
-           "target": "reply"
-          }
-         ]
-        },
-        "enabled": true,
-        "timeout": 60.0,
-        "record_runs": true,
-        "tags": []
-       }
-      ],
-      "routes": [
-       {
-        "method": "POST",
-        "path": "/ping",
-        "name": "Ping",
-        "description": "",
-        "policy": "public",
-        "input_fields": null,
-        "input_schema": null,
-        "response_schema": null,
-        "transformer": null,
-        "handler_type": "flow",
-        "handler": "ping",
-        "rate_limit": {},
-        "cache_ttl": 0,
-        "tags": [],
-        "enabled": true
-       }
-      ],
-      "buckets": [
-       {
-        "name": "avatars",
-        "description": "",
-        "public": false,
-        "read_policy": null,
-        "write_policy": null,
-        "accepts": [
-         "image/*"
-        ],
-        "max_bytes": 5242880,
-        "signed_uploads": true,
-        "signed_downloads": false,
-        "list_policy": null,
-        "update_policy": null,
-        "delete_policy": null,
-        "transforms": {},
-        "cache_max_age": 0
-       }
-      ],
-      "subscriptions": [
-       {
-        "name": "on_post",
-        "description": "",
-        "event": "posts.created",
-        "target_type": "flow",
-        "target": "ping",
-        "condition": null,
-        "enabled": true
-       }
-      ],
-      "webhooks": [
-       {
-        "name": "notify",
-        "description": "",
-        "url": "https://example.com/hooks/pawabase",
-        "events": [
-         "posts.created"
-        ],
-        "headers": {},
-        "enabled": true,
-        "max_attempts": 5
-       }
-      ],
-      "inbound-hooks": [
-       {
-        "slug": "stripe",
-        "name": "stripe",
-        "description": "",
-        "verification": "hmac-sha256",
-        "signature_header": "sha256=3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
-        "target_type": "flow",
-        "target": "ping",
-        "enabled": true
-       }
-      ],
-      "schedules": [
-       {
-        "name": "nightly",
-        "description": "",
-        "cron": "0 3 * * *",
-        "interval_seconds": null,
-        "target_type": "flow",
-        "target": "ping",
-        "payload": null,
-        "enabled": true,
-        "timezone": null,
-        "overlap": "allow",
-        "catch_up": false
-       }
-      ]
-     },
-     "roles": [],
-     "auth": {},
-     "settings": {
-      "public_docs": false
-     },
-     "data": {}
-    }
-   }
-  },
-  "errors": {
-   "400": [
-    {
-     "kind": "string",
-     "value": "max_rows must be an integer"
-    }
-   ],
-   "403": [
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "plan_feature",
-      "message": "Data export is not part of this project's plan.",
-      "request_id": "0a964127-e172-4c24-ae78-f84836e51756",
-      "details": {
-       "feature": "export",
-       "label": "Data export",
-       "unlock": "Starter"
-      },
-      "hint": "It starts on Starter. Move the project to Starter or above to use it."
-     }
-    }
-   ],
-   "404": [
-    {
-     "kind": "string",
-     "value": "no environment 'development'"
-    }
-   ]
-  },
-  "observed": 11
- },
- "GET /platform/v1/envs/{env}/blueprint.zip": {
-  "responses": {
-   "200": {
-    "media": "application/zip"
-   }
-  },
-  "errors": {
-   "400": [
-    {
-     "kind": "string",
-     "value": "max_rows must be an integer"
-    }
-   ],
-   "404": [
-    {
-     "kind": "string",
-     "value": "no environment 'development'"
-    }
-   ]
-  },
-  "observed": 3
- },
  "GET /platform/v1/envs/{env}/buckets": {
   "responses": {
    "200": {
@@ -60403,952 +58969,97 @@
   },
   "observed": 10
  },
- "POST /platform/v1/blueprints/apply": {
-  "responses": {
-   "201": {
-    "schema": {
-     "type": "object",
-     "properties": {
-      "environments": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      },
-      "keys": {
-       "type": "object",
-       "properties": {
-        "staging": {
-         "type": "object",
-         "properties": {
-          "publishable": {
-           "type": "string"
-          },
-          "secret": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "publishable",
-          "secret"
-         ]
-        },
-        "production": {
-         "type": "object",
-         "properties": {
-          "publishable": {
-           "type": "null"
-          },
-          "secret": {
-           "type": "null"
-          }
-         },
-         "required": [
-          "publishable",
-          "secret"
-         ]
-        }
-       },
-       "required": [
-        "staging",
-        "production"
-       ]
-      },
-      "blueprint": {
-       "type": "object",
-       "properties": {
-        "definitions": {
-         "type": "object",
-         "properties": {
-          "schemas": {
-           "type": "integer"
-          },
-          "policies": {
-           "type": "integer"
-          },
-          "resources": {
-           "type": "integer"
-          },
-          "mail-templates": {
-           "type": "integer"
-          },
-          "flows": {
-           "type": "integer"
-          },
-          "routes": {
-           "type": "integer"
-          },
-          "buckets": {
-           "type": "integer"
-          },
-          "subscriptions": {
-           "type": "integer"
-          },
-          "webhooks": {
-           "type": "integer"
-          },
-          "inbound-hooks": {
-           "type": "integer"
-          },
-          "schedules": {
-           "type": "integer"
-          }
-         },
-         "required": [
-          "schemas",
-          "policies",
-          "resources",
-          "mail-templates",
-          "flows",
-          "routes",
-          "buckets",
-          "subscriptions",
-          "webhooks",
-          "inbound-hooks",
-          "schedules"
-         ]
-        },
-        "roles": {
-         "type": "integer",
-         "description": "Role names."
-        },
-        "data_rows": {
-         "type": "object",
-         "properties": {
-          "posts": {
-           "type": "integer"
-          },
-          "comments": {
-           "type": "integer"
-          }
-         },
-         "required": [
-          "posts",
-          "comments"
-         ]
-        },
-        "secrets": {
-         "type": "object",
-         "properties": {
-          "staging": {
-           "type": "object",
-           "properties": {
-            "webhooks:crm": {
-             "type": "object",
-             "properties": {
-              "secret": {
-               "type": "string"
-              }
-             },
-             "required": [
-              "secret"
-             ]
-            },
-            "inbound-hooks:stripe": {
-             "type": "object",
-             "properties": {
-              "secret": {
-               "type": "string"
-              }
-             },
-             "required": [
-              "secret"
-             ]
-            }
-           },
-           "required": [
-            "webhooks:crm",
-            "inbound-hooks:stripe"
-           ]
-          },
-          "production": {
-           "type": "object",
-           "properties": {
-            "webhooks:crm": {
-             "type": "object",
-             "properties": {
-              "secret": {
-               "type": "string"
-              }
-             },
-             "required": [
-              "secret"
-             ]
-            },
-            "inbound-hooks:stripe": {
-             "type": "object",
-             "properties": {
-              "secret": {
-               "type": "string"
-              }
-             },
-             "required": [
-              "secret"
-             ]
-            }
-           },
-           "required": [
-            "webhooks:crm",
-            "inbound-hooks:stripe"
-           ]
-          }
-         },
-         "required": [
-          "staging",
-          "production"
-         ]
-        },
-        "warnings": {
-         "type": "array",
-         "items": {
-          "type": "string"
-         }
-        },
-        "data_environment": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "definitions",
-        "roles",
-        "data_rows",
-        "secrets",
-        "warnings",
-        "data_environment"
-       ]
-      }
-     },
-     "required": [
-      "environments",
-      "keys",
-      "blueprint"
-     ]
-    },
-    "example": {
-     "environments": [
-      "staging",
-      "production"
-     ],
-     "keys": {
-      "staging": {
-       "publishable": "pb_pk_example_key_shown_once",
-       "secret": "••••••••"
-      },
-      "production": {
-       "publishable": null,
-       "secret": null
-      }
-     },
-     "blueprint": {
-      "definitions": {
-       "schemas": 1,
-       "policies": 1,
-       "resources": 2,
-       "mail-templates": 1,
-       "flows": 1,
-       "routes": 1,
-       "buckets": 1,
-       "subscriptions": 1,
-       "webhooks": 1,
-       "inbound-hooks": 1,
-       "schedules": 1
-      },
-      "roles": 1,
-      "data_rows": {
-       "posts": 2,
-       "comments": 1
-      },
-      "secrets": {
-       "staging": {
-        "webhooks:crm": {
-         "secret": "••••••••"
-        },
-        "inbound-hooks:stripe": {
-         "secret": "••••••••"
-        }
-       },
-       "production": {
-        "webhooks:crm": {
-         "secret": "••••••••"
-        },
-        "inbound-hooks:stripe": {
-         "secret": "••••••••"
-        }
-       }
-      },
-      "warnings": [
-       "Webhooks were imported switched off. Review their URLs, then enable them.",
-       "Sample data was loaded into staging only; other environments start empty."
-      ],
-      "data_environment": "staging"
-     }
-    }
-   }
-  },
-  "errors": {
-   "403": [
-    {
-     "kind": "string",
-     "value": "the installation environment limit has been reached"
-    }
-   ],
-   "409": [
-    {
-     "kind": "string",
-     "value": "environment 'development' already exists; a blueprint only creates new environments"
-    },
-    {
-     "kind": "string",
-     "value": "environment '<taken>' already exists; a blueprint only creates new environments"
-    }
-   ],
-   "422": [
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "the blueprint could not be applied",
-      "where": "definitions.resources[0] (posts)",
-      "problem": "operations.create.policy: unknown policy 'no_such_policy'"
-     }
-    },
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "this is not a valid blueprint",
-      "where": "format",
-      "problem": "Input should be 'pawabase.blueprint'"
-     }
-    },
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "this is not a valid blueprint",
-      "where": "format",
-      "problem": "Field required"
-     }
-    },
-    {
-     "kind": "string",
-     "value": "invalid environment name 'example'"
-    }
-   ]
-  },
-  "request_example": {
-   "blueprint": {
-    "format": "pawabase.blueprint",
-    "version": 1,
-    "name": "Pawabase",
-    "description": "",
-    "exported_at": "2026-11-25T07:09:47.202182+00:00",
-    "source": {
-     "env": "development",
-     "definitions_version": 13
-    },
-    "definitions": {
-     "schemas": [
-      {
-       "name": "PostInput",
-       "description": ""
-      }
-     ],
-     "policies": [
-      {
-       "name": "editors",
-       "description": "",
-       "condition": {
-        "role": "editor"
-       }
-      }
-     ],
-     "resources": [
-      {
-       "name": "posts",
-       "description": "",
-       "table": "posts",
-       "primary_key": "id",
-       "id_type": "ulid",
-       "fields": [
-        {
-         "name": "title",
-         "type": "string",
-         "required": true
-        }
-       ],
-       "operations": {
-        "list": {
-         "enabled": true,
-         "policy": "public",
-         "search": null
-        },
-        "create": {
-         "enabled": true,
-         "policy": "editors",
-         "search": null
-        }
-       },
-       "relations": [
-        {
-         "name": "comments",
-         "type": "has_many",
-         "resource": "comments",
-         "field": "post_id"
-        }
-       ],
-       "transformer": null,
-       "cache_ttl": 0,
-       "rate_limit": {},
-       "events": true,
-       "realtime": false,
-       "capture": false,
-       "timestamps": true,
-       "owner_field": null,
-       "indexes": [],
-       "tags": []
-      },
-      {
-       "name": "comments",
-       "description": "",
-       "table": "comments",
-       "primary_key": "id",
-       "id_type": "ulid",
-       "fields": [
-        {
-         "name": "post_id",
-         "type": "ulid",
-         "required": true
-        },
-        {
-         "name": "text",
-         "type": "string"
-        }
-       ],
-       "operations": {
-        "list": {
-         "enabled": true,
-         "policy": "public",
-         "search": null
-        }
-       },
-       "relations": [
-        {
-         "name": "post",
-         "resource": "posts",
-         "field": "post_id"
-        }
-       ],
-       "transformer": null,
-       "cache_ttl": 0,
-       "rate_limit": {},
-       "events": true,
-       "realtime": false,
-       "capture": false,
-       "timestamps": true,
-       "owner_field": null,
-       "indexes": [],
-       "tags": []
-      }
-     ],
-     "mail-templates": [
-      {
-       "name": "hello",
-       "description": "",
-       "subject": "Hi {{ name }}",
-       "preheader": "",
-       "html": "",
-       "text": "Hello",
-       "design": null,
-       "draft": null,
-       "status": "published",
-       "category": "",
-       "tags": [],
-       "folder": "",
-       "favorite": false,
-       "variables": []
-      }
-     ],
-     "flows": [
-      {
-       "name": "echo",
-       "description": "",
-       "definition": {
-        "nodes": [
-         {
-          "id": null,
-          "data": null
-         },
-         {
-          "id": null,
-          "data": null
-         }
-        ],
-        "edges": [
-         {
-          "source": null,
-          "target": null
-         }
-        ]
-       },
-       "enabled": true,
-       "timeout": 60.0,
-       "record_runs": true,
-       "tags": []
-      }
-     ],
-     "routes": [
-      {
-       "method": "POST",
-       "path": "/echo",
-       "name": "",
-       "description": "",
-       "policy": "public",
-       "input_fields": null,
-       "input_schema": "PostInput",
-       "response_schema": null,
-       "transformer": null,
-       "handler_type": "flow",
-       "handler": "echo",
-       "rate_limit": {},
-       "cache_ttl": 0,
-       "tags": [],
-       "enabled": true
-      }
-     ],
-     "buckets": [
-      {
-       "name": "images",
-       "description": "",
-       "public": true,
-       "read_policy": null,
-       "write_policy": "editors",
-       "accepts": [
-        "image/*"
-       ],
-       "max_bytes": 0,
-       "signed_uploads": true,
-       "signed_downloads": false,
-       "list_policy": null,
-       "update_policy": null,
-       "delete_policy": null,
-       "transforms": {},
-       "cache_max_age": 0
-      }
-     ],
-     "subscriptions": [
-      {
-       "name": "on_post",
-       "description": "",
-       "event": "posts.created",
-       "target_type": "flow",
-       "target": "echo",
-       "condition": null,
-       "enabled": true
-      }
-     ],
-     "webhooks": [
-      {
-       "name": "crm",
-       "description": "",
-       "url": "https://crm.example/hook",
-       "events": [
-        "posts.*"
-       ],
-       "headers": {},
-       "enabled": true,
-       "max_attempts": 5
-      }
-     ],
-     "inbound-hooks": [
-      {
-       "slug": "stripe",
-       "name": "stripe",
-       "description": "",
-       "verification": "hmac-sha256",
-       "signature_header": "sha256=3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
-       "target_type": "event",
-       "target": "stripe.event",
-       "enabled": true
-      }
-     ],
-     "schedules": [
-      {
-       "name": "nightly",
-       "description": "",
-       "cron": "0 3 * * *",
-       "interval_seconds": null,
-       "target_type": "event",
-       "target": "nightly.tick",
-       "payload": null,
-       "enabled": true,
-       "timezone": null,
-       "overlap": "allow",
-       "catch_up": false
-      }
-     ]
-    },
-    "roles": [
-     {
-      "name": "editor",
-      "description": "Edits",
-      "permissions": [
-       "posts.write"
-      ]
-     }
-    ],
-    "auth": {},
-    "settings": {
-     "public_docs": false
-    },
-    "data": {
-     "posts": [
-      {
-       "id": "04HGKKJM01000000000000035V",
-       "title": "Hello",
-       "created_at": "2026-11-25T07:09:47.173162+00:00",
-       "updated_at": "2026-11-25T07:09:47.173162+00:00"
-      },
-      {
-       "id": "04HGKKJM01000000000000035X",
-       "title": "World",
-       "created_at": "2026-11-25T07:09:47.178930+00:00",
-       "updated_at": "2026-11-25T07:09:47.178930+00:00"
-      }
-     ],
-     "comments": [
-      {
-       "id": "04HGKKJM01000000000000035Z",
-       "post_id": "04HGKKJM01000000000000035V",
-       "text": "Nice",
-       "created_at": "2026-11-25T07:09:47.184673+00:00",
-       "updated_at": "2026-11-25T07:09:47.184673+00:00"
-      }
-     ]
-    }
-   },
-   "environments": [
-    "staging",
-    "production"
-   ]
-  },
-  "observed": 11
- },
- "POST /platform/v1/blueprints/install": {
-  "responses": {
-   "201": {
-    "schema": {
-     "type": "object",
-     "properties": {
-      "environments": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      },
-      "keys": {
-       "type": "object",
-       "properties": {
-        "shop": {
-         "type": "object",
-         "properties": {
-          "publishable": {
-           "anyOf": [
-            {
-             "type": "string"
-            },
-            {
-             "type": "null"
-            }
-           ]
-          },
-          "secret": {
-           "anyOf": [
-            {
-             "type": "string"
-            },
-            {
-             "type": "null"
-            }
-           ]
-          }
-         },
-         "required": [
-          "publishable",
-          "secret"
-         ]
-        },
-        "shop-copy": {
-         "type": "object",
-         "properties": {
-          "publishable": {
-           "type": "null"
-          },
-          "secret": {
-           "type": "null"
-          }
-         },
-         "required": [
-          "publishable",
-          "secret"
-         ]
-        }
-       }
-      },
-      "blueprint": {
-       "type": "object",
-       "properties": {
-        "installed": {
-         "type": "object",
-         "properties": {
-          "policies": {
-           "type": "integer"
-          },
-          "tables": {
-           "type": "integer"
-          },
-          "mail_templates": {
-           "type": "integer"
-          },
-          "flows": {
-           "type": "integer"
-          },
-          "secrets": {
-           "type": "integer"
-          },
-          "roles": {
-           "type": "integer",
-           "description": "Role names."
-          },
-          "org_roles": {
-           "type": "integer"
-          },
-          "org_permissions": {
-           "type": "integer"
-          },
-          "ai_providers": {
-           "type": "integer"
-          },
-          "ai_models": {
-           "type": "integer"
-          },
-          "realtime_channels": {
-           "type": "integer"
-          },
-          "data_rows": {
-           "type": "integer"
-          }
-         },
-         "required": [
-          "policies",
-          "tables",
-          "mail_templates",
-          "flows",
-          "secrets",
-          "roles",
-          "org_roles",
-          "org_permissions",
-          "ai_providers",
-          "ai_models",
-          "realtime_channels",
-          "data_rows"
-         ]
-        },
-        "secrets": {
-         "type": "object",
-         "properties": {},
-         "required": []
-        },
-        "keys": {
-         "type": "object",
-         "properties": {},
-         "required": []
-        },
-        "warnings": {
-         "type": "array"
-        }
-       },
-       "required": [
-        "installed",
-        "secrets",
-        "keys",
-        "warnings"
-       ]
-      }
-     },
-     "required": [
-      "environments",
-      "keys",
-      "blueprint"
-     ]
-    },
-    "example": {
-     "environments": [
-      "shop"
-     ],
-     "keys": {
-      "shop": {
-       "publishable": "pb_pk_example_key_shown_once",
-       "secret": "••••••••"
-      }
-     },
-     "blueprint": {
-      "installed": {
-       "policies": 1,
-       "tables": 1,
-       "mail_templates": 1,
-       "flows": 1,
-       "secrets": 1,
-       "roles": 1,
-       "org_roles": 1,
-       "org_permissions": 1,
-       "ai_providers": 1,
-       "ai_models": 1,
-       "realtime_channels": 1,
-       "data_rows": 2
-      },
-      "secrets": {},
-      "keys": {},
-      "warnings": []
-     }
-    }
-   }
-  },
-  "errors": {
-   "400": [
-    {
-     "kind": "string",
-     "value": "the blueprint zip is empty"
-    },
-    {
-     "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
-    },
-    {
-     "kind": "string",
-     "value": "send the blueprint zip in a 'file' form field"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object of NAME: value"
-    },
-    {
-     "kind": "string",
-     "value": "environments must be a list of names"
-    }
-   ],
-   "403": [
-    {
-     "kind": "string",
-     "value": "the installation environment limit has been reached"
-    }
-   ],
-   "409": [
-    {
-     "kind": "string",
-     "value": "environment '<taken>' already exists; a blueprint only creates new environments"
-    }
-   ],
-   "422": [
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "the blueprint could not be installed",
-      "where": "tables[products]",
-      "problem": "operations.create.policy: unknown policy 'nobody_like_this'"
-     }
-    },
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "this blueprint can't be installed",
-      "where": "variables",
-      "problem": "supply GOOGLE_SECRET, STRIPE_KEY to install this blueprint"
-     }
-    },
-    {
-     "kind": "string",
-     "value": "invalid environment name 'example'"
-    }
-   ]
-  },
-  "request_example": {
-   "bundle": "UEsDBBQAAAAIACtBeV1xhjm5pwAAAEUBAAAKAAAAYWNjZXNzLnltbG2QMQ7CMAxF957CW6f2ABmRuAAXQCGxikUaR3YKgtPjFlGp0CXST56evyOcUF3TQfYjOsBIlaUBiKhBqFTi7OBotwr1ihB89YmHCQ0pKCOp…",
-   "variables": {
-    "AI_ACME_KEY": "x",
-    "AUTH_PROVIDERS_GOOGLE_CLIENT_SECRET": "••••••••",
-    "STRIPE_KEY": "x"
-   },
-   "environments": [
-    "shop-copy"
-   ]
-  },
-  "observed": 15
- },
- "POST /platform/v1/blueprints/plan": {
+ "POST /platform/v1/code/check": {
   "responses": {
    "200": {
     "example": {
-     "name": "shop",
-     "description": "A small shop: products, orders and an order email.",
-     "version": "1.0.0",
-     "files": [
-      "blueprint.yaml",
-      "data/products.json"
-     ],
+     "ok": true,
+     "errors": [],
+     "counts": {
+      "resource": 1,
+      "flow": 1,
+      "route": 1,
+      "seed_rows": 2
+     },
+     "project": {
+      "name": "Shop",
+      "description": "A small shop: products, orders and an order email.",
+      "version": "1.0.0",
+      "environments": [
+       "development",
+       "production"
+      ]
+     },
      "variables": [
-      {
-       "name": "STRIPE_KEY",
-       "description": "Payments key",
-       "secret": true,
-       "required": true,
-       "default": null,
-       "provided": false
-      },
       {
        "name": "SUPPORT_EMAIL",
        "description": "Where replies go",
        "secret": false,
-       "required": false,
        "default": "help@example.com",
-       "provided": false
+       "set": true
       }
-     ],
-     "missing": [
-      "STRIPE_KEY"
-     ],
-     "inline_credentials": [],
-     "problem": null,
-     "environments": [
-      "shop"
-     ],
-     "counts": {
-      "tables": 1,
-      "flows": 1,
-      "data_rows": 2
-     },
-     "ok": true
+     ]
     },
     "schema": {
      "type": "object",
      "properties": {
-      "name": {
-       "type": "string",
-       "description": "The name."
+      "ok": {
+       "type": "boolean",
+       "description": "Whether the operation succeeded."
       },
-      "description": {
-       "type": "string",
-       "description": "A description."
+      "errors": {
+       "type": "array"
       },
-      "version": {
-       "type": "string"
+      "counts": {
+       "type": "object",
+       "properties": {
+        "resource": {
+         "type": "integer"
+        },
+        "flow": {
+         "type": "integer"
+        },
+        "route": {
+         "type": "integer"
+        },
+        "seed_rows": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "resource",
+        "flow",
+        "route",
+        "seed_rows"
+       ]
       },
-      "files": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
+      "project": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "The name."
+        },
+        "description": {
+         "type": "string",
+         "description": "A description."
+        },
+        "version": {
+         "type": "string"
+        },
+        "environments": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "name",
+        "description",
+        "version",
+        "environments"
+       ]
       },
       "variables": {
        "type": "array",
@@ -61366,21 +59077,11 @@
          "secret": {
           "type": "boolean"
          },
-         "required": {
-          "type": "boolean"
-         },
          "default": {
-          "anyOf": [
-           {
-            "type": "string",
-            "format": "email"
-           },
-           {
-            "type": "null"
-           }
-          ]
+          "type": "string",
+          "format": "email"
          },
-         "provided": {
+         "set": {
           "type": "boolean"
          }
         },
@@ -61388,99 +59089,119 @@
          "name",
          "description",
          "secret",
-         "required",
          "default",
-         "provided"
+         "set"
         ]
        }
-      },
-      "missing": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      },
-      "inline_credentials": {
-       "type": "array"
-      },
-      "problem": {
-       "type": "null"
-      },
+      }
+     },
+     "required": [
+      "ok",
+      "errors",
+      "counts",
+      "project",
+      "variables"
+     ]
+    }
+   }
+  },
+  "errors": {
+   "413": [
+    {
+     "kind": "string",
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "'notes.txt' isn't a file name: letters, digits, - and _ only"
+    }
+   ]
+  },
+  "request_example": null,
+  "observed": false
+ },
+ "POST /platform/v1/code/install": {
+  "responses": {
+   "201": {
+    "example": {
+     "environments": [
+      "development",
+      "production"
+     ],
+     "keys": {},
+     "revealed": {},
+     "counts": {
+      "resource": 1,
+      "flow": 1,
+      "route": 1
+     }
+    },
+    "schema": {
+     "type": "object",
+     "properties": {
       "environments": {
        "type": "array",
        "items": {
         "type": "string"
        }
       },
+      "keys": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      },
+      "revealed": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      },
       "counts": {
        "type": "object",
        "properties": {
-        "tables": {
+        "resource": {
          "type": "integer"
         },
-        "flows": {
+        "flow": {
          "type": "integer"
         },
-        "data_rows": {
+        "route": {
          "type": "integer"
         }
        },
        "required": [
-        "tables",
-        "flows",
-        "data_rows"
+        "resource",
+        "flow",
+        "route"
        ]
-      },
-      "ok": {
-       "type": "boolean",
-       "description": "Whether the operation succeeded."
       }
      },
      "required": [
-      "name",
-      "description",
-      "version",
-      "files",
-      "variables",
-      "missing",
-      "inline_credentials",
-      "problem",
       "environments",
-      "counts",
-      "ok"
+      "keys",
+      "revealed",
+      "counts"
      ]
     }
    }
   },
   "errors": {
-   "400": [
+   "413": [
     {
      "kind": "string",
-     "value": "the blueprint zip is empty"
-    },
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
     {
      "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
-    },
-    {
-     "kind": "string",
-     "value": "send the blueprint zip in a 'file' form field"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object of NAME: value"
-    },
-    {
-     "kind": "string",
-     "value": "environments must be a list of names"
+     "value": "'notes.txt' isn't a file name: letters, digits, - and _ only"
     }
    ]
   },
-  "observed": 3
+  "request_example": null,
+  "observed": false
  },
  "POST /platform/v1/code/reload": {
   "responses": {
@@ -65721,195 +63442,6 @@
   },
   "observed": 3
  },
- "POST /platform/v1/envs/{env}/blueprint/install": {
-  "responses": {
-   "201": {
-    "schema": {
-     "type": "object",
-     "properties": {
-      "environment": {
-       "type": "string",
-       "description": "The environment name."
-      },
-      "blueprint": {
-       "type": "object",
-       "properties": {
-        "installed": {
-         "type": "object",
-         "properties": {
-          "policies": {
-           "type": "integer"
-          },
-          "tables": {
-           "type": "integer"
-          },
-          "mail_templates": {
-           "type": "integer"
-          },
-          "flows": {
-           "type": "integer"
-          },
-          "secrets": {
-           "type": "integer"
-          },
-          "roles": {
-           "type": "integer",
-           "description": "Role names."
-          },
-          "org_roles": {
-           "type": "integer"
-          },
-          "org_permissions": {
-           "type": "integer"
-          },
-          "ai_providers": {
-           "type": "integer"
-          },
-          "ai_models": {
-           "type": "integer"
-          },
-          "realtime_channels": {
-           "type": "integer"
-          },
-          "data_rows": {
-           "type": "integer"
-          }
-         },
-         "required": [
-          "policies",
-          "tables",
-          "mail_templates",
-          "flows",
-          "secrets",
-          "roles",
-          "org_roles",
-          "org_permissions",
-          "ai_providers",
-          "ai_models",
-          "realtime_channels",
-          "data_rows"
-         ]
-        },
-        "secrets": {
-         "type": "object",
-         "properties": {},
-         "required": []
-        },
-        "keys": {
-         "type": "object",
-         "properties": {},
-         "required": []
-        },
-        "warnings": {
-         "type": "array"
-        }
-       },
-       "required": [
-        "installed",
-        "secrets",
-        "keys",
-        "warnings"
-       ]
-      }
-     },
-     "required": [
-      "environment",
-      "blueprint"
-     ]
-    },
-    "example": {
-     "environment": "fresh",
-     "blueprint": {
-      "installed": {
-       "policies": 1,
-       "tables": 1,
-       "mail_templates": 1,
-       "flows": 1,
-       "secrets": 1,
-       "roles": 1,
-       "org_roles": 1,
-       "org_permissions": 1,
-       "ai_providers": 1,
-       "ai_models": 1,
-       "realtime_channels": 1,
-       "data_rows": 2
-      },
-      "secrets": {},
-      "keys": {},
-      "warnings": []
-     }
-    }
-   }
-  },
-  "errors": {
-   "400": [
-    {
-     "kind": "string",
-     "value": "the blueprint zip is empty"
-    },
-    {
-     "kind": "string",
-     "value": "send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'"
-    },
-    {
-     "kind": "string",
-     "value": "send the blueprint zip in a 'file' form field"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object"
-    },
-    {
-     "kind": "string",
-     "value": "variables must be a JSON object of NAME: value"
-    },
-    {
-     "kind": "string",
-     "value": "environments must be a list of names"
-    }
-   ],
-   "403": [
-    {
-     "kind": "string",
-     "value": "this blueprint sets infrastructure (infra:), which your hosting service manages"
-    }
-   ],
-   "404": [
-    {
-     "kind": "string",
-     "value": "no environment 'development'"
-    }
-   ],
-   "409": [
-    {
-     "kind": "string",
-     "value": "environment 'fresh' already has an app in it; install into an empty environment"
-    },
-    {
-     "kind": "string",
-     "value": "environment 'development' already has an app in it; install into an empty environment"
-    }
-   ],
-   "422": [
-    {
-     "kind": "envelope",
-     "value": {
-      "message": "the blueprint could not be installed",
-      "where": "tables[products]",
-      "problem": "operations.create.policy: unknown policy 'nobody_like_this'"
-     }
-    }
-   ]
-  },
-  "request_example": {
-   "bundle": "UEsDBBQAAAAAADBBeV1AjJdEOwQAADsEAAANAAAAYmx1ZXByaW50LnltbGJsdWVwcmludDogMgpuYW1lOiBTdG9yZQpkZXNjcmlwdGlvbjogQSBzbWFsbCBzaG9wCmVudmlyb25tZW50czogW3Nob3BdCnZhcmlh…",
-   "variables": {
-    "GOOGLE_SECRET": "••••••••",
-    "STRIPE_KEY": "sk_test_1"
-   }
-  },
-  "observed": 13
- },
  "POST /platform/v1/envs/{env}/buckets": {
   "responses": {
    "201": {
@@ -66876,6 +64408,82 @@
    "allow_destructive": true
   },
   "observed": 1
+ },
+ "POST /platform/v1/envs/{env}/code/install": {
+  "responses": {
+   "201": {
+    "example": {
+     "environment": "development",
+     "revealed": {},
+     "counts": {
+      "resource": 1,
+      "flow": 1
+     }
+    },
+    "schema": {
+     "type": "object",
+     "properties": {
+      "environment": {
+       "type": "string",
+       "description": "The environment name."
+      },
+      "revealed": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      },
+      "counts": {
+       "type": "object",
+       "properties": {
+        "resource": {
+         "type": "integer"
+        },
+        "flow": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "resource",
+        "flow"
+       ]
+      }
+     },
+     "required": [
+      "environment",
+      "revealed",
+      "counts"
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "409": [
+    {
+     "kind": "string",
+     "value": "environment 'development' already has an app in it; install into an empty environment"
+    }
+   ],
+   "413": [
+    {
+     "kind": "string",
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "'notes.txt' isn't a file name: letters, digits, - and _ only"
+    }
+   ]
+  },
+  "request_example": null,
+  "observed": false
  },
  "POST /platform/v1/envs/{env}/code/plan": {
   "responses": {

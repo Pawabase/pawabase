@@ -62,7 +62,7 @@ async def test_a_key_reads_only_its_own_audit_log(two):
     "method,path,body",
     [
         ("POST", "/envs", {"name": "made-by-a-key"}),
-        ("POST", "/blueprints/apply", {"blueprint": {}, "environment": "x"}),
+        ("POST", "/code/install", {"files": {}}),
         ("POST", "/code/reload", None),
         ("GET", "/runtime", None),
         ("GET", "/usage", None),

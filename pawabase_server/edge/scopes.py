@@ -140,7 +140,6 @@ FAMILIES: tuple[Family, ...] = (
             "schema",
             "schemas",
             "types",
-            "blueprint",
             "policies",
             "routes",
         ),

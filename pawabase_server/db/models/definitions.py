@@ -269,7 +269,7 @@ class MailKit(Model):
 class SavedQuery(Model):
     """A SQL query the team keeps in Studio's SQL editor. Shared by everyone who can manage the environment.
 
-    Not part of releases or blueprints: it is tooling for people working on the database, not application behaviour.
+    Not part of releases or the code: it is tooling for people working on the database, not application behaviour.
     """
 
     id = ulid_pk()
@@ -421,6 +421,8 @@ class CodeDeploy(Model):
     )
     files = AnyJSONField(default=dict)
     previous = AnyJSONField(default=dict)
+    #: The values the files' variables had, secrets left out.
+    variables = AnyJSONField(null=True)
     changes = AnyJSONField(default=list)
     actor = fields.CharField(max_length=200, default="")
     note = fields.CharField(max_length=300, default="")

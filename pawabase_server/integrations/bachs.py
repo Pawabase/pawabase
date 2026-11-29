@@ -206,8 +206,3 @@ def tables() -> list[dict[str, Any]]:
 OPTIONAL_COLUMNS = frozenset(
     {"idempotency_key", "request_hash", "settle_token", "checkout_request"}
 )
-
-
-def document() -> dict[str, Any]:
-    """The project's tables as a blueprint (format 2), for the installer. Nothing else is installed: the logic is Pawabase's own."""
-    return {"blueprint": 2, "name": "Bachs payments", "version": "1", "tables": tables()}

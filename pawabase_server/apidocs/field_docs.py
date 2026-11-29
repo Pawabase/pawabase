@@ -95,10 +95,6 @@ MODELS: dict[str, dict[str, str]] = {
         "secret": "The name of the environment secret that holds its key. Never the key itself.",
     },
     "JobBody": {"job": "The instruction for the runtime agent: `{type, ...}`."},
-    "BlueprintApply": {
-        "blueprint": "A blueprint exported from another installation (`GET /blueprint`).",
-        "environments": "Names of the new environments to build from it. Each must not exist yet. Defaults to `development` and `production`.",
-    },
     "EnvironmentCreate": {
         "name": "Name of the new environment, such as `staging`.",
         "copy_from": "Copy tables, policies, flows and other definitions (not data) from this existing environment.",
@@ -125,8 +121,13 @@ MODELS: dict[str, dict[str, str]] = {
     "CodeFiles": {
         "files": "Every `.pwa` file of the environment, name to text. What is declared in none of them is planned as a deletion.",
     },
+    "CodePlanBody": {
+        "files": "Every `.pwa` file of the environment, name to text. What is declared in none of them is planned as a deletion.",
+        "variables": "Values for the files' `variable` declarations, as `{NAME: value}`. Secret ones are used and never kept.",
+    },
     "CodeDeployBody": {
         "files": "Every `.pwa` file of the environment, name to text. What is declared in none of them is planned as a deletion.",
+        "variables": "Values for the files' `variable` declarations, as `{NAME: value}`. Secret ones are used and never kept.",
         "revision": "The revision you read. The deploy is refused if the environment changed since. Leave out to deploy over whatever is live.",
         "allow_destructive": "Apply changes that delete things or lose data. Refused without it.",
         "note": "A note kept in the deploy history.",

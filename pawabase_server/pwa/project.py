@@ -23,6 +23,7 @@ from pawabase_server.environments.state import bump
 from pawabase_server.flows import validate_flow
 from pawabase_server.flows.registry import default_registry
 from pawabase_server.policies.engine import PolicyError, validate_condition
+from pawabase_server.pwa import app as apps
 from pawabase_server.pwa import kinds, syntax
 
 if TYPE_CHECKING:
@@ -37,6 +38,20 @@ SPLIT = 40_000
 GROUP = 3
 ALONE = 20_000
 FULL = 150_000
+
+
+def check(files: dict[str, str], variables: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What an app declares and needs, read from its files alone, before any environment exists."""
+    app, wrong = apps.read(files, blocks())
+    values = apps.resolve(app, "", variables, None)
+    declared, errors = read(files, {**{n: "x" for n in app.variables}, **values})
+    errors += [_error(file, line, message) for file, line, message in wrong]
+    counts: dict[str, int] = {}
+    for word, _ in declared:
+        counts[word] = counts.get(word, 0) + 1
+    if app.seeds:
+        counts["seed_rows"] = sum(len(s.rows) for s in app.seeds.values())
+    return {"ok": not errors, "errors": errors, "counts": counts, **app.describe(values)}
 
 
 class DeployError(Exception):
@@ -54,7 +69,7 @@ def blocks() -> dict[str, list[str]]:
     return {block["key"]: list(block["handles"]) for block in default_registry().catalogue()}
 
 
-class _Api:
+class PlatformApi:
     """The Platform API, called in-process as the installation itself."""
 
     def __init__(self, platform: Platform, env: str) -> None:
@@ -67,7 +82,7 @@ class _Api:
             timeout=120,
         )
 
-    async def __aenter__(self) -> _Api:
+    async def __aenter__(self) -> PlatformApi:
         return self
 
     async def __aexit__(self, *_: Any) -> None:
@@ -117,7 +132,7 @@ class Live:
         ]
 
 
-async def gather(api: _Api) -> Live:
+async def gather(api: PlatformApi) -> Live:
     live = Live()
     try:
         environment = await api.call("GET")
@@ -173,7 +188,10 @@ def _error(file: str, line: int, message: str, column: int = 1) -> dict[str, Any
     }
 
 
-def read(files: dict[str, str]) -> tuple[dict[tuple[str, str], Declared], list[dict[str, Any]]]:
+def read(
+    files: dict[str, str], values: dict[str, str] | None = None
+) -> tuple[dict[tuple[str, str], Declared], list[dict[str, Any]]]:
+    """The definitions in the files, as written. Each is checked with *values* filled in."""
     declared: dict[tuple[str, str], Declared] = {}
     errors: list[dict[str, Any]] = []
     known = blocks()
@@ -184,6 +202,8 @@ def read(files: dict[str, str]) -> tuple[dict[tuple[str, str], Declared], list[d
             errors.append(exc.to_dict())
             continue
         for item in items:
+            if item.kind in apps.WORDS:
+                continue
             kind = kinds.BY_WORD[item.kind]
             data = dict(item.data)
             key = kinds.key_of(kind, data)
@@ -198,7 +218,8 @@ def read(files: dict[str, str]) -> tuple[dict[tuple[str, str], Declared], list[d
                 )
                 continue
             try:
-                kinds.canonical(kind, data, strict=True)
+                checked = data if kind.style == "secret" else apps.fill(data, values or {})
+                kinds.canonical(kind, checked, strict=True)
             except ValidationError as exc:
                 first = exc.errors()[0]
                 where = ".".join(str(p) for p in first["loc"])
@@ -274,8 +295,11 @@ def _place(files: dict[str, str], new: list[tuple[kinds.Kind, str, dict[str, Any
         files[name] = f"{files[name].rstrip()}\n\n{block}" if files.get(name, "").strip() else block
 
 
-def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
-    """The files of an environment: *stored* text brought up to date with what is live."""
+def render(
+    live: Live, stored: dict[str, str], values: dict[str, str] | None = None
+) -> dict[str, str]:
+    """The files of an environment: *stored* text brought up to date with what is live. A declaration
+    that matches once its ``${VARIABLES}`` are filled with *values* keeps them as written."""
     known = blocks()
     written: set[tuple[str, str]] = set()
     files: dict[str, str] = {}
@@ -287,7 +311,7 @@ def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
             continue
         out, at = [], 0
         for item in items:
-            if item.kind in live.unavailable:
+            if item.kind in apps.WORDS or item.kind in live.unavailable:
                 continue
             kind = kinds.BY_WORD[item.kind]
             key = kinds.key_of(kind, item.data)
@@ -298,7 +322,7 @@ def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
                 at = item.end + (1 if text[item.end : item.end + 1] == "\n" else 0)
                 continue
             written.add((item.kind, key))
-            if kinds.shape(kind, item.data) != kinds.shape(kind, row):
+            if kinds.shape(kind, apps.fill(item.data, values or {})) != kinds.shape(kind, row):
                 out.append(text[at : item.body_start])
                 out.append(_print(kind, row, known).rstrip("\n"))
                 at = item.end
@@ -320,14 +344,58 @@ async def stored_files(environment: Environment) -> dict[str, str]:
     return {f"{row.name}.pwa": row.source for row in await CodeFile.filter(environment=environment)}
 
 
-async def pull(platform: Platform, environment: Environment) -> dict[str, Any]:
-    async with _Api(platform, environment.name) as api:
+async def stored_values(environment: Environment) -> dict[str, str]:
+    """The variables the environment was last deployed with (secrets are never among them)."""
+    last = await CodeDeploy.filter(environment=environment).order_by("-id").first()
+    return dict(last.variables or {}) if last else {}
+
+
+def values_for(files: dict[str, str], env: str, given: dict[str, Any] | None) -> dict[str, str]:
+    """The variables as environment *env* would see them."""
+    return apps.resolve(apps.read(files, blocks())[0], env, given, None)
+
+
+def _values(
+    environment: Environment, files: dict[str, str], given: Any, stored: dict[str, str]
+) -> tuple[apps.App, dict[str, str], list[tuple[str, int, str]]]:
+    app, problems = apps.read(files, blocks())
+    return app, apps.resolve(app, environment.name, given, stored), problems
+
+
+async def _seed_rows(platform: Platform, environment: Environment, files: dict[str, str]) -> str:
+    """The rows of every table, as ``seed`` declarations, for taking an app with its sample data."""
+    state = await platform.state(environment.name)
+    out = []
+    for name in sorted(state.resources):
+        try:
+            store = await state.store(name)
+            rows, _ = await store.list(limit=200, count=False)
+        except Exception:
+            continue
+        if rows:
+            plain = json.loads(json.dumps(rows, default=str))
+            out.append(syntax.print_declaration("seed", {"name": name, "rows": plain}, blocks()))
+    return "\n".join(out)
+
+
+async def pull(
+    platform: Platform, environment: Environment, *, data: bool = False
+) -> dict[str, Any]:
+    async with PlatformApi(platform, environment.name) as api:
         live = await gather(api)
-    return {
-        "files": render(live, await stored_files(environment)),
-        "revision": live.revision(),
-        "unavailable": live.unavailable,
-    }
+    stored = await stored_files(environment)
+    _, values, _ = _values(environment, stored, None, await stored_values(environment))
+    files = render(live, stored, values)
+    if data:
+        # Seeds already written stay as they are; tables without one are added from what is there.
+        written = apps.read(files, blocks())[0].seeds
+        rows = await _seed_rows(platform, environment, files)
+        extra = [d for d in syntax.parse(rows, blocks()) if d.key not in written]
+        if extra:
+            files["data.pwa"] = (
+                files.get("data.pwa", "") + "\n".join(rows[d.start : d.end] for d in extra) + "\n"
+            )
+    return {"files": files, "revision": live.revision(), "unavailable": live.unavailable}
 
 
 # ── plan ────────────────────────────────────────────────────────────────
@@ -371,15 +439,29 @@ def _losses(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return lost
 
 
-def changes(declared: dict[tuple[str, str], Declared], live: Live) -> list[dict[str, Any]]:
+def changes(
+    declared: dict[tuple[str, str], Declared], live: Live, secrets: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """*secrets* are the values to write, for secrets whose value would differ."""
     out: list[dict[str, Any]] = []
     for (word, key), d in declared.items():
         if word in live.unavailable:
             continue
         row = live.items.get(word, {}).get(key)
+        if word == "secret":
+            if key in (secrets or {}):
+                out.append(
+                    {
+                        "action": "update" if row is not None else "create",
+                        "kind": word,
+                        "key": key,
+                        "file": d.file,
+                        "line": d.line,
+                        "destructive": False,
+                    }
+                )
+            continue
         if row is None:
-            if word == "secret":
-                continue
             out.append(
                 {
                     "action": "create",
@@ -391,7 +473,7 @@ def changes(declared: dict[tuple[str, str], Declared], live: Live) -> list[dict[
                 }
             )
             continue
-        if d.kind.style == "secret" or kinds.shape(d.kind, d.data) == kinds.shape(d.kind, row):
+        if kinds.shape(d.kind, d.data) == kinds.shape(d.kind, row):
             continue
         old, new = kinds.canonical(d.kind, row), kinds.canonical(d.kind, d.data)
         lost = _losses(old, new) if word == "resource" else []
@@ -425,16 +507,71 @@ def changes(declared: dict[tuple[str, str], Declared], live: Live) -> list[dict[
     return out
 
 
-async def plan(
-    platform: Platform, environment: Environment, files: dict[str, str]
-) -> dict[str, Any]:
-    declared, errors = read(files)
-    async with _Api(platform, environment.name) as api:
+@dataclass
+class Prepared:
+    """The files read for one environment, variables filled in, with everything a deploy needs."""
+
+    app: apps.App
+    values: dict[str, str]
+    declared: dict[tuple[str, str], Declared]
+    live: Live
+    secrets: dict[str, str]  #: secret name -> the value to write
+    signing: dict[tuple[str, str], str]  #: hook -> the signing secret its code gave
+    seeds: list[apps.Seed]  #: those whose table is empty
+    report: dict[str, Any]
+
+
+async def _empty(platform: Platform, environment: Environment, table: str) -> bool:
+    state = await platform.state(environment.name)
+    try:
+        store = await state.store(table)
+        rows, _ = await store.list(limit=1, count=False)
+    except Exception:
+        return True  # not provisioned yet
+    return not rows
+
+
+async def prepare(
+    platform: Platform,
+    environment: Environment,
+    files: dict[str, str],
+    variables: dict[str, Any] | None = None,
+) -> Prepared:
+    stored = await stored_values(environment)
+    app, values, wrong = _values(environment, files, variables, stored)
+    declared, errors = read(files, values)
+    errors += [_error(file, line, message) for file, line, message in wrong]
+    hidden = {name for name, variable in app.variables.items() if variable.secret}
+    async with PlatformApi(platform, environment.name) as api:
         live = await gather(api)
+    current = (await platform.state(environment.name)).secret_values
+
     warnings: list[dict[str, Any]] = []
-    if not errors:
-        for (word, key), d in declared.items():
-            if word == "secret" and key not in live.items.get("secret", {}):
+    secrets: dict[str, str] = {}
+    signing: dict[tuple[str, str], str] = {}
+    for (word, key), d in declared.items():
+        missing = [
+            n
+            for n in sorted(apps.references(d.data) - hidden)
+            if n in app.variables and n not in values
+        ]
+        if word == "secret":
+            reference = d.data.get("value")
+            match = apps.ONLY_REFERENCE.match(str(reference)) if reference is not None else None
+            if reference is not None and (match is None or match.group(1) not in app.variables):
+                errors.append(
+                    _error(
+                        d.file,
+                        d.line,
+                        f'secret `{key}`: a value is written as "${{NAME}}", naming a declared variable',
+                    )
+                )
+                continue
+            value = values.get(match.group(1)) if match else None
+            if value is not None:
+                if value != current.get(key):
+                    secrets[key] = value
+            elif key not in live.items.get("secret", {}):
                 warnings.append(
                     {
                         **_error(
@@ -443,6 +580,38 @@ async def plan(
                         "severity": "warning",
                     }
                 )
+            continue
+        given = d.data.get(apps.WRITE_ONLY.get(word, ""))
+        if given is not None:
+            match = apps.ONLY_REFERENCE.match(str(given))
+            if match is None or match.group(1) not in app.variables:
+                errors.append(
+                    _error(
+                        d.file,
+                        d.line,
+                        f'{word} `{key}`: its secret is written as "${{NAME}}", naming a declared variable',
+                    )
+                )
+                continue
+            if match.group(1) in values:
+                signing[word, key] = values[match.group(1)]
+            d.data = {k: v for k, v in d.data.items() if k != apps.WRITE_ONLY[word]}
+        errors.extend(
+            _error(
+                d.file,
+                d.line,
+                f"`{name}` is a secret variable: only a `secret` may take it; refer to that as `secret:NAME`",
+            )
+            for name in sorted(apps.references(d.data) & hidden)
+        )
+        errors.extend(
+            _error(d.file, d.line, f"variable `{name}` has no value: give one to deploy")
+            for name in missing
+        )
+        d.data = apps.fill(d.data, values)
+
+    if not errors:
+        for (word, _), d in declared.items():
             if word in live.unavailable:
                 errors.append(
                     _error(
@@ -459,16 +628,84 @@ async def plan(
                     _error(
                         d.file,
                         d.line,
-                        f"route {key} runs the flow `{d.data.get('handler')}`, which isn't declared",
+                        f"route {d.key} runs the flow `{d.data.get('handler')}`, which isn't declared",
                     )
                 )
-    return {
+        for seed in app.seeds.values():
+            if ("resource", seed.table) not in declared:
+                errors.append(
+                    _error(
+                        seed.file,
+                        seed.line,
+                        f"seed `{seed.table}`: no table of that name is declared",
+                    )
+                )
+
+    found: list[dict[str, Any]] = []
+    seeds: list[apps.Seed] = []
+    if not errors:
+        found = changes(declared, live, secrets)
+        new = {c["key"] for c in found if c["kind"] == "resource" and c["action"] == "create"}
+        for seed in app.seeds.values():
+            if seed.rows and (seed.table in new or await _empty(platform, environment, seed.table)):
+                seeds.append(seed)
+                found.append(
+                    {
+                        "action": "create",
+                        "kind": "seed",
+                        "key": seed.table,
+                        "file": seed.file,
+                        "line": seed.line,
+                        "rows": len(seed.rows),
+                        "destructive": False,
+                    }
+                )
+    report = {
         "ok": not errors,
         "errors": errors,
         "warnings": warnings,
-        "changes": [] if errors else changes(declared, live),
+        "changes": found,
         "revision": live.revision(),
+        **app.describe({**{k: "" for k in current}, **values}),
     }
+    return Prepared(app, values, declared, live, secrets, signing, seeds, report)
+
+
+async def plan(
+    platform: Platform,
+    environment: Environment,
+    files: dict[str, str],
+    variables: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return (await prepare(platform, environment, files, variables)).report
+
+
+async def _insert(
+    platform: Platform, environment: Environment, seed: apps.Seed, values: dict[str, str]
+) -> None:
+    """Insert the rows as written, ids included, without events."""
+    state = await platform.state(environment.name)
+    store = await state.store(seed.table)
+    rows = apps.fill(seed.rows, values)
+    for index, row in enumerate(rows):
+        try:
+            await store.create(row)
+        except Exception as exc:
+            raise DeployError(
+                f"seed `{seed.table}`, row {index + 1} was refused: {exc}",
+                details={"errors": [_error(seed.file, seed.line, str(exc))]},
+            ) from exc
+    spec = store.spec
+    if (
+        store.source.dialect == "postgres"
+        and spec.id_type == "integer"
+        and any(spec.primary_key in r for r in rows)
+    ):
+        await store.source.execute(
+            f"SELECT setval(pg_get_serial_sequence('{spec.table}', '{spec.primary_key}'), "
+            f'COALESCE((SELECT MAX("{spec.primary_key}") FROM "{spec.table}"), 1))',
+            [],
+        )
 
 
 # ── deploy ──────────────────────────────────────────────────────────────
@@ -511,11 +748,12 @@ async def _secret_value(platform: Platform, env: str, reference: str) -> str:
 
 async def _apply(
     platform: Platform,
-    api: _Api,
+    api: PlatformApi,
     change: dict[str, Any],
     d: Declared | None,
     row: dict[str, Any] | None,
     revealed: dict[str, Any],
+    signing: str | None = None,
 ) -> None:
     kind = kinds.BY_WORD[change["kind"]]
     action = change["action"]
@@ -533,6 +771,8 @@ async def _apply(
         await api.call("PATCH", "", {kind.word: kinds.keep_credentials(d.data, row or {})})
         return
     body = kinds.canonical(kind, d.data)
+    if signing is not None:
+        body[apps.WRITE_ONLY[kind.word]] = signing
     if kind.word == "flow":
         body["definition"] = _layout(body["definition"], (row or {}).get("definition"))
     if kind.word == "resource":
@@ -558,6 +798,7 @@ async def _apply(
             if (
                 action == "create"
                 and made.get(secret_key)
+                and signing is None  # a secret that was given is not news to whoever gave it
                 and kind.word in ("webhook", "inbound_hook", "machine")
             ):
                 revealed[f"{kind.word}:{change['key']}"] = made[secret_key]
@@ -589,8 +830,12 @@ async def deploy(
     allow_destructive: bool = False,
     actor: str = "",
     note: str = "",
+    variables: dict[str, Any] | None = None,
+    seed: bool = True,
 ) -> dict[str, Any]:
-    report = await plan(platform, environment, files)
+    """*seed* off leaves the ``seed`` declarations out: sample rows go into one environment only."""
+    ready = await prepare(platform, environment, files, variables)
+    report = ready.report
     if not report["ok"]:
         raise DeployError(
             "the files have problems", code="invalid_code", details={"errors": report["errors"]}
@@ -610,16 +855,20 @@ async def deploy(
             details={"changes": destructive},
         )
 
-    declared, _ = read(files)
+    declared = ready.declared
     applied: list[dict[str, Any]] = []
     revealed: dict[str, Any] = {}
-    async with _Api(platform, environment.name) as api:
+    async with PlatformApi(platform, environment.name) as api:
         live = await gather(api)
-        before = render(live, await stored_files(environment))
+        stored = await stored_files(environment)
+        was = await stored_values(environment)
+        before = render(live, stored, _values(environment, stored, None, was)[1])
         relations: dict[str, list[Any]] = {}
 
         for change in report["changes"]:
             word, key = change["kind"], change["key"]
+            if word == "seed":
+                continue  # rows go in last, once every table and link exists
             d = declared.get((word, key))
             if (
                 word == "resource"
@@ -630,7 +879,22 @@ async def deploy(
                 relations[key] = d.data["relations"]
                 d = Declared(d.kind, d.key, {**d.data, "relations": []}, d.file, d.line)
             try:
-                await _apply(platform, api, change, d, live.items.get(word, {}).get(key), revealed)
+                if word == "secret" and change["action"] != "delete":
+                    await api.call(
+                        "PUT",
+                        f"secrets/{key}",
+                        {"value": ready.secrets[key], "description": d.data.get("description", "")},
+                    )
+                else:
+                    await _apply(
+                        platform,
+                        api,
+                        change,
+                        d,
+                        live.items.get(word, {}).get(key),
+                        revealed,
+                        ready.signing.get((word, key)),
+                    )
             except ServiceError as exc:
                 raise DeployError(
                     f"{change['action']} {word} `{key}` was refused: {problem_text(exc)}",
@@ -645,6 +909,13 @@ async def deploy(
             # Tables may point at ones made after them, so they are linked once all exist.
             body = kinds.canonical(kinds.BY_WORD["resource"], declared["resource", name].data)
             await api.call("PUT", f"resources/{name}", {**body, "relations": links})
+        if ready.seeds:
+            await bump(environment.id)
+        if not seed:
+            ready.seeds.clear()
+        for seed_ in ready.seeds:
+            await _insert(platform, environment, seed_, ready.values)
+            applied.append({"action": "create", "kind": "seed", "key": seed_.table})
         await _save_files(environment, files)
         after = await gather(api)
 
@@ -652,6 +923,7 @@ async def deploy(
         environment=environment,
         files=files,
         previous=before,
+        variables=apps.keep(ready.app, ready.values),
         changes=applied,
         actor=actor,
         note=note,
@@ -663,7 +935,7 @@ async def deploy(
         "applied": applied,
         "revealed": revealed,
         "revision": after.revision(),
-        "files": render(after, files),
+        "files": render(after, files, ready.values),
     }
 
 

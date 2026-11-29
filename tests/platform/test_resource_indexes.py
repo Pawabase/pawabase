@@ -286,15 +286,14 @@ async def test_retyping_a_column_keeps_the_indexes_that_cover_it(orders):
     assert (await api.studio.get(f"{ORDERS}/schema"))["state"] == "in_sync"
 
 
-async def test_declared_indexes_are_part_of_the_resource_and_its_blueprint(orders):
+async def test_declared_indexes_are_part_of_the_resource_and_its_code(orders):
     api = orders
     await api.studio.put(ORDERS, json=definition(RECENT, OPEN))
     body = await api.studio.get(ORDERS)
     assert [i["name"] for i in body["indexes"]] == ["by_tenant", "open_only"]
     assert body["indexes"][0]["columns"][1] == {"name": "number", "desc": True}
-    blueprint = await api.studio.get(f"{ENV}/blueprint")
-    stored = next(r for r in blueprint["definitions"]["resources"] if r["name"] == "orders")
-    assert [i["name"] for i in stored["indexes"]] == ["by_tenant", "open_only"]
+    code = "".join((await api.studio.get(f"{ENV}/code"))["files"].values())
+    assert "by_tenant" in code and "open_only" in code
 
 
 async def test_a_resource_saved_before_indexes_existed_can_be_updated_from_what_the_api_returned(

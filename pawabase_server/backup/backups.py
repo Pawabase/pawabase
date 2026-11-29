@@ -14,7 +14,7 @@ ciphertext exists, and ciphertext is useless without the installation's key),
 stored files, sessions, logs or jobs. Infrastructure comes from the
 installation's environment file, so it is not part of a backup either.
 
-Unlike a blueprint, which can only create new environments from a shared design,
+Unlike an app's code, which carries a design and at most sample rows,
 a backup is for restoring the *same* system: ids are preserved so rows keep
 pointing at the users and records they belonged to.
 """

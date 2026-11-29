@@ -36,14 +36,6 @@ BINARY = {
     "PUT /admin/v1/envs/{env}/users/{user_id}/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
 }
 
-BUNDLE = {
-    "description": "The blueprint zip, base64-encoded in `bundle`. The same fields can be sent as a multipart form (`file`, `variables`, `environments`), or the zip alone as an `application/zip` body.",
-    "fields": {
-        "bundle": "The blueprint zip, base64-encoded.",
-        "variables": "Values for the blueprint's variables, as `{NAME: value}`. They never travel in the address.",
-        "environments": "Names of the environments to create and install into.",
-    },
-}
 RECORD = {"title": "Algebra", "enrolled": 0, "teacher_id": ULID}
 
 #: Routes that read JSON without a model: an example and what each field means.  ``fields`` empty means free-form JSON.
@@ -120,22 +112,6 @@ JSON: dict[str, dict[str, Any]] = {
         "example": {"connection": "notion"},
         "fields": {"connection": "The name of a Notion connection in this environment."},
         "required": ["connection"],
-    },
-    "POST /platform/v1/blueprints/plan": {
-        **BUNDLE,
-        "example": {"bundle": "UEsDBBQAAAAIA…", "variables": {"SUPPORT_EMAIL": "help@example.com"}},
-    },
-    "POST /platform/v1/blueprints/install": {
-        **BUNDLE,
-        "example": {
-            "bundle": "UEsDBBQAAAAIA…",
-            "variables": {"SUPPORT_EMAIL": "help@example.com"},
-            "environments": ["staging"],
-        },
-    },
-    "POST /platform/v1/envs/{env}/blueprint/install": {
-        **BUNDLE,
-        "example": {"bundle": "UEsDBBQAAAAIA…", "variables": {"SUPPORT_EMAIL": "help@example.com"}},
     },
 }
 

@@ -1,7 +1,7 @@
 """Mail in Studio: setup, sent mail, composing, previews, template publishing and the shared brand kit.
 
 Templates themselves are definitions (``/envs/{env}/mail-templates``, see ``definitions.py``), so branches, releases and
-blueprints carry them like everything else. This module adds what a template's life needs on top: publishing a draft
+the code carries them like everything else. This module adds what a template's life needs on top: publishing a draft
 as a numbered version, restoring an older version, renaming, and where each template is used.
 """
 

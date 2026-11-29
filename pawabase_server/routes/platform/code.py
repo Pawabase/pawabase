@@ -11,19 +11,23 @@ from sillo.exceptions import HTTPException
 from pawabase_server.db.models import CodeDeploy
 from pawabase_server.pwa import project
 from pawabase_server.pwa.assist import Project, complete
+from pawabase_server.pwa.files import code_files
 from pawabase_server.routes.common import MANAGE, actor, audit, get_environment
 
 if TYPE_CHECKING:
     from pawabase_server.platform import Platform
-
-MAX_SOURCE = 20_000_000
 
 
 class CodeFiles(BaseModel):
     files: dict[str, str] = Field(default_factory=dict)
 
 
-class CodeDeployBody(CodeFiles):
+class CodePlanBody(CodeFiles):
+    #: Values for the files' ``variable`` declarations. Secret ones are used and not kept.
+    variables: dict[str, str] = Field(default_factory=dict)
+
+
+class CodeDeployBody(CodePlanBody):
     revision: str | None = None
     allow_destructive: bool = False
     note: str = Field(default="", max_length=300)
@@ -39,20 +43,6 @@ class CodeAssistBody(CodeFiles):
     ch: int = 0
 
 
-def _files(files: dict[str, str]) -> dict[str, str]:
-    if sum(len(text) for text in files.values()) > MAX_SOURCE:
-        raise HTTPException(status_code=413, detail="the code is too large")
-    out = {}
-    for name, text in files.items():
-        stem = name.removesuffix(".pwa")
-        if not stem or not stem.replace("_", "").replace("-", "").isalnum() or len(stem) > 64:
-            raise HTTPException(
-                status_code=422, detail=f"{name!r} isn't a file name: letters, digits, - and _ only"
-            )
-        out[f"{stem}.pwa"] = text
-    return out
-
-
 def _refusal(exc: Exception) -> HTTPException:
     detail = {"message": exc.message, "code": exc.code, **(getattr(exc, "details", None) or {})}
     return HTTPException(status_code=exc.status, detail=detail)
@@ -64,8 +54,9 @@ def register(r: Router, platform: Platform) -> None:
     @r.get(base, auth=MANAGE, tags=["code"], summary="The environment written as .pwa files")
     async def pull(ctx: HttpContext, env: str):
         environment = await get_environment(env)
+        data = ctx.query_params.get("data", "").lower() in ("1", "true", "yes")
         try:
-            return await project.pull(platform, environment)
+            return await project.pull(platform, environment, data=data)
         except project.DeployError as exc:
             raise _refusal(exc) from exc
 
@@ -73,13 +64,13 @@ def register(r: Router, platform: Platform) -> None:
         f"{base}/plan",
         auth=MANAGE,
         tags=["code"],
-        request_model=CodeFiles,
+        request_model=CodePlanBody,
         summary="Check the files and list what deploying them would change",
     )
-    async def plan(ctx: HttpContext, env: str, body: CodeFiles):
+    async def plan(ctx: HttpContext, env: str, body: CodePlanBody):
         environment = await get_environment(env)
         try:
-            return await project.plan(platform, environment, _files(body.files))
+            return await project.plan(platform, environment, code_files(body.files), body.variables)
         except project.DeployError as exc:
             raise _refusal(exc) from exc
 
@@ -91,6 +82,7 @@ def register(r: Router, platform: Platform) -> None:
         revision: str | None,
         allow: bool,
         note: str,
+        variables: dict[str, str] | None = None,
     ):
         environment = await get_environment(env)
         try:
@@ -102,6 +94,7 @@ def register(r: Router, platform: Platform) -> None:
                 allow_destructive=allow,
                 actor=str(actor(ctx) or ""),
                 note=note,
+                variables=variables,
             )
         except project.DeployError as exc:
             raise _refusal(exc) from exc
@@ -121,10 +114,11 @@ def register(r: Router, platform: Platform) -> None:
         return await run_deploy(
             ctx,
             env,
-            _files(body.files),
+            code_files(body.files),
             revision=body.revision,
             allow=body.allow_destructive,
             note=body.note,
+            variables=body.variables,
         )
 
     @r.get(f"{base}/history", auth=MANAGE, tags=["code"], summary="Recent deploys of the code")
@@ -174,7 +168,7 @@ def register(r: Router, platform: Platform) -> None:
                 "route",
                 {"handler": route.handler, "input_fields": route.input_fields, "path": route.path},
             )
-        files = _files(body.files)
+        files = code_files(body.files)
         return {
             "completions": complete(
                 files, f"{body.file.removesuffix('.pwa')}.pwa", body.line, body.ch, known

@@ -63,7 +63,7 @@ async def purge_environment(
 ) -> dict[str, Any]:
     """Remove an environment and everything it owns: its tables, files, identities, logs and every record that names it.
 
-    Used by the deletion job, and at once when a blueprint fails halfway through building a new environment.
+    Used by the deletion job, and at once when installing an app fails halfway through building a new environment.
     """
     state = await platform.state(env)
     environment = await Environment.filter(name=env).first()

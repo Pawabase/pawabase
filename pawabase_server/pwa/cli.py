@@ -4,6 +4,11 @@
     python -m pawabase_server.pwa.cli pull ./app
     python -m pawabase_server.pwa.cli plan ./app
     python -m pawabase_server.pwa.cli deploy ./app [--yes]
+    python -m pawabase_server.pwa.cli install ./app     # into an environment that is still empty
+
+Values for the app's ``variable`` declarations come from ``--var NAME=value`` (repeatable) or
+``PAWABASE_VAR_NAME`` in the environment, which keeps secrets out of your shell history.
+``pull --data`` adds sample rows as ``seed`` declarations.
 
 Uses only the standard library.
 """
@@ -81,6 +86,17 @@ def revision_of(folder: Path) -> str | None:
         return None
 
 
+def variables_of(args: argparse.Namespace) -> dict[str, str]:
+    prefix = "PAWABASE_VAR_"
+    found = {k[len(prefix) :]: v for k, v in os.environ.items() if k.startswith(prefix)}
+    for pair in args.var or []:
+        name, sep, value = pair.partition("=")
+        if not sep:
+            raise SystemExit(f"--var takes NAME=value, not {pair!r}")
+        found[name] = value
+    return found
+
+
 def show_plan(report: dict) -> None:
     show_problems(report.get("errors", []) + report.get("warnings", []))
     for change in report.get("changes", []):
@@ -92,7 +108,7 @@ def show_plan(report: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pawabase", description="Pawabase as code")
-    parser.add_argument("command", choices=["pull", "plan", "deploy"])
+    parser.add_argument("command", choices=["pull", "plan", "deploy", "install"])
     parser.add_argument("folder", nargs="?", default=".", type=Path)
     parser.add_argument("--url", default=os.environ.get("PAWABASE_URL"))
     parser.add_argument("--env", default=os.environ.get("PAWABASE_ENV"))
@@ -102,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--yes", action="store_true", help="deploy changes that delete things or lose data"
     )
+    parser.add_argument("--var", action="append", help="a variable's value, as NAME=value")
+    parser.add_argument("--data", action="store_true", help="pull: add sample rows as seeds")
     args = parser.parse_args(argv)
     if not (args.url and args.env and args.key):
         parser.error(
@@ -109,20 +127,32 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.command == "pull":
-        result = call(args, "GET", "")
+        result = call(args, "GET", "?data=true" if args.data else "")
         write(args.folder, result["files"], result["revision"])
         print(f"{len(result['files'])} files written to {args.folder}")
         return 0
     files = read(args.folder)
+    variables = variables_of(args)
+    if args.command == "install":
+        result = call(args, "POST", "/install", {"files": files, "variables": variables})
+        for name, value in result.get("revealed", {}).items():
+            print(f"  {name} — shown once: {value}")
+        print("Installed: " + ", ".join(f"{n} {k}" for k, n in result.get("counts", {}).items()))
+        return 0
     if args.command == "plan":
-        report = call(args, "POST", "/plan", {"files": files})
+        report = call(args, "POST", "/plan", {"files": files, "variables": variables})
         show_plan(report)
         return 0 if report["ok"] else 1
     result = call(
         args,
         "POST",
         "/deploy",
-        {"files": files, "revision": revision_of(args.folder), "allow_destructive": args.yes},
+        {
+            "files": files,
+            "variables": variables,
+            "revision": revision_of(args.folder),
+            "allow_destructive": args.yes,
+        },
     )
     write(args.folder, result["files"], result["revision"])
     for change in result["applied"]:

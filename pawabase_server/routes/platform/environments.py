@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import ipaddress
-import json
 import re
 import secrets
 from collections.abc import Iterable
@@ -14,15 +11,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sillo import HttpContext, Router, created, no_content
-from sillo.core.http.response import BaseResponse
 from sillo.exceptions import HTTPException
-from sillo.responses import JSONResponse
 from tortoise.transactions import in_transaction
 
-from pawabase_server import blueprints as bundle_blueprints
 from pawabase_server.automation.jobs.environments import PurgeEnvironmentJob, purge_environment
-from pawabase_server.blueprints.export import export_bundle
-from pawabase_server.blueprints.install import install as install_bundle
 from pawabase_server.core import envvars
 from pawabase_server.core.context import STUDIO_PROJECT_HEADER, current_context
 from pawabase_server.core.crypto import mask
@@ -42,7 +34,7 @@ from pawabase_server.db.models import (
     Secret,
 )
 from pawabase_server.edge import scopes as key_scopes
-from pawabase_server.environments import blueprints, env_settings
+from pawabase_server.environments import env_settings
 from pawabase_server.environments import keys as project_keys
 from pawabase_server.environments.keys import create_key
 from pawabase_server.environments.state import bump
@@ -59,6 +51,8 @@ from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
 from pawabase_server.projects.manager import attach_to_default_project, attach_to_project
 from pawabase_server.projects.manager import view as project_view
+from pawabase_server.pwa import project as pwa
+from pawabase_server.pwa.files import code_files
 from pawabase_server.routes.common import (
     MANAGE,
     MANAGE_KEYS_OUTSIDE_ENV,
@@ -72,19 +66,20 @@ from pawabase_server.routes.common import (
     key_environments,
 )
 
+#: What an app builds when neither it nor the caller names environments.
 DEFAULT_ENVIRONMENTS = ["development", "production"]
-#: Sent with the JSON blueprint routes, which the zip format replaces (RFC 9745 Deprecation, RFC 8288 Link).
-DEPRECATED_JSON_BLUEPRINT = {
-    "Deprecation": "@1794873600",
-    "Link": '</platform/v1/blueprints/install>; rel="successor-version"',
-}
 
 
-class BlueprintApply(BaseModel):
-    blueprint: dict[str, Any] = Field(description="An exported blueprint.")
-    environments: list[str] = Field(
-        default_factory=lambda: list(DEFAULT_ENVIRONMENTS),
-        description="The new environments to build from it. Each must not exist yet.",
+class AppBody(BaseModel):
+    files: dict[str, str] = Field(description="The app's .pwa files, as `{name: text}`.")
+    variables: dict[str, str] = Field(
+        default_factory=dict, description="Values for the app's `variable` declarations."
+    )
+
+
+class AppInstallBody(AppBody):
+    environments: list[str] | None = Field(
+        default=None, description="The new environments to build; the app's own when left out."
     )
 
 
@@ -358,7 +353,7 @@ def register(r: Router, platform: Platform) -> None:
     async def _new_environments(
         ctx: HttpContext, names: list[str]
     ) -> tuple[list[Environment], dict[str, dict[str, str | None]]]:
-        """Create the empty environments a blueprint builds into: each must be new."""
+        """Create the empty environments an app is built into: each must be new."""
         await require_environment_capacity(len(names))
         for name in names:
             if not re.match(NAME_PATTERN, name):
@@ -369,7 +364,7 @@ def register(r: Router, platform: Platform) -> None:
         if taken:
             raise HTTPException(
                 status_code=409,
-                detail=f"environment {taken[0]!r} already exists; a blueprint only creates new environments",
+                detail=f"environment {taken[0]!r} already exists; installing only creates new environments",
             )
         keys: dict[str, dict[str, str | None]] = {}
         environments: list[Environment] = []
@@ -387,124 +382,14 @@ def register(r: Router, platform: Platform) -> None:
                 )
         return environments, keys
 
-    async def _bundle_request(ctx: HttpContext) -> tuple[bytes, dict[str, Any], list[str] | None]:
-        """The zip, the variables and the environment names, from a multipart form (file, variables, environments) or a JSON
-        body ({"bundle": base64, "variables": {...}, "environments": [...]}). Variables never travel in the address."""
-        content_type = ctx.headers.get("content-type", "")
-        variables: Any = {}
-        envs: Any = None
-        if content_type.startswith("multipart/form-data"):
-            files = await ctx.files
-            upload = files.get("file") or next(iter(files.values()), None)
-            if upload is None:
-                raise HTTPException(
-                    status_code=400, detail="send the blueprint zip in a 'file' form field"
-                )
-            data = await upload.read()
-            form = await ctx.form
-            try:
-                variables = json.loads(form.get("variables") or "{}")
-                raw_envs = form.get("environments")
-                envs = (
-                    json.loads(raw_envs)
-                    if raw_envs and raw_envs.strip().startswith("[")
-                    else (
-                        [e.strip() for e in raw_envs.split(",") if e.strip()] if raw_envs else None
-                    )
-                )
-            except ValueError as exc:
-                raise HTTPException(
-                    status_code=400, detail="variables must be a JSON object"
-                ) from exc
-        elif content_type.startswith(("application/zip", "application/octet-stream")):
-            data = await ctx.body
-        else:
-            try:
-                body = json.loads(await ctx.body or b"{}")
-                data = base64.b64decode(body.get("bundle") or "", validate=True)
-            except (ValueError, binascii.Error, AttributeError) as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail="send a zip: a multipart 'file', an application/zip body, or JSON with a base64 'bundle'",
-                ) from exc
-            variables, envs = body.get("variables") or {}, body.get("environments")
-        if not data:
-            raise HTTPException(status_code=400, detail="the blueprint zip is empty")
-        if not isinstance(variables, dict):
-            raise HTTPException(
-                status_code=400, detail="variables must be a JSON object of NAME: value"
-            )
-        if envs is not None and (
-            not isinstance(envs, list) or not all(isinstance(e, str) for e in envs)
-        ):
-            raise HTTPException(status_code=400, detail="environments must be a list of names")
-        return data, variables, envs
-
     async def _discard(environments: list[Environment]) -> None:
-        """Remove environments a blueprint left half-built, with everything made for them (tables, AI providers, roles…)."""
+        """Remove environments a failed install left half-built, with everything made for them (tables, AI providers, roles…)."""
         for environment in environments:
             try:
-                await purge_environment(platform, environment.name, requested_by="blueprint")
+                await purge_environment(platform, environment.name, requested_by="app")
             except Exception:
                 await environment.delete()
                 platform.envs.forget(environment.name)
-
-    def _bundle_problem(exc: Exception, message: str) -> HTTPException:
-        return HTTPException(
-            status_code=422,
-            detail={
-                "message": message,
-                "where": getattr(exc, "where", ""),
-                "problem": getattr(exc, "message", str(exc)),
-            },
-        )
-
-    @r.post(
-        "/blueprints/plan",
-        auth=MANAGE,
-        tags=["runtime"],
-        summary="Check a blueprint zip: what it would build, the variables it needs, and the first problem",
-    )
-    async def plan_blueprint_zip(ctx: HttpContext):
-        data, variables, _ = await _bundle_request(ctx)
-        try:
-            loaded = bundle_blueprints.read_zip(data)
-        except bundle_blueprints.BundleError as exc:
-            raise _bundle_problem(exc, "this is not a readable blueprint") from exc
-        return bundle_blueprints.plan(loaded, variables)
-
-    @r.post(
-        "/blueprints/install",
-        auth=MANAGE,
-        tags=["runtime"],
-        summary="Build new environments from a blueprint zip (blueprint.yml and the files it includes)",
-    )
-    async def install_blueprint_zip(ctx: HttpContext):
-        data, variables, envs = await _bundle_request(ctx)
-        try:
-            loaded = bundle_blueprints.read_zip(data)
-            document = bundle_blueprints.prepare(loaded, variables)
-        except (bundle_blueprints.BundleError, bundle_blueprints.BlueprintError) as exc:
-            raise _bundle_problem(exc, "this blueprint can't be installed") from exc
-        names = list(dict.fromkeys(envs or document.environments or DEFAULT_ENVIRONMENTS))
-        environments, keys = await _new_environments(ctx, names)
-        try:
-            report = await install_bundle(platform, environments, document)
-        except bundle_blueprints.BlueprintError as exc:
-            # Half-built environments are worse than none: remove them, and everything already made for them, and say where it failed.
-            await _discard(environments)
-            raise _bundle_problem(exc, "the blueprint could not be installed") from exc
-        await audit(
-            ctx,
-            "blueprint.installed",
-            target=", ".join(names),
-            details={
-                "name": document.name,
-                "counts": document.counts(),
-                "variables": sorted(variables),
-            },
-        )
-        return created({"environments": names, "keys": keys, "blueprint": report})
 
     async def _has_definitions(environment: Environment) -> bool:
         """Whether the environment already holds an app: any table, policy, flow, route, bucket or mail template."""
@@ -513,27 +398,89 @@ def register(r: Router, platform: Platform) -> None:
                 return True
         return False
 
+    def _refused(exc: pwa.DeployError) -> HTTPException:
+        detail = {"message": exc.message, "code": exc.code, **(exc.details or {})}
+        return HTTPException(status_code=422, detail=detail)
+
+    def _unreadable(report: dict[str, Any]) -> HTTPException:
+        detail = {"message": "the files have problems", "code": "invalid_code"}
+        return HTTPException(status_code=422, detail={**detail, "errors": report["errors"]})
+
     @r.post(
-        "/envs/{env}/blueprint/install",
+        "/code/check",
         auth=MANAGE,
-        tags=["runtime"],
-        summary="Build an app from a blueprint zip in an environment that is still empty",
+        tags=["code"],
+        request_model=AppBody,
+        summary="What an app written in .pwa declares, the variables it needs, and its problems",
     )
-    async def install_blueprint_into(ctx: HttpContext, env: str):
-        """Install into an existing environment (a hosted project's first one, say). The environment must hold no app yet. The
-        blueprint is first rehearsed in a scratch environment of the same project, so one that fails leaves this one as it was."""
-        environment = await get_environment(env)
-        data, variables, _ = await _bundle_request(ctx)
-        try:
-            loaded = bundle_blueprints.read_zip(data)
-            document = bundle_blueprints.prepare(loaded, variables)
-        except (bundle_blueprints.BundleError, bundle_blueprints.BlueprintError) as exc:
-            raise _bundle_problem(exc, "this blueprint can't be installed") from exc
-        if ctx.headers.get(STUDIO_PROJECT_HEADER) and document.infra:
-            raise HTTPException(
-                status_code=403,
-                detail="this blueprint sets infrastructure (infra:), which your hosting service manages",
+    async def check_app(ctx: HttpContext, body: AppBody):
+        """Reads the files alone, before any environment exists: what they declare, the variables
+        they take and the environments they name."""
+        return pwa.check(code_files(body.files), body.variables)
+
+    @r.post(
+        "/code/install",
+        auth=MANAGE,
+        tags=["code"],
+        request_model=AppInstallBody,
+        summary="Build new environments from an app written in .pwa",
+    )
+    async def install_app(ctx: HttpContext, body: AppInstallBody):
+        """Creates each environment and deploys the app into it. Every environment must be new; if
+        one fails, all are removed. Sample rows (`seed`) go into the first environment only."""
+        files = code_files(body.files)
+        report = pwa.check(files, body.variables)
+        if not report["ok"]:
+            raise _unreadable(report)
+        names = list(
+            dict.fromkeys(
+                body.environments or report["project"]["environments"] or DEFAULT_ENVIRONMENTS
             )
+        )
+        environments, keys = await _new_environments(ctx, names)
+        revealed: dict[str, Any] = {}
+        try:
+            for index, environment in enumerate(environments):
+                result = await pwa.deploy(
+                    platform,
+                    environment,
+                    files,
+                    variables=body.variables,
+                    actor=str(_actor(ctx) or ""),
+                    note="install",
+                    seed=index == 0,
+                )
+                if result["revealed"]:
+                    revealed[environment.name] = result["revealed"]
+        except pwa.DeployError as exc:
+            # Half-built environments are worse than none: remove them and say where it failed.
+            await _discard(environments)
+            raise _refused(exc) from exc
+        await audit(
+            ctx,
+            "code.installed",
+            target=", ".join(names),
+            details={"name": report["project"]["name"], "counts": report["counts"]},
+        )
+        return created(
+            {"environments": names, "keys": keys, "revealed": revealed, "counts": report["counts"]}
+        )
+
+    @r.post(
+        "/envs/{env}/code/install",
+        auth=MANAGE,
+        tags=["code"],
+        request_model=AppBody,
+        summary="Build an app written in .pwa into an environment that is still empty",
+    )
+    async def install_app_into(ctx: HttpContext, env: str, body: AppBody):
+        """The app is first rehearsed in a scratch environment of the same project, so one that
+        fails leaves this environment as it was."""
+        environment = await get_environment(env)
+        files = code_files(body.files)
+        report = pwa.check(files, body.variables)
+        if not report["ok"]:
+            raise _unreadable(report)
         if await _has_definitions(environment):
             raise HTTPException(
                 status_code=409,
@@ -549,131 +496,39 @@ def register(r: Router, platform: Platform) -> None:
             await attach_to_project(scratch, project)
         else:
             await attach_to_default_project(scratch)
+        # The scratch environment takes this one's per-environment values.
+        values = pwa.values_for(files, env, body.variables)
         try:
-            await install_bundle(platform, [scratch], document)
-        except bundle_blueprints.BlueprintError as exc:
-            raise _bundle_problem(exc, "the blueprint could not be installed") from exc
+            await pwa.deploy(platform, scratch, files, variables=values, note="rehearsal")
+        except pwa.DeployError as exc:
+            raise _refused(exc) from exc
         finally:
             await _discard([scratch])
         try:
-            report = await install_bundle(platform, [environment], document)
-        except (
-            bundle_blueprints.BlueprintError
-        ) as exc:  # it installed in rehearsal, so this is a fault here, not in the blueprint
-            raise _bundle_problem(exc, "the blueprint could not be installed") from exc
+            result = await pwa.deploy(
+                platform,
+                environment,
+                files,
+                variables=body.variables,
+                actor=str(_actor(ctx) or ""),
+                note="install",
+            )
+        except pwa.DeployError as exc:
+            raise _refused(exc) from exc
         await audit(
             ctx,
-            "blueprint.installed",
+            "code.installed",
             env=env,
             target=env,
             details={
-                "name": document.name,
-                "version": document.version,
-                "counts": document.counts(),
+                "name": report["project"]["name"],
+                "version": report["project"]["version"],
+                "counts": report["counts"],
             },
         )
-        return created({"environment": env, "blueprint": report})
-
-    @r.get(
-        "/envs/{env}/blueprint.zip",
-        auth=MANAGE,
-        tags=["environments"],
-        summary="Export the environment as a blueprint zip (credentials become variables; optional sample data)",
-    )
-    async def export_blueprint_zip(ctx: HttpContext, env: str):
-        environment = await get_environment(env)
-        try:
-            include_data = ctx.query_params.get("data", "false").lower() in ("1", "true", "yes")
-            max_rows = int(ctx.query_params.get("max_rows", 200))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="max_rows must be an integer") from exc
-        bundle = await export_bundle(
-            platform, environment, include_data=include_data, max_rows=max_rows
-        )
-        await audit(
-            ctx,
-            "blueprint.exported",
-            env=env,
-            target=env,
-            details={"data": include_data, "format": 2},
-        )
-        return BaseResponse(
-            body=bundle.to_zip(),
-            content_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{env}.blueprint.zip"'},
-        )
-
-    @r.post(
-        "/blueprints/apply",
-        auth=MANAGE,
-        tags=["runtime"],
-        request_model=BlueprintApply,
-        summary="Create new environments from a JSON blueprint (deprecated: use /blueprints/install with a zip)",
-        deprecated=True,
-    )
-    async def apply_blueprint(ctx: HttpContext, body: BlueprintApply):
-        try:
-            blueprint = blueprints.parse(body.blueprint)
-        except blueprints.BlueprintError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "message": "this is not a valid blueprint",
-                    "where": exc.where,
-                    "problem": exc.message,
-                },
-            ) from exc
-        names = list(dict.fromkeys(body.environments or DEFAULT_ENVIRONMENTS))
-        environments, keys = await _new_environments(ctx, names)
-        try:
-            report = await blueprints.apply(platform, environments, blueprint)
-        except blueprints.BlueprintError as exc:
-            # Half-built environments are worse than none: remove them and say where it failed.
-            await _discard(environments)
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "message": "the blueprint could not be applied",
-                    "where": exc.where,
-                    "problem": exc.message,
-                },
-            ) from exc
-        await audit(
-            ctx,
-            "blueprint.applied",
-            target=", ".join(names),
-            details={"blueprint": blueprints.summarise(blueprint)},
-        )
         return created(
-            {"environments": names, "keys": keys, "blueprint": report},
-            headers=DEPRECATED_JSON_BLUEPRINT,
+            {"environment": env, "revealed": result["revealed"], "counts": report["counts"]}
         )
-
-    @r.get(
-        "/envs/{env}/blueprint",
-        auth=MANAGE,
-        tags=["environments"],
-        summary="Export the environment as a JSON blueprint (deprecated: use /envs/{env}/blueprint.zip)",
-        deprecated=True,
-    )
-    async def export_blueprint(ctx: HttpContext, env: str):
-        environment = await get_environment(env)
-        try:
-            include_data = ctx.query_params.get("data", "false").lower() in ("1", "true", "yes")
-            max_rows = int(ctx.query_params.get("max_rows", 200))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="max_rows must be an integer") from exc
-        document = await blueprints.export_environment(
-            platform, environment, include_data=include_data, max_rows=max_rows
-        )
-        await audit(
-            ctx,
-            "blueprint.exported",
-            env=env,
-            target=env,
-            details={"data": include_data, **blueprints.summarise(blueprints.parse(document))},
-        )
-        return JSONResponse(document, headers=DEPRECATED_JSON_BLUEPRINT)
 
     @r.post(
         "/code/reload",
