@@ -562,7 +562,9 @@ async def test_dispatch_tolerates_a_worker_recording_the_job_first(api):
     push = platform.queue.push
 
     async def racing_push(queue, payload, delay=0):
-        job_id = await push(queue, payload, delay=delay)
+        # Held back an hour so the test's own worker can't run it (and mark it failed) before the
+        # assertion: what is being tested is the dispatcher's record, not the run.
+        job_id = await push(queue, payload, delay=3600)
         await JobRun.create(
             id=job_id, project="p", env="e", queue=queue, job="RunFlowJob", status="active"
         )

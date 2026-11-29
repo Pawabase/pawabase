@@ -10,13 +10,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-from pawabase_server.projects.features import FEATURES, lock_key
 
 Unit = Literal["count", "bytes", "seconds", "days"]
 #: ``total``: how many exist at once; ``month``: used up over a month; ``item``: bounds one thing; ``rate``: a rate-limit setting;
-#: ``retention``: days a kind of log is kept (``0``: the platform default, see ``observability/retention.py``); ``lock``: ``1`` switches a
-#: feature off for the plan (``projects/features.py``).
-Kind = Literal["total", "month", "item", "rate", "retention", "lock"]
+#: ``retention``: days a kind of log is kept (``0``: the platform default, see ``observability/retention.py``).
+Kind = Literal["total", "month", "item", "rate", "retention"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,11 +101,6 @@ LIMITS: tuple[Limit, ...] = (
     Limit(
         "alarm_event_retention_days", "Alarm history", "Logs", "days", "retention", reported=False
     ),
-)
-
-LIMITS = LIMITS + tuple(
-    Limit(lock_key(name), label, "Features", kind="lock", reported=False)
-    for name, (label, _plan) in FEATURES.items()
 )
 
 KEYS = frozenset(limit.key for limit in LIMITS)

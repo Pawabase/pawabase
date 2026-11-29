@@ -89,7 +89,9 @@ policy own_or_staff { condition: record.owner_id == auth.user_id or role("staff"
 
 ```
 export PAWABASE_URL=… PAWABASE_ENV=… PAWABASE_KEY=…   # a secret key with the Code scope
-python -m pawabase_server.pwa.cli pull ./app
-python -m pawabase_server.pwa.cli plan ./app
-python -m pawabase_server.pwa.cli deploy ./app
+pawabase pull ./app
+pawabase plan ./app
+pawabase deploy ./app
 ```
+
+The `pawabase` command is https://github.com/Pawabase/pawabase-cli.

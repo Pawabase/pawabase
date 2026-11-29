@@ -17,7 +17,6 @@ from sillo import Router, SilloApp
 
 from pawabase_server.identity.accounts import Accounts
 from pawabase_server.platform import Platform
-from pawabase_server.projects.features import plan_gate
 from pawabase_server.realtime import Realtime
 from pawabase_server.routes.common import MANAGE
 
@@ -55,7 +54,7 @@ def register_routes(
         versions,
     )
 
-    management = Router(prefix="/platform/v1", middleware=[plan_gate(platform)])
+    management = Router(prefix="/platform/v1")
     for module in (
         agent,
         agents,

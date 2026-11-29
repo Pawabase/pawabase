@@ -22843,22 +22843,6 @@
    }
   },
   "errors": {
-   "403": [
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "plan_feature",
-      "message": "Backups and restore is not part of this project's plan.",
-      "request_id": "c82f8788-b53f-4805-91f1-75ea515fe92a",
-      "details": {
-       "feature": "backups",
-       "label": "Backups and restore",
-       "unlock": "Starter"
-      },
-      "hint": "It starts on Starter. Move the project to Starter or above to use it."
-     }
-    }
-   ],
    "404": [
     {
      "kind": "string",
@@ -37700,22 +37684,6 @@
    }
   },
   "errors": {
-   "403": [
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "plan_feature",
-      "message": "Request details is not part of this project's plan.",
-      "request_id": "7705ad9b-cc35-43dd-ad99-70db193c00e8",
-      "details": {
-       "feature": "request_details",
-       "label": "Request details",
-       "unlock": "Starter"
-      },
-      "hint": "It starts on Starter. Move the project to Starter or above to use it."
-     }
-    }
-   ],
    "404": [
     {
      "kind": "string",
@@ -76031,36 +75999,6 @@
    }
   },
   "errors": {
-   "403": [
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "plan_feature",
-      "message": "Backups and restore is not part of this project's plan.",
-      "request_id": "97d52760-e176-4692-8437-57a0759e1259",
-      "details": {
-       "feature": "backups",
-       "label": "Backups and restore",
-       "unlock": "Starter"
-      },
-      "hint": "It starts on Starter. Move the project to Starter or above to use it."
-     }
-    },
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "plan_feature",
-      "message": "Backups and restore is not part of this project's plan.",
-      "request_id": "3701a534-ecf6-465f-9b32-918c3504f2be",
-      "details": {
-       "feature": "backups",
-       "label": "Backups and restore",
-       "unlock": "Starter"
-      },
-      "hint": "It starts on Starter. Move the project to Starter or above to use it."
-     }
-    }
-   ],
    "404": [
     {
      "kind": "string",
@@ -77516,42 +77454,6 @@
      ]
     }
    }
-  },
-  "errors": {
-   "500": [
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "internal_error",
-      "message": "Something went wrong on our side.",
-      "request_id": "6030d570-940b-43d1-97ce-28efffef8266",
-      "failure": {
-       "kind": "JSONDecodeError",
-       "message": "Expecting value: line 1 column 1 (char 0)",
-       "where": [
-        "platform/automation.py:136 in validate",
-        "projects/features.py:129 in gate"
-       ]
-      }
-     }
-    },
-    {
-     "kind": "envelope",
-     "value": {
-      "error": "internal_error",
-      "message": "Something went wrong on our side.",
-      "request_id": "d973ddc5-78c0-48c6-afed-bc7ede4bc376",
-      "failure": {
-       "kind": "JSONDecodeError",
-       "message": "Expecting value: line 1 column 1 (char 0)",
-       "where": [
-        "platform/automation.py:138 in validate",
-        "projects/features.py:129 in gate"
-       ]
-      }
-     }
-    }
-   ]
   },
   "request_example": {
    "example": "This is an example request body"
