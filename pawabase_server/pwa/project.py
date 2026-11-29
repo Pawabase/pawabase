@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -15,13 +16,21 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from jinja2 import TemplateSyntaxError
 from pydantic import ValidationError
+from sillo.exceptions import HTTPException
+from sillo.work.scheduler import CronTrigger
 
 from pawabase_server.core.clients import ServiceClient, ServiceError
+from pawabase_server.core.schemas import SchemaError, validate_fields
+from pawabase_server.dashboards.engine import validate_dashboard
 from pawabase_server.db.models import CodeDeploy, CodeFile, Environment
+from pawabase_server.environments import env_settings
 from pawabase_server.environments.state import bump
 from pawabase_server.flows import validate_flow
 from pawabase_server.flows.registry import default_registry
+from pawabase_server.infra.mail import _jinja
+from pawabase_server.observability.insights import METRICS
 from pawabase_server.policies.engine import PolicyError, validate_condition
 from pawabase_server.pwa import app as apps
 from pawabase_server.pwa import kinds, syntax
@@ -46,12 +55,24 @@ def check(files: dict[str, str], variables: dict[str, Any] | None = None) -> dic
     values = apps.resolve(app, "", variables, None)
     declared, errors = read(files, {**{n: "x" for n in app.variables}, **values})
     errors += [_error(file, line, message) for file, line, message in wrong]
+    warnings: list[dict[str, Any]] = []
+    if not errors:
+        for d in declared.values():
+            errors.extend(_error(d.file, d.line, problem) for problem in problems(d))
+            warnings.extend(_warning(d.file, d.line, caution) for caution in cautions(d))
+        errors.extend(dangling(declared))
     counts: dict[str, int] = {}
     for word, _ in declared:
         counts[word] = counts.get(word, 0) + 1
     if app.seeds:
         counts["seed_rows"] = sum(len(s.rows) for s in app.seeds.values())
-    return {"ok": not errors, "errors": errors, "counts": counts, **app.describe(values)}
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "counts": counts,
+        **app.describe(values),
+    }
 
 
 class DeployError(Exception):
@@ -186,6 +207,10 @@ def _error(file: str, line: int, message: str, column: int = 1) -> dict[str, Any
         "end_line": line,
         "end_column": column + 1,
     }
+
+
+def _warning(file: str, line: int, message: str) -> dict[str, Any]:
+    return {**_error(file, line, message), "severity": "warning"}
 
 
 def read(
@@ -350,8 +375,10 @@ async def stored_values(environment: Environment) -> dict[str, str]:
     return dict(last.variables or {}) if last else {}
 
 
-def values_for(files: dict[str, str], env: str, given: dict[str, Any] | None) -> dict[str, str]:
-    """The variables as environment *env* would see them."""
+def values_for(
+    files: dict[str, str], env: str | list[str], given: dict[str, Any] | None
+) -> dict[str, str]:
+    """The variables as environment *env* (its names, the short one first) would see them."""
     return apps.resolve(apps.read(files, blocks())[0], env, given, None)
 
 
@@ -359,7 +386,8 @@ def _values(
     environment: Environment, files: dict[str, str], given: Any, stored: dict[str, str]
 ) -> tuple[apps.App, dict[str, str], list[tuple[str, int, str]]]:
     app, problems = apps.read(files, blocks())
-    return app, apps.resolve(app, environment.name, given, stored), problems
+    names = [environment.slug or "", environment.name]
+    return app, apps.resolve(app, names, given, stored), problems
 
 
 async def _seed_rows(platform: Platform, environment: Environment, files: dict[str, str]) -> str:
@@ -417,6 +445,31 @@ def problems(d: Declared) -> list[str]:
         ]
     elif d.kind.word in ("policy", "subscription"):
         conditions.append((f"{d.kind.word} `{d.key}`", d.data.get("condition")))
+    elif d.kind.word in syntax.FIELD_KINDS:
+        try:
+            validate_fields(d.data.get("fields") or [])
+        except SchemaError as exc:
+            found.append(f"{d.kind.word} `{d.key}`: {exc}")
+    elif d.kind.word == "dashboard":
+        found += [
+            f"dashboard `{d.key}`: {problem}"
+            for problem in validate_dashboard(d.data.get("definition") or {"pages": []})
+        ]
+    elif d.kind.word == "alarm" and d.data.get("metric") not in METRICS:
+        found.append(f"alarm `{d.key}`: metric is one of {', '.join(METRICS)}")
+    elif d.kind.word == "settings":
+        try:
+            env_settings.validate(dict(d.data))
+        except HTTPException as exc:
+            found.append(str(exc.detail))
+    elif d.kind.word == "schedule":
+        found += [f"schedule `{d.key}`: {problem}" for problem in _schedule_problems(d.data)]
+    elif d.kind.word == "mail_template":
+        for part in ("subject", "preheader", "html", "text"):
+            try:
+                _jinja.parse(d.data.get(part) or "")
+            except TemplateSyntaxError as exc:
+                found.append(f"mail_template `{d.key}`: {part}, line {exc.lineno}: {exc.message}")
     for where, condition in conditions:
         if condition is None:
             continue
@@ -425,6 +478,79 @@ def problems(d: Declared) -> list[str]:
         except PolicyError as exc:
             found.append(f"{where}: {exc}")
     return found
+
+
+def _schedule_problems(data: dict[str, Any]) -> list[str]:
+    """The checks the schedules API makes, so a plan refuses what a deploy would."""
+    if bool(data.get("cron")) == bool(data.get("interval_seconds")):
+        return ["give exactly one of cron or interval_seconds"]
+    if data.get("cron"):
+        try:
+            CronTrigger(data["cron"], timezone=data.get("timezone") or None)
+        except Exception as exc:  # the scheduler's own errors say what is wrong
+            return [f"cron: {exc}"]
+    elif data.get("timezone"):
+        return ["timezone applies to a cron schedule"]
+    return []
+
+
+def cautions(d: Declared) -> list[str]:
+    """What is likely a mistake but doesn't stop a deploy: a property the kind doesn't have (it would be
+    ignored), a block setting that isn't one, or a required one left out. Flows drawn on the canvas may
+    be unfinished, so these only warn."""
+    found: list[str] = []
+    model = d.kind.model
+    if model is not None:
+        known = {f.alias or name for name, f in model.model_fields.items()}
+        for key in sorted(set(d.data) - known - {syntax.NAME_PROPERTY.get(d.kind.word, "name")}):
+            names = ", ".join(sorted(known - kinds.NEVER))
+            found.append(
+                f"{d.kind.word} `{d.key}`: `{key}` isn't one of its properties (it has {names})"
+            )
+    if d.kind.word != "flow":
+        return found
+    for node in d.data["definition"]["nodes"]:
+        block = node["data"]["block"]
+        spec = _block_settings().get(block)
+        if spec is None:
+            continue
+        config = node["data"].get("config") or {}
+        where = f"flow `{d.key}`, step `{node['id']}`"
+        for key in sorted(set(config) - set(spec)):
+            names = ", ".join(spec) or "none"
+            found.append(f"{where}: `{block}` has no setting `{key}` (it has {names})")
+        for key, setting in spec.items():
+            if setting.get("required") and "default" not in setting and key not in config:
+                found.append(f"{where}: `{block}` needs `{key}`")
+    return found
+
+
+def dangling(declared: dict[tuple[str, str], Declared]) -> list[dict[str, Any]]:
+    """Subscriptions, schedules and inbound hooks that start a flow no file declares."""
+    out = []
+    for (word, key), d in declared.items():
+        if (
+            word in ("subscription", "schedule", "inbound_hook")
+            and d.data.get("target_type") == "flow"
+        ):
+            target = d.data.get("target")
+            if ("flow", target) not in declared:
+                out.append(
+                    _error(
+                        d.file,
+                        d.line,
+                        f"{word} `{key}` starts the flow `{target}`, which isn't declared",
+                    )
+                )
+    return out
+
+
+@functools.cache
+def _block_settings() -> dict[str, dict[str, dict[str, Any]]]:
+    return {
+        block["key"]: {setting["name"]: setting for setting in block["config"]}
+        for block in default_registry().catalogue()
+    }
 
 
 def _losses(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -619,6 +745,7 @@ async def prepare(
                     )
                 )
             errors.extend(_error(d.file, d.line, problem) for problem in problems(d))
+            warnings.extend(_warning(d.file, d.line, caution) for caution in cautions(d))
             if (
                 word == "route"
                 and d.data.get("handler_type", "flow") == "flow"
@@ -631,6 +758,7 @@ async def prepare(
                         f"route {d.key} runs the flow `{d.data.get('handler')}`, which isn't declared",
                     )
                 )
+        errors.extend(dangling(declared))
         for seed in app.seeds.values():
             if ("resource", seed.table) not in declared:
                 errors.append(

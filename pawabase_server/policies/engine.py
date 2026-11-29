@@ -30,6 +30,7 @@ Two evaluation modes exist:
 
 from __future__ import annotations
 
+import fnmatch
 import inspect
 import re
 from collections import OrderedDict
@@ -55,6 +56,8 @@ BINARY_OPS = {
     "starts_with",
     "ends_with",
     "matches",
+    #: ``[held, wanted]``: a held permission grants *wanted* exactly, or as a pattern (``posts:*``, ``*:read``, ``*``).
+    "grants",
 }
 SHORTHANDS = {
     "authenticated",
@@ -192,8 +195,24 @@ def lookup(context: Mapping[str, Any], path: str, default: Any = None) -> Any:
     return current
 
 
+def _grants(held: Any, wanted: Any) -> bool:
+    """Whether permissions *held* include *wanted*: the same name, or a pattern with ``*`` matching it."""
+    if not isinstance(held, (list, tuple, set)) or wanted is None:
+        return False
+    wanted = str(wanted)
+    for pattern in held:
+        pattern = str(pattern)
+        if pattern == wanted or pattern == "*":
+            return True
+        if "*" in pattern and fnmatch.fnmatchcase(wanted, pattern.replace("[", "[[]")):
+            return True
+    return False
+
+
 def _compare(op: str, left: Any, right: Any) -> bool:
     try:
+        if op == "grants":
+            return _grants(left, right)
         if op == "eq":
             return _norm(left) == _norm(right)
         if op == "ne":
@@ -246,17 +265,7 @@ def _shorthand(op: str, arg: Any, context: Mapping[str, Any]) -> Condition:
         return {"any": [{"contains": ["$auth.roles", role]} for role in roles]}
     if op == "permission":
         perms = arg if isinstance(arg, list) else [arg]
-        return {
-            "all": [
-                {
-                    "any": [
-                        {"contains": ["$auth.permissions", p]},
-                        {"contains": ["$auth.permissions", "*"]},
-                    ]
-                }
-                for p in perms
-            ]
-        }
+        return {"all": [{"grants": ["$auth.permissions", p]} for p in perms]}
     if op == "owner":
         column = arg if isinstance(arg, str) else "owner_id"
         return {"all": [{"authenticated": True}, {"eq": [f"$record.{column}", "$auth.user_id"]}]}
@@ -280,15 +289,7 @@ def _shorthand(op: str, arg: Any, context: Mapping[str, Any]) -> Condition:
         return {
             "all": [
                 {"exists": "$auth.org_id"},
-                *(
-                    {
-                        "any": [
-                            {"contains": ["$auth.org_permissions", p]},
-                            {"contains": ["$auth.org_permissions", "*"]},
-                        ]
-                    }
-                    for p in perms
-                ),
+                *({"grants": ["$auth.org_permissions", p]} for p in perms),
             ]
         }
     if op == "team":

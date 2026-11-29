@@ -127,3 +127,18 @@ def test_input_is_deferred_at_plan_time_and_never_pushed_down():
     assert plan.allowed and plan.filters == {} and plan.residual is not None
     assert evaluate(condition, {**context, "input": {"store_id": "shop"}})
     assert not evaluate(condition, {**context, "input": {"store_id": "other"}})
+
+
+def test_a_permission_pattern_grants_the_permissions_it_matches():
+    def holds(held, wanted):
+        return evaluate({"permission": wanted}, {"auth": {"permissions": held}})
+
+    assert holds(["posts:*"], "posts:write") and holds(["posts:*"], "posts:read")
+    assert holds(["*:read"], "posts:read") and not holds(["*:read"], "posts:write")
+    assert holds(["*"], "anything") and not holds(["posts:read"], "posts:write")
+    assert not holds([], "posts:read") and not holds(None, "posts:read")
+    assert evaluate(
+        {"permission": ["posts:read", "posts:write"]}, {"auth": {"permissions": ["posts:*"]}}
+    )
+    org = {"auth": {"org_id": "o1", "org_permissions": ["invoices.*"]}}
+    assert evaluate({"org_permission": "invoices.read"}, org)

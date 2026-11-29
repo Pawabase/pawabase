@@ -17,13 +17,14 @@
 
 ``${NAME}`` in any other declaration is replaced, at plan and deploy, by the value the variable has
 for that environment: the one given now, else the one it was last deployed with, else ``values`` for
-that environment, else ``default``. Secret values are never kept and never written back.
+that environment (by its name in the project, ``production``, or its full name), else ``default``.
+Secret values are never kept and never written back.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -175,20 +176,33 @@ def read(
 
 
 def resolve(
-    app: App, env: str, given: Mapping[str, Any] | None, stored: Mapping[str, str] | None
+    app: App,
+    env: str | Sequence[str],
+    given: Mapping[str, Any] | None,
+    stored: Mapping[str, str] | None,
 ) -> dict[str, str]:
-    """The value of every variable that has one, for environment *env*."""
+    """The value of every variable that has one, for environment *env*: its names, the short one
+    first (``production``, as the project knows it) and then the full one (``acme-shop-production``)."""
+    names = [env] if isinstance(env, str) else [n for n in env if n]
     values: dict[str, str] = {}
     for name, variable in app.variables.items():
-        for source in (given or {}, stored or {}, variable.values):
-            key = env if source is variable.values else name
-            if source.get(key) not in (None, ""):
-                values[name] = _text(source[key])
-                break
-        else:
-            if variable.default is not None:
-                values[name] = variable.default
+        found = _first(given or {}, [name])
+        if found is None:
+            found = _first(stored or {}, [name])
+        if found is None:
+            found = _first(variable.values, names)
+        if found is None:
+            found = variable.default
+        if found is not None:
+            values[name] = found
     return values
+
+
+def _first(source: Mapping[str, Any], keys: Sequence[str]) -> str | None:
+    for key in keys:
+        if source.get(key) not in (None, ""):
+            return _text(source[key])
+    return None
 
 
 def keep(app: App, values: Mapping[str, str]) -> dict[str, str]:

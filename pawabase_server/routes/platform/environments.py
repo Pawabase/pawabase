@@ -497,7 +497,7 @@ def register(r: Router, platform: Platform) -> None:
         else:
             await attach_to_default_project(scratch)
         # The scratch environment takes this one's per-environment values.
-        values = pwa.values_for(files, env, body.variables)
+        values = pwa.values_for(files, [environment.slug or "", env], body.variables)
         try:
             await pwa.deploy(platform, scratch, files, variables=values, note="rehearsal")
         except pwa.DeployError as exc:

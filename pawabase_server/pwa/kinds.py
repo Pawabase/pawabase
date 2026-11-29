@@ -44,6 +44,13 @@ NOT_CREDENTIAL = {
 
 #: Request fields that are never part of the code.
 NEVER = {"id", "secret", "provision_table", "apply_schema"}
+#: Kinds whose ``secret`` is the *name* of an environment secret, not a credential: it belongs in code, and
+#: leaving it out of a replace would clear it.
+SECRET_IS_A_NAME = {"connection"}
+
+
+def _never(kind: Kind) -> set[str]:
+    return NEVER - {"secret"} if kind.word in SECRET_IS_A_NAME else NEVER
 
 
 @dataclass(frozen=True)
@@ -192,7 +199,8 @@ def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict
     if kind.style == "secret":
         return {k: v for k, v in data.items() if k in ("name", "description") and v}
     assert kind.model is not None
-    clean = {k: v for k, v in data.items() if v is not None and k not in NEVER}
+    never = _never(kind)
+    clean = {k: v for k, v in data.items() if v is not None and k not in never}
     if kind.word == "ai_provider":
         clean.setdefault("key", "-")  # write-only: the environment holds it
     try:
@@ -203,7 +211,7 @@ def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict
         if strict:
             raise
         out = {k: v for k, v in clean.items() if k in kind.model.model_fields}
-    out = {k: v for k, v in out.items() if k not in NEVER and v not in (None,)}
+    out = {k: v for k, v in out.items() if k not in never and v not in (None,)}
     name_property = syntax.NAME_PROPERTY.get(kind.word, "name")
     for key in (name_property, "method", "path"):
         named = key == name_property or key in kind.model.model_fields
