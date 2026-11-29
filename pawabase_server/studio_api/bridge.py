@@ -650,12 +650,22 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
         if ctx.method == "GET" and clean.endswith(DOWNLOADS):
             # A file (a blueprint's zip): passed on byte for byte with its type, never decoded as text and re-encoded as JSON.
             try:
-                got = await core.request_raw("GET", prefix + clean, params=call["params"], headers=call.get("headers"))
+                got = await core.request_raw(
+                    "GET", prefix + clean, params=call["params"], headers=call.get("headers")
+                )
             except ServiceError as exc:
                 return error_response(exc)
-            kept = {k: v for k, v in got["headers"].items() if k.lower() in ("content-disposition", "cache-control")}
-            return stream(_once(got["content"]), status_code=got["status"],
-                          content_type=got["headers"].get("content-type", "application/octet-stream"), headers=kept)
+            kept = {
+                k: v
+                for k, v in got["headers"].items()
+                if k.lower() in ("content-disposition", "cache-control")
+            }
+            return stream(
+                _once(got["content"]),
+                status_code=got["status"],
+                content_type=got["headers"].get("content-type", "application/octet-stream"),
+                headers=kept,
+            )
         try:
             result = await core.request(ctx.method, prefix + clean, **call)
         except ServiceError as exc:

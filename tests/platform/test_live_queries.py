@@ -45,7 +45,11 @@ class Peer:
 
 def client(api, user_id, credential=None):
     token = issue_user_token(
-        api.settings.jwt_master_secret, env="development", user_id=user_id, jti=f"j{user_id}", session_id="s"
+        api.settings.jwt_master_secret,
+        env="development",
+        user_id=user_id,
+        jti=f"j{user_id}",
+        session_id="s",
     )
     identity = identify(token, api.settings.jwt_master_secret, "development")
     connection = Connection(
@@ -61,7 +65,11 @@ def client(api, user_id, credential=None):
 
 
 def updates(connection, query_id="q"):
-    return [m for m in connection.peer.sent if m.get("type") == "query_result" and m.get("id") == query_id]
+    return [
+        m
+        for m in connection.peer.sent
+        if m.get("type") == "query_result" and m.get("id") == query_id
+    ]
 
 
 async def settle():
@@ -77,7 +85,9 @@ async def tasks(api):
 
 
 async def create(api, user_id, **fields):
-    response = await api.http.post("/rest/v1/tasks", json=fields, headers=api.user_headers("development", user_id))
+    response = await api.http.post(
+        "/rest/v1/tasks", json=fields, headers=api.user_headers("development", user_id)
+    )
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -95,11 +105,16 @@ async def test_each_caller_gets_its_own_result_and_updates_follow_writes(tasks):
     await create(api, "2", title="bob's", rank=5)
     await settle()
     latest = updates(ada)[-1]
-    assert [r["title"] for r in latest["data"]] == ["ada second", "ada first"]  # sorted by rank, as asked
+    assert [r["title"] for r in latest["data"]] == [
+        "ada second",
+        "ada first",
+    ]  # sorted by rank, as asked
     assert all("secret" not in r for r in latest["data"])  # write-only fields never go out
     assert [r["title"] for r in updates(bob)[-1]["data"]] == ["bob's"]  # never Ada's rows
     summary = api.platform.realtime.environment_summary("development")
-    assert summary["live_queries"] == 2 and summary["counters"]["live_query_updates"] >= 2  # what Studio's Realtime page shows
+    assert (
+        summary["live_queries"] == 2 and summary["counters"]["live_query_updates"] >= 2
+    )  # what Studio's Realtime page shows
 
 
 async def test_filters_and_edits_move_rows_in_and_out(tasks):
@@ -111,7 +126,9 @@ async def test_filters_and_edits_move_rows_in_and_out(tasks):
     assert [r["title"] for r in opened["data"]] == ["write docs"]
 
     edited = await api.http.patch(
-        f"/rest/v1/tasks/{task['id']}", json={"done": True}, headers=api.user_headers("development", "1")
+        f"/rest/v1/tasks/{task['id']}",
+        json={"done": True},
+        headers=api.user_headers("development", "1"),
     )
     assert edited.status_code == 200
     await settle()
@@ -121,7 +138,10 @@ async def test_filters_and_edits_move_rows_in_and_out(tasks):
     await settle()
     assert [r["title"] for r in updates(ada, "open")[-1]["data"]] == ["ship it"]
 
-    gone = await api.http.delete(f"/rest/v1/tasks/{updates(ada, 'open')[-1]['data'][0]['id']}", headers=api.user_headers("development", "1"))
+    gone = await api.http.delete(
+        f"/rest/v1/tasks/{updates(ada, 'open')[-1]['data'][0]['id']}",
+        headers=api.user_headers("development", "1"),
+    )
     assert gone.status_code in (200, 204)
     await settle()
     assert updates(ada, "open")[-1]["data"] == []
@@ -134,7 +154,9 @@ async def test_nothing_is_sent_when_the_visible_result_did_not_change(tasks):
     await create(api, "1", title="mine")
     await live.open(ada, "q", "tasks", {})
     before = len(updates(ada))
-    await create(api, "2", title="someone else's")  # a change to the resource, but not to what Ada can see
+    await create(
+        api, "2", title="someone else's"
+    )  # a change to the resource, but not to what Ada can see
     await settle()
     assert len(updates(ada)) == before
 
@@ -160,7 +182,9 @@ async def test_refusals(tasks):
     with pytest.raises(QueryError):
         await live.open(ada, "q", "nothing", {})
     with pytest.raises(QueryError):
-        await live.open(ada, "q", "tasks", {"filter": {"secret": "eq.s"}})  # write-only fields can't be probed
+        await live.open(
+            ada, "q", "tasks", {"filter": {"secret": "eq.s"}}
+        )  # write-only fields can't be probed
     with pytest.raises(QueryError):
         await live.open(ada, "q", "tasks", {"filter": {"nope": "eq.1"}})
     with pytest.raises(QueryError):
@@ -207,11 +231,25 @@ async def test_over_the_wire(tasks):
     ada = client(api, "1")
     await create(api, "1", title="hello")
     session = Session(api.platform.realtime, ada)
-    await session.receive(json.dumps({"type": "query", "ref": 1, "id": "q", "resource": "tasks", "query": {"sort": "-rank"}}))
+    await session.receive(
+        json.dumps(
+            {"type": "query", "ref": 1, "id": "q", "resource": "tasks", "query": {"sort": "-rank"}}
+        )
+    )
     ack, first = ada.peer.sent[-2:]
     assert ack == {"type": "ack", "ref": 1, "ok": True, "id": "q"}
     assert first["type"] == "query_result" and [r["title"] for r in first["data"]] == ["hello"]
-    await session.receive(json.dumps({"type": "query", "ref": 2, "id": "bad", "resource": "tasks", "query": {"limit": "lots"}}))
+    await session.receive(
+        json.dumps(
+            {
+                "type": "query",
+                "ref": 2,
+                "id": "bad",
+                "resource": "tasks",
+                "query": {"limit": "lots"},
+            }
+        )
+    )
     assert ada.peer.sent[-1]["ok"] is False and ada.peer.sent[-1]["error"] == "bad_request"
     await session.receive(json.dumps({"type": "unquery", "ref": 3, "id": "q"}))
     assert api.platform.realtime.live.held(ada) == []

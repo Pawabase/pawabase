@@ -55,21 +55,51 @@ MAX_TEXT = 2_000
 MAX_HEADERS = 64
 MAX_HEADER_VALUE = 512
 #: Headers that carry a credential: their value is never stored, only its kind and first characters (enough to tell keys apart).
-SECRET_HEADERS = frozenset({
-    "authorization", "proxy-authorization", "cookie", "set-cookie", "apikey", "x-api-key", "x-pawabase-key", "x-service-key",
-    "x-studio-token", "x-hub-signature", "x-hub-signature-256", "stripe-signature", "x-paystack-signature",
-})
+SECRET_HEADERS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "apikey",
+        "x-api-key",
+        "x-pawabase-key",
+        "x-service-key",
+        "x-studio-token",
+        "x-hub-signature",
+        "x-hub-signature-256",
+        "stripe-signature",
+        "x-paystack-signature",
+    }
+)
 #: Words that mark a header or query parameter as secret wherever they appear in its name.
 SECRET_WORDS = ("secret", "token", "password", "passwd", "signature", "credential", "session")
 #: Query parameters whose value is a credential (Studio's image links carry ``access_token``).
-SECRET_PARAMS = frozenset({"access_token", "token", "apikey", "api_key", "key", "code", "password", "secret", "signature", "sig"})
+SECRET_PARAMS = frozenset(
+    {
+        "access_token",
+        "token",
+        "apikey",
+        "api_key",
+        "key",
+        "code",
+        "password",
+        "secret",
+        "signature",
+        "sig",
+    }
+)
 
 
 def is_secret(name: str, *, param: bool = False) -> bool:
     lowered = name.lower()
-    if lowered in (SECRET_PARAMS if param else SECRET_HEADERS) or any(word in lowered for word in SECRET_WORDS):
+    if lowered in (SECRET_PARAMS if param else SECRET_HEADERS) or any(
+        word in lowered for word in SECRET_WORDS
+    ):
         return True
-    if not param and lowered.startswith("x-pawabase-"):  # the platform's own hops (x-pawabase-context is a signed pass the API trusts)
+    if not param and lowered.startswith(
+        "x-pawabase-"
+    ):  # the platform's own hops (x-pawabase-context is a signed pass the API trusts)
         return True
     return not param and (lowered.endswith("-key") or lowered.endswith("_key"))
 
@@ -78,7 +108,9 @@ def redact(value: str) -> str:
     """``Bearer pb_sk_… (hidden, 48 characters)`` for a credential: its scheme and first characters, never the rest."""
     text = str(value or "").strip()
     first, _, rest = text.partition(" ")
-    scheme, secret = (first, rest.strip()) if rest and first.isalpha() and len(first) <= 10 else ("", text)
+    scheme, secret = (
+        (first, rest.strip()) if rest and first.isalpha() and len(first) <= 10 else ("", text)
+    )
     shown = secret[:6] if len(secret) > 12 else ""
     return f"{scheme + ' ' if scheme else ''}{shown}… (hidden, {len(secret)} characters)"
 
@@ -106,7 +138,14 @@ def query_pairs(query: bytes | str | None) -> list[list[str]]:
     text = query.decode("latin-1") if isinstance(query, bytes) else str(query or "")
     pairs: list[list[str]] = []
     for name, value in parse_qsl(text, keep_blank_values=True)[:MAX_HEADERS]:
-        pairs.append([name, redact(value) if is_secret(name, param=True) else (value[:MAX_HEADER_VALUE] + "…" if len(value) > MAX_HEADER_VALUE else value)])
+        pairs.append(
+            [
+                name,
+                redact(value)
+                if is_secret(name, param=True)
+                else (value[:MAX_HEADER_VALUE] + "…" if len(value) > MAX_HEADER_VALUE else value),
+            ]
+        )
     return pairs
 
 

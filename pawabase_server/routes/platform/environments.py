@@ -209,7 +209,10 @@ SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
 
 def key_view(key: ApiKey, names: dict[str, str] | None = None) -> dict[str, Any]:
     """A key as the API shows it. *names* maps the project's environment ids to their names, to say which ones it reaches."""
-    data = dump(key, exclude=("key_hash", "publishable_value", "environment", "environment_id", "environments"))
+    data = dump(
+        key,
+        exclude=("key_hash", "publishable_value", "environment", "environment_id", "environments"),
+    )
     data["project_id"] = key.project_id
     # A publishable key is public by design, so its value is shown again; a secret key's never is (it is in the answer once, at creation).
     data["key"] = key.publishable_value if key.role == "publishable" else None

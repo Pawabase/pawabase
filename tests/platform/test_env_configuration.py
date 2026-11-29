@@ -321,7 +321,11 @@ async def test_the_mail_setup_says_where_each_part_comes_from(api, monkeypatch):
     described = await api.studio.get(f"{ENV}/mail/config")
     rows = {row["setting"]: row for row in described["settings"]}
     # Only the deployment's server is set: the environment sends through Pawabase mail, whose server and login it never sees.
-    assert described["configured"] is True and described["suppressed"] is False and described["provider"] == "pawabase"
+    assert (
+        described["configured"] is True
+        and described["suppressed"] is False
+        and described["provider"] == "pawabase"
+    )
     assert (rows["host"]["value"], rows["host"]["source"]) == ("Pawabase mail", "pawabase")
     assert (rows["port"]["value"], rows["port"]["source"]) == (None, "pawabase")
     assert (rows["from"]["value"], rows["from"]["source"]) == ("dev@example.com", "environment")

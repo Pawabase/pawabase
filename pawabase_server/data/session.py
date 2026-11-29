@@ -110,7 +110,6 @@ class DbSession:
         rows = await self.fetch(statement, params)
         return rows[0] if rows else None
 
-
     # ── writing ──────────────────────────────────────────────────────────
 
     async def execute(self, statement: str, params: Sequence[Any] = ()) -> int:

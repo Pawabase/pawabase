@@ -52,7 +52,16 @@ def _allow_hosts(platform: Platform) -> list[str]:
     return [h.strip() for h in platform.settings.outbound_allow_hosts.split(",") if h.strip()]
 
 
-async def _bachs(platform: Platform, base: str, key: str, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None) -> dict[str, Any]:
+async def _bachs(
+    platform: Platform,
+    base: str,
+    key: str,
+    method: str,
+    path: str,
+    *,
+    json: Any = None,
+    params: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """One call to Bachs with the key, answering ``{"status", "body"}``; an unreachable Bachs is an error to report, not a crash."""
     try:
         return await request_with_retries(
@@ -67,9 +76,13 @@ async def _bachs(platform: Platform, base: str, key: str, method: str, path: str
             allow_hosts=_allow_hosts(platform),
         )
     except OutboundRefused as exc:
-        raise IntegrationError(f"Bachs cannot be reached from here: {exc}", 502, code="bachs_unreachable") from exc
+        raise IntegrationError(
+            f"Bachs cannot be reached from here: {exc}", 502, code="bachs_unreachable"
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - a network failure of any kind reads the same to the person
-        raise IntegrationError(f"Bachs cannot be reached: {exc}", 502, code="bachs_unreachable") from exc
+        raise IntegrationError(
+            f"Bachs cannot be reached: {exc}", 502, code="bachs_unreachable"
+        ) from exc
 
 
 def _reason(reply: dict[str, Any]) -> str:
@@ -83,15 +96,30 @@ async def check_key(platform: Platform, api_key: str) -> dict[str, str]:
     """Is this a Bachs secret key that works, and can it do what the integration needs? Answers its mode and address."""
     base = bachs.base_url(api_key)
     if base is None:
-        raise IntegrationError("That is not a Bachs secret key. It starts with sk_sandbox_ or sk_live_.", code="not_a_bachs_key")
+        raise IntegrationError(
+            "That is not a Bachs secret key. It starts with sk_sandbox_ or sk_live_.",
+            code="not_a_bachs_key",
+        )
     reply = await _bachs(platform, base, api_key, "GET", "/v1/payments", params={"limit": 1})
     status = int(reply.get("status") or 0)
     if status == 401:
-        raise IntegrationError("Bachs does not accept this key. Check you copied all of it, and that it is for the right environment.", 401, code="invalid_key")
+        raise IntegrationError(
+            "Bachs does not accept this key. Check you copied all of it, and that it is for the right environment.",
+            401,
+            code="invalid_key",
+        )
     if status == 403:
-        raise IntegrationError("This key can't read or create payments. Give it the payments scopes (View payments, Create & charge).", 403, code="missing_scope")
+        raise IntegrationError(
+            "This key can't read or create payments. Give it the payments scopes (View payments, Create & charge).",
+            403,
+            code="missing_scope",
+        )
     if status >= 400 or status == 0:
-        raise IntegrationError(f"Bachs answered {status}: {_reason(reply) or 'try again in a moment'}", 502, code="bachs_error")
+        raise IntegrationError(
+            f"Bachs answered {status}: {_reason(reply) or 'try again in a moment'}",
+            502,
+            code="bachs_error",
+        )
     return {"mode": "sandbox" if base == bachs.SANDBOX else "live", "base_url": base}
 
 
@@ -103,7 +131,9 @@ async def record(environment: Environment) -> Integration | None:
 async def installed(environment: Environment) -> dict[str, bool]:
     """Which of the integration's parts exist in the environment."""
     return {
-        "tables": all([await Resource.filter(environment=environment, name=n).exists() for n in bachs.TABLES]),
+        "tables": all(
+            [await Resource.filter(environment=environment, name=n).exists() for n in bachs.TABLES]
+        ),
         "connection": await record(environment) is not None,
     }
 
@@ -130,13 +160,30 @@ async def inspect_tables(environment: Environment) -> list[dict[str, Any]]:
             problems.append(f"it has no column {', '.join(lacking)}")
         if wrong := [f for f, t in wanted.items() if f in have and have[f] != t]:
             problems.append(f"{', '.join(wrong)} has the wrong type")
-        enabled = [op for op in ("create", "update", "delete") if (row.operations or {}).get(op, {}).get("enabled")]
+        enabled = [
+            op
+            for op in ("create", "update", "delete")
+            if (row.operations or {}).get(op, {}).get("enabled")
+        ]
         if name == bachs.EVENTS_TABLE:
-            enabled = [op for op in ("list", "get", "create", "update", "delete") if (row.operations or {}).get(op, {}).get("enabled")]
+            enabled = [
+                op
+                for op in ("list", "get", "create", "update", "delete")
+                if (row.operations or {}).get(op, {}).get("enabled")
+            ]
         if enabled:
-            problems.append(f"its API lets clients {', '.join(enabled)} rows, which they must not be able to")
+            problems.append(
+                f"its API lets clients {', '.join(enabled)} rows, which they must not be able to"
+            )
         upgrade = [f for f in wanted if f in bachs.OPTIONAL_COLUMNS and f not in have]
-        out.append({"name": name, "state": "unusable" if problems else "usable", "problems": problems, "upgrade": upgrade})
+        out.append(
+            {
+                "name": name,
+                "state": "unusable" if problems else "usable",
+                "problems": problems,
+                "upgrade": upgrade,
+            }
+        )
     return out
 
 
@@ -152,10 +199,22 @@ async def legacy(environment: Environment) -> dict[str, list[str]]:
     routes = [
         f"{m} {p}"
         for m, p in LEGACY_ROUTES
-        if await RouteDef.filter(environment=environment, method=m, path=p, handler__in=LEGACY_FLOWS).exists()
+        if await RouteDef.filter(
+            environment=environment, method=m, path=p, handler__in=LEGACY_FLOWS
+        ).exists()
     ]
-    hooks = [bachs.HOOK_SLUG] if await InboundHook.filter(environment=environment, slug=bachs.HOOK_SLUG, target="bachs_receive").exists() else []
-    secrets = [n for n in LEGACY_SECRETS if await Secret.filter(environment_id=environment.id, name=n).exists()]
+    hooks = (
+        [bachs.HOOK_SLUG]
+        if await InboundHook.filter(
+            environment=environment, slug=bachs.HOOK_SLUG, target="bachs_receive"
+        ).exists()
+        else []
+    )
+    secrets = [
+        n
+        for n in LEGACY_SECRETS
+        if await Secret.filter(environment_id=environment.id, name=n).exists()
+    ]
     return {"flows": flows, "routes": routes, "hooks": hooks, "secrets": secrets}
 
 
@@ -164,9 +223,13 @@ async def remove_legacy(environment: Environment) -> dict[str, list[str]]:
     found = await legacy(environment)
     for method_path in found["routes"]:
         method, path = method_path.split(" ", 1)
-        await RouteDef.filter(environment=environment, method=method, path=path, handler__in=LEGACY_FLOWS).delete()
+        await RouteDef.filter(
+            environment=environment, method=method, path=path, handler__in=LEGACY_FLOWS
+        ).delete()
     if found["hooks"]:
-        await InboundHook.filter(environment=environment, slug=bachs.HOOK_SLUG, target="bachs_receive").delete()
+        await InboundHook.filter(
+            environment=environment, slug=bachs.HOOK_SLUG, target="bachs_receive"
+        ).delete()
     if found["flows"]:
         await Flow.filter(environment=environment, name__in=found["flows"]).delete()
     if found["secrets"]:
@@ -182,7 +245,9 @@ async def conflicts(environment: Environment) -> list[str]:
         taken.append("the Bachs integration is already installed here")
     for table in await inspect_tables(environment):
         if table["state"] == "unusable":
-            taken.append(f"table {table['name']} already exists (Data → Tables) and can't be used as it is: {'; '.join(table['problems'])}")
+            taken.append(
+                f"table {table['name']} already exists (Data → Tables) and can't be used as it is: {'; '.join(table['problems'])}"
+            )
     return taken
 
 
@@ -190,11 +255,19 @@ def _key_hint(key: str) -> str | None:
     """Enough to recognise which key is in use; never the key."""
     if not key:
         return None
-    prefix = "sk_sandbox_" if key.startswith("sk_sandbox_") else "sk_live_" if key.startswith("sk_live_") else key[:3]
+    prefix = (
+        "sk_sandbox_"
+        if key.startswith("sk_sandbox_")
+        else "sk_live_"
+        if key.startswith("sk_live_")
+        else key[:3]
+    )
     return f"{prefix}…{key[-4:]}"
 
 
-async def status(platform: Platform, environment: Environment, public_url: str | None = None) -> dict[str, Any]:
+async def status(
+    platform: Platform, environment: Environment, public_url: str | None = None
+) -> dict[str, Any]:
     """Where Bachs stands in this environment: connected, installed, and whether deliveries arrive."""
     row = await record(environment)
     creds = payments.credentials(platform, environment.name, row)
@@ -217,7 +290,10 @@ async def status(platform: Platform, environment: Environment, public_url: str |
             "last_received_at": counters.get("last_received_at"),
             "events": list(bachs.EVENTS),
         },
-        "routes": {"start": "POST /rest/v1/bachs/payments", "read": "GET /rest/v1/bachs/payments/{reference}"},
+        "routes": {
+            "start": "POST /rest/v1/bachs/payments",
+            "read": "GET /rest/v1/bachs/payments/{reference}",
+        },
         "tables": list(bachs.TABLES),
         "table_state": await inspect_tables(environment),
         "release": release_notes(row),
@@ -227,9 +303,13 @@ async def status(platform: Platform, environment: Environment, public_url: str |
     }
 
 
-async def _save_credentials(platform: Platform, environment: Environment, row: Integration, **changes: str) -> None:
+async def _save_credentials(
+    platform: Platform, environment: Environment, row: Integration, **changes: str
+) -> None:
     creds = {**payments.credentials(platform, environment.name, row), **changes}
-    await Integration.filter(id=row.id).update(credentials=payments.seal(platform, environment.name, creds))
+    await Integration.filter(id=row.id).update(
+        credentials=payments.seal(platform, environment.name, creds)
+    )
     await bump(environment.id)
 
 
@@ -249,14 +329,18 @@ async def install(
         if not replace_legacy:
             raise IntegrationError(
                 "This project still has the first version of the Bachs integration (editable flows, routes and a webhook), which Pawabase now runs itself. "
-                "Remove them to continue: " + "; ".join(f"{kind}: {', '.join(items)}" for kind, items in found.items() if items) + ".",
+                "Remove them to continue: "
+                + "; ".join(f"{kind}: {', '.join(items)}" for kind, items in found.items() if items)
+                + ".",
                 409,
                 code="legacy_found",
             )
         await remove_legacy(environment)
     taken = await conflicts(environment)
     if taken:
-        raise IntegrationError("Bachs can't be installed here: " + "; ".join(taken) + ".", 409, code="names_in_use")
+        raise IntegrationError(
+            "Bachs can't be installed here: " + "; ".join(taken) + ".", 409, code="names_in_use"
+        )
     states = {t["name"]: t["state"] for t in await inspect_tables(environment)}
     missing = [t for t in bachs.tables() if states[t["name"]] == "missing"]
     reused = [name for name, state in states.items() if state == "usable"]
@@ -267,7 +351,9 @@ async def install(
             blueprint_document.check(doc)
             report = await install_definitions(platform, [environment], doc)
         except blueprint_document.BlueprintError as exc:
-            raise IntegrationError(f"Installing stopped at {exc}", 500, code="install_failed") from exc
+            raise IntegrationError(
+                f"Installing stopped at {exc}", 500, code="install_failed"
+            ) from exc
     if reused:
         # The project's own table is kept, with its data. A table from before the internal columns existed gets them added; if its
         # database table is gone (dropped by hand), it is made again.
@@ -277,11 +363,25 @@ async def install(
         for name in reused:
             try:
                 store = await state.store(name)
-                await table_schema.apply_safe(environment.name, store.source, store.spec, actor=None, origin="integration")
+                await table_schema.apply_safe(
+                    environment.name, store.source, store.spec, actor=None, origin="integration"
+                )
             except SqlError as exc:
-                raise IntegrationError(f"Your table {name} could not be prepared: {exc}", 500, code="table_failed") from exc
-    creds = {"api_key": api_key, "base_url": mode["base_url"], **({"webhook_secret": webhook_secret} if webhook_secret else {})}
-    await Integration.create(environment=environment, key=bachs.KEY, config={}, credentials=payments.seal(platform, environment.name, creds), state={"version": bachs.VERSION})
+                raise IntegrationError(
+                    f"Your table {name} could not be prepared: {exc}", 500, code="table_failed"
+                ) from exc
+    creds = {
+        "api_key": api_key,
+        "base_url": mode["base_url"],
+        **({"webhook_secret": webhook_secret} if webhook_secret else {}),
+    }
+    await Integration.create(
+        environment=environment,
+        key=bachs.KEY,
+        config={},
+        credentials=payments.seal(platform, environment.name, creds),
+        state={"version": bachs.VERSION},
+    )
     await bump(environment.id)
 
     hook = {"status": "connected", "url": hook_url(platform, environment, public_url)}
@@ -297,7 +397,9 @@ async def install(
     }
 
 
-async def register_webhook(platform: Platform, environment: Environment, *, public_url: str | None = None) -> dict[str, Any]:
+async def register_webhook(
+    platform: Platform, environment: Environment, *, public_url: str | None = None
+) -> dict[str, Any]:
     """Create the endpoint at Bachs (so the signing secret never has to be pasted) and keep its signing secret.
 
     Needs this installation to be reachable from the internet over https, and a key allowed to manage webhooks. When either is not so,
@@ -312,16 +414,28 @@ async def register_webhook(platform: Platform, environment: Environment, *, publ
         out["reason"] = "Connect a Bachs key first."
         return out
     if urlsplit(url).scheme != "https":
-        out["reason"] = "Bachs only delivers to https addresses, and this one is not. Use a public https address, or add the endpoint by hand."
+        out["reason"] = (
+            "Bachs only delivers to https addresses, and this one is not. Use a public https address, or add the endpoint by hand."
+        )
         return out
     try:
         check_target(url, allow_hosts=_allow_hosts(platform))
     except OutboundRefused:
-        out["reason"] = "This address is not reachable from the internet, so Bachs can't deliver to it. Add the endpoint by hand once it is."
+        out["reason"] = (
+            "This address is not reachable from the internet, so Bachs can't deliver to it. Add the endpoint by hand once it is."
+        )
         return out
     reply = await _bachs(
-        platform, base, key, "POST", "/v1/webhooks/endpoints",
-        json={"name": f"Pawabase ({environment.name})", "url": url, "event_types": list(bachs.EVENTS)},
+        platform,
+        base,
+        key,
+        "POST",
+        "/v1/webhooks/endpoints",
+        json={
+            "name": f"Pawabase ({environment.name})",
+            "url": url,
+            "event_types": list(bachs.EVENTS),
+        },
     )
     code = int(reply.get("status") or 0)
     body = reply.get("body") if isinstance(reply.get("body"), dict) else {}
@@ -331,7 +445,9 @@ async def register_webhook(platform: Platform, environment: Environment, *, publ
         out.update(status="connected", endpoint_id=body.get("endpoint_id"))
         return out
     if code == 403:
-        out["reason"] = "This key can't manage webhooks. Add the endpoint in the Bachs dashboard and paste its signing secret here."
+        out["reason"] = (
+            "This key can't manage webhooks. Add the endpoint in the Bachs dashboard and paste its signing secret here."
+        )
     else:
         out["reason"] = f"Bachs answered {code}: {_reason(reply) or 'add the endpoint by hand'}"
     return out
@@ -341,7 +457,10 @@ async def set_signing_secret(platform: Platform, environment: Environment, secre
     """Keep the endpoint's signing secret: from now on deliveries are checked against it."""
     secret = (secret or "").strip()
     if len(secret) < 16:
-        raise IntegrationError("That does not look like a signing secret (it is longer than this).", code="invalid_secret")
+        raise IntegrationError(
+            "That does not look like a signing secret (it is longer than this).",
+            code="invalid_secret",
+        )
     row = await record(environment)
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
@@ -389,7 +508,9 @@ async def uninstall(environment: Environment) -> None:
 def _runtime(platform: Platform, state: Any, user: str):
     from pawabase_server.flows.api_runtime import ApiRuntime
 
-    return ApiRuntime(platform, state, auth={"authenticated": True, "user_id": user, "kind": "studio"})
+    return ApiRuntime(
+        platform, state, auth={"authenticated": True, "user_id": user, "kind": "studio"}
+    )
 
 
 async def add_internal_columns(environment: Environment) -> bool:
@@ -399,7 +520,10 @@ async def add_internal_columns(environment: Environment) -> bool:
     for table in await inspect_tables(environment):
         if table["state"] == "usable" and table["upgrade"]:
             resource = await Resource.get(environment=environment, name=table["name"])
-            resource.fields_ = [*(resource.fields_ or []), *[wanted[table["name"]][f] for f in table["upgrade"]]]
+            resource.fields_ = [
+                *(resource.fields_ or []),
+                *[wanted[table["name"]][f] for f in table["upgrade"]],
+            ]
             await resource.save()
             added = True
     return added
@@ -426,16 +550,26 @@ async def update(platform: Platform, environment: Environment) -> dict[str, Any]
         return {"updated": False, **release_notes(row)}
     problems = [t for t in await inspect_tables(environment) if t["state"] != "usable"]
     if problems:
-        raise IntegrationError(f"{problems[0]['name']} can't be updated: {'; '.join(problems[0]['problems']) or 'it is missing'}", 409, code="table_unusable")
+        raise IntegrationError(
+            f"{problems[0]['name']} can't be updated: {'; '.join(problems[0]['problems']) or 'it is missing'}",
+            409,
+            code="table_unusable",
+        )
     await add_internal_columns(environment)
     await bump(environment.id)
     state = await platform.state(environment.name)
     try:
         for name in bachs.TABLES:
             store = await state.store(name)
-            await table_schema.apply_safe(environment.name, store.source, store.spec, actor=None, origin="integration")
+            await table_schema.apply_safe(
+                environment.name, store.source, store.spec, actor=None, origin="integration"
+            )
     except SqlError as exc:
-        raise IntegrationError(f"Your table could not be updated: {exc}. Nothing else was changed.", 500, code="table_failed") from exc
+        raise IntegrationError(
+            f"Your table could not be updated: {exc}. Nothing else was changed.",
+            500,
+            code="table_failed",
+        ) from exc
     row.state = {**(row.state or {}), "version": bachs.VERSION}
     await row.save()
     await bump(environment.id)
@@ -450,23 +584,38 @@ async def _live_row(platform: Platform, environment: Environment) -> tuple[Any, 
     return state, row
 
 
-async def check_payment(platform: Platform, environment: Environment, reference: str) -> dict[str, Any]:
+async def check_payment(
+    platform: Platform, environment: Environment, reference: str
+) -> dict[str, Any]:
     """Settle one payment by asking Bachs: the same check that runs when its webhook arrives."""
     state, row = await _live_row(platform, environment)
     try:
-        result = await payments.settle(_runtime(platform, state, "studio"), row, reference=reference)
+        result = await payments.settle(
+            _runtime(platform, state, "studio"), row, reference=reference
+        )
     except FlowError as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is told to the person, not thrown at them
         logging.getLogger(__name__).exception("checking Bachs payment %s failed", reference)
-        raise IntegrationError(f"Pawabase could not finish checking this payment ({type(exc).__name__}: {exc}). Nothing was changed.", 500, code="check_failed") from exc
-    return {"status": result["status"], "payment": payments.public(_runtime(platform, state, "studio"), result.get("payment"))}
+        raise IntegrationError(
+            f"Pawabase could not finish checking this payment ({type(exc).__name__}: {exc}). Nothing was changed.",
+            500,
+            code="check_failed",
+        ) from exc
+    return {
+        "status": result["status"],
+        "payment": payments.public(_runtime(platform, state, "studio"), result.get("payment")),
+    }
 
 
-async def test_payment(platform: Platform, environment: Environment, body: dict[str, Any]) -> dict[str, Any]:
+async def test_payment(
+    platform: Platform, environment: Environment, body: dict[str, Any]
+) -> dict[str, Any]:
     """Start a payment through the real path, the way the project's app will."""
     state, row = await _live_row(platform, environment)
     try:
-        return await payments.start(_runtime(platform, state, "studio-test"), row, body, studio=True)
+        return await payments.start(
+            _runtime(platform, state, "studio-test"), row, body, studio=True
+        )
     except FlowError as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc

@@ -518,5 +518,3 @@ def _truncate(value: Any, limit: int = 4000) -> Any:
 
 def json_safe(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
-
-

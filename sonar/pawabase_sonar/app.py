@@ -24,8 +24,8 @@ from textual.widgets.tree import TreeNode
 from .client import Backend, SonarError
 from .format import (
     BRAND,
-    SERVICES,
     SERVICE_STYLE,
+    SERVICES,
     ago,
     bar,
     clock,
@@ -56,7 +56,9 @@ class Tiles(Static):
             style = SERVICE_STYLE[service] if on_ else "grey42"
             line.append(f" {number} ", style="reverse " + ("bold" if on_ else "grey42"))
             line.append(f" {service.upper()} ", style=style)
-            line.append(f"{count:>5} ", style=("bold red" if count and on_ else "bold") if on_ else "grey42")
+            line.append(
+                f"{count:>5} ", style=("bold red" if count and on_ else "bold") if on_ else "grey42"
+            )
             line.append("   ")
         self.update(line)
 
@@ -75,9 +77,13 @@ class Detail(Static):
         body = Text(str(item.get("message") or ""), style="white")
         facts = Text()
         for label, value in (
-            ("step", item.get("step")), ("project", item.get("project")), ("environment", item.get("env")),
-            ("when", f"{clock(item.get('at'))}  ({ago(item.get('at'))})"), ("took", duration(item.get("duration_ms"))),
-            ("status", item.get("status")), ("trace", item.get("trace")),
+            ("step", item.get("step")),
+            ("project", item.get("project")),
+            ("environment", item.get("env")),
+            ("when", f"{clock(item.get('at'))}  ({ago(item.get('at'))})"),
+            ("took", duration(item.get("duration_ms"))),
+            ("status", item.get("status")),
+            ("trace", item.get("trace")),
         ):
             if value in (None, ""):
                 continue
@@ -98,7 +104,9 @@ class Repeating(Static):
             text.append(f"{group['count']:>6}× ", style="bold red")
             text.append(f"{group['service']:<6} ", style=SERVICE_STYLE.get(group["service"], ""))
             text.append(shorten(group["what"], 34), style="bold")
-            text.append(f"  {shorten(group.get('project') or group.get('env'), 22)}\n", style="grey62")
+            text.append(
+                f"  {shorten(group.get('project') or group.get('env'), 22)}\n", style="grey62"
+            )
         self.update(text)
 
 
@@ -171,7 +179,10 @@ class FeedScreen(Screen):
         line = Text()
         line.append(" ◉ SONAR ", style=f"bold reverse {BRAND}")
         line.append(f"  {self.backend.url}", style="bold")
-        line.append("   ● live" if self.live else "   ❚❚ paused", style="bold green" if self.live else "bold yellow")
+        line.append(
+            "   ● live" if self.live else "   ❚❚ paused",
+            style="bold green" if self.live else "bold yellow",
+        )
         line.append(f"   last {window_label(self.minutes)}", style="bold")
         if self.project:
             line.append(f"   project {self.project}", style=f"bold {BRAND}")
@@ -237,7 +248,12 @@ class FeedScreen(Screen):
 
     def filters(self) -> dict[str, Any]:
         services = sorted(self.shown) if self.shown != set(SERVICES) else None
-        return {"minutes": self.minutes, "project": self.project, "services": services, "query": self.query_text}
+        return {
+            "minutes": self.minutes,
+            "project": self.project,
+            "services": services,
+            "query": self.query_text,
+        }
 
     @work(exclusive=True, group="reload")
     async def reload(self) -> None:
@@ -272,12 +288,25 @@ class FeedScreen(Screen):
         fresh = [i for i in answer["data"] if i["id"] not in known]
         if fresh:
             self.items = (fresh + self.items)[:KEEP]
-            self.counts = {**self.counts, **{s: self.counts.get(s, 0) + sum(1 for i in fresh if i["service"] == s) for s in SERVICES}}
+            self.counts = {
+                **self.counts,
+                **{
+                    s: self.counts.get(s, 0) + sum(1 for i in fresh if i["service"] == s)
+                    for s in SERVICES
+                },
+            }
             self.paint_feed()
             if len(fresh) == 1:
-                self.app.notify(f"{fresh[0]['service']}: {shorten(fresh[0].get('title'), 40)}", title="New failure", severity="error", timeout=4)
+                self.app.notify(
+                    f"{fresh[0]['service']}: {shorten(fresh[0].get('title'), 40)}",
+                    title="New failure",
+                    severity="error",
+                    timeout=4,
+                )
             else:
-                self.app.notify(f"{len(fresh)} new failures", title="New failures", severity="error", timeout=4)
+                self.app.notify(
+                    f"{len(fresh)} new failures", title="New failures", severity="error", timeout=4
+                )
 
     # ── actions ──
 
@@ -306,9 +335,7 @@ class FeedScreen(Screen):
         self.paint_bar()
 
     def action_only(self, service: str) -> None:
-        if not service:
-            self.shown = set(SERVICES)
-        elif self.shown == {service}:
+        if not service or self.shown == {service}:
             self.shown = set(SERVICES)
         else:
             self.shown = {service}
@@ -323,7 +350,11 @@ class FeedScreen(Screen):
             "project": "a project's slug, then enter (empty: every project)",
             "trace": "a request id, or job:… flow:… event:… webhook:… mail:…, then enter",
         }[what]
-        prompt.value = {"search": self.query_text or "", "project": self.project or "", "trace": ""}[what]
+        prompt.value = {
+            "search": self.query_text or "",
+            "project": self.project or "",
+            "trace": "",
+        }[what]
         prompt.remove_class("hidden")
         prompt.focus()
 
@@ -381,7 +412,9 @@ class TraceScreen(Screen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#trace-bar", Static).update(Text(f" Loading the trace for {self.ref} …", style="bold"))
+        self.query_one("#trace-bar", Static).update(
+            Text(f" Loading the trace for {self.ref} …", style="bold")
+        )
         self.load()
 
     @work(exclusive=True)
@@ -400,7 +433,9 @@ class TraceScreen(Screen):
         line = Text()
         line.append(" TRACE ", style=f"bold reverse {BRAND}")
         line.append(f"  {data.get('request_id') or self.ref}", style="bold")
-        line.append("   ✗ failed" if failed else "   ✓ ok", style="bold red" if failed else "bold green")
+        line.append(
+            "   ✗ failed" if failed else "   ✓ ok", style="bold red" if failed else "bold green"
+        )
         line.append(f"   {duration(data.get('duration_ms'))}", style="bold")
         line.append(f"   {len(data.get('nodes') or [])} parts", style="grey70")
         if data.get("projects"):
@@ -420,7 +455,9 @@ class TraceScreen(Screen):
         failing_leaf: TreeNode | None = None
         failing_part: TreeNode | None = None
         for node in data.get("nodes") or []:
-            branch = tree.root.add(self.label(node, total), data=node["id"], expand=bool(node.get("error")))
+            branch = tree.root.add(
+                self.label(node, total), data=node["id"], expand=bool(node.get("error"))
+            )
             self.by_id[node["id"]] = node
             if node.get("error") and failing_part is None:
                 failing_part = branch
@@ -444,10 +481,16 @@ class TraceScreen(Screen):
         text.append_text(status_text("failed" if failed else node.get("status")))
         text.append(" ")
         if depth == 0:
-            text.append(f"{node.get('service', ''):<9}", style=SERVICE_STYLE.get(node.get("service") or "", "bold"))
+            text.append(
+                f"{node.get('service', ''):<9}",
+                style=SERVICE_STYLE.get(node.get("service") or "", "bold"),
+            )
         # a child sits 2 cells further right than its parent (the guide is 4 cells, the parent's arrow 2) and has no service column: pad its name so every bar lines up
         name_width = 34 if depth == 0 else 34 + 9 - 2
-        text.append(f"{shorten(node.get('name'), name_width):<{name_width}} ", style="bold" if depth == 0 else "")
+        text.append(
+            f"{shorten(node.get('name'), name_width):<{name_width}} ",
+            style="bold" if depth == 0 else "",
+        )
         text.append_text(bar(node.get("offset_ms"), node.get("duration_ms"), total, failed=failed))
         text.append(f" {duration(node.get('duration_ms')):>8}", style="grey70")
         return text
@@ -466,8 +509,13 @@ class TraceScreen(Screen):
         head = Text()
         head.append_text(service_text(node.get("service")))
         head.append(f"  {node.get('name')}\n", style="bold")
-        head.append(f"{node.get('status')}", style="bold red" if node.get("error") else "bold green")
-        head.append(f"   {duration(node.get('duration_ms'))}   at +{duration(node.get('offset_ms'))}   {clock(node.get('start'))}", style="grey70")
+        head.append(
+            f"{node.get('status')}", style="bold red" if node.get("error") else "bold green"
+        )
+        head.append(
+            f"   {duration(node.get('duration_ms'))}   at +{duration(node.get('offset_ms'))}   {clock(node.get('start'))}",
+            style="grey70",
+        )
         if node.get("env"):
             head.append(f"\nenvironment {node['env']}", style="grey62")
         parts.append(head)
@@ -484,20 +532,28 @@ class TraceScreen(Screen):
                 box.append("\nwhere in your code\n", style="grey62")
                 box.append(f"{error['traceback']}\n", style="#ffaf87")
             parts.append(box)
-        detail = {k: v for k, v in (node.get("detail") or {}).items() if v not in (None, "", [], {})}
+        detail = {
+            k: v for k, v in (node.get("detail") or {}).items() if v not in (None, "", [], {})
+        }
         logs = detail.pop("logs", None)
         if detail:
             facts = Text("\n\ndetail\n", style=f"bold {BRAND}")
             for key, value in detail.items():
                 facts.append(f"{key:<16}", style="grey62")
-                shown = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
+                shown = (
+                    value
+                    if isinstance(value, str)
+                    else json.dumps(value, default=str, ensure_ascii=False)
+                )
                 facts.append(f"{shorten(shown, 400)}\n")
             parts.append(facts)
         if logs:
             lines = Text("\nlogs\n", style=f"bold {BRAND}")
             for entry in logs[-20:]:
                 level = str(entry.get("level", "")).upper()
-                lines.append(f"{level:<8}", style="bold red" if level in ("ERROR", "CRITICAL") else "grey62")
+                lines.append(
+                    f"{level:<8}", style="bold red" if level in ("ERROR", "CRITICAL") else "grey62"
+                )
                 lines.append(f"{shorten(entry.get('message'), 200)}\n")
             parts.append(lines)
         part.update(Group(*parts))
@@ -522,7 +578,11 @@ class TraceScreen(Screen):
             self.app.notify("Nothing failed in this trace.", timeout=2)
             return
         current = tree.cursor_node
-        later = [n for n in failing if current is None or nodes.index(n) > nodes.index(current)] if current in nodes else failing
+        later = (
+            [n for n in failing if current is None or nodes.index(n) > nodes.index(current)]
+            if current in nodes
+            else failing
+        )
         target = (later or failing)[0]
         if target.parent is not None:
             target.parent.expand()
@@ -539,7 +599,14 @@ class Sonar(App):
     CSS_PATH = "sonar.tcss"
     ENABLE_COMMAND_PALETTE = False
 
-    def __init__(self, backend: Backend, *, minutes: int = 60, project: str | None = None, trace: str | None = None) -> None:
+    def __init__(
+        self,
+        backend: Backend,
+        *,
+        minutes: int = 60,
+        project: str | None = None,
+        trace: str | None = None,
+    ) -> None:
         super().__init__()
         self.backend = backend
         self.minutes = minutes

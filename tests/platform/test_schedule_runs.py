@@ -19,7 +19,9 @@ ENV = "/platform/v1/envs/development"
 
 async def schedule(name="tick"):
     environment = await Environment.get(name="development")
-    return await Schedule.create(environment=environment, name=name, cron="* * * * *", target_type="flow", target="f")
+    return await Schedule.create(
+        environment=environment, name=name, cron="* * * * *", target_type="flow", target="f"
+    )
 
 
 async def leader(api):
@@ -66,7 +68,9 @@ async def test_a_schedule_over_the_month_s_flow_runs_is_skipped_not_failed(api, 
     assert sent == []  # nothing queued to fail
     assert (await Schedule.get(id=row.id)).last_status == "limit"
     assert [r.status for r in await ScheduleRun.filter(schedule="tick")] == ["limit", "limit"]
-    assert [name for _, name, _ in events] == ["schedule.limit_reached"]  # once a month, not every minute
+    assert [name for _, name, _ in events] == [
+        "schedule.limit_reached"
+    ]  # once a month, not every minute
     assert events[0][2]["allowed"] == 5
 
     report = await advise(api.platform, "development")
@@ -87,23 +91,50 @@ async def test_the_run_history_says_how_each_firing_ended(api, monkeypatch):
     scheduler = await leader(api)
     spec = await spec_of(scheduler, row)
     await scheduler.fire(spec, manual=True)
-    await JobRun.create(id="job-ok", env="development", queue="flows", job="RunFlowJob", source="schedule", target="f",
-                        status="completed", duration_ms=12.5)
-    await FlowRun.create(id="fr-1", env="development", flow="f", trigger="schedule", status="succeeded", duration_ms=11.0,
-                         job_id="job-ok")
-    await JobRun.create(id="busy", env="development", queue="flows", job="RunFlowJob", source="schedule", target="f",
-                        status="queued")
+    await JobRun.create(
+        id="job-ok",
+        env="development",
+        queue="flows",
+        job="RunFlowJob",
+        source="schedule",
+        target="f",
+        status="completed",
+        duration_ms=12.5,
+    )
+    await FlowRun.create(
+        id="fr-1",
+        env="development",
+        flow="f",
+        trigger="schedule",
+        status="succeeded",
+        duration_ms=11.0,
+        job_id="job-ok",
+    )
+    await JobRun.create(
+        id="busy",
+        env="development",
+        queue="flows",
+        job="RunFlowJob",
+        source="schedule",
+        target="f",
+        status="queued",
+    )
     await scheduler.fire(spec)  # the queued job has not started: skipped, with the reason
 
     runs = (await api.studio.get(f"{ENV}/schedules/tick/runs"))["runs"]
-    assert [(r["status"], r["result"]) for r in runs] == [("skipped", None), ("queued", "succeeded")]
+    assert [(r["status"], r["result"]) for r in runs] == [
+        ("skipped", None),
+        ("queued", "succeeded"),
+    ]
     newest, first = runs
     assert newest["error"] == "its previous run had not started yet"
     assert first["manual"] is True and first["flow_run"] == "fr-1" and first["duration_ms"] == 11.0
 
     assert (await api.studio.get(f"{ENV}/schedules/nope/runs"))["runs"] == []
     listed = (await api.studio.get(f"{ENV}/schedules"))["data"]
-    assert [(s["name"], s["last_status"]) for s in listed] == [("tick", "skipped")]  # Studio's list shows the last run
+    assert [(s["name"], s["last_status"]) for s in listed] == [
+        ("tick", "skipped")
+    ]  # Studio's list shows the last run
 
 
 async def test_the_history_keeps_only_the_newest_runs(api, monkeypatch):

@@ -88,7 +88,6 @@ class PolicyStorage:
         }
         return evaluate(policy.condition, context)
 
-
     def signable(self, action: Any) -> bool:
         name = getattr(action, "value", str(action))
         return self.signed_reads if name in ("read", "list", "stat") else self.signed_writes

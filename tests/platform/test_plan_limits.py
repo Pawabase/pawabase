@@ -290,7 +290,9 @@ async def test_company_logins_are_not_sign_in_providers(api):
 async def test_jobs_waiting_past_the_plan_are_refused(api):
     project = (await Environment.get(name="development")).project_id
     for n, status in enumerate(("queued", "delayed", "done")):
-        await JobRun.create(id=f"wait-{n}", env="development", queue="default", job="RunFlowJob", status=status)
+        await JobRun.create(
+            id=f"wait-{n}", env="development", queue="default", job="RunFlowJob", status=status
+        )
     assert await quotas.COUNTERS["max_queued_jobs"](project) == 2  # finished jobs do not count
     state = SimpleNamespace(project_id=project, project_limits={"max_queued_jobs": 3})
     await quotas.check_count(state, "max_queued_jobs")

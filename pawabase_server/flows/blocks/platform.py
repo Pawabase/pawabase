@@ -198,13 +198,18 @@ class ResourceIncrement(Block):
     config = [
         {"name": "resource", "type": "string", "required": True},
         {"name": "id", "type": "string", "required": True},
-        {"name": "amounts", "type": "json", "required": True, "description": "{field: amount}, e.g. {\"enrolled\": 1}"},
+        {
+            "name": "amounts",
+            "type": "json",
+            "required": True,
+            "description": '{field: amount}, e.g. {"enrolled": 1}',
+        },
     ]
 
     async def run(self, config, run):
         amounts = config.get("amounts")
         if not isinstance(amounts, dict) or not amounts:
-            raise FlowError("amounts is {field: amount}, e.g. {\"enrolled\": 1}", code="bad_config")
+            raise FlowError('amounts is {field: amount}, e.g. {"enrolled": 1}', code="bad_config")
         record = await run.runtime.resource_increment(config["resource"], config.get("id"), amounts)
         return BlockResult(output=record, handle="next" if record is not None else "missing")
 

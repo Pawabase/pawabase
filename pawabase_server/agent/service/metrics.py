@@ -323,7 +323,11 @@ async def projects(
 
 
 #: Monthly counters that become billed usage, by the name the usage report gives them.
-BILLED_COUNTERS = {"flow_runs": "flow_runs", "pawabase_emails": "emails", "realtime_messages": "realtime_messages"}
+BILLED_COUNTERS = {
+    "flow_runs": "flow_runs",
+    "pawabase_emails": "emails",
+    "realtime_messages": "realtime_messages",
+}
 
 
 async def usage(plane: DataPlane, *, ref: str | None = None) -> dict[str, Any]:
@@ -338,12 +342,23 @@ async def usage(plane: DataPlane, *, ref: str | None = None) -> dict[str, Any]:
     ids = [p.id for p in listed]
     counters = {
         (u.project_id, u.metric): int(u.value)
-        for u in await UsageCounter.filter(project_id__in=ids, period=period, metric__in=list(BILLED_COUNTERS))
+        for u in await UsageCounter.filter(
+            project_id__in=ids, period=period, metric__in=list(BILLED_COUNTERS)
+        )
     }
-    stored = {u.project_id: int(u.value) for u in await UsageCounter.filter(project_id__in=ids, metric=STORAGE, period="")}
+    stored = {
+        u.project_id: int(u.value)
+        for u in await UsageCounter.filter(project_id__in=ids, metric=STORAGE, period="")
+    }
     bindings = {b.project_id: b for b in await ProjectDatabaseBinding.filter(project_id__in=ids)}
     try:  # a project whose database is on a server of its own is not measured here (and not billed for it)
-        sizes = await plane.database_sizes([names_for(i)["database"] for i in ids if not (bindings.get(i) and bindings[i].mode == "external")])
+        sizes = await plane.database_sizes(
+            [
+                names_for(i)["database"]
+                for i in ids
+                if not (bindings.get(i) and bindings[i].mode == "external")
+            ]
+        )
     except Exception:  # noqa: BLE001 - usage keeps working when the database server does not answer
         sizes = {}
     out = []
@@ -355,7 +370,15 @@ async def usage(plane: DataPlane, *, ref: str | None = None) -> dict[str, Any]:
             "slug": project.slug,
             "requests": traffic["requests"],
             "bandwidth_bytes": traffic["bytes_out"],
-            "users": len(set(await SessionInfo.filter(env__in=names, created_at__gte=start).values_list("user_id", flat=True))) if names else 0,
+            "users": len(
+                set(
+                    await SessionInfo.filter(env__in=names, created_at__gte=start).values_list(
+                        "user_id", flat=True
+                    )
+                )
+            )
+            if names
+            else 0,
             "file_bytes": stored.get(project.id, 0),
             "database_bytes": sizes.get(names_for(project.id)["database"]),
         }

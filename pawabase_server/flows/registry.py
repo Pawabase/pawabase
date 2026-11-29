@@ -135,5 +135,3 @@ def default_registry() -> BlockRegistry:
                 logger.exception("could not load blocks from %s", entry.value)
         _default = registry
     return _default
-
-

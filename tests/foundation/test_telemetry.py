@@ -120,13 +120,25 @@ def test_logs_are_capped(request_scope, log_capture):
 
 
 def test_headers_and_query_are_kept_with_every_credential_hidden():
-    pairs = telemetry.header_pairs([
-        (b"Host", b"api.test"), (b"Authorization", b"Bearer pb_sk_abcdefghijklmnop"), (b"Cookie", b"sid=1234567890abcdef"),
-        (b"X-Request-ID", b"r1"), (b"apikey", b"pb_pk_123456789012345"), (b"X-Paystack-Signature", b"deadbeefdeadbeef"),
-        (b"Content-Type", b"application/json"), (b"X-Long", b"x" * 2000), (b"X-Pawabase-Context", b"eyJhbGciOiJIUzI1NiJ9.e30.signature"),
-    ])
+    pairs = telemetry.header_pairs(
+        [
+            (b"Host", b"api.test"),
+            (b"Authorization", b"Bearer pb_sk_abcdefghijklmnop"),
+            (b"Cookie", b"sid=1234567890abcdef"),
+            (b"X-Request-ID", b"r1"),
+            (b"apikey", b"pb_pk_123456789012345"),
+            (b"X-Paystack-Signature", b"deadbeefdeadbeef"),
+            (b"Content-Type", b"application/json"),
+            (b"X-Long", b"x" * 2000),
+            (b"X-Pawabase-Context", b"eyJhbGciOiJIUzI1NiJ9.e30.signature"),
+        ]
+    )
     found = dict(pairs)
-    assert found["host"] == "api.test" and found["x-request-id"] == "r1" and found["content-type"] == "application/json"
+    assert (
+        found["host"] == "api.test"
+        and found["x-request-id"] == "r1"
+        and found["content-type"] == "application/json"
+    )
     assert found["authorization"] == "Bearer pb_sk_… (hidden, 22 characters)"
     for name in ("cookie", "apikey", "x-paystack-signature", "x-pawabase-context"):
         assert "hidden" in found[name] and found[name].count("1234567890") == 0
@@ -134,7 +146,11 @@ def test_headers_and_query_are_kept_with_every_credential_hidden():
     assert len(found["x-long"]) == telemetry.MAX_HEADER_VALUE + 1  # cut, with an ellipsis
     assert len(telemetry.header_pairs([(b"h", b"v")] * 500)) == telemetry.MAX_HEADERS
     query = dict(telemetry.query_pairs(b"limit=20&access_token=eyJhbGciOiJIUzI1NiJ9.x.y&q=shoes"))
-    assert query["limit"] == "20" and query["q"] == "shoes" and "eyJhbGciOiJIUzI1NiJ9" not in query["access_token"]
+    assert (
+        query["limit"] == "20"
+        and query["q"] == "shoes"
+        and "eyJhbGciOiJIUzI1NiJ9" not in query["access_token"]
+    )
 
 
 async def test_a_served_request_records_what_was_sent_and_answered():
@@ -149,12 +165,28 @@ async def test_a_served_request_records_what_was_sent_and_answered():
     recorder = telemetry.TelemetryRecorder(record)
 
     async def app(scope, receive, send):
-        await send({"type": "http.response.start", "status": 201, "headers": [(b"content-type", b"application/json"), (b"set-cookie", b"sid=abcdef1234567890")]})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 201,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"set-cookie", b"sid=abcdef1234567890"),
+                ],
+            }
+        )
         await send({"type": "http.response.body", "body": b"{}"})
 
     recorder.app = app
-    scope = {"type": "http", "method": "POST", "path": "/rest/v1/orders", "scheme": "https", "http_version": "1.1",
-             "query_string": b"expand=items", "headers": [(b"host", b"api.test"), (b"authorization", b"Bearer pb_sk_abcdefghijklmnop")]}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/rest/v1/orders",
+        "scheme": "https",
+        "http_version": "1.1",
+        "query_string": b"expand=items",
+        "headers": [(b"host", b"api.test"), (b"authorization", b"Bearer pb_sk_abcdefghijklmnop")],
+    }
 
     async def receive():
         return {"type": "http.request", "body": b"{}", "more_body": False}
@@ -168,4 +200,7 @@ async def test_a_served_request_records_what_was_sent_and_answered():
     assert http["query"] == [["expand", "items"]]
     assert dict(http["request_headers"])["authorization"].startswith("Bearer pb_sk_… (hidden")
     response = dict(http["response_headers"])
-    assert response["content-type"] == "application/json" and "abcdef1234567890" not in response["set-cookie"]
+    assert (
+        response["content-type"] == "application/json"
+        and "abcdef1234567890" not in response["set-cookie"]
+    )

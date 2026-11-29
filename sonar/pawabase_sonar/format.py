@@ -20,8 +20,16 @@ SERVICES = ("api", "jobs", "flows", "webhooks", "mail")
 BRAND = "#ff6a00"
 #: The windows ``w`` cycles through, in minutes.
 WINDOWS = (15, 60, 360, 1440, 10080)
-STATUS_MARK = {"failed": ("✗", "bold red"), "error": ("✗", "bold red"), "refused": ("!", "bold yellow"), "ok": ("✓", "green"),
-               "succeeded": ("✓", "green"), "completed": ("✓", "green"), "delivered": ("✓", "green"), "sent": ("✓", "green")}
+STATUS_MARK = {
+    "failed": ("✗", "bold red"),
+    "error": ("✗", "bold red"),
+    "refused": ("!", "bold yellow"),
+    "ok": ("✓", "green"),
+    "succeeded": ("✓", "green"),
+    "completed": ("✓", "green"),
+    "delivered": ("✓", "green"),
+    "sent": ("✓", "green"),
+}
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -102,7 +110,14 @@ def error_line(item: dict[str, Any], width: int = 90) -> Text:
     return text
 
 
-def bar(offset_ms: float | None, duration_ms: float | None, total_ms: float | None, width: int = 28, *, failed: bool = False) -> Text:
+def bar(
+    offset_ms: float | None,
+    duration_ms: float | None,
+    total_ms: float | None,
+    width: int = 28,
+    *,
+    failed: bool = False,
+) -> Text:
     """One waterfall row: where a step sits in the whole trace, and how long it took, in ``width`` cells."""
     text = Text()
     if total_ms is None or total_ms <= 0 or offset_ms is None:
@@ -123,6 +138,19 @@ def shorten(value: Any, width: int) -> str:
 
 
 __all__ = [
-    "BRAND", "SERVICES", "SERVICE_STYLE", "WINDOWS", "ago", "bar", "clock", "duration", "error_line", "next_window", "parse_time",
-    "service_text", "shorten", "status_text", "window_label",
+    "BRAND",
+    "SERVICES",
+    "SERVICE_STYLE",
+    "WINDOWS",
+    "ago",
+    "bar",
+    "clock",
+    "duration",
+    "error_line",
+    "next_window",
+    "parse_time",
+    "service_text",
+    "shorten",
+    "status_text",
+    "window_label",
 ]

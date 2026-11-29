@@ -650,6 +650,9 @@ async def test_flows_carry_tags(acme):
     saved = await api.studio.post(f"{ENV}/flows", json={**flow, "name": "tagged-flow"})
     assert saved["tags"] == ["billing", "orders"]
     listed = await api.studio.get(f"{ENV}/flows")
-    assert next(f for f in listed["data"] if f["name"] == "tagged-flow")["tags"] == ["billing", "orders"]
+    assert next(f for f in listed["data"] if f["name"] == "tagged-flow")["tags"] == [
+        "billing",
+        "orders",
+    ]
     plain = next(f for f in listed["data"] if f["name"] == "pay-order")
     assert plain["tags"] == []

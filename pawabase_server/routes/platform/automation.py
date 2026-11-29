@@ -519,9 +519,19 @@ def register(r: Router, platform: Platform) -> None:
         rows = await ScheduleRun.filter(env=env, schedule=name).order_by("-fired_at").limit(limit)
         job_ids = [row.job_id for row in rows if row.job_id]
         jobs = {job.id: job for job in await JobRun.filter(id__in=job_ids)} if job_ids else {}
-        flows = {run.job_id: run for run in await FlowRun.filter(job_id__in=job_ids)} if job_ids else {}
-        results = {"completed": "succeeded", "succeeded": "succeeded", "failed": "failed", "dead": "failed",
-                   "active": "running", "retrying": "running", "queued": "waiting", "delayed": "waiting"}
+        flows = (
+            {run.job_id: run for run in await FlowRun.filter(job_id__in=job_ids)} if job_ids else {}
+        )
+        results = {
+            "completed": "succeeded",
+            "succeeded": "succeeded",
+            "failed": "failed",
+            "dead": "failed",
+            "active": "running",
+            "retrying": "running",
+            "queued": "waiting",
+            "delayed": "waiting",
+        }
         runs = []
         for row in rows:
             job = jobs.get(row.job_id) if row.job_id else None
@@ -529,16 +539,21 @@ def register(r: Router, platform: Platform) -> None:
             result = results.get(job.status, job.status) if job else None
             if flow is not None and flow.status in ("succeeded", "failed"):
                 result = flow.status
-            runs.append({
-                "id": row.id,
-                "fired_at": row.fired_at.isoformat() if row.fired_at else None,
-                "status": row.status,
-                "manual": row.manual,
-                "result": result,
-                "duration_ms": (flow.duration_ms if flow else None) or (job.duration_ms if job else None),
-                "error": row.error or (flow.error if flow else None) or (job.error if job else None),
-                "job_id": row.job_id,
-                "flow_run": flow.id if flow else None,
-                "finished_at": job.finished_at.isoformat() if job and job.finished_at else None,
-            })
+            runs.append(
+                {
+                    "id": row.id,
+                    "fired_at": row.fired_at.isoformat() if row.fired_at else None,
+                    "status": row.status,
+                    "manual": row.manual,
+                    "result": result,
+                    "duration_ms": (flow.duration_ms if flow else None)
+                    or (job.duration_ms if job else None),
+                    "error": row.error
+                    or (flow.error if flow else None)
+                    or (job.error if job else None),
+                    "job_id": row.job_id,
+                    "flow_run": flow.id if flow else None,
+                    "finished_at": job.finished_at.isoformat() if job and job.finished_at else None,
+                }
+            )
         return {"schedule": name, "runs": runs}

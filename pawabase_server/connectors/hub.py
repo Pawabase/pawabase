@@ -108,7 +108,14 @@ class Tunnel:
 
     async def run(self) -> None:
         """Say hello, wait for ``ready``, then carry frames until the connector goes away or is revoked."""
-        await self.send_control({"type": "hello", "protocol": protocol.PROTOCOL, "connector": self.connector.id, "secret": self.secret})
+        await self.send_control(
+            {
+                "type": "hello",
+                "protocol": protocol.PROTOCOL,
+                "connector": self.connector.id,
+                "secret": self.secret,
+            }
+        )
         pinger = asyncio.create_task(self._ping())
         try:
             while True:
@@ -141,7 +148,9 @@ class Tunnel:
             await self._online()
             self.ready.set()
         elif kind == "error":
-            self.connector.last_error = str(message.get("message") or "the connector reported an error")[:500]
+            self.connector.last_error = str(
+                message.get("message") or "the connector reported an error"
+            )[:500]
             await self.connector.save(update_fields=["last_error", "updated_at"])
 
     async def _ping(self) -> None:
@@ -149,10 +158,16 @@ class Tunnel:
         while not self.closed:
             await asyncio.sleep(PING_SECONDS)
             row = await DatabaseConnector.get_or_none(id=self.connector.id)
-            if row is None or row.status == "revoked" or (row.session and row.session != self.session and self.ready.is_set()):
+            if (
+                row is None
+                or row.status == "revoked"
+                or (row.session and row.session != self.session and self.ready.is_set())
+            ):
                 await self.close(code=4401 if row is None or row.status == "revoked" else 4409)
                 return
-            await DatabaseConnector.filter(id=self.connector.id, session=self.session).update(last_seen_at=service.now())
+            await DatabaseConnector.filter(id=self.connector.id, session=self.session).update(
+                last_seen_at=service.now()
+            )
             with contextlib.suppress(Exception):
                 await self.send_control({"type": "ping"})
 
@@ -210,8 +225,17 @@ class ConnectorHub:
 
     async def _offline(self, tunnel: Tunnel) -> None:
         """The tunnel ended: if this session was the connector's current one, it is offline now, and its environments are rebuilt."""
-        changed = await DatabaseConnector.filter(id=tunnel.connector.id, session=tunnel.session).exclude(status="revoked").update(
-            status="offline", local_port=None, local_secret=None, instance=None, session=None, last_seen_at=service.now()
+        changed = (
+            await DatabaseConnector.filter(id=tunnel.connector.id, session=tunnel.session)
+            .exclude(status="revoked")
+            .update(
+                status="offline",
+                local_port=None,
+                local_secret=None,
+                instance=None,
+                session=None,
+                last_seen_at=service.now(),
+            )
         )
         if self.sources is not None and tunnel.port is not None:
             await self.sources.forget(f"@{LISTEN_HOST}:{tunnel.port}/")

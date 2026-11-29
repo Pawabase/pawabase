@@ -18,8 +18,8 @@ from pawabase_server.agent.service import keys, metrics
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.agent.service.provision import Provisioner
 from pawabase_server.core.service import DatabaseContext
-from pawabase_server.observability import traces
 from pawabase_server.db.database import MIGRATIONS_MODULE, MODEL_MODULES, database_config
+from pawabase_server.observability import traces
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.agent.service")
@@ -31,9 +31,13 @@ class ExternalStorage(BaseModel):
     endpoint: str = Field(description="The S3 service, such as https://102.209.46.90:9000")
     bucket: str
     access_key: str
-    secret_key: str = Field(description="Sealed with this installation's key as soon as it arrives; never shown again")
+    secret_key: str = Field(
+        description="Sealed with this installation's key as soon as it arrives; never shown again"
+    )
     region: str = "us-east-1"
-    ca_cert: str | None = Field(default=None, description="A PEM certificate: the only one trusted for this service")
+    ca_cert: str | None = Field(
+        default=None, description="A PEM certificate: the only one trusted for this service"
+    )
 
 
 class ExternalData(BaseModel):
@@ -41,7 +45,9 @@ class ExternalData(BaseModel):
     ``PAWABASE_AGENT_ALLOW_EXTERNAL_DATA=true``. Without ``storage`` the project's files go to this plane's storage, like any project's;
     only its database is elsewhere."""
 
-    database_url: str = Field(description="postgres://role:password@host:5432/database?ssl=require; sealed, and tested before it is bound")
+    database_url: str = Field(
+        description="postgres://role:password@host:5432/database?ssl=require; sealed, and tested before it is bound"
+    )
     storage: ExternalStorage | None = None
 
 
@@ -59,7 +65,8 @@ class ProjectCreate(BaseModel):
         default=False, description="Put the new environment's API keys in the answer (shown once)"
     )
     data: ExternalData | None = Field(
-        default=None, description="The project's own database and storage, when they are not this plane's (a dedicated project)"
+        default=None,
+        description="The project's own database and storage, when they are not this plane's (a dedicated project)",
     )
 
 
@@ -179,7 +186,9 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
     async def project_metrics(ctx: HttpContext):
         return {"data": await metrics.projects(_minutes(ctx), plane)}
 
-    @r.get("/usage", tags=["metrics"], summary="Each project's usage this month so far, for billing")
+    @r.get(
+        "/usage", tags=["metrics"], summary="Each project's usage this month so far, for billing"
+    )
     async def project_usage(ctx: HttpContext):
         return await metrics.usage(plane, ref=ctx.query_params.get("project"))
 
@@ -211,14 +220,23 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         except ValueError:
             raise AgentError("limit is a whole number", code="invalid") from None
         return await traces.failures(
-            minutes=_minutes(ctx), after=q.get("after"), env=q.get("env"), project=q.get("project"),
-            services=services, query=q.get("q"), limit=limit,
+            minutes=_minutes(ctx),
+            after=q.get("after"),
+            env=q.get("env"),
+            project=q.get("project"),
+            services=services,
+            query=q.get("q"),
+            limit=limit,
         )
 
     @r.get("/traces/top", tags=["traces"], summary="The failures that repeat most in the window")
     async def trace_top(ctx: HttpContext):
         q = ctx.query_params
-        return {"data": await traces.top(minutes=_minutes(ctx), env=q.get("env"), project=q.get("project"))}
+        return {
+            "data": await traces.top(
+                minutes=_minutes(ctx), env=q.get("env"), project=q.get("project")
+            )
+        }
 
     @r.get(
         "/traces/{ref}",
@@ -229,7 +247,9 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         try:
             return await traces.trace(ref)
         except traces.TraceNotFound:
-            raise AgentError(f"nothing recorded for {ref!r}", status=404, code="not_found") from None
+            raise AgentError(
+                f"nothing recorded for {ref!r}", status=404, code="not_found"
+            ) from None
 
     @r.get("/metrics/prometheus", tags=["metrics"], summary="The overview as Prometheus text")
     async def prometheus(ctx: HttpContext):

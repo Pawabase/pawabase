@@ -41,4 +41,4 @@ def unframe(message: bytes) -> tuple[int, int, bytes]:
     kind, stream = HEADER.unpack_from(message)
     if kind not in (OPEN, DATA, CLOSE):
         raise FrameError(f"unknown frame type {kind}")
-    return kind, stream, message[HEADER.size:]
+    return kind, stream, message[HEADER.size :]

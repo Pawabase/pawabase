@@ -170,7 +170,9 @@ class PlatformScheduler:
             await self._record(spec, "skipped", error="its previous run had not started yet")
             logger.info("schedule %s skipped: its previous run has not started", spec["name"])
             return
-        if (spec["kind"] == "flow" or spec.get("target_type") == "flow") and await self._out_of_runs(spec):
+        if (
+            spec["kind"] == "flow" or spec.get("target_type") == "flow"
+        ) and await self._out_of_runs(spec):
             return
         try:
             if spec["kind"] == "flow":
@@ -215,7 +217,9 @@ class PlatformScheduler:
             state = await self.platform.state(spec["env"])
             over = await self.platform.usage.exhausted(state, "max_flow_runs_per_month")
         except Exception:  # noqa: BLE001 - a check that cannot be made never stops a schedule
-            logger.debug("could not check the flow-run allowance for %s", spec["name"], exc_info=True)
+            logger.debug(
+                "could not check the flow-run allowance for %s", spec["name"], exc_info=True
+            )
             return False
         if over is None:
             return False
@@ -224,24 +228,50 @@ class PlatformScheduler:
         if self._limit_noted.get(spec["env"]) != period:
             self._limit_noted[spec["env"]] = period
             allowed, used = over
-            logger.info("%s: this month's %s flow runs are used up; scheduled runs are skipped", spec["env"], allowed)
+            logger.info(
+                "%s: this month's %s flow runs are used up; scheduled runs are skipped",
+                spec["env"],
+                allowed,
+            )
             try:
                 await self.platform.emit_event(
-                    spec["env"], "schedule.limit_reached",
-                    {"allowed": allowed, "used": used, "period": period, "schedule": spec["name"]}, actor="scheduler",
+                    spec["env"],
+                    "schedule.limit_reached",
+                    {"allowed": allowed, "used": used, "period": period, "schedule": spec["name"]},
+                    actor="scheduler",
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("could not emit schedule.limit_reached", exc_info=True)
         return True
 
     async def _record(
-        self, spec: dict[str, Any], status: str, *, job_id: str | None = None, error: str | None = None, manual: bool = False
+        self,
+        spec: dict[str, Any],
+        status: str,
+        *,
+        job_id: str | None = None,
+        error: str | None = None,
+        manual: bool = False,
     ) -> None:
         """Note one firing: on the schedule's own row (its last status and count) and in its run history."""
-        name = spec["name"].split("/", 1)[1] if spec["kind"] == "schedule" else f"flow:{spec['flow']}"
+        name = (
+            spec["name"].split("/", 1)[1] if spec["kind"] == "schedule" else f"flow:{spec['flow']}"
+        )
         try:
-            await ScheduleRun.create(env=spec["env"], schedule=name, status=status, job_id=job_id, error=error, manual=manual)
-            old = await ScheduleRun.filter(env=spec["env"], schedule=name).order_by("-fired_at").offset(HISTORY).values_list("id", flat=True)
+            await ScheduleRun.create(
+                env=spec["env"],
+                schedule=name,
+                status=status,
+                job_id=job_id,
+                error=error,
+                manual=manual,
+            )
+            old = (
+                await ScheduleRun.filter(env=spec["env"], schedule=name)
+                .order_by("-fired_at")
+                .offset(HISTORY)
+                .values_list("id", flat=True)
+            )
             if old:
                 await ScheduleRun.filter(id__in=list(old)).delete()
         except Exception:  # noqa: BLE001 - history is a record of what happened, never a reason a schedule fails

@@ -125,11 +125,9 @@ class GatewayRegistry:
 
     # ── reading the fleet ────────────────────────────────────────────────
 
-
     async def is_ready(self) -> bool:
         """Whether *this* instance should keep receiving new traffic: it has not asked to drain."""
         return not self._draining
-
 
     async def prune_stale(self, *, older_than_seconds: float) -> int:
         """Delete rows whose heartbeat is far older than the staleness window (housekeeping, not correctness: a stale row is already

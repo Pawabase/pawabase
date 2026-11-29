@@ -475,5 +475,3 @@ class RecordedModel(WrapperModel):
         finally:
             used = wire.usage_of(stream.get()) if stream is not None else {}
             await self._record(started, used, status=status, error=error_text)
-
-

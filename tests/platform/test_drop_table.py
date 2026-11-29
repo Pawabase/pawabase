@@ -74,7 +74,9 @@ async def make_widgets(api, rows=2):
     await api.studio.post(f"{ENV}/resources/widgets/migrate")
     source = await (await api.platform.state("development")).source()
     for n in range(rows):
-        await source.execute(f"INSERT INTO \"widgets\" (\"id\", \"label\") VALUES ('{n:026d}', 'w{n}')")
+        await source.execute(
+            f'INSERT INTO "widgets" ("id", "label") VALUES (\'{n:026d}\', \'w{n}\')'
+        )
     return source
 
 
@@ -84,7 +86,9 @@ async def resource_names(api):
 
 async def test_deleting_a_table_removes_table_and_definition_and_keeps_them_recoverable(api):
     await make_widgets(api)
-    with_confirm = await api.studio.post(f"{ENV}/resources/widgets/delete", json={"confirm": "widgets"})
+    with_confirm = await api.studio.post(
+        f"{ENV}/resources/widgets/delete", json={"confirm": "widgets"}
+    )
     assert with_confirm["deleted"] == "widgets"
     assert "widgets" not in await resource_names(api)
     assert "widgets" not in await tables(api)
@@ -113,7 +117,9 @@ async def test_restoring_brings_back_definition_rows_and_indexes(api):
     assert "widgets" in await tables(api)
     rows = await source.fetch('SELECT "label" FROM "widgets" ORDER BY "label"')
     assert [r["label"] for r in rows] == ["w0", "w1"]
-    indexes = await source.fetch("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'widgets'")
+    indexes = await source.fetch(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'widgets'"
+    )
     assert any("label" in i["name"] for i in indexes)
     assert (await api.studio.get(f"{ENV}/schema/deleted"))["data"] == []
     # and it can be deleted again
@@ -124,7 +130,9 @@ async def test_restoring_brings_back_definition_rows_and_indexes(api):
 async def test_restore_is_refused_while_the_name_is_taken(api):
     await make_widgets(api)
     await api.studio.post(f"{ENV}/resources/widgets/delete", json={"confirm": "widgets"})
-    await api.studio.post(f"{ENV}/resources", json={"name": "widgets", "fields": [{"name": "x", "type": "string"}]})
+    await api.studio.post(
+        f"{ENV}/resources", json={"name": "widgets", "fields": [{"name": "x", "type": "string"}]}
+    )
     deleted = (await api.studio.get(f"{ENV}/schema/deleted"))["data"][0]
     try:
         await api.studio.post(f"{ENV}/schema/deleted/{deleted['id']}/restore")

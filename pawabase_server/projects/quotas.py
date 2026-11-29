@@ -144,7 +144,9 @@ async def environment_names(project_id: str) -> list[str]:
 
 async def _waiting_jobs(project_id: str) -> int:
     """Jobs of the project's environments not yet started (queued or delayed). Environment names are unique across the installation."""
-    return await JobRun.filter(env__in=await environment_names(project_id), status__in=("queued", "delayed")).count()
+    return await JobRun.filter(
+        env__in=await environment_names(project_id), status__in=("queued", "delayed")
+    ).count()
 
 
 async def _definitions(model: Any, project_id: str) -> int:
@@ -354,7 +356,9 @@ class UsageMeter:
         period, _ = month()
         if self._leased.get((state.project_id, metric, period), 0) > 0:
             return None
-        row = await UsageCounter.get_or_none(project_id=state.project_id, metric=metric, period=period)
+        row = await UsageCounter.get_or_none(
+            project_id=state.project_id, metric=metric, period=period
+        )
         used = row.value if row else 0
         return (allowed, used) if used >= allowed else None
 

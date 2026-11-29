@@ -27,7 +27,18 @@ from pawabase_server.db.models import (
 )
 from pawabase_server.environments.state import recheck
 
-__all__ = ["REF_PREFIX", "ConnectorError", "address", "authenticate", "connector_id_of", "create", "enroll", "ref_of", "remove", "use"]
+__all__ = [
+    "REF_PREFIX",
+    "ConnectorError",
+    "address",
+    "authenticate",
+    "connector_id_of",
+    "create",
+    "enroll",
+    "ref_of",
+    "remove",
+    "use",
+]
 
 ENROLL_PREFIX = "pbce_"
 KEY_PREFIX = "pbcn_"
@@ -65,11 +76,16 @@ async def invalidate(project_id: str) -> None:
 
 async def create(project: Project, name: str = "connector") -> tuple[DatabaseConnector, str]:
     """A new connector waiting to be enrolled, and its one-time token. Any other connector of the project still waiting is withdrawn."""
-    await DatabaseConnector.filter(project_id=project.id, status="pending").update(status="revoked", enroll_hash=None)
+    await DatabaseConnector.filter(project_id=project.id, status="pending").update(
+        status="revoked", enroll_hash=None
+    )
     token = ENROLL_PREFIX + secrets.token_urlsafe(24)
     connector = await DatabaseConnector.create(
-        project=project, name=(name or "connector").strip()[:80], status="pending",
-        enroll_hash=digest(token), enroll_expires_at=now() + ENROLL_FOR,
+        project=project,
+        name=(name or "connector").strip()[:80],
+        status="pending",
+        enroll_hash=digest(token),
+        enroll_expires_at=now() + ENROLL_FOR,
     )
     return connector, token
 
@@ -82,7 +98,9 @@ async def enroll(token: str, info: dict[str, Any] | None = None) -> tuple[Databa
     if connector is None:
         raise ConnectorError("this enrollment token is unknown or already used", 401)
     if connector.enroll_expires_at and connector.enroll_expires_at < now():
-        raise ConnectorError("this enrollment token has expired: make a new connector in Studio", 401)
+        raise ConnectorError(
+            "this enrollment token has expired: make a new connector in Studio", 401
+        )
     key = f"{KEY_PREFIX}{connector.id}_{secrets.token_urlsafe(32)}"
     connector.key_hash = digest(key)
     connector.enroll_hash = None
@@ -96,7 +114,7 @@ async def authenticate(key: str) -> DatabaseConnector:
     """The connector a key belongs to. Revoked connectors and wrong keys get the same answer."""
     if not key.startswith(KEY_PREFIX) or key.count("_") < 2:
         raise ConnectorError("a connector key is required", 401)
-    connector_id = key[len(KEY_PREFIX):].split("_", 1)[0]
+    connector_id = key[len(KEY_PREFIX) :].split("_", 1)[0]
     connector = await DatabaseConnector.get_or_none(id=connector_id)
     if connector is None or connector.status in ("revoked", "pending") or not connector.key_hash:
         raise ConnectorError("this connector key is not valid", 401)
@@ -108,7 +126,9 @@ async def authenticate(key: str) -> DatabaseConnector:
 def clean_info(info: dict[str, Any] | None) -> dict[str, Any]:
     """What a connector may say about itself: short strings under known names."""
     allowed = ("os", "arch", "hostname", "version", "server_version", "database", "user", "ssl")
-    return {k: str(v)[:120] for k, v in (info or {}).items() if k in allowed and v not in (None, "")}
+    return {
+        k: str(v)[:120] for k, v in (info or {}).items() if k in allowed and v not in (None, "")
+    }
 
 
 # ── switching a project to it, and back ─────────────────────────────────────
@@ -116,7 +136,12 @@ def clean_info(info: dict[str, Any] | None) -> dict[str, Any]:
 
 async def current(project: Project) -> DatabaseConnector | None:
     """The project's connector that is not revoked, newest first."""
-    return await DatabaseConnector.filter(project_id=project.id).exclude(status="revoked").order_by("-created_at").first()
+    return (
+        await DatabaseConnector.filter(project_id=project.id)
+        .exclude(status="revoked")
+        .order_by("-created_at")
+        .first()
+    )
 
 
 async def in_use(project: Project) -> str | None:
@@ -124,26 +149,42 @@ async def in_use(project: Project) -> str | None:
     return connector_id_of(binding.connection_ref) if binding else None
 
 
-async def use(box: SecretBox, project: Project, connector: DatabaseConnector, probe) -> dict[str, Any]:
+async def use(
+    box: SecretBox, project: Project, connector: DatabaseConnector, probe
+) -> dict[str, Any]:
     """Make the project's environments read and write through *connector*. ``probe(address)`` returns a problem or ``None``."""
     if connector.status != "online":
-        raise ConnectorError("the connector is not connected: start it next to the database first", 409)
+        raise ConnectorError(
+            "the connector is not connected: start it next to the database first", 409
+        )
     found, why = await address(box, connector.id)
     if found is None:
         raise ConnectorError(why or "the connector cannot be reached", 409)
     problem = await probe(found)
     if problem:
-        raise ConnectorError(f"the connector answered, but its database cannot be used: {problem}", 409)
+        raise ConnectorError(
+            f"the connector answered, but its database cannot be used: {problem}", 409
+        )
     binding = await ProjectDatabaseBinding.get_or_none(project_id=project.id)
     if binding is not None and binding.connection_ref == ref_of(connector.id):
         return {"in_use": True, "unchanged": True}
     if binding is None:
-        await ProjectDatabaseBinding.create(project=project, provider="postgres", mode="connector", connection_ref=ref_of(connector.id), status="ready")
+        await ProjectDatabaseBinding.create(
+            project=project,
+            provider="postgres",
+            mode="connector",
+            connection_ref=ref_of(connector.id),
+            status="ready",
+        )
     else:
         if not connector_id_of(binding.connection_ref):
             connector.previous_ref, connector.previous_mode = binding.connection_ref, binding.mode
             await connector.save(update_fields=["previous_ref", "previous_mode", "updated_at"])
-        binding.provider, binding.mode, binding.connection_ref = "postgres", "connector", ref_of(connector.id)
+        binding.provider, binding.mode, binding.connection_ref = (
+            "postgres",
+            "connector",
+            ref_of(connector.id),
+        )
         binding.status, binding.last_error = "ready", None
         binding.generation += 1
         await binding.save()
@@ -163,7 +204,10 @@ async def remove(project: Project, connector: DatabaseConnector) -> dict[str, An
     restored = None
     if binding is not None and binding.connection_ref == ref_of(connector.id):
         if connector.previous_ref:
-            binding.connection_ref, binding.mode = connector.previous_ref, connector.previous_mode or "external"
+            binding.connection_ref, binding.mode = (
+                connector.previous_ref,
+                connector.previous_mode or "external",
+            )
             binding.generation += 1
             await binding.save()
             restored = "previous"
@@ -185,12 +229,15 @@ def view(connector: DatabaseConnector, used: str | None) -> dict[str, Any]:
         "status": connector.status,
         "in_use": used == connector.id,
         "version": connector.version,
-        "database": {k: info[k] for k in ("server_version", "database", "user", "ssl") if k in info} or None,
+        "database": {k: info[k] for k in ("server_version", "database", "user", "ssl") if k in info}
+        or None,
         "host": {k: info[k] for k in ("hostname", "os", "arch") if k in info} or None,
         "connected_at": connector.connected_at.isoformat() if connector.connected_at else None,
         "last_seen_at": connector.last_seen_at.isoformat() if connector.last_seen_at else None,
         "last_error": connector.last_error,
-        "enroll_expires_at": connector.enroll_expires_at.isoformat() if connector.status == "pending" and connector.enroll_expires_at else None,
+        "enroll_expires_at": connector.enroll_expires_at.isoformat()
+        if connector.status == "pending" and connector.enroll_expires_at
+        else None,
         "created_at": connector.created_at.isoformat() if connector.created_at else None,
     }
 

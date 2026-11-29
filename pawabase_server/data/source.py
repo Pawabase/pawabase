@@ -97,7 +97,9 @@ class DataSource:
                 raise DataSourceError(f"invalid database URL: {exc}") from exc
             credentials = dict(info["credentials"])
             if pinned is not None:
-                credentials["ssl"] = pinned  # asyncpg takes a context; Tortoise would only pass ``ssl`` as true (the public authorities)
+                credentials["ssl"] = (
+                    pinned  # asyncpg takes a context; Tortoise would only pass ``ssl`` as true (the public authorities)
+                )
             file_path = credentials.get("file_path")
             if file_path and file_path != ":memory:":
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)

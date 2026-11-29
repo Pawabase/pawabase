@@ -24,7 +24,9 @@ async def project_of(api) -> Project:
     return await Project.get(id=environment.project_id)
 
 
-async def online(api, connector: DatabaseConnector, port: int = 54321, secret: str = "s3cret/+") -> None:
+async def online(
+    api, connector: DatabaseConnector, port: int = 54321, secret: str = "s3cret/+"
+) -> None:
     """What the hub writes while a tunnel is up."""
     connector.status, connector.local_host, connector.local_port = "online", "127.0.0.1", port
     connector.local_secret = api.platform.box.seal(secret)
@@ -34,7 +36,11 @@ async def online(api, connector: DatabaseConnector, port: int = 54321, secret: s
 async def test_a_token_works_once_and_the_key_it_gives_is_checked(api):
     project = await project_of(api)
     connector, token = await service.create(project, "office")
-    assert token.startswith("pbce_") and connector.status == "pending" and connector.enroll_hash != token
+    assert (
+        token.startswith("pbce_")
+        and connector.status == "pending"
+        and connector.enroll_hash != token
+    )
 
     enrolled, key = await service.enroll(token, {"os": "linux", "arch": "amd64", "evil": "x" * 500})
     assert key.startswith(f"pbcn_{connector.id}_") and enrolled.status == "offline"
@@ -77,7 +83,10 @@ async def test_the_database_is_reachable_only_while_the_tunnel_is_up(api):
     assert why is None and found == "postgres://pawabase:s3cret%2F%2B@127.0.0.1:54321/pawabase"
 
     await service.remove(project, await DatabaseConnector.get(id=connector.id))
-    assert (await address(api.platform.box, connector.id)) == (None, "the project's database connector was removed")
+    assert (await address(api.platform.box, connector.id)) == (
+        None,
+        "the project's database connector was removed",
+    )
 
 
 async def test_using_a_connector_and_removing_it_restores_the_previous_database(api):
@@ -125,17 +134,30 @@ async def test_the_routes_make_show_and_refuse_to_use_an_unconnected_connector(a
     made = await api.studio.post(f"{ENV}/database/connector", json={"name": "office-db"})
     token = made["token"]
     assert made["connector"]["status"] == "pending" and made["connector"]["name"] == "office-db"
-    assert f"--token {token}" in made["install"]["unix"] and "sudo pawabase-connector service install" in made["install"]["unix"]
-    assert "install.ps1" in made["install"]["windows"] and "PAWABASE_CONNECTOR_TOKEN" in made["install"]["docker"]
-    assert "DATABASE_URL" not in made["install"]["unix"]  # the address is asked for where the connector runs
+    assert (
+        f"--token {token}" in made["install"]["unix"]
+        and "sudo pawabase-connector service install" in made["install"]["unix"]
+    )
+    assert (
+        "install.ps1" in made["install"]["windows"]
+        and "PAWABASE_CONNECTOR_TOKEN" in made["install"]["docker"]
+    )
+    assert (
+        "DATABASE_URL" not in made["install"]["unix"]
+    )  # the address is asked for where the connector runs
 
-    enrolled = await api.http.post("/connect/v1/enroll", json={"token": token, "os": "windows", "arch": "arm64"})
+    enrolled = await api.http.post(
+        "/connect/v1/enroll", json={"token": token, "os": "windows", "arch": "arm64"}
+    )
     assert enrolled.status_code == 200 and enrolled.json()["key"].startswith("pbcn_")
     again = await api.http.post("/connect/v1/enroll", json={"token": token})
     assert again.status_code == 401
 
     shown = await api.studio.get(f"{ENV}/database/connector")
-    assert shown["connector"]["status"] == "offline" and shown["connector"]["host"] == {"os": "windows", "arch": "arm64"}
+    assert shown["connector"]["status"] == "offline" and shown["connector"]["host"] == {
+        "os": "windows",
+        "arch": "arm64",
+    }
     assert shown["using_connector"] is False
     with pytest.raises(ServiceError) as refused:
         await api.studio.post(f"{ENV}/database/connector/use")
@@ -150,7 +172,11 @@ async def test_the_routes_make_show_and_refuse_to_use_an_unconnected_connector(a
 
 def test_frames_and_the_public_route():
     assert protocol.unframe(protocol.frame(protocol.DATA, 7, b"abc")) == (protocol.DATA, 7, b"abc")
-    assert protocol.unframe(protocol.frame(protocol.OPEN, 2**32 - 1)) == (protocol.OPEN, 2**32 - 1, b"")
+    assert protocol.unframe(protocol.frame(protocol.OPEN, 2**32 - 1)) == (
+        protocol.OPEN,
+        2**32 - 1,
+        b"",
+    )
     for bad in (b"\x02\x00", b"\x09\x00\x00\x00\x01"):
         with pytest.raises(protocol.FrameError):
             protocol.unframe(bad)

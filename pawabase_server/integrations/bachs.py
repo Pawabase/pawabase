@@ -92,7 +92,9 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if "currencies" in body:
         values = body["currencies"]
-        if not isinstance(values, list) or not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z]{3}", v) for v in values):
+        if not isinstance(values, list) or not all(
+            isinstance(v, str) and re.fullmatch(r"[A-Za-z]{3}", v) for v in values
+        ):
             raise ValueError("currencies is a list of three-letter codes, such as NGN and USD")
         out["currencies"] = sorted({v.upper() for v in values})
     for name in ("min_amount", "max_amount"):
@@ -106,7 +108,9 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
                 raise ValueError(f'{name} is a decimal such as "100.00", or empty')
     if "redirect_hosts" in body:
         hosts = body["redirect_hosts"]
-        if not isinstance(hosts, list) or not all(isinstance(h, str) and HOST.match(h.strip().lower()) for h in hosts):
+        if not isinstance(hosts, list) or not all(
+            isinstance(h, str) and HOST.match(h.strip().lower()) for h in hosts
+        ):
             raise ValueError("redirect_hosts is a list of host names, such as shop.example.com")
         out["redirect_hosts"] = sorted({h.strip().lower() for h in hosts})
     if "expires_in_minutes" in body:
@@ -172,7 +176,9 @@ def tables() -> list[dict[str, Any]]:
                 field("failure", max_length=300),
                 field("metadata", "json"),
                 # Pawabase's own bookkeeping: never shown through the API. Tables made before these existed get them added.
-                field("idempotency_key", max_length=160, unique=True, indexed=True, write_only=True),
+                field(
+                    "idempotency_key", max_length=160, unique=True, indexed=True, write_only=True
+                ),
                 field("request_hash", max_length=64, write_only=True),
                 field("settle_token", max_length=40, write_only=True),
                 field("checkout_request", "json", write_only=True),
@@ -197,7 +203,9 @@ def tables() -> list[dict[str, Any]]:
 
 
 #: Columns Pawabase added after the first release: a table without them is still usable, and gets them when the integration installs.
-OPTIONAL_COLUMNS = frozenset({"idempotency_key", "request_hash", "settle_token", "checkout_request"})
+OPTIONAL_COLUMNS = frozenset(
+    {"idempotency_key", "request_hash", "settle_token", "checkout_request"}
+)
 
 
 def document() -> dict[str, Any]:

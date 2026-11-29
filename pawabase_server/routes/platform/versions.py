@@ -32,7 +32,11 @@ class VersionCheck(BaseModel):
 
 class VersionRestore(BaseModel):
     #: The version's name again, so a restore is never one stray click.
-    confirm: str = Field(min_length=2, max_length=16, description="The name of the version being restored, typed again to confirm.")
+    confirm: str = Field(
+        min_length=2,
+        max_length=16,
+        description="The name of the version being restored, typed again to confirm.",
+    )
 
 
 class VersionRelease(VersionCheck):
@@ -77,9 +81,18 @@ def _difference(live: dict[str, Any], frozen: dict[str, Any]) -> dict[str, list[
 #: What is not a change worth showing: ids and when a row was written.
 _IGNORED = {"id", "created_at", "updated_at", "version"}
 _LABELS = {
-    "resources": "Tables", "routes": "Routes", "flows": "Flows", "schemas": "Schemas", "transformers": "Transformers",
-    "policies": "Policies", "buckets": "Buckets", "mail_templates": "Mail templates", "subscriptions": "Event subscriptions",
-    "webhooks": "Webhooks", "inbound_hooks": "Inbound hooks", "schedules": "Schedules",
+    "resources": "Tables",
+    "routes": "Routes",
+    "flows": "Flows",
+    "schemas": "Schemas",
+    "transformers": "Transformers",
+    "policies": "Policies",
+    "buckets": "Buckets",
+    "mail_templates": "Mail templates",
+    "subscriptions": "Event subscriptions",
+    "webhooks": "Webhooks",
+    "inbound_hooks": "Inbound hooks",
+    "schedules": "Schedules",
 }
 
 
@@ -100,13 +113,26 @@ def restore_diff(live: dict[str, Any], frozen: dict[str, Any]) -> list[dict[str,
         then = {_key(kind, row): row for row in (frozen.get("definitions") or {}).get(kind, [])}
         changed = []
         for name in sorted(set(now) & set(then)):
-            fields = sorted(k.rstrip("_") for k in set(now[name]) | set(then[name]) if k not in _IGNORED and now[name].get(k) != then[name].get(k))
+            fields = sorted(
+                k.rstrip("_")
+                for k in set(now[name]) | set(then[name])
+                if k not in _IGNORED and now[name].get(k) != then[name].get(k)
+            )
             if fields:
                 changed.append({"name": name, "fields": fields})
         added, removed = sorted(set(then) - set(now)), sorted(set(now) - set(then))
         unchanged = len(set(now) & set(then)) - len(changed)
         if added or removed or changed:
-            out.append({"kind": kind, "label": label, "added": added, "removed": removed, "changed": changed, "unchanged": unchanged})
+            out.append(
+                {
+                    "kind": kind,
+                    "label": label,
+                    "added": added,
+                    "removed": removed,
+                    "changed": changed,
+                    "unchanged": unchanged,
+                }
+            )
     return out
 
 
@@ -200,8 +226,12 @@ def register(r: Router, platform: Platform) -> None:
             raise HTTPException(status_code=404, detail=f"no version {name!r}")
         return item
 
-    @r.get(f"{base}/{{name}}/restore", auth=MANAGE, tags=["versions"],
-           summary="Preview restoring a version as the live definitions: what comes back, what goes, what changes")
+    @r.get(
+        f"{base}/{{name}}/restore",
+        auth=MANAGE,
+        tags=["versions"],
+        summary="Preview restoring a version as the live definitions: what comes back, what goes, what changes",
+    )
     async def preview_restore(ctx: HttpContext, env: str, name: str):
         """Nothing changes. ``changes`` lists each kind of definition that differs; ``check`` says whether the tables allow it."""
         environment = await get_environment(env)
@@ -209,34 +239,88 @@ def register(r: Router, platform: Platform) -> None:
         live = await snapshot_environment(environment)
         report = await release.check(platform, environment, item.snapshot)
         changes = restore_diff(live, item.snapshot)
-        return {"version": name, "changes": changes, "identical": not changes, "check": report.view()}
+        return {
+            "version": name,
+            "changes": changes,
+            "identical": not changes,
+            "check": report.view(),
+        }
 
-    @r.post(f"{base}/{{name}}/restore", auth=MANAGE, tags=["versions"], request_model=VersionRestore,
-            summary="Make a version's definitions the live ones again (a backup of the current ones is taken first)")
+    @r.post(
+        f"{base}/{{name}}/restore",
+        auth=MANAGE,
+        tags=["versions"],
+        request_model=VersionRestore,
+        summary="Make a version's definitions the live ones again (a backup of the current ones is taken first)",
+    )
     async def restore_version(ctx: HttpContext, env: str, name: str, body: VersionRestore):
         """Replaces the live definitions (v1) with the version's, after storing a backup of them (``backup``) so this can be undone from
         Backups. Tables the version needs are added; nothing is dropped, and no data changes."""
         if body.confirm != name:
-            raise HTTPException(status_code=422, detail=f"type the version's name ({name}) to confirm")
+            raise HTTPException(
+                status_code=422, detail=f"type the version's name ({name}) to confirm"
+            )
         environment = await get_environment(env)
         item = await _version(environment, name)
         report = await release.check(platform, environment, item.snapshot)
         if not report.ok:
-            raise HTTPException(status_code=409, detail={"message": "this version cannot be restored over the current tables", "problems": report.problems})
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "this version cannot be restored over the current tables",
+                    "problems": report.problems,
+                },
+            )
         changes = restore_diff(await snapshot_environment(environment), item.snapshot)
         if not changes:
-            return {"version": name, "restored": False, "message": "the live definitions already match this version", "changes": []}
-        saved = await backups.take(platform, env, include=["definitions"], name=f"Before restoring {name}",
-                                   note=f"The live definitions, saved before {name} was restored.", trigger="before-restore")
+            return {
+                "version": name,
+                "restored": False,
+                "message": "the live definitions already match this version",
+                "changes": [],
+            }
+        saved = await backups.take(
+            platform,
+            env,
+            include=["definitions"],
+            name=f"Before restoring {name}",
+            note=f"The live definitions, saved before {name} was restored.",
+            trigger="before-restore",
+        )
         if saved.status != "complete":
-            raise HTTPException(status_code=503, detail="the live definitions could not be backed up first, so nothing was restored")
+            raise HTTPException(
+                status_code=503,
+                detail="the live definitions could not be backed up first, so nothing was restored",
+            )
         tables = await release.apply_additions(env, platform, environment, report, actor=actor(ctx))
         await apply_snapshot(environment, item.snapshot)
         await bump(environment.id)
         platform.envs.forget(env)
-        await audit(ctx, "version.restored", env=env, target=name,
-                    details={"backup": saved.id, "changes": [{"kind": c["kind"], "added": len(c["added"]), "removed": len(c["removed"]), "changed": len(c["changed"])} for c in changes]})
-        return {"version": name, "restored": True, "backup": saved.id, "changes": changes, "table_changes": tables}
+        await audit(
+            ctx,
+            "version.restored",
+            env=env,
+            target=name,
+            details={
+                "backup": saved.id,
+                "changes": [
+                    {
+                        "kind": c["kind"],
+                        "added": len(c["added"]),
+                        "removed": len(c["removed"]),
+                        "changed": len(c["changed"]),
+                    }
+                    for c in changes
+                ],
+            },
+        )
+        return {
+            "version": name,
+            "restored": True,
+            "backup": saved.id,
+            "changes": changes,
+            "table_changes": tables,
+        }
 
     @r.post(
         f"{base}/{{name}}/retire", auth=MANAGE, tags=["versions"], summary="Stop serving a version"

@@ -38,7 +38,10 @@ MAX_MINUTES = 7 * 24 * 60
 #: Most rows of any one kind gathered into a trace: a request that queued thousands of jobs still answers quickly.
 MAX_PER_KIND = 200
 #: ``package.module.Kind: message``: how errors are stored as text.
-_ERROR = re.compile(r"^\s*(?:[A-Za-z_][\w]*\.)*([A-Z][\w]*(?:Error|Exception|Refused|Failed|Timeout|Denied|Invalid|Exceeded)?)\s*:\s*(.*)$", re.S)
+_ERROR = re.compile(
+    r"^\s*(?:[A-Za-z_][\w]*\.)*([A-Z][\w]*(?:Error|Exception|Refused|Failed|Timeout|Denied|Invalid|Exceeded)?)\s*:\s*(.*)$",
+    re.S,
+)
 
 
 class TraceNotFound(LookupError):
@@ -130,7 +133,9 @@ async def envs_of_project(slug: str) -> list[str]:
 def _request_failure(row: dict[str, Any]) -> dict[str, Any]:
     notes = row.get("notes") or {}
     span = failing_span(notes.get("spans"))
-    kind, message = split_error(row.get("error") or notes.get("error") or (span or {}).get("attrs", {}).get("error"))
+    kind, message = split_error(
+        row.get("error") or notes.get("error") or (span or {}).get("attrs", {}).get("error")
+    )
     return {
         "id": f"request:{row['id']}",
         "at": _iso(row["started_at"]),
@@ -157,7 +162,8 @@ def _job_failure(row: dict[str, Any]) -> dict[str, Any]:
         "status": row["status"],
         "kind": kind or "JobFailed",
         "message": message or "The job failed without a message.",
-        "step": f"attempt {row.get('attempts') or 1} of {row.get('max_attempts') or 1}" + (f" on {row['worker']}" if row.get("worker") else ""),
+        "step": f"attempt {row.get('attempts') or 1} of {row.get('max_attempts') or 1}"
+        + (f" on {row['worker']}" if row.get("worker") else ""),
         "duration_ms": row.get("duration_ms"),
         "trace": row.get("request_id") or f"job:{row['id']}",
         "source": row.get("source"),
@@ -194,7 +200,8 @@ def _webhook_failure(row: dict[str, Any]) -> dict[str, Any]:
         "title": f"{row['event']} → {row.get('endpoint__name') or 'webhook'}",
         "status": row["status"],
         "kind": kind or (f"HTTP {status}" if status else "DeliveryFailed"),
-        "message": message or (f"The endpoint answered {status}." if status else "The delivery failed."),
+        "message": message
+        or (f"The endpoint answered {status}." if status else "The delivery failed."),
         "step": f"attempt {row.get('attempts') or 1} to {row.get('endpoint__url')}",
         "duration_ms": row.get("duration_ms"),
         "trace": f"event:{row['event_id']}",
@@ -213,7 +220,8 @@ def _mail_failure(row: dict[str, Any]) -> dict[str, Any]:
         "status": row["status"],
         "kind": kind or "MailFailed",
         "message": message or "The message could not be sent.",
-        "step": f"attempt {row.get('attempts') or 1}" + (f" ({row['source']})" if row.get("source") else ""),
+        "step": f"attempt {row.get('attempts') or 1}"
+        + (f" ({row['source']})" if row.get("source") else ""),
         "duration_ms": None,
         "trace": f"mail:{row['id']}",
     }
@@ -258,27 +266,77 @@ async def failures(
         requests = scoped(RequestLog.filter(status__gte=500, started_at__gt=since.isoformat()))
         if query:
             requests = requests.filter(error__icontains=query)
-        rows = await requests.order_by("-started_at").limit(limit).values(
-            "id", "request_id", "env", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms"
+        rows = (
+            await requests.order_by("-started_at")
+            .limit(limit)
+            .values(
+                "id",
+                "request_id",
+                "env",
+                "method",
+                "path",
+                "route",
+                "status",
+                "error",
+                "notes",
+                "started_at",
+                "duration_ms",
+            )
         )
         found += [_request_failure(r) for r in rows]
     if "flows" in wanted:
         flows = scoped(FlowRun.filter(status="failed", created_at__gt=since))
         if query:
             flows = flows.filter(error__icontains=query)
-        rows = await flows.order_by("-created_at").limit(limit).values(
-            "id", "env", "flow", "trigger", "status", "error", "trace", "duration_ms", "request_id", "job_id", "created_at"
+        rows = (
+            await flows.order_by("-created_at")
+            .limit(limit)
+            .values(
+                "id",
+                "env",
+                "flow",
+                "trigger",
+                "status",
+                "error",
+                "trace",
+                "duration_ms",
+                "request_id",
+                "job_id",
+                "created_at",
+            )
         )
         found += [_flow_failure(r) for r in rows]
     if "jobs" in wanted:
         # a job whose flow run failed is shown as that flow run (it names the step); only the others are listed here
-        ran_flows = Subquery(scoped(FlowRun.filter(status="failed", created_at__gt=since)).exclude(job_id=None).values("job_id"))
-        jobs = scoped(JobRun.filter(status="failed", created_at__gt=since)).exclude(id__in=ran_flows)
+        ran_flows = Subquery(
+            scoped(FlowRun.filter(status="failed", created_at__gt=since))
+            .exclude(job_id=None)
+            .values("job_id")
+        )
+        jobs = scoped(JobRun.filter(status="failed", created_at__gt=since)).exclude(
+            id__in=ran_flows
+        )
         if query:
             jobs = jobs.filter(error__icontains=query)
-        rows = await jobs.order_by("-created_at").limit(limit).values(
-            "id", "env", "job", "target", "source", "status", "error", "attempts", "max_attempts", "worker", "request_id",
-            "duration_ms", "created_at", "finished_at",
+        rows = (
+            await jobs.order_by("-created_at")
+            .limit(limit)
+            .values(
+                "id",
+                "env",
+                "job",
+                "target",
+                "source",
+                "status",
+                "error",
+                "attempts",
+                "max_attempts",
+                "worker",
+                "request_id",
+                "duration_ms",
+                "created_at",
+                "finished_at",
+            )
         )
         found += [_job_failure(r) for r in rows]
     if "webhooks" in wanted:
@@ -287,50 +345,98 @@ async def failures(
             hooks = hooks.filter(endpoint__environment__name__in=envs)
         if query:
             hooks = hooks.filter(error__icontains=query)
-        rows = await hooks.order_by("-created_at").limit(limit).values(
-            "id", "event_id", "event", "status", "attempts", "response_status", "error", "duration_ms", "created_at",
-            "endpoint__name", "endpoint__url", "endpoint__environment__name",
+        rows = (
+            await hooks.order_by("-created_at")
+            .limit(limit)
+            .values(
+                "id",
+                "event_id",
+                "event",
+                "status",
+                "attempts",
+                "response_status",
+                "error",
+                "duration_ms",
+                "created_at",
+                "endpoint__name",
+                "endpoint__url",
+                "endpoint__environment__name",
+            )
         )
         found += [_webhook_failure(r) for r in rows]
     if "mail" in wanted:
         mails = scoped(MailLog.filter(status="failed", created_at__gt=since))
         if query:
             mails = mails.filter(error__icontains=query)
-        rows = await mails.order_by("-created_at").limit(limit).values(
-            "id", "env", "to", "subject", "template", "status", "error", "source", "attempts", "created_at"
+        rows = (
+            await mails.order_by("-created_at")
+            .limit(limit)
+            .values(
+                "id",
+                "env",
+                "to",
+                "subject",
+                "template",
+                "status",
+                "error",
+                "source",
+                "attempts",
+                "created_at",
+            )
         )
         found += [_mail_failure(r) for r in rows]
 
     if query:
         needle = query.lower()
-        found = [f for f in found if needle in (f["message"] or "").lower() or needle in (f["title"] or "").lower() or needle in (f["kind"] or "").lower()]
+        found = [
+            f
+            for f in found
+            if needle in (f["message"] or "").lower()
+            or needle in (f["title"] or "").lower()
+            or needle in (f["kind"] or "").lower()
+        ]
     found.sort(key=lambda f: f["at"] or "", reverse=True)
     found = found[:limit]
     projects = await project_of_envs({f["env"] for f in found if f.get("env")})
     for item in found:
         item["project"] = projects.get(item.get("env")) if item.get("env") else None
-    return {"data": found, "window_minutes": minutes, "counts": await counts(since=since, envs=envs)}
+    return {
+        "data": found,
+        "window_minutes": minutes,
+        "counts": await counts(since=since, envs=envs),
+    }
 
 
 async def counts(*, since: datetime, envs: list[str] | None = None) -> dict[str, int]:
     """How many failures of each service since a time: the numbers a dashboard shows above the feed."""
+
     def scoped(query_set: Any) -> Any:
         return query_set.filter(env__in=envs) if envs is not None else query_set
 
     hooks = WebhookDelivery.filter(status="failed", created_at__gt=since)
     if envs is not None:
         hooks = hooks.filter(endpoint__environment__name__in=envs)
-    flow_jobs = Subquery(scoped(FlowRun.filter(status="failed", created_at__gt=since)).exclude(job_id=None).values("job_id"))
+    flow_jobs = Subquery(
+        scoped(FlowRun.filter(status="failed", created_at__gt=since))
+        .exclude(job_id=None)
+        .values("job_id")
+    )
     return {
-        "api": await scoped(RequestLog.filter(status__gte=500, started_at__gt=since.isoformat())).count(),
-        "jobs": await scoped(JobRun.filter(status="failed", created_at__gt=since)).exclude(id__in=flow_jobs).count(),
+        "api": await scoped(
+            RequestLog.filter(status__gte=500, started_at__gt=since.isoformat())
+        ).count(),
+        "jobs": await scoped(JobRun.filter(status="failed", created_at__gt=since))
+        .exclude(id__in=flow_jobs)
+        .count(),
         "flows": await scoped(FlowRun.filter(status="failed", created_at__gt=since)).count(),
         "webhooks": await hooks.count(),
         "mail": await scoped(MailLog.filter(status="failed", created_at__gt=since)).count(),
     }
 
 
-async def top(*, minutes: int = 60, env: str | None = None, project: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
+async def top(
+    *, minutes: int = 60, env: str | None = None, project: str | None = None, limit: int = 10
+) -> list[dict[str, Any]]:
     """The failures that repeat most in the window, grouped by service, environment and what failed: where to look first."""
     since = datetime.now(UTC) - timedelta(minutes=max(1, min(int(minutes or 60), MAX_MINUTES)))
     envs = await envs_of_project(project) if project else None
@@ -341,14 +447,53 @@ async def top(*, minutes: int = 60, env: str | None = None, project: str | None 
         return query_set.filter(env__in=envs) if envs is not None else query_set
 
     groups: list[dict[str, Any]] = []
-    for row in await scoped(RequestLog.filter(status__gte=500, started_at__gt=since.isoformat())).annotate(n=Count("id")).group_by("env", "route", "status").values("env", "route", "status", "n"):
-        groups.append({"service": "api", "env": row["env"], "what": f"{row['route']} → {row['status']}", "count": int(row["n"])})
-    for row in await scoped(FlowRun.filter(status="failed", created_at__gt=since)).annotate(n=Count("id")).group_by("env", "flow").values("env", "flow", "n"):
-        groups.append({"service": "flows", "env": row["env"], "what": f"flow {row['flow']}", "count": int(row["n"])})
-    flow_jobs = Subquery(scoped(FlowRun.filter(status="failed", created_at__gt=since)).exclude(job_id=None).values("job_id"))
+    for row in (
+        await scoped(RequestLog.filter(status__gte=500, started_at__gt=since.isoformat()))
+        .annotate(n=Count("id"))
+        .group_by("env", "route", "status")
+        .values("env", "route", "status", "n")
+    ):
+        groups.append(
+            {
+                "service": "api",
+                "env": row["env"],
+                "what": f"{row['route']} → {row['status']}",
+                "count": int(row["n"]),
+            }
+        )
+    for row in (
+        await scoped(FlowRun.filter(status="failed", created_at__gt=since))
+        .annotate(n=Count("id"))
+        .group_by("env", "flow")
+        .values("env", "flow", "n")
+    ):
+        groups.append(
+            {
+                "service": "flows",
+                "env": row["env"],
+                "what": f"flow {row['flow']}",
+                "count": int(row["n"]),
+            }
+        )
+    flow_jobs = Subquery(
+        scoped(FlowRun.filter(status="failed", created_at__gt=since))
+        .exclude(job_id=None)
+        .values("job_id")
+    )
     jobs = scoped(JobRun.filter(status="failed", created_at__gt=since)).exclude(id__in=flow_jobs)
-    for row in await jobs.annotate(n=Count("id")).group_by("env", "job", "target").values("env", "job", "target", "n"):
-        groups.append({"service": "jobs", "env": row["env"], "what": f"{row['job']} → {row['target']}", "count": int(row["n"])})
+    for row in (
+        await jobs.annotate(n=Count("id"))
+        .group_by("env", "job", "target")
+        .values("env", "job", "target", "n")
+    ):
+        groups.append(
+            {
+                "service": "jobs",
+                "env": row["env"],
+                "what": f"{row['job']} → {row['target']}",
+                "count": int(row["n"]),
+            }
+        )
     groups.sort(key=lambda g: g["count"], reverse=True)
     groups = groups[:limit]
     projects = await project_of_envs({g["env"] for g in groups})
@@ -360,18 +505,39 @@ async def top(*, minutes: int = 60, env: str | None = None, project: str | None 
 # ── one trace ────────────────────────────────────────────────────────────
 
 
-def _error_of(text: str | None, *, step: str | None = None, traceback: str | None = None) -> dict[str, Any] | None:
+def _error_of(
+    text: str | None, *, step: str | None = None, traceback: str | None = None
+) -> dict[str, Any] | None:
     if not text and not traceback:
         return None
     kind, message = split_error(text)
     return {"kind": kind, "message": message, "step": step, "traceback": traceback}
 
 
-def _node(*, id: str, service: str, name: str, status: str, start: datetime | None, duration_ms: float | None, error: dict[str, Any] | None = None,
-          detail: dict[str, Any] | None = None, children: list[dict[str, Any]] | None = None, env: str | None = None) -> dict[str, Any]:
+def _node(
+    *,
+    id: str,
+    service: str,
+    name: str,
+    status: str,
+    start: datetime | None,
+    duration_ms: float | None,
+    error: dict[str, Any] | None = None,
+    detail: dict[str, Any] | None = None,
+    children: list[dict[str, Any]] | None = None,
+    env: str | None = None,
+) -> dict[str, Any]:
     return {
-        "id": id, "service": service, "name": name, "status": status, "env": env, "start": _iso(start), "duration_ms": duration_ms,
-        "error": error, "detail": detail or {}, "children": children or [],
+        "id": id,
+        "service": service,
+        "name": name,
+        "status": status,
+        "env": env,
+        "start": _iso(start),
+        "duration_ms": duration_ms,
+        "error": error,
+        "detail": detail or {},
+        "children": children or [],
     }
 
 
@@ -380,21 +546,46 @@ def _request_node(row: RequestLog) -> dict[str, Any]:
     start = _when(row.started_at)
     spans = notes.get("spans") or []
     span = failing_span(spans)
-    error = _error_of(row.error or notes.get("error") or (span or {}).get("attrs", {}).get("error"),
-                      step=f"{span['kind']}: {span['name']}" if span else None, traceback=notes.get("traceback"))
+    error = _error_of(
+        row.error or notes.get("error") or (span or {}).get("attrs", {}).get("error"),
+        step=f"{span['kind']}: {span['name']}" if span else None,
+        traceback=notes.get("traceback"),
+    )
     children = [
         _node(
-            id=f"span:{row.id}:{s.get('id')}", service=row.service, name=f"{s.get('kind')}: {s.get('name')}", status=s.get("status") or "ok",
-            start=start + timedelta(milliseconds=float(s.get("start_ms") or 0)) if start else None, duration_ms=s.get("duration_ms"),
-            error=_error_of((s.get("attrs") or {}).get("error")), detail={"parent": s.get("parent"), **{k: v for k, v in (s.get("attrs") or {}).items() if k != "error"}},
+            id=f"span:{row.id}:{s.get('id')}",
+            service=row.service,
+            name=f"{s.get('kind')}: {s.get('name')}",
+            status=s.get("status") or "ok",
+            start=start + timedelta(milliseconds=float(s.get("start_ms") or 0)) if start else None,
+            duration_ms=s.get("duration_ms"),
+            error=_error_of((s.get("attrs") or {}).get("error")),
+            detail={
+                "parent": s.get("parent"),
+                **{k: v for k, v in (s.get("attrs") or {}).items() if k != "error"},
+            },
         )
         for s in spans
     ]
     return _node(
-        id=f"request:{row.id}", service="api", env=row.env, name=f"{row.method} {row.route or row.path}",
-        status="failed" if row.status >= 500 else ("refused" if row.status >= 400 else "ok"), start=start, duration_ms=row.duration_ms, error=error,
-        detail={"status": row.status, "path": row.path, "service": row.service, "role": row.role, "user": row.user, "ip": row.ip, "country": row.country,
-                "logs": (notes.get("logs") or [])[-50:]},
+        id=f"request:{row.id}",
+        service="api",
+        env=row.env,
+        name=f"{row.method} {row.route or row.path}",
+        status="failed" if row.status >= 500 else ("refused" if row.status >= 400 else "ok"),
+        start=start,
+        duration_ms=row.duration_ms,
+        error=error,
+        detail={
+            "status": row.status,
+            "path": row.path,
+            "service": row.service,
+            "role": row.role,
+            "user": row.user,
+            "ip": row.ip,
+            "country": row.country,
+            "logs": (notes.get("logs") or [])[-50:],
+        },
         children=children,
     )
 
@@ -403,17 +594,38 @@ def _flow_node(row: FlowRun) -> dict[str, Any]:
     step = failing_step(row.trace)
     children = [
         _node(
-            id=f"step:{row.id}:{s.get('sequence')}", service="flows", name=f"{s.get('node')} ({s.get('block')})",
-            status="failed" if s.get("error") or s.get("status") in ("failed", "error") else (s.get("status") or "ok"),
-            start=_when(s.get("started_at")), duration_ms=s.get("duration_ms"), error=_error_of(s.get("error")),
+            id=f"step:{row.id}:{s.get('sequence')}",
+            service="flows",
+            name=f"{s.get('node')} ({s.get('block')})",
+            status="failed"
+            if s.get("error") or s.get("status") in ("failed", "error")
+            else (s.get("status") or "ok"),
+            start=_when(s.get("started_at")),
+            duration_ms=s.get("duration_ms"),
+            error=_error_of(s.get("error")),
             detail={"input": s.get("input"), "output": s.get("output"), "handle": s.get("handle")},
         )
         for s in (row.trace or [])
     ]
     return _node(
-        id=f"flow:{row.id}", service="flows", env=row.env, name=f"flow {row.flow}", status=row.status, start=_when(row.created_at),
-        duration_ms=row.duration_ms, error=_error_of((step or {}).get("error") or row.error, step=f"{step['node']} ({step.get('block')})" if step else None),
-        detail={"trigger": row.trigger, "input": row.input, "output": row.output, "logs": (row.logs or [])[-50:], "job_id": row.job_id},
+        id=f"flow:{row.id}",
+        service="flows",
+        env=row.env,
+        name=f"flow {row.flow}",
+        status=row.status,
+        start=_when(row.created_at),
+        duration_ms=row.duration_ms,
+        error=_error_of(
+            (step or {}).get("error") or row.error,
+            step=f"{step['node']} ({step.get('block')})" if step else None,
+        ),
+        detail={
+            "trigger": row.trigger,
+            "input": row.input,
+            "output": row.output,
+            "logs": (row.logs or [])[-50:],
+            "job_id": row.job_id,
+        },
         children=children,
     )
 
@@ -421,11 +633,26 @@ def _flow_node(row: FlowRun) -> dict[str, Any]:
 def _job_node(row: JobRun) -> dict[str, Any]:
     started = _when(row.started_at) or _when(row.created_at)
     return _node(
-        id=f"job:{row.id}", service="jobs", env=row.env, name=f"{row.job} → {row.target}" if row.target else row.job, status=row.status,
-        start=_when(row.created_at), duration_ms=row.duration_ms if row.duration_ms is not None else _ms_between(started, _when(row.finished_at)),
+        id=f"job:{row.id}",
+        service="jobs",
+        env=row.env,
+        name=f"{row.job} → {row.target}" if row.target else row.job,
+        status=row.status,
+        start=_when(row.created_at),
+        duration_ms=row.duration_ms
+        if row.duration_ms is not None
+        else _ms_between(started, _when(row.finished_at)),
         error=_error_of(row.error, step=f"attempt {row.attempts} of {row.max_attempts}"),
-        detail={"queue": row.queue, "source": row.source, "attempts": row.attempts, "max_attempts": row.max_attempts, "worker": row.worker,
-                "waited_ms": _waited(row), "payload": row.payload, "result": row.result},
+        detail={
+            "queue": row.queue,
+            "source": row.source,
+            "attempts": row.attempts,
+            "max_attempts": row.max_attempts,
+            "worker": row.worker,
+            "waited_ms": _waited(row),
+            "payload": row.payload,
+            "result": row.result,
+        },
     )
 
 
@@ -437,26 +664,65 @@ def _waited(row: JobRun) -> float | None:
 
 def _event_node(row: EventLog) -> dict[str, Any]:
     return _node(
-        id=f"event:{row.event_id}", service="events", env=row.env, name=f"event {row.name}", status="ok", start=_when(row.occurred_at), duration_ms=None,
-        detail={"source": row.source, "actor": row.actor, "consumers": row.consumers, "payload": row.payload},
+        id=f"event:{row.event_id}",
+        service="events",
+        env=row.env,
+        name=f"event {row.name}",
+        status="ok",
+        start=_when(row.occurred_at),
+        duration_ms=None,
+        detail={
+            "source": row.source,
+            "actor": row.actor,
+            "consumers": row.consumers,
+            "payload": row.payload,
+        },
     )
 
 
 def _delivery_node(row: WebhookDelivery, endpoint: dict[str, Any]) -> dict[str, Any]:
     return _node(
-        id=f"webhook:{row.id}", service="webhooks", env=endpoint.get("environment__name"), name=f"{row.event} → {endpoint.get('name') or 'webhook'}",
-        status=row.status, start=_when(row.created_at), duration_ms=row.duration_ms,
-        error=_error_of(row.error) or (_error_of(f"HTTP {row.response_status}: the endpoint answered {row.response_status}") if row.status == "failed" and row.response_status else None),
-        detail={"url": endpoint.get("url"), "attempts": row.attempts, "response_status": row.response_status, "response_body": (row.response_body or "")[:2000],
-                "next_attempt_at": _iso(row.next_attempt_at), "delivered_at": _iso(row.delivered_at)},
+        id=f"webhook:{row.id}",
+        service="webhooks",
+        env=endpoint.get("environment__name"),
+        name=f"{row.event} → {endpoint.get('name') or 'webhook'}",
+        status=row.status,
+        start=_when(row.created_at),
+        duration_ms=row.duration_ms,
+        error=_error_of(row.error)
+        or (
+            _error_of(f"HTTP {row.response_status}: the endpoint answered {row.response_status}")
+            if row.status == "failed" and row.response_status
+            else None
+        ),
+        detail={
+            "url": endpoint.get("url"),
+            "attempts": row.attempts,
+            "response_status": row.response_status,
+            "response_body": (row.response_body or "")[:2000],
+            "next_attempt_at": _iso(row.next_attempt_at),
+            "delivered_at": _iso(row.delivered_at),
+        },
     )
 
 
 def _mail_node(row: MailLog) -> dict[str, Any]:
     return _node(
-        id=f"mail:{row.id}", service="mail", env=row.env, name=f"mail: {row.subject or row.template or ''}".strip(), status=row.status,
-        start=_when(row.created_at), duration_ms=None, error=_error_of(row.error),
-        detail={"to": row.to, "template": row.template, "source": row.source, "attempts": row.attempts, "provider_response": row.provider_response},
+        id=f"mail:{row.id}",
+        service="mail",
+        env=row.env,
+        name=f"mail: {row.subject or row.template or ''}".strip(),
+        status=row.status,
+        start=_when(row.created_at),
+        duration_ms=None,
+        error=_error_of(row.error),
+        detail={
+            "to": row.to,
+            "template": row.template,
+            "source": row.source,
+            "attempts": row.attempts,
+            "provider_response": row.provider_response,
+        },
     )
 
 
@@ -510,7 +776,11 @@ async def _root_request_id(ref: str) -> tuple[str | None, dict[str, Any]]:
         if row is None:
             raise TraceNotFound(ref)
         return row.request_id, seed
-    if await RequestLog.filter(request_id=value).exists() or await JobRun.filter(request_id=value).exists() or await EventLog.filter(request_id=value).exists():
+    if (
+        await RequestLog.filter(request_id=value).exists()
+        or await JobRun.filter(request_id=value).exists()
+        or await EventLog.filter(request_id=value).exists()
+    ):
         return value, seed
     raise TraceNotFound(ref)
 
@@ -533,10 +803,18 @@ async def trace(ref: str) -> dict[str, Any]:
     deliveries: list[WebhookDelivery] = list(seed.get("deliveries", []))
     mails: list[MailLog] = list(seed.get("mail", []))
     if request_id:
-        requests = await RequestLog.filter(request_id=request_id).order_by("started_at").limit(MAX_PER_KIND)
-        events = _unique(events + await EventLog.filter(request_id=request_id).limit(MAX_PER_KIND), "event_id")
+        requests = (
+            await RequestLog.filter(request_id=request_id)
+            .order_by("started_at")
+            .limit(MAX_PER_KIND)
+        )
+        events = _unique(
+            events + await EventLog.filter(request_id=request_id).limit(MAX_PER_KIND), "event_id"
+        )
         jobs = _unique(jobs + await JobRun.filter(request_id=request_id).limit(MAX_PER_KIND), "id")
-        flows = _unique(flows + await FlowRun.filter(request_id=request_id).limit(MAX_PER_KIND), "id")
+        flows = _unique(
+            flows + await FlowRun.filter(request_id=request_id).limit(MAX_PER_KIND), "id"
+        )
     job_ids = [j.id for j in jobs]
     if job_ids:
         flows = _unique(flows + await FlowRun.filter(job_id__in=job_ids).limit(MAX_PER_KIND), "id")
@@ -547,11 +825,23 @@ async def trace(ref: str) -> dict[str, Any]:
                 jobs.append(job)
                 job_ids.append(job.id)
     if events:
-        deliveries = _unique(deliveries + await WebhookDelivery.filter(event_id__in=[e.event_id for e in events]).limit(MAX_PER_KIND), "id")
+        deliveries = _unique(
+            deliveries
+            + await WebhookDelivery.filter(event_id__in=[e.event_id for e in events]).limit(
+                MAX_PER_KIND
+            ),
+            "id",
+        )
     endpoints: dict[str, dict[str, Any]] = {}
     if deliveries:
-        for row in await WebhookDelivery.filter(id__in=[d.id for d in deliveries]).values("id", "endpoint__name", "endpoint__url", "endpoint__environment__name"):
-            endpoints[row["id"]] = {"name": row["endpoint__name"], "url": row["endpoint__url"], "environment__name": row["endpoint__environment__name"]}
+        for row in await WebhookDelivery.filter(id__in=[d.id for d in deliveries]).values(
+            "id", "endpoint__name", "endpoint__url", "endpoint__environment__name"
+        ):
+            endpoints[row["id"]] = {
+                "name": row["endpoint__name"],
+                "url": row["endpoint__url"],
+                "environment__name": row["endpoint__environment__name"],
+            }
 
     nodes = (
         [_request_node(r) for r in requests]
@@ -567,7 +857,8 @@ async def trace(ref: str) -> dict[str, Any]:
     starts = [_when(n["start"]) for n in nodes if n["start"]]
     ends = [
         _when(n["start"]) + timedelta(milliseconds=float(n["duration_ms"] or 0))  # type: ignore[operator]
-        for n in nodes if n["start"]
+        for n in nodes
+        if n["start"]
     ]
     began = min(starts) if starts else None
     for item in nodes:
@@ -581,7 +872,10 @@ async def trace(ref: str) -> dict[str, Any]:
         "started_at": _iso(began),
         "duration_ms": _ms_between(began, max(ends)) if began and ends else None,
         "status": "failed" if failed else "ok",
-        "failed": [{"id": n["id"], "service": n["service"], "name": n["name"], "error": n["error"]} for n in failed],
+        "failed": [
+            {"id": n["id"], "service": n["service"], "name": n["name"], "error": n["error"]}
+            for n in failed
+        ],
         "envs": envs,
         "projects": sorted({p for p in projects.values() if p}),
         "nodes": nodes,

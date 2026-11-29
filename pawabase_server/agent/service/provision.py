@@ -77,7 +77,13 @@ class Provisioner:
     ) -> dict[str, Any]:
         if data:
             return await self.create_external(
-                id=id, name=name, slug=slug, limits=limits, environment=environment, return_keys=return_keys, data=data
+                id=id,
+                name=name,
+                slug=slug,
+                limits=limits,
+                environment=environment,
+                return_keys=return_keys,
+                data=data,
             )
         seed = self.seed()
         names = names_for(id)
@@ -171,11 +177,17 @@ class Provisioner:
                 )
             else:
                 await self.manager.mark_external_database(id)
-            await self.manager.bind_database(id, url=str(data.get("database_url") or ""), mode="external")
+            await self.manager.bind_database(
+                id, url=str(data.get("database_url") or ""), mode="external"
+            )
             created = await self.executor.environment_create(
                 {
                     "project_id": id,
-                    "payload": {"slug": environment, "keys": return_keys, "return_keys": return_keys},
+                    "payload": {
+                        "slug": environment,
+                        "keys": return_keys,
+                        "return_keys": return_keys,
+                    },
                 }
             )
             status = await self.executor.project_status({"project_id": id})
@@ -186,7 +198,9 @@ class Provisioner:
             "created": made["created"],
             "ready": status["ready"],
             "environment": {k: v for k, v in created.items() if k != "keys" or return_keys},
-            "storage": {"bucket": storage.get("bucket"), "external": True} if storage else {"bucket": names["bucket"] if self.plane.has_storage else None},
+            "storage": {"bucket": storage.get("bucket"), "external": True}
+            if storage
+            else {"bucket": names["bucket"] if self.plane.has_storage else None},
         }
 
     # ── read ─────────────────────────────────────────────────────────────

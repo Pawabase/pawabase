@@ -28,16 +28,39 @@ def read_key(flag: str | None) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sonar", description="Watch failures across the Pawabase platform live, and open any trace.")
-    parser.add_argument("--url", default=os.environ.get("SONAR_URL", "http://127.0.0.1:8090"), help="the backend agent's address")
+    parser = argparse.ArgumentParser(
+        prog="sonar",
+        description="Watch failures across the Pawabase platform live, and open any trace.",
+    )
+    parser.add_argument(
+        "--url",
+        default=os.environ.get("SONAR_URL", "http://127.0.0.1:8090"),
+        help="the backend agent's address",
+    )
     parser.add_argument("--key", help="a read key for the agent (or SONAR_KEY / SONAR_KEY_FILE)")
-    parser.add_argument("--project", default=os.environ.get("SONAR_PROJECT") or None, help="start showing only this project")
-    parser.add_argument("--window", type=int, default=60, choices=WINDOWS, help="minutes to look back over (w cycles it)")
-    parser.add_argument("--trace", help="open straight on this trace: a request id, or job:… flow:… event:… webhook:… mail:…")
+    parser.add_argument(
+        "--project",
+        default=os.environ.get("SONAR_PROJECT") or None,
+        help="start showing only this project",
+    )
+    parser.add_argument(
+        "--window",
+        type=int,
+        default=60,
+        choices=WINDOWS,
+        help="minutes to look back over (w cycles it)",
+    )
+    parser.add_argument(
+        "--trace",
+        help="open straight on this trace: a request id, or job:… flow:… event:… webhook:… mail:…",
+    )
     args = parser.parse_args(argv)
     key = read_key(args.key)
     if not key:
-        print("sonar: no key. Pass --key, or set SONAR_KEY. Make a read key on the backend: make sonar-key", file=sys.stderr)
+        print(
+            "sonar: no key. Pass --key, or set SONAR_KEY. Make a read key on the backend: make sonar-key",
+            file=sys.stderr,
+        )
         return 2
     Sonar(Backend(args.url, key), minutes=args.window, project=args.project, trace=args.trace).run()
     return 0

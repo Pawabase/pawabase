@@ -184,5 +184,3 @@ class Executor:
         record.status, record.result, record.error = "done", result, None
         await record.save()
         return result
-
-

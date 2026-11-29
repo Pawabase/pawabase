@@ -16,8 +16,17 @@ from pawabase_server.agent.service import keys
 from pawabase_server.agent.service.app import create_agent_app
 from pawabase_server.agent.service.cli import credentials
 from pawabase_server.agent.service.dataplane import DataPlane
+from pawabase_server.db.models import (
+    AgentKey,
+    ApiKey,
+    Environment,
+    JobRun,
+    Project,
+    ProjectDatabaseBinding,
+    RequestLog,
+    UsageCounter,
+)
 from pawabase_server.infra.storage.manager import StorageManager
-from pawabase_server.db.models import AgentKey, ApiKey, Environment, JobRun, Project, ProjectDatabaseBinding, RequestLog, UsageCounter
 
 PROJECT = "01JTESTPROJECT00000000001"
 
@@ -200,13 +209,19 @@ async def test_usage_reports_this_months_billable_numbers(service):
     from datetime import UTC, datetime
 
     headers = await make_key()
-    made = await service.post("/agent/v1/projects", json={"id": PROJECT, "name": "Shop", "slug": "shop-usage"}, headers=headers)
+    made = await service.post(
+        "/agent/v1/projects",
+        json={"id": PROJECT, "name": "Shop", "slug": "shop-usage"},
+        headers=headers,
+    )
     assert made.status_code in (200, 201), made.text
     period = datetime.now(UTC).strftime("%Y-%m")
     await UsageCounter.create(project_id=PROJECT, metric="flow_runs", period=period, value=42)
     await UsageCounter.create(project_id=PROJECT, metric="pawabase_emails", period=period, value=7)
     await UsageCounter.create(project_id=PROJECT, metric="storage_bytes", period="", value=12345)
-    await UsageCounter.create(project_id=PROJECT, metric="flow_runs", period="1999-01", value=999)  # another month is not this one
+    await UsageCounter.create(
+        project_id=PROJECT, metric="flow_runs", period="1999-01", value=999
+    )  # another month is not this one
 
     report = (await service.get("/agent/v1/usage", headers=headers)).json()
     assert report["period"] == period
@@ -274,9 +289,16 @@ def self_signed(ip: str = "102.209.46.90") -> str:
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, ip)])
     now = dt.datetime.now(dt.UTC)
     cert = (
-        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(1)
-        .not_valid_before(now).not_valid_after(now + dt.timedelta(days=30))
-        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + dt.timedelta(days=30))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False
+        )
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(key, hashes.SHA256())
     )
@@ -286,37 +308,61 @@ def self_signed(ip: str = "102.209.46.90") -> str:
 def external(tmp_path, endpoint="https://102.209.46.90:9000"):
     return {
         "database_url": f"sqlite://{tmp_path}/dedicated.db",
-        "storage": {"endpoint": endpoint, "bucket": "p-shop-data", "access_key": "proj-key", "secret_key": "proj-secret-0123456789", "ca_cert": self_signed()},
+        "storage": {
+            "endpoint": endpoint,
+            "bucket": "p-shop-data",
+            "access_key": "proj-key",
+            "secret_key": "proj-secret-0123456789",
+            "ca_cert": self_signed(),
+        },
     }
 
 
 async def test_a_project_with_its_own_data_needs_the_plane_to_allow_it(service, tmp_path):
     headers = await make_key()
     refused = await service.post(
-        "/agent/v1/projects", json={"id": PROJECT, "name": "Shop", "slug": "shop-ded", "data": external(tmp_path)}, headers=headers
+        "/agent/v1/projects",
+        json={"id": PROJECT, "name": "Shop", "slug": "shop-ded", "data": external(tmp_path)},
+        headers=headers,
     )
     assert refused.status_code == 403 and refused.json()["error"] == "external_data_off"
     assert await Project.filter(id=PROJECT).count() == 0
 
 
-async def test_a_project_with_its_own_data_is_bound_to_it_sealed_and_nothing_is_made_here(service, settings, tmp_path, monkeypatch):
+async def test_a_project_with_its_own_data_is_bound_to_it_sealed_and_nothing_is_made_here(
+    service, settings, tmp_path, monkeypatch
+):
     settings.agent_allow_external_data = True
     touched = []
     for name in ("create_database", "create_bucket", "drop_database", "drop_bucket"):
+
         async def spy(self, *args, _name=name, **kwargs):
             touched.append(_name)
+
         monkeypatch.setattr(DataPlane, name, spy)
     headers = await make_key()
     body = {"id": PROJECT, "name": "Shop", "slug": "shop-ded", "data": external(tmp_path)}
     made = await service.post("/agent/v1/projects", json=body, headers=headers)
     assert made.status_code == 201, made.text
-    assert made.json()["ready"] is True and made.json()["storage"] == {"bucket": "p-shop-data", "external": True}
+    assert made.json()["ready"] is True and made.json()["storage"] == {
+        "bucket": "p-shop-data",
+        "external": True,
+    }
     project = await Project.get(id=PROJECT)
     storage = project.details["storage"]
-    assert project.details["data"] == "external" and storage["endpoint"] == "https://102.209.46.90:9000"
-    assert "proj-secret-0123456789" not in json.dumps(project.details) and storage["secret_key_sealed"]
+    assert (
+        project.details["data"] == "external"
+        and storage["endpoint"] == "https://102.209.46.90:9000"
+    )
+    assert (
+        "proj-secret-0123456789" not in json.dumps(project.details) and storage["secret_key_sealed"]
+    )
     binding = await ProjectDatabaseBinding.get(project_id=PROJECT)
-    assert binding.mode == "external" and binding.status == "ready" and binding.connection_ref.startswith("enc:")
+    assert (
+        binding.mode == "external"
+        and binding.status == "ready"
+        and binding.connection_ref.startswith("enc:")
+    )
     again = await service.post("/agent/v1/projects", json=body, headers=headers)
     assert again.status_code == 200 and again.json()["created"] is False
     gone = await service.delete(f"/agent/v1/projects/{PROJECT}", headers=headers)
@@ -329,7 +375,12 @@ async def test_a_projects_own_storage_must_be_https(service, settings, tmp_path)
     headers = await make_key()
     refused = await service.post(
         "/agent/v1/projects",
-        json={"id": PROJECT, "name": "Shop", "slug": "shop-ded", "data": external(tmp_path, endpoint="http://102.209.46.90:9000")},
+        json={
+            "id": PROJECT,
+            "name": "Shop",
+            "slug": "shop-ded",
+            "data": external(tmp_path, endpoint="http://102.209.46.90:9000"),
+        },
         headers=headers,
     )
     assert refused.status_code == 400 and "https" in refused.json()["message"]
@@ -337,13 +388,31 @@ async def test_a_projects_own_storage_must_be_https(service, settings, tmp_path)
 
 async def test_storage_uses_the_projects_own_service_and_trusts_only_its_certificate(settings):
     cert = self_signed()
-    platform = types.SimpleNamespace(settings=settings, resolve_value=lambda state, value: value, deprecated=lambda *a, **k: None)
+    platform = types.SimpleNamespace(
+        settings=settings, resolve_value=lambda state, value: value, deprecated=lambda *a, **k: None
+    )
     manager = StorageManager(platform)
-    own = {"driver": "s3", "endpoint": "https://102.209.46.90:9000", "bucket": "p-shop-data", "region": "us-east-1", "access_key": "k",
-           "secret_key": "s", "path_style": True, "public_endpoint": "", "prefix": "", "ca_cert": cert}
-    state = types.SimpleNamespace(env_name="shop-development", infra={}, project_storage=own, project_bucket="p-shop-data")
+    own = {
+        "driver": "s3",
+        "endpoint": "https://102.209.46.90:9000",
+        "bucket": "p-shop-data",
+        "region": "us-east-1",
+        "access_key": "k",
+        "secret_key": "s",
+        "path_style": True,
+        "public_endpoint": "",
+        "prefix": "",
+        "ca_cert": cert,
+    }
+    state = types.SimpleNamespace(
+        env_name="shop-development", infra={}, project_storage=own, project_bucket="p-shop-data"
+    )
     config = manager._config(state)
-    assert config["endpoint"] == "https://102.209.46.90:9000" and config["bucket"] == "p-shop-data" and config["ca_cert"] == cert
+    assert (
+        config["endpoint"] == "https://102.209.46.90:9000"
+        and config["bucket"] == "p-shop-data"
+        and config["ca_cert"] == cert
+    )
     driver = manager.driver(state, "avatars")
     assert driver.endpoint == "https://102.209.46.90:9000" and driver.bucket == "p-shop-data"
     assert driver.prefix == "shop-development/avatars/"

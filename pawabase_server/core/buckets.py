@@ -52,5 +52,3 @@ class TokenBucket:
     @property
     def stamp(self) -> float:
         return self._stamp
-
-

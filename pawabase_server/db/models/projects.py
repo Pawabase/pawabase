@@ -131,7 +131,9 @@ class DatabaseConnector(Model):
     """
 
     id = ulid_pk()
-    project = fields.ForeignKeyField("models.Project", related_name="connectors", on_delete=fields.CASCADE)
+    project = fields.ForeignKeyField(
+        "models.Project", related_name="connectors", on_delete=fields.CASCADE
+    )
     name = fields.CharField(max_length=80, default="connector")
     #: ``pending`` (made, not enrolled), ``offline`` (enrolled, not connected), ``online``, ``revoked``.
     status = fields.CharField(max_length=16, default="pending", db_index=True)

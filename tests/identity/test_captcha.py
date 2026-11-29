@@ -350,7 +350,12 @@ async def test_a_hosted_provider_is_asked_and_its_answer_is_checked(akz, provide
     )
 
     asked = await sign_in(akz)
-    assert puzzle(asked) == {"provider": "turnstile", "site_key": "0x4AAA", "action": "signin", "provider_action": "signin"}
+    assert puzzle(asked) == {
+        "provider": "turnstile",
+        "site_key": "0x4AAA",
+        "action": "signin",
+        "provider_action": "signin",
+    }
 
     provider.answer = {"success": True, "hostname": "app.example.com", "action": "signin"}
     assert (

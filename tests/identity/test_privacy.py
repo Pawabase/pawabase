@@ -36,7 +36,12 @@ async def _request(user_id, path="/rest/v1/notes"):
         ip="10.1.1.1",
         country="NG",
         user_agent="curl/8",
-        notes={"http": {"request_headers": [["x-forwarded-for", "10.1.1.1"], ["user-agent", "curl/8"]]}, "spans": []},
+        notes={
+            "http": {
+                "request_headers": [["x-forwarded-for", "10.1.1.1"], ["user-agent", "curl/8"]]
+            },
+            "spans": [],
+        },
     )
 
 
@@ -142,7 +147,9 @@ async def test_erasing_clears_everything_that_pointed_to_the_person(akz):
         None,
     )
     assert scrubbed.path == "/rest/v1/notes"  # what happened stays, who it was does not
-    assert "http" not in scrubbed.notes and scrubbed.notes.get("spans") == []  # the headers (an address, a browser) go too
+    assert (
+        "http" not in scrubbed.notes and scrubbed.notes.get("spans") == []
+    )  # the headers (an address, a browser) go too
     signed = await akz.http.post(
         "/auth/v1/token",
         json={

@@ -73,7 +73,12 @@ async def ask_bachs(
         raise refuse("Bachs is not connected here.", 503, "not_connected")
     try:
         return await rt.http_request(
-            method, f"{base}{path}", headers={"Authorization": f"Bearer {key}", **(headers or {})}, json=body, timeout=timeout, retries=retries
+            method,
+            f"{base}{path}",
+            headers={"Authorization": f"Bearer {key}", **(headers or {})},
+            json=body,
+            timeout=timeout,
+            retries=retries,
         )
     except Exception as exc:  # noqa: BLE001 - any network failure reads the same to the caller
         raise refuse("Bachs could not be reached.", 502, "bachs_unavailable") from exc
@@ -107,10 +112,15 @@ def draft_of(body: dict[str, Any], cfg: dict[str, Any], *, live: bool = False) -
     if cfg["currencies"] and currency not in cfg["currencies"]:
         raise refuse(f"{currency} is not accepted here (accepted: {', '.join(cfg['currencies'])})")
     value = _decimal(amount)
-    for name, test in (("min_amount", lambda v, limit: v < limit), ("max_amount", lambda v, limit: v > limit)):
+    for name, test in (
+        ("min_amount", lambda v, limit: v < limit),
+        ("max_amount", lambda v, limit: v > limit),
+    ):
         limit = _decimal(cfg[name]) if cfg[name] is not None else None
         if limit is not None and test(value, limit):
-            raise refuse(f"amount must be {'at least' if name == 'min_amount' else 'at most'} {cfg[name]}")
+            raise refuse(
+                f"amount must be {'at least' if name == 'min_amount' else 'at most'} {cfg[name]}"
+            )
     urls: dict[str, str | None] = {}
     for name, required in (("success_url", True), ("cancel_url", False)):
         url = str(body.get(name) or "").strip()
@@ -121,7 +131,14 @@ def draft_of(body: dict[str, Any], cfg: dict[str, Any], *, live: bool = False) -
         elif live and not url.lower().startswith("https://"):
             raise refuse(f"{name} must be an https address (real money moves with a live key)")
         elif len(url) > 500 or not _host_ok(url, cfg["redirect_hosts"]):
-            raise refuse(f"{name} must be an http(s) address" + (f" on one of: {', '.join(cfg['redirect_hosts'])}" if cfg["redirect_hosts"] else ""))
+            raise refuse(
+                f"{name} must be an http(s) address"
+                + (
+                    f" on one of: {', '.join(cfg['redirect_hosts'])}"
+                    if cfg["redirect_hosts"]
+                    else ""
+                )
+            )
         else:
             urls[name] = url
     email = str(body.get("email") or "").strip() or None
@@ -130,7 +147,9 @@ def draft_of(body: dict[str, Any], cfg: dict[str, Any], *, live: bool = False) -
     if cfg["require_email"] and not email:
         raise refuse("email is required")
     metadata = body.get("metadata")
-    if metadata is not None and (not isinstance(metadata, dict) or len(json.dumps(metadata, default=str)) > 4000):
+    if metadata is not None and (
+        not isinstance(metadata, dict) or len(json.dumps(metadata, default=str)) > 4000
+    ):
         raise refuse("metadata is an object, up to about 4 KB")
     return {
         "amount": amount,
@@ -143,12 +162,18 @@ def draft_of(body: dict[str, Any], cfg: dict[str, Any], *, live: bool = False) -
     }
 
 
-async def _ask_project(rt: ApiRuntime, flow: str, draft: dict[str, Any], cfg: dict[str, Any], studio: bool, live: bool) -> dict[str, Any]:
+async def _ask_project(
+    rt: ApiRuntime, flow: str, draft: dict[str, Any], cfg: dict[str, Any], studio: bool, live: bool
+) -> dict[str, Any]:
     """The project's own rule, if it has one: its flow may refuse the payment, or price it on the server and add metadata."""
     if flow not in rt.state.flows:
         # The project named a rule and it is gone: starting a payment without it would skip a check it relied on.
-        raise refuse(f"The before-start flow {flow!r} no longer exists.", 500, "before_start_missing")
-    result = await rt.call_flow(flow, {**draft, "user_id": rt.auth.get("user_id"), "studio": studio})
+        raise refuse(
+            f"The before-start flow {flow!r} no longer exists.", 500, "before_start_missing"
+        )
+    result = await rt.call_flow(
+        flow, {**draft, "user_id": rt.auth.get("user_id"), "studio": studio}
+    )
     if not isinstance(result, dict):
         return draft
     if result.get("allow") is False:
@@ -205,7 +230,19 @@ IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 def _fingerprint(draft: dict[str, Any]) -> str:
     """What the buyer asked for, as one value: a repeat of a request is recognised by it, and a different request under the same key is not."""
-    asked = {k: draft.get(k) for k in ("amount", "currency", "success_url", "cancel_url", "email", "name", "description", "metadata")}
+    asked = {
+        k: draft.get(k)
+        for k in (
+            "amount",
+            "currency",
+            "success_url",
+            "cancel_url",
+            "email",
+            "name",
+            "description",
+            "metadata",
+        )
+    }
     return hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -219,58 +256,106 @@ def _answer(pay: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _open_checkout(rt: ApiRuntime, creds: dict[str, str], pay: dict[str, Any], request: dict[str, Any], *, announce: bool = True) -> dict[str, Any]:
+async def _open_checkout(
+    rt: ApiRuntime,
+    creds: dict[str, str],
+    pay: dict[str, Any],
+    request: dict[str, Any],
+    *,
+    announce: bool = True,
+) -> dict[str, Any]:
     """Ask Bachs for the payment's checkout. The payment's reference is the idempotency key, so asking again, after a crash or a retry,
     gets the same checkout and never a second one."""
     why = "Bachs could not be reached."
     made = None
     try:
-        reply = await ask_bachs(rt, creds, "POST", "/v1/checkout-sessions", body=request, headers={"Idempotency-Key": pay["reference"]})
+        reply = await ask_bachs(
+            rt,
+            creds,
+            "POST",
+            "/v1/checkout-sessions",
+            body=request,
+            headers={"Idempotency-Key": pay["reference"]},
+        )
         status, answer = int(reply.get("status") or 0), reply.get("body")
         if status in (200, 201) and isinstance(answer, dict) and answer.get("checkout_url"):
             made = answer
         else:
             # Say what Bachs said, so the owner can fix it (a bad address, a currency their account lacks, a wrong key).
-            said = (answer.get("detail") or answer.get("message") or answer.get("error_code")) if isinstance(answer, dict) else None
+            said = (
+                (answer.get("detail") or answer.get("message") or answer.get("error_code"))
+                if isinstance(answer, dict)
+                else None
+            )
             fields = answer.get("errors") if isinstance(answer, dict) else None
-            why = f"Bachs refused the checkout ({status}): {said or 'no reason given'}" + (f" {json.dumps(fields, default=str)[:200]}" if fields else "")
+            why = f"Bachs refused the checkout ({status}): {said or 'no reason given'}" + (
+                f" {json.dumps(fields, default=str)[:200]}" if fields else ""
+            )
     except FlowError as exc:
         why = str(exc)
     if not made:
-        await rt.resource_update(bachs.PAYMENTS, pay["id"], {"status": "failed", "failure": why[:300]})
+        await rt.resource_update(
+            bachs.PAYMENTS, pay["id"], {"status": "failed", "failure": why[:300]}
+        )
         raise refuse(f"The payment could not be started. {why}", 502, "bachs_unavailable")
     linked = await rt.resource_update(
         bachs.PAYMENTS,
         pay["id"],
-        {"status": "pending", "failure": None, "checkout_id": made.get("checkout_id"), "checkout_url": made.get("checkout_url"), "expires_at": made.get("expires_at")},
+        {
+            "status": "pending",
+            "failure": None,
+            "checkout_id": made.get("checkout_id"),
+            "checkout_url": made.get("checkout_url"),
+            "expires_at": made.get("expires_at"),
+        },
     )
     if announce:
         await rt.emit("bachs.payment.created", _summary(linked))
     return _answer(linked)
 
 
-async def _replay(rt: ApiRuntime, creds: dict[str, str], found: dict[str, Any], fingerprint: str) -> dict[str, Any]:
+async def _replay(
+    rt: ApiRuntime, creds: dict[str, str], found: dict[str, Any], fingerprint: str
+) -> dict[str, Any]:
     """The same request again: answer with the payment it made.
 
     If the first request is still on its way (a double click), wait a moment for it rather than fail. If the first attempt never got its
     checkout, finish it, as the same payment: Bachs is asked with the same reference, so it is the same checkout.
     """
     if found.get("request_hash") not in (None, fingerprint):
-        raise refuse("This Idempotency-Key was already used for a different payment. Use a new key for a different one.", 409, "idempotency_conflict")
+        raise refuse(
+            "This Idempotency-Key was already used for a different payment. Use a new key for a different one.",
+            409,
+            "idempotency_conflict",
+        )
     for _ in range(13):  # up to about three seconds
         if found.get("checkout_url"):
             return {**_answer(found), "replayed": True}
         request = found.get("checkout_request")
         if isinstance(request, dict):
             # Announce only if the first attempt failed outright: while it is merely slow, it will announce itself.
-            return {**await _open_checkout(rt, creds, found, request, announce=found.get("status") == "failed"), "replayed": True}
+            return {
+                **await _open_checkout(
+                    rt, creds, found, request, announce=found.get("status") == "failed"
+                ),
+                "replayed": True,
+            }
         await asyncio.sleep(0.25)
         found = await _find(rt, idempotency_key=found["idempotency_key"]) or found
-    raise refuse("The first attempt with this Idempotency-Key is still being started. Try again in a moment.", 409, "idempotency_in_progress")
+    raise refuse(
+        "The first attempt with this Idempotency-Key is still being started. Try again in a moment.",
+        409,
+        "idempotency_in_progress",
+    )
 
 
 async def start(
-    rt: ApiRuntime, row: Integration, body: dict[str, Any], *, studio: bool = False, idempotency_key: str | None = None
+    rt: ApiRuntime,
+    row: Integration,
+    body: dict[str, Any],
+    *,
+    studio: bool = False,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """Record the payment, ask Bachs for a checkout, and give the link back.
 
@@ -296,17 +381,28 @@ async def start(
         if not IDEMPOTENCY_KEY.match(key):
             raise refuse("Idempotency-Key is 1 to 128 letters, digits and _ . : -")
         # One person's key is never another's. A guest has no account, so their key belongs to their email.
-        who = user_id or "guest:" + hashlib.sha256((draft["email"] or "-").lower().encode()).hexdigest()[:16]
+        who = (
+            user_id
+            or "guest:" + hashlib.sha256((draft["email"] or "-").lower().encode()).hexdigest()[:16]
+        )
         scoped = f"{who}:{key}"
         if found := await _find(rt, idempotency_key=scoped):
             return await _replay(rt, creds, found, fingerprint)
 
     # A signed-in person is counted by account; a guest by the email they gave (a guest with none is held back by the rate limit alone).
-    owner = {"user_id": user_id} if user_id else ({"email": draft["email"]} if draft["email"] else None)
+    owner = (
+        {"user_id": user_id} if user_id else ({"email": draft["email"]} if draft["email"] else None)
+    )
     if owner and cfg["max_pending_per_user"]:
-        open_now = (await rt.resource_list(bachs.PAYMENTS, filters={**owner, "status": "pending"}, limit=1))["total"]
+        open_now = (
+            await rt.resource_list(bachs.PAYMENTS, filters={**owner, "status": "pending"}, limit=1)
+        )["total"]
         if open_now >= cfg["max_pending_per_user"]:
-            raise refuse("There are too many unpaid payments open. Finish them, or let them expire, first.", 429, "too_many_pending")
+            raise refuse(
+                "There are too many unpaid payments open. Finish them, or let them expire, first.",
+                429,
+                "too_many_pending",
+            )
 
     if cfg["before_start_flow"]:
         draft = await _ask_project(rt, cfg["before_start_flow"], draft, cfg, studio, live)
@@ -324,19 +420,30 @@ async def start(
                 "currency": draft["currency"],
                 "status": "pending",
                 "metadata": draft["metadata"],
-                **({"idempotency_key": scoped, "request_hash": fingerprint if scoped else None} if _has(rt, "idempotency_key") else {}),
+                **(
+                    {"idempotency_key": scoped, "request_hash": fingerprint if scoped else None}
+                    if _has(rt, "idempotency_key")
+                    else {}
+                ),
             },
         )
     except Exception as exc:
         # Two requests with one key at the same moment: the database lets only one in, and the other answers with the first's payment.
-        if scoped and getattr(exc, "code", None) == "unique_violation" and (found := await _find(rt, idempotency_key=scoped)):
+        if (
+            scoped
+            and getattr(exc, "code", None) == "unique_violation"
+            and (found := await _find(rt, idempotency_key=scoped))
+        ):
             return await _replay(rt, creds, found, fingerprint)
         raise
     request: dict[str, Any] = {
         "pricing": {"currency": draft["currency"], "amount": draft["amount"]},
         "success_url": draft["success_url"],
         "reference": reference,
-        "metadata": {"payment_id": str(pay["id"]), **({"user_id": str(user_id)} if user_id else {})},
+        "metadata": {
+            "payment_id": str(pay["id"]),
+            **({"user_id": str(user_id)} if user_id else {}),
+        },
         "expires_in_minutes": cfg["expires_in_minutes"],
     }
     if draft["email"]:
@@ -364,7 +471,9 @@ async def _find(rt: ApiRuntime, **filters: Any) -> dict[str, Any] | None:
 async def read(rt: ApiRuntime, row: Integration, reference: str) -> dict[str, Any]:
     """One of the caller's own payments, settled first if it is still pending, so the answer does not wait for the webhook."""
     user_id = rt.auth.get("user_id")
-    pay = await _find(rt, reference=reference, user_id=str(user_id)) if user_id is not None else None
+    pay = (
+        await _find(rt, reference=reference, user_id=str(user_id)) if user_id is not None else None
+    )
     if pay is None:
         # A guest payment belongs to no account: whoever holds its reference (a long random token, like a receipt link) may read it.
         guest = await _find(rt, reference=reference)
@@ -380,7 +489,9 @@ async def read(rt: ApiRuntime, row: Integration, reference: str) -> dict[str, An
 # ── settling ──────────────────────────────────────────────────────────────
 
 
-async def _move(rt: ApiRuntime, pay: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any] | None:
+async def _move(
+    rt: ApiRuntime, pay: dict[str, Any], changes: dict[str, Any]
+) -> dict[str, Any] | None:
     """Move a payment out of ``pending``, once. The database applies the change only if the payment is still pending, so two settlements
     racing (two deliveries, a delivery and a read) cannot both win: the loser gets ``None`` and must not announce anything."""
     from pawabase_server.data.resources import after_write
@@ -402,11 +513,26 @@ async def _move(rt: ApiRuntime, pay: dict[str, Any], changes: dict[str, Any]) ->
             await store.update_if(pay["id"], changes, {"status": "pending"})
             fresh = await store.get(pay["id"])
             _settling.pop(pay["id"], None)
-    await after_write(rt.platform, rt.state, bachs.PAYMENTS, "updated", fresh, actor=rt.auth.get("user_id"), request_id=getattr(rt, "request_id", None))
+    await after_write(
+        rt.platform,
+        rt.state,
+        bachs.PAYMENTS,
+        "updated",
+        fresh,
+        actor=rt.auth.get("user_id"),
+        request_id=getattr(rt, "request_id", None),
+    )
     return fresh
 
 
-async def settle(rt: ApiRuntime, row: Integration, *, reference: str | None = None, checkout_id: str | None = None, quick: bool = False) -> dict[str, Any]:
+async def settle(
+    rt: ApiRuntime,
+    row: Integration,
+    *,
+    reference: str | None = None,
+    checkout_id: str | None = None,
+    quick: bool = False,
+) -> dict[str, Any]:
     """Ask Bachs what happened to one payment and update it. The only place a payment becomes paid.
 
     A payment is paid only when Bachs says the checkout is completed and succeeded and its reference, currency and amount are the ones
@@ -414,13 +540,22 @@ async def settle(rt: ApiRuntime, row: Integration, *, reference: str | None = No
     settled, and it is moved exactly once: a paid payment never changes, and the event for it is announced by whoever won the move.
     ``quick`` is for a webhook, which must answer within seconds.
     """
-    pay = await (_find(rt, reference=reference) if reference else _find(rt, checkout_id=checkout_id))
+    pay = await (
+        _find(rt, reference=reference) if reference else _find(rt, checkout_id=checkout_id)
+    )
     if pay is None:
         return {"status": "unknown"}
     if pay["status"] != "pending" or not pay.get("checkout_id"):
         return {"status": pay["status"], "payment": pay}
     creds = credentials(rt.platform, rt.state.env_name, row)
-    reply = await ask_bachs(rt, creds, "GET", f"/v1/checkout-sessions/{pay['checkout_id']}", timeout=8.0 if quick else 30.0, retries=0 if quick else 2)
+    reply = await ask_bachs(
+        rt,
+        creds,
+        "GET",
+        f"/v1/checkout-sessions/{pay['checkout_id']}",
+        timeout=8.0 if quick else 30.0,
+        retries=0 if quick else 2,
+    )
     seen = reply.get("body")
     if int(reply.get("status") or 0) != 200 or not isinstance(seen, dict):
         raise refuse("Bachs could not confirm the payment.", 502, "bachs_unavailable")
@@ -442,18 +577,29 @@ async def settle(rt: ApiRuntime, row: Integration, *, reference: str | None = No
             {
                 "status": "paid",
                 "charge_id": _text(charge.get("payment_id") or charge.get("id"), 64),
-                "payment_method": _text(seen.get("payment_method") or charge.get("payment_method"), 40),
+                "payment_method": _text(
+                    seen.get("payment_method") or charge.get("payment_method"), 40
+                ),
                 "paid_at": _text(seen.get("completed_at"), 40) or datetime.now(UTC).isoformat(),
                 "failure": None,
             },
         )
         if done is None:  # someone else settled it a moment ago: they announced it
-            return {"status": (await _find(rt, reference=pay["reference"]) or pay)["status"], "payment": await _find(rt, reference=pay["reference"])}
-        await rt.emit("bachs.payment.paid", _summary(done, charge_id=_text(charge.get("payment_id") or charge.get("id"), 64)))
+            return {
+                "status": (await _find(rt, reference=pay["reference"]) or pay)["status"],
+                "payment": await _find(rt, reference=pay["reference"]),
+            }
+        await rt.emit(
+            "bachs.payment.paid",
+            _summary(done, charge_id=_text(charge.get("payment_id") or charge.get("id"), 64)),
+        )
         return {"status": "paid", "payment": done}
 
     outcome = {
-        "completed": ("flagged", "Bachs completed this checkout but the amount, currency or reference does not match"),
+        "completed": (
+            "flagged",
+            "Bachs completed this checkout but the amount, currency or reference does not match",
+        ),
         "expired": ("expired", None),
         "cancelled": ("cancelled", None),
     }.get(str(seen.get("status")))
@@ -471,7 +617,13 @@ async def settle(rt: ApiRuntime, row: Integration, *, reference: str | None = No
 # ── the webhook ───────────────────────────────────────────────────────────
 
 
-async def receive(platform: Platform, state: EnvironmentState, row: Integration, raw: bytes, headers: dict[str, str]) -> dict[str, Any]:
+async def receive(
+    platform: Platform,
+    state: EnvironmentState,
+    row: Integration,
+    raw: bytes,
+    headers: dict[str, str],
+) -> dict[str, Any]:
     """A delivery from Bachs: refuse it unless it is genuine, handle each event id once, settle what it names."""
     from pawabase_server.flows.api_runtime import ApiRuntime
 
@@ -480,28 +632,52 @@ async def receive(platform: Platform, state: EnvironmentState, row: Integration,
     if not secret:
         raise refuse("The Bachs webhook is not connected.", 409, "webhook_not_connected")
     signature = headers.get("x-bachs-signature-v2") or headers.get("x-bachs-signature") or ""
-    if not signature or len(signature) > 512 or not verify_timestamped_hmac(secret, raw, signature, headers.get("x-bachs-timestamp", "")):
-        raise refuse("invalid signature", 401, "invalid_signature")  # unsigned, wrongly signed or stale: nothing else happens
+    if (
+        not signature
+        or len(signature) > 512
+        or not verify_timestamped_hmac(secret, raw, signature, headers.get("x-bachs-timestamp", ""))
+    ):
+        raise refuse(
+            "invalid signature", 401, "invalid_signature"
+        )  # unsigned, wrongly signed or stale: nothing else happens
     try:
         event = json.loads(raw)
     except ValueError:
         event = None
     # It is genuine: count it, whatever it says.
     seen = dict(row.state or {})
-    await Integration.filter(id=row.id).update(state={**seen, "received": int(seen.get("received") or 0) + 1, "last_received_at": datetime.now(UTC).isoformat()})
+    await Integration.filter(id=row.id).update(
+        state={
+            **seen,
+            "received": int(seen.get("received") or 0) + 1,
+            "last_received_at": datetime.now(UTC).isoformat(),
+        }
+    )
     if not isinstance(event, dict) or not event.get("id") or not event.get("type"):
         return {"handled": False}
-    rt = ApiRuntime(platform, state, auth={"authenticated": False, "kind": "integration", "user_id": None})
-    if (await rt.resource_list(bachs.EVENTS_TABLE, filters={"event_id": str(event["id"])}, limit=1))["data"]:
+    rt = ApiRuntime(
+        platform, state, auth={"authenticated": False, "kind": "integration", "user_id": None}
+    )
+    if (
+        await rt.resource_list(bachs.EVENTS_TABLE, filters={"event_id": str(event["id"])}, limit=1)
+    )["data"]:
         return {"handled": False, "duplicate": True}  # a repeat: acknowledged, nothing to do
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     outcome = "ignored"
     if event["type"] in bachs.EVENTS and data.get("checkout_id"):
-        outcome = (await settle(rt, row, checkout_id=str(data["checkout_id"]), quick=True)).get("status", "ignored")
+        outcome = (await settle(rt, row, checkout_id=str(data["checkout_id"]), quick=True)).get(
+            "status", "ignored"
+        )
     try:
         await rt.resource_create(
             bachs.EVENTS_TABLE,
-            {"event_id": str(event["id"]), "type": str(event["type"]), "reference": data.get("reference"), "outcome": outcome, "payload": event},
+            {
+                "event_id": str(event["id"]),
+                "type": str(event["type"]),
+                "reference": data.get("reference"),
+                "outcome": outcome,
+                "payload": event,
+            },
         )
     except Exception:  # noqa: BLE001 - a concurrent delivery of the same event logged it first
         pass
@@ -529,36 +705,71 @@ def register(app: SilloApp, state: EnvironmentState) -> list[str]:
             request_id = ctx.state.request_id
         except Exception:  # noqa: BLE001
             request_id = None
-        return ApiRuntime(platform, state, auth=build_policy_context(ctx)["auth"], request_id=request_id)
+        return ApiRuntime(
+            platform, state, auth=build_policy_context(ctx)["auth"], request_id=request_id
+        )
 
     async def start_payment(ctx: Any, body: Any):
         row = state.integrations[bachs.KEY]
-        result = await start(runtime(ctx), row, body if isinstance(body, dict) else {}, idempotency_key=ctx.headers.get("idempotency-key"))
+        result = await start(
+            runtime(ctx),
+            row,
+            body if isinstance(body, dict) else {},
+            idempotency_key=ctx.headers.get("idempotency-key"),
+        )
         replayed = bool(result.get("replayed"))
-        return json_response(result, status_code=200 if replayed else 201, headers={"Idempotent-Replayed": "true"} if replayed else None)
+        return json_response(
+            result,
+            status_code=200 if replayed else 201,
+            headers={"Idempotent-Replayed": "true"} if replayed else None,
+        )
 
     async def read_payment(ctx: Any, body: Any):
         row = state.integrations[bachs.KEY]
         return json_response(await read(runtime(ctx), row, ctx.path_params["reference"]))
 
     def limits(name: str, limit: int) -> Any:
-        found = rate_limit_middleware({"limit": limit, "window": 60}, f"rl:{state.env_name}:bachs:{name}", platform.settings.redis_url)
-        cfg = bachs.settings(state.integrations[bachs.KEY].config if bachs.KEY in state.integrations else None)
+        found = rate_limit_middleware(
+            {"limit": limit, "window": 60},
+            f"rl:{state.env_name}:bachs:{name}",
+            platform.settings.redis_url,
+        )
+        cfg = bachs.settings(
+            state.integrations[bachs.KEY].config if bachs.KEY in state.integrations else None
+        )
         if name == "start" and cfg["allow_guest_payments"]:
             # A public checkout: someone not signed in gets a stricter limit of their own, decided the way start() decides who is a
             # guest (the verified sign-in, not whether an Authorization header was sent).
             found += rate_limit_middleware(
-                {"limit": cfg["guest_starts_per_minute"], "window": 60}, f"rl:{state.env_name}:bachs:start-guest",
-                platform.settings.redis_url, applies=lambda ctx: build_policy_context(ctx)["auth"].get("user_id") is None,
+                {"limit": cfg["guest_starts_per_minute"], "window": 60},
+                f"rl:{state.env_name}:bachs:start-guest",
+                platform.settings.redis_url,
+                applies=lambda ctx: build_policy_context(ctx)["auth"].get("user_id") is None,
             )
         return found
 
     served = []
     for method, path, handler, name, summary, text, rate, reads_json in (
-        ("POST", "/bachs/payments", start_payment, "start", "Start a Bachs payment",
-         'Body: amount (a decimal string such as "5000.00"), currency, success_url, and optionally email, name, description, cancel_url and metadata. Send an Idempotency-Key header so a retry never starts a second payment. Returns checkout_url: send the buyer there.', 20, True),
-        ("GET", "/bachs/payments/{reference}", read_payment, "read", "Read a Bachs payment",
-         "One of your own payments. A pending one is checked with Bachs first.", 120, False),
+        (
+            "POST",
+            "/bachs/payments",
+            start_payment,
+            "start",
+            "Start a Bachs payment",
+            'Body: amount (a decimal string such as "5000.00"), currency, success_url, and optionally email, name, description, cancel_url and metadata. Send an Idempotency-Key header so a retry never starts a second payment. Returns checkout_url: send the buyer there.',
+            20,
+            True,
+        ),
+        (
+            "GET",
+            "/bachs/payments/{reference}",
+            read_payment,
+            "read",
+            "Read a Bachs payment",
+            "One of your own payments. A pending one is checked with Bachs first.",
+            120,
+            False,
+        ),
     ):
         getattr(app, method.lower())(
             path,

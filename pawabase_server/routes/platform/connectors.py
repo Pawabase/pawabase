@@ -19,7 +19,12 @@ from pawabase_server.routes.common import MANAGE, audit, get_environment
 
 
 class NewConnector(BaseModel):
-    name: str = Field(default="connector", min_length=1, max_length=80, description="What to call it, such as the server it runs on.")
+    name: str = Field(
+        default="connector",
+        min_length=1,
+        max_length=80,
+        description="What to call it, such as the server it runs on.",
+    )
 
 
 async def project_of(env: str) -> Project:
@@ -45,33 +50,62 @@ def register(r: Router, platform: Platform) -> None:
     async def state(project: Project) -> dict[str, Any]:
         connector = await service.current(project)
         used = await service.in_use(project)
-        return {"connector": service.view(connector, used) if connector else None, "using_connector": bool(used)}
+        return {
+            "connector": service.view(connector, used) if connector else None,
+            "using_connector": bool(used),
+        }
 
-    @r.get("/envs/{env}/database/connector", auth=MANAGE, tags=["database connector"], summary="(Beta) The project's database connector, and whether the project uses it")
+    @r.get(
+        "/envs/{env}/database/connector",
+        auth=MANAGE,
+        tags=["database connector"],
+        summary="(Beta) The project's database connector, and whether the project uses it",
+    )
     async def show(ctx: HttpContext, env: str):
         return await state(await project_of(env))
 
-    @r.post("/envs/{env}/database/connector", auth=MANAGE, tags=["database connector"], request_model=NewConnector,
-            summary="(Beta) Make a connector for your own database: returns its one-time token and the commands to install it")
+    @r.post(
+        "/envs/{env}/database/connector",
+        auth=MANAGE,
+        tags=["database connector"],
+        request_model=NewConnector,
+        summary="(Beta) Make a connector for your own database: returns its one-time token and the commands to install it",
+    )
     async def make(ctx: HttpContext, env: str, body: NewConnector):
         """The token is shown once and works for 24 hours. The database's address is typed where the connector runs, never here."""
         project = await project_of(env)
         connector, token = await service.create(project, body.name)
-        await audit(ctx, "database_connector.created", env=env, target=connector.id, details={"name": connector.name})
-        return created({
-            **await state(project),
-            "token": token,
-            "install": service.install_commands(platform.settings.public_url, token, install_url()),
-        })
+        await audit(
+            ctx,
+            "database_connector.created",
+            env=env,
+            target=connector.id,
+            details={"name": connector.name},
+        )
+        return created(
+            {
+                **await state(project),
+                "token": token,
+                "install": service.install_commands(
+                    platform.settings.public_url, token, install_url()
+                ),
+            }
+        )
 
-    @r.post("/envs/{env}/database/connector/use", auth=MANAGE, tags=["database connector"],
-            summary="(Beta) Switch the project to the database behind its connector (it must be connected)")
+    @r.post(
+        "/envs/{env}/database/connector/use",
+        auth=MANAGE,
+        tags=["database connector"],
+        summary="(Beta) Switch the project to the database behind its connector (it must be connected)",
+    )
     async def use(ctx: HttpContext, env: str):
         """Moves no data: the project's environments simply read and write the connector's database from now on."""
         project = await project_of(env)
         connector = await service.current(project)
         if connector is None:
-            raise HTTPException(status_code=404, detail="this project has no connector: make one first")
+            raise HTTPException(
+                status_code=404, detail="this project has no connector: make one first"
+            )
         try:
             result = await service.use(platform.box, project, connector, manager.probe)
         except service.ConnectorError as exc:
@@ -79,8 +113,12 @@ def register(r: Router, platform: Platform) -> None:
         await audit(ctx, "database_connector.used", env=env, target=connector.id)
         return {**await state(project), **result}
 
-    @r.delete("/envs/{env}/database/connector", auth=MANAGE, tags=["database connector"],
-              summary="(Beta) Remove the connector: its key stops working, and the project goes back to the database it had before")
+    @r.delete(
+        "/envs/{env}/database/connector",
+        auth=MANAGE,
+        tags=["database connector"],
+        summary="(Beta) Remove the connector: its key stops working, and the project goes back to the database it had before",
+    )
     async def remove(ctx: HttpContext, env: str):
         project = await project_of(env)
         connector = await service.current(project)
@@ -92,4 +130,3 @@ def register(r: Router, platform: Platform) -> None:
             await tunnel.close(code=4401)
         await audit(ctx, "database_connector.removed", env=env, target=connector.id, details=result)
         return {**await state(project), **result}
-

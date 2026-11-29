@@ -44,9 +44,13 @@ def register(app: Any, platform: Platform) -> None:
             if len(raw) > MAX_HOOK_BYTES:
                 raise HTTPException(status_code=413, detail="payload too large")
             try:
-                answer = await integrations.handle_hook(platform, state, slug, raw, {k.lower(): v for k, v in ctx.headers.items()})
+                answer = await integrations.handle_hook(
+                    platform, state, slug, raw, {k.lower(): v for k, v in ctx.headers.items()}
+                )
             except FlowError as exc:  # a refusal (bad signature, not connected) or Bachs unreachable: answer it, so Bachs retries when it should
-                raise HTTPException(status_code=exc.status if 400 <= exc.status < 600 else 500, detail=exc.message) from exc
+                raise HTTPException(
+                    status_code=exc.status if 400 <= exc.status < 600 else 500, detail=exc.message
+                ) from exc
             if answer is not None:
                 return json_response(answer)
         hook = state.inbound_hooks.get(slug)

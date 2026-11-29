@@ -1279,7 +1279,9 @@ async def deleted_tables(env: str, source: DataSource) -> list[dict[str, Any]]:
     """Tables deleted from the environment that can still be restored, newest first."""
     present = set(await db_inspect.list_tables(source))
     out = []
-    for row in await SchemaMigration.filter(env=env, kind="apply", status="applied").order_by("-created_at"):
+    for row in await SchemaMigration.filter(env=env, kind="apply", status="applied").order_by(
+        "-created_at"
+    ):
         change = next((c for c in (row.changes or []) if c.get("op") == DELETED_OP), None)
         if change is None:
             continue
@@ -1308,7 +1310,9 @@ async def deleted_tables(env: str, source: DataSource) -> list[dict[str, Any]]:
 
 async def _deleted(env: str, migration_id: str) -> tuple[SchemaMigration, dict[str, Any]]:
     row = await SchemaMigration.get_or_none(id=migration_id, env=env)
-    change = next((c for c in (row.changes if row else []) or [] if c.get("op") == DELETED_OP), None)
+    change = next(
+        (c for c in (row.changes if row else []) or [] if c.get("op") == DELETED_OP), None
+    )
     if row is None or change is None or row.kind != "apply" or row.status != "applied":
         raise SchemaError("no such deleted table")
     return row, change
@@ -1324,7 +1328,9 @@ async def restore_deleted(
     row, change = await _deleted(env, migration_id)
     definition = dict(change["definition"])
     if definition["name"] in taken:
-        raise SchemaError(f"there is already a table named {definition['name']!r}; rename or delete it first")
+        raise SchemaError(
+            f"there is already a table named {definition['name']!r}; rename or delete it first"
+        )
     tables = set(await db_inspect.list_tables(source))
     if row.table_name in tables:
         raise SchemaError(f"the table {row.table_name!r} already exists in the database")

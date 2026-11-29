@@ -39,7 +39,9 @@ async def test_the_project_gets_one_pair_of_keys_and_its_first_environment_is_th
     dev = await Environment.get(name="development")
     assert dev.is_default
     assert not (await Environment.get(name="staging")).is_default
-    pairs = await ApiKey.filter(project_id=dev.project_id, environments=[]).values_list("role", flat=True)
+    pairs = await ApiKey.filter(project_id=dev.project_id, environments=[]).values_list(
+        "role", flat=True
+    )
     # Creating staging and production made no new keys: the project's keys reach them.
     assert sorted(pairs).count("secret") <= 1 and sorted(pairs).count("publishable") <= 1
 
@@ -53,7 +55,9 @@ async def test_a_key_made_without_naming_environments_reaches_only_its_own_as_be
         await lookup_key(made["key"], "production")
 
 
-async def test_a_whole_project_key_reaches_every_environment_and_defaults_to_the_projects_default(project):
+async def test_a_whole_project_key_reaches_every_environment_and_defaults_to_the_projects_default(
+    project,
+):
     made = await make(project, {"environments": "all"})
     assert made["environments"] == "all"
     pid = await project_id()
@@ -93,7 +97,9 @@ async def test_unknown_environment_names_are_refused_when_making_a_key(project):
 
 async def test_the_default_is_per_project(project):
     await project.studio.patch(f"{ALL}/envs/staging", json={"is_default": True})
-    flagged = await Environment.filter(project_id=await project_id(), is_default=True).values_list("name", flat=True)
+    flagged = await Environment.filter(project_id=await project_id(), is_default=True).values_list(
+        "name", flat=True
+    )
     assert list(flagged) == ["staging"]
     made = await make(project, {"environments": "all"})
     assert (await lookup_key(made["key"]))["env"] == "staging"
@@ -107,7 +113,9 @@ async def test_a_key_whose_environments_are_all_gone_reaches_nothing(project):
 
 
 def key_headers(api, env, reaches, scopes=("*",)):
-    context = PlatformContext(env=env, role="service", key_id="k", scopes=tuple(scopes), environments=tuple(reaches))
+    context = PlatformContext(
+        env=env, role="service", key_id="k", scopes=tuple(scopes), environments=tuple(reaches)
+    )
     return {CONTEXT_HEADER: issue_context_token(api.settings.internal_secret, context)}
 
 
@@ -123,10 +131,14 @@ async def test_a_secret_key_manages_every_environment_it_reaches_and_no_other(pr
 async def test_a_key_cannot_make_or_revoke_keys_beyond_its_reach(project):
     headers = key_headers(project, "development", ["development"])
     wider = await project.http.post(
-        f"{DEV}/keys", json={"name": "wide", "role": "secret", "environments": "all"}, headers=headers
+        f"{DEV}/keys",
+        json={"name": "wide", "role": "secret", "environments": "all"},
+        headers=headers,
     )
     assert wider.status_code == 403 and "environments it reaches" in wider.text
-    mine = await project.http.post(f"{DEV}/keys", json={"name": "mine", "role": "secret"}, headers=headers)
+    mine = await project.http.post(
+        f"{DEV}/keys", json={"name": "mine", "role": "secret"}, headers=headers
+    )
     assert mine.status_code == 201 and mine.json()["environments"] == ["development"]
     production = await make(project, {"environments": ["production"]})
     revoke = await project.http.post(f"{DEV}/keys/{production['id']}/revoke", headers=headers)
@@ -146,12 +158,20 @@ async def test_a_publishable_key_can_be_read_again_and_a_secret_one_never(projec
     public = await project.studio.post(f"{DEV}/keys", json={"name": "web", "role": "publishable"})
     secret = await make(project, {"name": "server"})
     assert public["key"].startswith("pb_pk_") and secret["key"].startswith("pb_sk_")
-    listed = {k["name"]: k for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]}
+    listed = {
+        k["name"]: k
+        for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]
+    }
     assert listed["web"]["key"] == public["key"]
     assert listed["server"]["key"] is None
     assert all("publishable_value" not in k for k in listed.values())
-    rotated = await project.studio.post(f"{DEV}/keys/{public['id']}/rotate", json={"grace_hours": 0})
-    again = {k["id"]: k for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]}
+    rotated = await project.studio.post(
+        f"{DEV}/keys/{public['id']}/rotate", json={"grace_hours": 0}
+    )
+    again = {
+        k["id"]: k
+        for k in (await project.studio.get(f"{DEV}/keys", params={"scope": "project"}))["data"]
+    }
     assert again[rotated["id"]]["key"] == rotated["key"] != public["key"]
 
 
@@ -163,8 +183,13 @@ async def test_rotating_keeps_what_the_key_reaches(project):
 
 
 def test_management_paths_may_name_the_environment_as_people_do():
-    context = PlatformContext(env="acme-development", role="service", environments=("acme-development", "acme-production"))
-    info = {"project_id": "P1", "names": {"development": "acme-development", "production": "acme-production"}}
+    context = PlatformContext(
+        env="acme-development", role="service", environments=("acme-development", "acme-production")
+    )
+    info = {
+        "project_id": "P1",
+        "names": {"development": "acme-development", "production": "acme-production"},
+    }
     inner = {"path": "/platform/v1/envs/production/keys"}
     assert project_alias(inner, context, info) is True
     assert inner["path"] == "/platform/v1/envs/acme-production/keys"
@@ -175,7 +200,10 @@ def test_management_paths_may_name_the_environment_as_people_do():
         assert inner["path"] == path
     # The project's id there means the environment the request is served by (the default, when it named none).
     inner = {"path": "/platform/v1/envs/P1/keys"}
-    assert project_alias(inner, context, info) is True and inner["path"] == "/platform/v1/envs/acme-development/keys"
+    assert (
+        project_alias(inner, context, info) is True
+        and inner["path"] == "/platform/v1/envs/acme-development/keys"
+    )
 
 
 async def test_file_urls_may_name_the_environment_by_project(project):

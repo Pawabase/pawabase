@@ -253,9 +253,16 @@ async def attach_project(platform: Platform, state: EnvironmentState) -> None:
         if storage.get("endpoint") and storage.get("secret_key_sealed"):
             try:
                 state.project_storage = {
-                    "driver": "s3", "endpoint": storage["endpoint"], "bucket": storage.get("bucket", ""), "region": storage.get("region") or "us-east-1",
-                    "access_key": storage.get("access_key", ""), "secret_key": platform.box.open(storage["secret_key_sealed"]),
-                    "path_style": True, "public_endpoint": "", "prefix": "", "ca_cert": storage.get("ca_cert") or "",
+                    "driver": "s3",
+                    "endpoint": storage["endpoint"],
+                    "bucket": storage.get("bucket", ""),
+                    "region": storage.get("region") or "us-east-1",
+                    "access_key": storage.get("access_key", ""),
+                    "secret_key": platform.box.open(storage["secret_key_sealed"]),
+                    "path_style": True,
+                    "public_endpoint": "",
+                    "prefix": "",
+                    "ca_cert": storage.get("ca_cert") or "",
                 }
             except Exception:  # noqa: BLE001 - a key that cannot be opened: storage says why when it is used
                 state.project_problem = "the project's storage credentials cannot be opened with this installation's key"
@@ -267,7 +274,9 @@ async def attach_project(platform: Platform, state: EnvironmentState) -> None:
     connector_id = connectors.connector_id_of(binding.connection_ref)
     if connector_id:
         # The owner's own database, through the connector they run next to it: reachable only while its tunnel is up.
-        state.project_database, state.project_problem = await connectors.address(platform.box, connector_id)
+        state.project_database, state.project_problem = await connectors.address(
+            platform.box, connector_id
+        )
         return
     try:
         state.project_database = resolve_ref(platform.box, binding.connection_ref)

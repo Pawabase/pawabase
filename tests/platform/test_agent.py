@@ -228,7 +228,10 @@ async def test_a_pushed_delete_purges_environments_before_unregistering(api, age
     # The purge deletes every record naming the environment, its own job record too, so drain() can return while it still runs:
     # wait for what it does instead.
     deadline = asyncio.get_running_loop().time() + 30
-    while await Environment.filter(project_id=pid).count() and asyncio.get_running_loop().time() < deadline:
+    while (
+        await Environment.filter(project_id=pid).count()
+        and asyncio.get_running_loop().time() < deadline
+    ):
         await asyncio.sleep(0.2)
     assert await Environment.filter(project_id=pid).count() == 0
     again = job("project.delete", pid, id="del-x", payload={"purge": True})

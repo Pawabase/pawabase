@@ -17,9 +17,9 @@ from sillo import HttpContext, SilloApp
 from sillo import json as json_response
 from sillo.openapi import Atlas
 
+from pawabase_server import integrations
 from pawabase_server.compiler.common import error_body
 from pawabase_server.compiler.resources import register_resource
-from pawabase_server import integrations
 from pawabase_server.compiler.routes import register_route
 from pawabase_server.core import errors
 from pawabase_server.core.auth import UserBackend
@@ -120,7 +120,9 @@ def compile_environment(state: EnvironmentState) -> SilloApp:
 
     for route in state.routes:
         if (route.method.upper(), route.path) in taken:
-            problems.append(f"route {route.method} {route.path}: is served by an installed integration")
+            problems.append(
+                f"route {route.method} {route.path}: is served by an installed integration"
+            )
             continue
         if shadows_resource(route.path, state.resources):
             problems.append(f"route {route.method} {route.path}: shadows a resource route")

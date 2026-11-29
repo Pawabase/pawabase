@@ -160,7 +160,11 @@ class FakeApi:
         if path.endswith(".zip"):
             return {
                 "status": 200,
-                "headers": {"content-type": "application/zip", "content-disposition": 'attachment; filename="main.zip"', "set-cookie": "x=1"},
+                "headers": {
+                    "content-type": "application/zip",
+                    "content-disposition": 'attachment; filename="main.zip"',
+                    "set-cookie": "x=1",
+                },
                 "body": "PK\x03\x04",
                 "content": b"PK\x03\x04\x14\x00\xff\xfe binary",
             }

@@ -94,8 +94,11 @@ async def _limits(platform: Any, env: str, environment: Environment) -> list[dic
             )
             found.append(
                 _limit_entry(
-                    "plan_flow_runs", "Flow runs this month", counter.value if counter else 0,
-                    plan.get("max_flow_runs_per_month"), "flows",
+                    "plan_flow_runs",
+                    "Flow runs this month",
+                    counter.value if counter else 0,
+                    plan.get("max_flow_runs_per_month"),
+                    "flows",
                 )
             )
     # The public entry point keeps each project's request counters; it is absent when only the internal app runs.
@@ -244,9 +247,9 @@ def _limit_findings(limits: list[dict[str, Any]]) -> list[dict[str, str]]:
 async def _skipped_schedules(environment: Environment) -> list[dict[str, str]]:
     """Schedules whose runs are being skipped this month because the project's flow runs are used up (see the scheduler)."""
     _, start = month()
-    names = await Schedule.filter(environment=environment, last_status="limit", last_run_at__gte=start).values_list(
-        "name", flat=True
-    )
+    names = await Schedule.filter(
+        environment=environment, last_status="limit", last_run_at__gte=start
+    ).values_list("name", flat=True)
     if not names:
         return []
     shown = ", ".join(sorted(names)[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")

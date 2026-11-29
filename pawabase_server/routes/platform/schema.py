@@ -375,20 +375,33 @@ def register(r: Router, platform: Platform) -> None:
         state = await platform.state(env)
         store = await state.store(name)
         if body.confirm != store.spec.table:
-            raise HTTPException(status_code=422, detail=f"send confirm: {store.spec.table!r} to delete the table")
+            raise HTTPException(
+                status_code=422, detail=f"send confirm: {store.spec.table!r} to delete the table"
+            )
         environment = await get_environment(env)
         item = await Resource.get_or_none(environment=environment, name=name)
         if item is None:
             raise HTTPException(status_code=404, detail=f"no table {name!r}")
         definition = {field: getattr(item, field) for field in DEFINITION_FIELDS}
         try:
-            migration = await schema.delete_table(env, store.source, store.spec, definition, actor=actor(ctx))
+            migration = await schema.delete_table(
+                env, store.source, store.spec, definition, actor=actor(ctx)
+            )
         except schema.SchemaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await item.delete()
         await cdc.apply(platform, env, removed=[store.spec.table])
-        await changed(ctx, environment, "resources.deleted", name, {"migration": migration.id, "table": store.spec.table})
-        return {"deleted": store.spec.table, "migration": {"id": migration.id, "number": migration.number}}
+        await changed(
+            ctx,
+            environment,
+            "resources.deleted",
+            name,
+            {"migration": migration.id, "table": store.spec.table},
+        )
+        return {
+            "deleted": store.spec.table,
+            "migration": {"id": migration.id, "number": migration.number},
+        }
 
     @r.get(
         f"{base}/schema/deleted",
@@ -413,13 +426,20 @@ def register(r: Router, platform: Platform) -> None:
         environment = await get_environment(env)
         taken = {item.name for item in await Resource.filter(environment=environment)}
         try:
-            entry, definition = await schema.restore_deleted(env, source, migration_id, taken=taken, actor=actor(ctx))
+            entry, definition = await schema.restore_deleted(
+                env, source, migration_id, taken=taken, actor=actor(ctx)
+            )
         except schema.SchemaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await Resource.create(environment=environment, **definition)
         await cdc.apply(platform, env)
-        await changed(ctx, environment, "resources.restored", definition["name"], {"migration": entry.id})
-        return {"restored": definition["name"], "migration": {"id": entry.id, "number": entry.number}}
+        await changed(
+            ctx, environment, "resources.restored", definition["name"], {"migration": entry.id}
+        )
+        return {
+            "restored": definition["name"],
+            "migration": {"id": entry.id, "number": entry.number},
+        }
 
     @r.delete(
         f"{base}/schema/deleted/{{migration_id}}",
@@ -434,7 +454,9 @@ def register(r: Router, platform: Platform) -> None:
             table = await schema.purge_deleted(env, source, migration_id)
         except schema.SchemaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await audit(ctx, "resource.purged", env=env, target=table, details={"migration": migration_id})
+        await audit(
+            ctx, "resource.purged", env=env, target=table, details={"migration": migration_id}
+        )
         return {"removed": table}
 
     @r.post(

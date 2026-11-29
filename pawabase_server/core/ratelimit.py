@@ -23,7 +23,13 @@ class RouteRateLimit(BaseMiddleware):
     """
 
     def __init__(
-        self, *, limit: int, window: int, namespace: str, backend: Any = "memory", applies: Callable[[Any], bool] | None = None
+        self,
+        *,
+        limit: int,
+        window: int,
+        namespace: str,
+        backend: Any = "memory",
+        applies: Callable[[Any], bool] | None = None,
     ) -> None:
         super().__init__()
         #: When set, only requests it says yes to are counted (and limited); the rest pass straight through.
@@ -81,7 +87,11 @@ def _client_key(ctx) -> str:
 
 
 def rate_limit_middleware(
-    settings: dict[str, Any] | None, namespace: str, redis_url: str, *, applies: Callable[[Any], bool] | None = None
+    settings: dict[str, Any] | None,
+    namespace: str,
+    redis_url: str,
+    *,
+    applies: Callable[[Any], bool] | None = None,
 ) -> list[Any]:
     if not settings or not settings.get("limit"):
         return []

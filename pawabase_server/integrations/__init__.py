@@ -34,7 +34,9 @@ def register(app: SilloApp, state: EnvironmentState, problems: list[str]) -> Non
             problems.append(f"integration {bachs.KEY}: {exc}")
 
 
-async def handle_hook(platform: Platform, state: EnvironmentState, slug: str, raw: bytes, headers: dict[str, str]) -> dict[str, Any] | None:
+async def handle_hook(
+    platform: Platform, state: EnvironmentState, slug: str, raw: bytes, headers: dict[str, str]
+) -> dict[str, Any] | None:
     """A delivery for an integration's webhook (``/hooks/v1/{env}/{slug}``), or ``None`` when no installed integration owns the slug."""
     from pawabase_server.integrations import bachs, payments
 

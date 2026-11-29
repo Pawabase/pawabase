@@ -471,7 +471,12 @@ class ResourceStore:
         return await self._get_with(runner, record_id)
 
     async def update_if(
-        self, record_id: Any, data: Mapping[str, Any], expect: Mapping[str, Any], *, client: Any = None
+        self,
+        record_id: Any,
+        data: Mapping[str, Any],
+        expect: Mapping[str, Any],
+        *,
+        client: Any = None,
     ) -> None:
         """Update a record only while it still holds the values in *expect*: compare and set, done by the database in one statement.
 
@@ -488,7 +493,9 @@ class ResourceStore:
         query = qc.update(self.table)
         for key, value in values.items():
             query = query.set(self.table.field(key), value)
-        query = query.where(self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id))
+        query = query.where(
+            self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id)
+        )
         for key, value in expect.items():
             query = query.where(self._column(key) == self._encode(key, value))
         sql, params = query.get_parameterized_sql()
@@ -505,19 +512,41 @@ class ResourceStore:
         record as it is afterwards, or None when there is no record with that id.
         """
         if not amounts:
-            raise PawabaseError("Name at least one field to add to.", status=422, code="invalid_field")
+            raise PawabaseError(
+                "Name at least one field to add to.", status=422, code="invalid_field"
+            )
         changes: dict[str, int | float] = {}
         for name, amount in amounts.items():
             spec = self.spec.field_map.get(name)
             if spec is None or name == self.spec.primary_key:
-                raise PawabaseError(f"There is no field {name!r} to add to.", status=422, code="invalid_field", details={"field": name})
+                raise PawabaseError(
+                    f"There is no field {name!r} to add to.",
+                    status=422,
+                    code="invalid_field",
+                    details={"field": name},
+                )
             kind = spec.get("type")
             if kind not in ("integer", "number"):
-                raise PawabaseError(f"Field {name!r} is not a number.", status=422, code="invalid_field", details={"field": name})
+                raise PawabaseError(
+                    f"Field {name!r} is not a number.",
+                    status=422,
+                    code="invalid_field",
+                    details={"field": name},
+                )
             if isinstance(amount, bool) or not isinstance(amount, (int, float)):
-                raise PawabaseError(f"The amount for {name!r} must be a number.", status=422, code="invalid_field", details={"field": name})
+                raise PawabaseError(
+                    f"The amount for {name!r} must be a number.",
+                    status=422,
+                    code="invalid_field",
+                    details={"field": name},
+                )
             if kind == "integer" and not float(amount).is_integer():
-                raise PawabaseError(f"Field {name!r} holds whole numbers.", status=422, code="invalid_field", details={"field": name})
+                raise PawabaseError(
+                    f"Field {name!r} holds whole numbers.",
+                    status=422,
+                    code="invalid_field",
+                    details={"field": name},
+                )
             changes[name] = int(amount) if kind == "integer" else float(amount)
         runner = client or self.source.client
         qc = self.source.query_class
@@ -527,7 +556,9 @@ class ResourceStore:
             query = query.set(column, Coalesce(column, 0) + amount)
         if self.spec.timestamps:
             query = query.set(self.table.field("updated_at"), now_value(self.source.dialect))
-        query = query.where(self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id))
+        query = query.where(
+            self._column(self.spec.primary_key) == self._encode(self.spec.primary_key, record_id)
+        )
         sql, params = query.get_parameterized_sql()
         try:
             await timed(runner, "execute_query", sql, params)
