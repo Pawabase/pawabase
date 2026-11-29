@@ -34,6 +34,8 @@ class Project:
     def add_files(self, files: dict[str, str]) -> None:
         blocks = {block["key"]: list(block["handles"]) for block in default_registry().catalogue()}
         for text in files.values():
+            if len(text) > 300_000:
+                continue  # too much to reread on a keystroke; what is deployed is already known
             # A declaration still being typed shouldn't hide the ones that are finished.
             for chunk in re.split(r"^(?=[a-z_]+\b)", text, flags=re.M):
                 try:

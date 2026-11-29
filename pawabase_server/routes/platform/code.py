@@ -16,7 +16,7 @@ from pawabase_server.routes.common import MANAGE, actor, audit, get_environment
 if TYPE_CHECKING:
     from pawabase_server.platform import Platform
 
-MAX_SOURCE = 2_000_000
+MAX_SOURCE = 20_000_000
 
 
 class CodeFiles(BaseModel):

@@ -464,3 +464,23 @@ def test_code_has_its_own_scope():
         assert not scopes.allows([other], "POST", f"{CODE}/deploy"), other
     deploy_preset = next(p for p in scopes.PRESETS if p["id"] == "deploy")
     assert not scopes.allows(deploy_preset["scopes"], "POST", f"{CODE}/deploy")
+
+
+async def test_a_very_large_declaration_gets_its_own_file_and_files_stay_moderate(api):
+    big = "x" * (project.ALONE + 1)
+    await api.studio.post(
+        f"{ENV}/mail-templates", json={"name": "huge", "subject": "s", "html": big}
+    )
+    for i in range(12):
+        await api.studio.post(
+            f"{ENV}/mail-templates", json={"name": f"m{i}", "subject": "s", "html": "y" * 15_000}
+        )
+    files = (await pull(api))["files"]
+    assert "mail_template_huge.pwa" in files
+    assert all(
+        len(text) <= project.FULL
+        for name, text in files.items()
+        if name != "mail_template_huge.pwa"
+    )
+    assert {"mail.pwa", "mail_2.pwa"} <= set(files)
+    assert (await plan(api, files))["changes"] == []

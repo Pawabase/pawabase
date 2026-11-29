@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,10 @@ if TYPE_CHECKING:
     from pawabase_server.platform import Platform
 
 HISTORY = 30
+#: A declaration larger than this gets a file of its own, and a file that has reached FULL takes no
+#: more: an editor stays quick on many small files and stalls on one enormous one.
+ALONE = 20_000
+FULL = 150_000
 
 
 class DeployError(Exception):
@@ -214,6 +219,22 @@ def _print(kind: kinds.Kind, row: dict[str, Any], known: dict[str, list[str]]) -
     return syntax.print_declaration(kind.word, data, known)
 
 
+def _file_for(files: dict[str, str], kind: kinds.Kind, key: str, block: str) -> str:
+    """Where a declaration no file has yet is written."""
+    if len(block) > ALONE:
+        own = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{kind.word}_{key}").strip("_")[:60]
+        name, n = f"{own}.pwa", 1
+        while name in files:
+            n += 1
+            name = f"{own}_{n}.pwa"
+        return name
+    name, n = f"{kind.file}.pwa", 1
+    while len(files.get(name, "")) + len(block) > FULL:
+        n += 1
+        name = f"{kind.file}_{n}.pwa"
+    return name
+
+
 def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
     """The files of an environment: *stored* text brought up to date with what is live."""
     known = blocks()
@@ -250,8 +271,8 @@ def render(live: Live, stored: dict[str, str]) -> dict[str, str]:
         for key, row in live.items.get(kind.word, {}).items():
             if (kind.word, key) in written:
                 continue
-            name = f"{kind.file}.pwa"
             block = _print(kind, row, known)
+            name = _file_for(files, kind, key, block)
             files[name] = (
                 f"{files[name].rstrip()}\n\n{block}" if files.get(name, "").strip() else block
             )

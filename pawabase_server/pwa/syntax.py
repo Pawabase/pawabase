@@ -91,16 +91,14 @@ def line_col(src: str, pos: int) -> tuple[int, int]:
     return src.count("\n", 0, pos) + 1, pos - (src.rfind("\n", 0, pos) + 1) + 1
 
 
+# Spaces, commas and comments; and a quoted string on one line. Matched as patterns: walking a large
+# project a character at a time cost most of the time spent reading it.
+_SPACE = re.compile(r"(?:[ \t\r\n,]+|#[^\n]*)*")
+_QUOTED = re.compile(r'"[^"\\\n]*(?:\\.[^"\\\n]*)*"')
+
+
 def _skip_space(src: str, pos: int) -> int:
-    while pos < len(src):
-        if src[pos] in " \t\r\n,":
-            pos += 1
-        elif src[pos] == "#":
-            end = src.find("\n", pos)
-            pos = len(src) if end < 0 else end
-        else:
-            break
-    return pos
+    return _SPACE.match(src, pos).end()
 
 
 class _Reader:
@@ -167,14 +165,12 @@ class _Reader:
             self.pos = end + 3
             text = self.src[start + 3 : end]
             return text[1:] if text.startswith("\n") else text
-        i = start + 1
-        while i < len(self.src) and self.src[i] not in '"\n':
-            i += 2 if self.src[i] == "\\" else 1
-        if i >= len(self.src) or self.src[i] != '"':
+        match = _QUOTED.match(self.src, start)
+        if not match:
             raise self.fail("this string is never closed", start)
-        self.pos = i + 1
+        self.pos = match.end()
         try:
-            return json.loads(self.src[start : i + 1])
+            return json.loads(match.group())
         except ValueError as exc:
             raise self.fail("this string has a bad escape", start) from exc
 
