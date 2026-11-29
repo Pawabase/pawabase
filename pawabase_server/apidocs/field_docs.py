@@ -122,6 +122,24 @@ MODELS: dict[str, dict[str, str]] = {
         "include": "Which kinds of definition to copy (`resources`, `policies`, `flows`, …). Leave out for all.",
         "dry_run": "Only show the differences that promoting would apply.",
     },
+    "CodeFiles": {
+        "files": "Every `.pwa` file of the environment, name to text. What is declared in none of them is planned as a deletion.",
+    },
+    "CodeDeployBody": {
+        "files": "Every `.pwa` file of the environment, name to text. What is declared in none of them is planned as a deletion.",
+        "revision": "The revision you read. The deploy is refused if the environment changed since. Leave out to deploy over whatever is live.",
+        "allow_destructive": "Apply changes that delete things or lose data. Refused without it.",
+        "note": "A note kept in the deploy history.",
+    },
+    "CodeRollbackBody": {
+        "allow_destructive": "Apply the deletions and lost columns rolling back needs.",
+    },
+    "CodeAssistBody": {
+        "files": "The open files, name to text: what they declare is suggested too.",
+        "file": "The file the cursor is in.",
+        "line": "The cursor's line, counting from 1.",
+        "ch": "The cursor's column, counting from 0.",
+    },
     "KeyCreate": {
         "name": "A label so you can recognise the key later.",
         "role": "`publishable` keys are safe in browsers and apps; `secret` keys manage the environment and must stay on servers.",

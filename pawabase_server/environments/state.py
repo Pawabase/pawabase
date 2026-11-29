@@ -26,6 +26,7 @@ from pawabase_server.data.source import DataSource
 from pawabase_server.data.store import ResourceSpec, ResourceStore
 from pawabase_server.db.models import (
     Bucket,
+    CodeFile,
     Environment,
     EventSubscription,
     Flow,
@@ -111,6 +112,8 @@ class EnvironmentState:
     #: Integrations installed here (``bachs``…), by key. Pawabase's own code serves them; the owner shapes only their config.
     integrations: dict[str, Integration] = field(default_factory=dict)
     schedules: list[Schedule] = field(default_factory=list)
+    #: The environment's ``.pwa`` files, by name.
+    code_files: dict[str, CodeFile] = field(default_factory=dict)
     secret_values: dict[str, str] = field(default_factory=dict)
     #: The project this environment belongs to, and the address of that project's database (resolved when the state was loaded).
     project_id: str | None = None
@@ -295,6 +298,7 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
         schedules,
         secrets,
         integrations,
+        code_files,
     ) = await asyncio.gather(
         Resource.filter(environment_id=env_id).all(),
         RouteDef.filter(environment_id=env_id, enabled=True).all(),
@@ -309,6 +313,7 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
         Schedule.filter(environment_id=env_id).all(),
         Secret.filter(environment_id=env_id).all(),
         Integration.filter(environment_id=env_id).all(),
+        CodeFile.filter(environment_id=env_id).all(),
     )
     state.resources = {r.name: r for r in resources}
     state.specs = {r.name: ResourceSpec.from_model(r) for r in resources}
@@ -324,6 +329,7 @@ async def load_state(platform: Platform, environment: Environment) -> Environmen
     state.inbound_hooks = {h.slug: h for h in hooks}
     state.integrations = {i.key: i for i in integrations}
     state.schedules = list(schedules)
+    state.code_files = {item.name: item for item in code_files}
     await attach_project(platform, state)
     for secret in secrets:
         try:

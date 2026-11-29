@@ -23,6 +23,8 @@ from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
     Bucket,
+    CodeDeploy,
+    CodeFile,
     EventSubscription,
     Flow,
     InboundHook,
@@ -49,6 +51,7 @@ from pawabase_server.db.models.framework import (
     UserPermission,
 )
 from pawabase_server.db.models.gateway import GatewayInstance
+from pawabase_server.db.models.integrations import Integration
 from pawabase_server.db.models.orgs import (
     Invitation,
     Membership,
@@ -61,7 +64,6 @@ from pawabase_server.db.models.orgs import (
     Team,
     TeamMember,
 )
-from pawabase_server.db.models.integrations import Integration
 from pawabase_server.db.models.platform_ops import (
     AlarmEvent,
     AlarmRule,
@@ -154,6 +156,8 @@ __all__ = [
     "RealtimeMessage",
     "RealtimeUsageRecord",
     "Flow",
+    "CodeDeploy",
+    "CodeFile",
     "FlowRun",
     "GatewayInstance",
     "Group",

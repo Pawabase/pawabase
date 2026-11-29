@@ -219,6 +219,16 @@ FAMILIES: tuple[Family, ...] = (
         "Send events, schedule and retry jobs",
     ),
     Family(
+        "code",
+        "Automation",
+        "Code",
+        "The whole environment as .pwa code. Deploying can change anything in it, whatever else the key may do.",
+        _env("code"),
+        True,
+        "Read the environment as code",
+        "Check and deploy code: full control of the environment",
+    ),
+    Family(
         "flowdefs",
         "Automation",
         "Flow definitions",

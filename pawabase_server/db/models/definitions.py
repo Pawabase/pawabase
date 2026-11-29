@@ -394,3 +394,36 @@ class Schedule(_Definition):
         table = "pb_schedules"
         unique_together = (("environment", "name"),)
         ordering = ["name"]
+
+
+class CodeFile(_Definition):
+    """One ``.pwa`` file of an environment. Its declarations mirror the definitions above and are
+    rewritten when they change; the file keeps the author's layout and comments.
+    """
+
+    environment = fields.ForeignKeyField(
+        "models.Environment", related_name="code_files", on_delete=fields.CASCADE
+    )
+    source = fields.TextField(default="")
+
+    class Meta:
+        table = "pb_code_files"
+        unique_together = (("environment", "name"),)
+        ordering = ["name"]
+
+
+class CodeDeploy(Model):
+    """A deploy of the code: what it changed, and the files before it, for rolling back."""
+
+    id = ulid_pk()
+    environment = fields.ForeignKeyField(
+        "models.Environment", related_name="code_deploys", on_delete=fields.CASCADE
+    )
+    files = AnyJSONField(default=dict)
+    previous = AnyJSONField(default=dict)
+    changes = AnyJSONField(default=list)
+    actor = fields.CharField(max_length=200, default="")
+    note = fields.CharField(max_length=300, default="")
+
+    class Meta:
+        table = "pb_code_deploys"

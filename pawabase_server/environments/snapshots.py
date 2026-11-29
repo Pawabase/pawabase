@@ -10,6 +10,7 @@ from typing import Any
 
 from pawabase_server.db.models import (
     Bucket,
+    CodeFile,
     Environment,
     EventSubscription,
     Flow,
@@ -74,6 +75,7 @@ DEFINITIONS: dict[str, tuple[type, tuple[str, ...]]] = {
         Flow,
         ("id", "name", "description", "definition", "enabled", "timeout", "record_runs", "tags"),
     ),
+    "code_files": (CodeFile, ("id", "name", "description", "source")),
     "schemas": (SchemaDef, ("id", "name", "description", "fields_")),
     "transformers": (TransformerDef, ("id", "name", "description", "definition")),
     "policies": (PolicyDef, ("id", "name", "description", "condition")),

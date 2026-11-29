@@ -9,6 +9,7 @@ from pawabase_server.core.records import upsert
 from pawabase_server.db.models import (
     Agent,
     Bucket,
+    CodeFile,
     Connection,
     Environment,
     EventSubscription,
@@ -42,6 +43,7 @@ KINDS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "webhooks": (WebhookEndpoint, ("name",)),
     "inbound_hooks": (InboundHook, ("slug",)),
     "schedules": (Schedule, ("name",)),
+    "code_files": (CodeFile, ("name",)),
     "connections": (Connection, ("name",)),
     "knowledge_bases": (KnowledgeBase, ("name",)),
     "agents": (Agent, ("name",)),

@@ -25001,6 +25001,182 @@
   },
   "observed": 4
  },
+ "GET /platform/v1/envs/{env}/code": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "files": {
+       "type": "object",
+       "properties": {
+        "settings.pwa": {
+         "type": "string"
+        },
+        "shop.pwa": {
+         "type": "string"
+        },
+        "access.pwa": {
+         "type": "string"
+        },
+        "api.pwa": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "settings.pwa"
+       ]
+      },
+      "revision": {
+       "type": "string"
+      },
+      "unavailable": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      }
+     },
+     "required": [
+      "files",
+      "revision",
+      "unavailable"
+     ]
+    },
+    "example": {
+     "files": {
+      "settings.pwa": "settings {\n    public_docs: false\n}\n",
+      "shop.pwa": "resource orders {\n    fields {\n        total   integer  required\n        status  string   required  default=\"pending\"  enum=[\"pending\", \"paid\"]\n    }\n}\n\nroute P…"
+     },
+     "revision": "f2cb203e26e3cdd342c1",
+     "unavailable": {}
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ]
+  },
+  "observed": 11
+ },
+ "GET /platform/v1/envs/{env}/code/history": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "data": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Unique identifier."
+         },
+         "at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "actor": {
+          "type": "string"
+         },
+         "note": {
+          "type": "string"
+         },
+         "changes": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "action": {
+             "type": "string"
+            },
+            "kind": {
+             "type": "string"
+            },
+            "key": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "action",
+            "kind",
+            "key"
+           ]
+          }
+         }
+        },
+        "required": [
+         "id",
+         "at",
+         "actor",
+         "note",
+         "changes"
+        ]
+       },
+       "description": "The items."
+      }
+     },
+     "required": [
+      "data"
+     ]
+    },
+    "example": {
+     "data": [
+      {
+       "id": "01M8KK1461PDQT0091GJB2V84T",
+       "at": "2026-11-29T12:03:43.938244+00:00",
+       "actor": "studio",
+       "note": "",
+       "changes": [
+        {
+         "action": "delete",
+         "kind": "route",
+         "key": "POST /orders/{id}/pay"
+        },
+        {
+         "action": "delete",
+         "kind": "flow",
+         "key": "pay"
+        }
+       ]
+      },
+      {
+       "id": "01M8KK127PXNEGX3YGDBT5XZJK",
+       "at": "2026-11-29T12:03:41.942935+00:00",
+       "actor": "studio",
+       "note": "",
+       "changes": [
+        {
+         "action": "create",
+         "kind": "resource",
+         "key": "orders"
+        },
+        {
+         "action": "create",
+         "kind": "flow",
+         "key": "pay"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ]
+  },
+  "observed": 1
+ },
  "GET /platform/v1/envs/{env}/configuration": {
   "responses": {
    "200": {
@@ -66305,6 +66481,603 @@
    ]
   },
   "observed": 3
+ },
+ "POST /platform/v1/envs/{env}/code/assist": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "completions": {
+       "type": "object",
+       "properties": {
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "label": {
+            "type": "string"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "detail": {
+            "type": "string"
+           },
+           "insert": {
+            "type": "string"
+           },
+           "snippet": {
+            "type": "boolean"
+           },
+           "boost": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "label",
+           "kind",
+           "detail",
+           "insert",
+           "snippet",
+           "boost"
+          ]
+         }
+        },
+        "from": {
+         "type": "object",
+         "properties": {
+          "line": {
+           "type": "integer"
+          },
+          "ch": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "line",
+          "ch"
+         ]
+        }
+       },
+       "required": [
+        "items",
+        "from"
+       ]
+      }
+     },
+     "required": [
+      "completions"
+     ]
+    },
+    "example": {
+     "completions": {
+      "items": [
+       {
+        "label": "get",
+        "kind": "function",
+        "detail": "one record by id in orders",
+        "insert": "get(${input.params.id})",
+        "snippet": true,
+        "boost": 9
+       },
+       {
+        "label": "list",
+        "kind": "function",
+        "detail": "matching records in orders",
+        "insert": "list(where: { ${field}: ${value} })",
+        "snippet": true,
+        "boost": 8
+       }
+      ],
+      "from": {
+       "line": 3,
+       "ch": 11
+      }
+     }
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "413": [
+    {
+     "kind": "string",
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "'example' isn't a file name: letters, digits, - and _ only"
+    }
+   ]
+  },
+  "request_example": {
+   "files": {
+    "x.pwa": "flow x {\n    on request\n    orders.\n}\n"
+   },
+   "file": "x.pwa",
+   "line": 3,
+   "ch": 11
+  },
+  "observed": 1
+ },
+ "POST /platform/v1/envs/{env}/code/deploy": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean",
+       "description": "Whether the operation succeeded."
+      },
+      "applied": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "action",
+         "kind",
+         "key"
+        ]
+       }
+      },
+      "revealed": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      },
+      "revision": {
+       "type": "string"
+      },
+      "files": {
+       "type": "object",
+       "properties": {
+        "settings.pwa": {
+         "type": "string"
+        },
+        "shop.pwa": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "settings.pwa",
+        "shop.pwa"
+       ]
+      }
+     },
+     "required": [
+      "ok",
+      "applied",
+      "revealed",
+      "revision",
+      "files"
+     ]
+    },
+    "example": {
+     "ok": true,
+     "applied": [
+      {
+       "action": "create",
+       "kind": "resource",
+       "key": "orders"
+      },
+      {
+       "action": "create",
+       "kind": "flow",
+       "key": "pay"
+      }
+     ],
+     "revealed": {},
+     "revision": "f2cb203e26e3cdd342c1",
+     "files": {
+      "settings.pwa": "settings {\n    public_docs: false\n}\n",
+      "shop.pwa": "resource orders {\n    fields {\n        total   integer  required\n        status  string   required  default=\"pending\"  enum=[\"pending\", \"paid\"]\n    }\n}\n\nroute P…"
+     }
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "409": [
+    {
+     "kind": "envelope",
+     "value": {
+      "message": "the environment changed since you opened the code: reload it first",
+      "code": "stale"
+     }
+    },
+    {
+     "kind": "envelope",
+     "value": {
+      "message": "this deploy deletes things or loses data: confirm it",
+      "code": "confirm_destructive",
+      "changes": [
+       {
+        "action": "delete",
+        "kind": "route",
+        "key": "POST /orders/{id}/pay",
+        "destructive": true
+       },
+       {
+        "action": "delete",
+        "kind": "flow",
+        "key": "pay",
+        "destructive": true
+       }
+      ]
+     }
+    }
+   ],
+   "413": [
+    {
+     "kind": "string",
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
+    {
+     "kind": "envelope",
+     "value": {
+      "message": "the files have problems",
+      "code": "invalid_code",
+      "errors": [
+       {
+        "severity": "error",
+        "message": "there is no step `nope`: write a block, a statement such as `if` or `return`, or `nope.get(…)`, `nope.list(…)`, `nope.create(…)`",
+        "file": "b.pwa",
+        "line": 2,
+        "column": 5,
+        "end_line": 2,
+        "end_column": 6
+       }
+      ]
+     }
+    },
+    {
+     "kind": "string",
+     "value": "'example' isn't a file name: letters, digits, - and _ only"
+    }
+   ]
+  },
+  "request_example": {
+   "files": {
+    "settings.pwa": "settings {\n    public_docs: false\n}\n",
+    "shop.pwa": "resource orders {\n    fields {\n        total   integer  required\n        status  string   required  default=\"pending\"  enum=[\"pending\", \"paid\"]\n    }\n}\n\n"
+   },
+   "allow_destructive": true
+  },
+  "observed": 10
+ },
+ "POST /platform/v1/envs/{env}/code/history/{deploy_id}/rollback": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean",
+       "description": "Whether the operation succeeded."
+      },
+      "applied": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "action",
+         "kind",
+         "key"
+        ]
+       }
+      },
+      "revealed": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      },
+      "revision": {
+       "type": "string"
+      },
+      "files": {
+       "type": "object",
+       "properties": {
+        "settings.pwa": {
+         "type": "string"
+        },
+        "shop.pwa": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "settings.pwa",
+        "shop.pwa"
+       ]
+      }
+     },
+     "required": [
+      "ok",
+      "applied",
+      "revealed",
+      "revision",
+      "files"
+     ]
+    },
+    "example": {
+     "ok": true,
+     "applied": [
+      {
+       "action": "create",
+       "kind": "flow",
+       "key": "pay"
+      },
+      {
+       "action": "create",
+       "kind": "route",
+       "key": "POST /orders/{id}/pay"
+      }
+     ],
+     "revealed": {},
+     "revision": "f2cb203e26e3cdd342c1",
+     "files": {
+      "settings.pwa": "settings {\n    public_docs: false\n}\n",
+      "shop.pwa": "resource orders {\n    fields {\n        total   integer  required\n        status  string   required  default=\"pending\"  enum=[\"pending\", \"paid\"]\n    }\n}\n\nroute P…"
+     }
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    },
+    {
+     "kind": "string",
+     "value": "no such deploy"
+    }
+   ]
+  },
+  "request_example": {
+   "allow_destructive": true
+  },
+  "observed": 1
+ },
+ "POST /platform/v1/envs/{env}/code/plan": {
+  "responses": {
+   "200": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean",
+       "description": "Whether the operation succeeded."
+      },
+      "errors": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "severity": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string",
+          "description": "A human-readable message."
+         },
+         "file": {
+          "type": "string"
+         },
+         "line": {
+          "type": "integer"
+         },
+         "column": {
+          "type": "integer"
+         },
+         "end_line": {
+          "type": "integer"
+         },
+         "end_column": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "severity",
+         "message",
+         "file",
+         "line",
+         "column",
+         "end_line",
+         "end_column"
+        ]
+       }
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "severity": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string",
+          "description": "A human-readable message."
+         },
+         "file": {
+          "type": "string"
+         },
+         "line": {
+          "type": "integer"
+         },
+         "column": {
+          "type": "integer"
+         },
+         "end_line": {
+          "type": "integer"
+         },
+         "end_column": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "severity",
+         "message",
+         "file",
+         "line",
+         "column",
+         "end_line",
+         "end_column"
+        ]
+       }
+      },
+      "changes": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         },
+         "file": {
+          "type": "string"
+         },
+         "line": {
+          "type": "integer"
+         },
+         "destructive": {
+          "type": "boolean"
+         },
+         "fields": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "loses": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "action",
+         "kind",
+         "key",
+         "destructive"
+        ]
+       }
+      },
+      "revision": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "ok",
+      "errors",
+      "warnings",
+      "changes",
+      "revision"
+     ]
+    },
+    "example": {
+     "ok": true,
+     "errors": [],
+     "warnings": [],
+     "changes": [
+      {
+       "action": "create",
+       "kind": "resource",
+       "key": "orders",
+       "file": "shop.pwa",
+       "line": 2,
+       "destructive": false
+      },
+      {
+       "action": "create",
+       "kind": "flow",
+       "key": "pay",
+       "file": "shop.pwa",
+       "line": 15,
+       "destructive": false
+      }
+     ],
+     "revision": "317adfa908d95bfa7005"
+    }
+   }
+  },
+  "errors": {
+   "404": [
+    {
+     "kind": "string",
+     "value": "no environment 'development'"
+    }
+   ],
+   "413": [
+    {
+     "kind": "string",
+     "value": "the code is too large"
+    }
+   ],
+   "422": [
+    {
+     "kind": "string",
+     "value": "'../../etc/passwd' isn't a file name: letters, digits, - and _ only"
+    },
+    {
+     "kind": "string",
+     "value": "'example' isn't a file name: letters, digits, - and _ only"
+    }
+   ]
+  },
+  "request_example": {
+   "files": {
+    "settings.pwa": "settings {\n    public_docs: false\n}\n",
+    "shop.pwa": "resource orders {\n    fields {\n        total   integer  required\n        status  string   required  default=\"pending\"  enum=[\"pending\", \"paid\"]\n    }\n}\n\nroute P…"
+   }
+  },
+  "observed": 12
  },
  "POST /platform/v1/envs/{env}/connections": {
   "responses": {

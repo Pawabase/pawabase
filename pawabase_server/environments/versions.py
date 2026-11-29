@@ -67,6 +67,7 @@ async def state_from_snapshot(
     state.webhooks = [item for item in materialized["webhooks"] if item.enabled]
     state.inbound_hooks = {item.slug: item for item in materialized["inbound_hooks"]}
     state.schedules = list(materialized["schedules"])
+    state.code_files = {item.name: item for item in materialized.get("code_files", [])}
     await attach_project(platform, state)
     for secret in await Secret.filter(environment_id=environment.id):
         try:
