@@ -31,9 +31,13 @@ def test_the_rule_is_an_allow_list_that_fails_closed():
         ("/studio/api/platform/envs/main/integrations", "GET"),
         ("/studio/api/platform/envs/main/integrations/bachs", "GET"),
         ("/studio/api/platform/envs/main/integrations/bachs/install", "POST"),
+        ("/studio/api/platform/envs/main/audit", "GET"),  # the project's own history
+        ("/studio/api/platform/envs/main/audit/export", "GET"),
     ]
     no = [
         ("/audit", "GET"),
+        ("/studio/api/platform/audit", "GET"),  # the whole runtime's
+        ("/studio/api/platform/envs/other-prod/audit", "GET"),
         ("/envs/other-prod", "GET"),
         ("/envs/other-prod/users", "GET"),
         ("/envs/main/promote", "POST"),

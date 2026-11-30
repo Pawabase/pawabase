@@ -36,6 +36,8 @@ ENV_ADMIN_ONLY = (
     "auth/token-profiles",
     # enterprise sign-in holds each identity provider's secrets and certificates: the same, admin only
     "auth/sso-connections",
+    # who changed what: the admin family's, as the project-wide audit log is
+    "audit",
 )
 
 

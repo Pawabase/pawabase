@@ -946,6 +946,53 @@ def register(r: Router, platform: Platform) -> None:
         }
 
     @r.get(
+        f"{base}/audit",
+        auth=MANAGE,
+        tags=["observability"],
+        summary="One environment's audit log",
+    )
+    async def env_audit_log(ctx: HttpContext, env: str):
+        """The audit log held to one environment, so a project's Studio can read its own history. Filter with ``action``
+        (``webhook.*`` for a service), ``actor``, ``target``, ``since`` and ``until``; ``env`` is always the one in the path."""
+        await get_environment(env)
+        limit, offset = page_params(ctx)
+        try:
+            query = audit_log_store.query({**dict(ctx.query_params), "env": env})
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"since/until must be ISO times: {exc}"
+            ) from exc
+        return {
+            "data": [dump(row) for row in await query.order_by("-id").offset(offset).limit(limit)]
+        }
+
+    @r.get(
+        f"{base}/audit/export",
+        auth=MANAGE,
+        tags=["observability"],
+        summary="Download one environment's audit log (JSON lines or CSV)",
+    )
+    async def env_audit_export(ctx: HttpContext, env: str):
+        await get_environment(env)
+        fmt = ctx.query_params.get("format") or "jsonl"
+        if fmt not in ("jsonl", "csv"):
+            raise HTTPException(status_code=400, detail="format is jsonl or csv")
+        try:
+            body, content_type = await audit_log_store.export(
+                {**dict(ctx.query_params), "env": env}, fmt
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"since/until must be ISO times: {exc}"
+            ) from exc
+        name = f"pawabase-audit-{env}-{datetime.now(UTC):%Y%m%d}.{fmt}"
+        return PlainTextResponse(
+            body,
+            headers={"content-disposition": f'attachment; filename="{name}"'},
+            content_type=content_type,
+        )
+
+    @r.get(
         f"{base}/mcp/activity",
         auth=MANAGE,
         tags=["observability"],
