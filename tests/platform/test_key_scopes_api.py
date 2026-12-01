@@ -38,6 +38,8 @@ ENV_ADMIN_ONLY = (
     "auth/sso-connections",
     # who changed what: the admin family's, as the project-wide audit log is
     "audit",
+    # the builder changes any definition, so it is an admin's (Studio's) tool
+    "builder",
 )
 
 

@@ -20,6 +20,7 @@ from pawabase_server.db.models.agents import (
     KnowledgeDocument,
 )
 from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
+from pawabase_server.db.models.builder import BuilderSession
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
     Bucket,
@@ -123,6 +124,7 @@ __all__ = [
     "KnowledgeDocument",
     "AiProvider",
     "AiRequest",
+    "BuilderSession",
     "AgentKey",
     "AgentOperation",
     "DatabaseConnector",

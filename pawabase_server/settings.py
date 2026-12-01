@@ -169,6 +169,15 @@ class Settings(Config):
     mail_use_tls: bool | None = None
     mail_suppress: bool = False
 
+    # ── the builder (Pawabase's own AI that builds in Studio; builder/) ──
+    #: Off until it is ready for people: Studio shows the builder as "still in development" and nothing runs. True opens it.
+    builder_enabled: bool = False
+    #: Groq key for the builder. Empty switches the builder off.
+    builder_groq_key: str = ""
+    #: Groq models to use, best first; the next is tried when one is out of its per-minute tokens. (gpt-oss-20b was tried and
+    #: writes tool calls out as text, so it isn't one of them.)
+    builder_models: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b"
+
     # ── flows and jobs ────────────────────────────────────────
     code_path: str = "code"
     #: Comma-separated host names a flow's HTTP request may reach although they resolve to a private address.
