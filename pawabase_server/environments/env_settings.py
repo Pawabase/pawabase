@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sillo.exceptions import HTTPException
 
+from pawabase_server.apidocs import published
+
 #: Written by the platform, never by a client.
 RESERVED = ("deletion_pending",)
 
@@ -93,6 +95,16 @@ def validate(patch: dict[str, Any]) -> dict[str, Any]:
             clean[key] = None
         elif key == "public_docs":
             clean[key] = bool(value)
+        elif key == "api_docs":
+            try:
+                clean[key] = published.clean_options(value)
+            except ValueError as exc:
+                raise _fail(key, str(exc)) from exc
+        elif key == "api_docs_password":
+            try:
+                clean[key] = published.clean_password(value)
+            except ValueError as exc:
+                raise _fail(key, str(exc)) from exc
         elif key == "cors_origins":
             if not isinstance(value, list) or len(value) > 50:
                 raise _fail(key, "must be a list of at most 50 origins")

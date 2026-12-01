@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
+from pawabase_server.apidocs import published
 from pawabase_server.apidocs.environment import environment_document
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.schemas import compile_model
@@ -313,6 +314,30 @@ def register(r: Router, platform: Platform) -> None:
         version = ctx.query_params.get("version", "v1")
         state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
         return environment_document(await state.compiled(), state, f"/rest/{version}")
+
+    @r.get(
+        f"{base}/api-docs",
+        auth=MANAGE,
+        tags=["resources"],
+        summary="The published API reference: whether it is on, its options, and the tables and routes it can show",
+    )
+    async def api_docs_outline(ctx: HttpContext, env: str):
+        state = await platform.state_for_version(PlatformContext(env=env, role="service"), "v1")
+        document = environment_document(await state.compiled(), state, "/rest/v1")
+        return {
+            "published": bool(state.settings.get("public_docs")),
+            "protected": bool(state.settings.get("api_docs_password")),
+            "options": published.options(state.settings),
+            "sections": list(published.SECTIONS),
+            "outline": published.outline(
+                document,
+                "/rest/v1",
+                state.flows,
+                routes=state.routes,
+                tables=state.resources.keys(),
+            ),
+            "languages": list(published.LANGUAGES),
+        }
 
     @r.get(
         f"{base}/resources/{{name}}/openapi",

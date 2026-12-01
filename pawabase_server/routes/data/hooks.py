@@ -10,11 +10,13 @@ from typing import Any
 
 from sillo import HttpContext, Query, Router, accepted, html
 from sillo import json as json_response
+from sillo.core.http.response import BaseResponse
 from sillo.exceptions import HTTPException
 from sillo.openapi import Atlas
 from sillo.openapi.ui import DocsContext
 
 from pawabase_server import integrations
+from pawabase_server.apidocs import assistant, published
 from pawabase_server.apidocs.environment import environment_document
 from pawabase_server.automation.webhooks import (
     verify_plain_hmac,
@@ -23,7 +25,8 @@ from pawabase_server.automation.webhooks import (
 )
 from pawabase_server.compiler.build import REST_PREFIX
 from pawabase_server.core.context import SCOPE_KEY
-from pawabase_server.db.models import InboundHook
+from pawabase_server.db.models import Environment, InboundHook
+from pawabase_server.edge.clientip import TrustedProxies
 from pawabase_server.environments import keys as project_keys
 from pawabase_server.flows import FlowError
 from pawabase_server.platform import Platform
@@ -134,6 +137,15 @@ def register(app: Any, platform: Platform) -> None:
         return {"status": "ok", "env": context.env}
 
     d = Router(prefix="/docs/v1", tags=["docs"], exclude_from_schema=True)
+    held: dict[str, Any] = {}
+
+    def runtime_document() -> dict[str, Any]:
+        """The server's own document (sign-in, storage, realtime, AI…): built once by Sillo and kept."""
+        if "doc" not in held:
+            held["doc"] = json.loads(app.build_openapi(""))
+        return held["doc"]
+
+    proxies = TrustedProxies(platform.settings.trusted_proxies)
 
     async def public_state(env: str):
         # Named by its full name, or by its project (and its name there).
@@ -143,18 +155,117 @@ def register(app: Any, platform: Platform) -> None:
             raise HTTPException(status_code=404, detail="Not found")
         return state
 
+    def let_in(ctx: HttpContext, state) -> None:
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1") for k, v in ctx.scope["headers"]
+        }
+        published.unlock(
+            state.settings,
+            headers.get("x-docs-password"),
+            env=state.env_name,
+            address=proxies.client_ip(ctx.scope, headers),
+        )
+
+    @d.get("/{env}/reference")
+    async def public_reference(ctx: HttpContext, env: str):
+        """What the published reference page shows (Pawabase Cloud's /docs/<org>/<project>/<environment>)."""
+        state = await public_state(env)
+        let_in(ctx, state)
+        environment = await Environment.get(name=state.env_name)
+        document = environment_document(await state.compiled(), state, REST_PREFIX)
+        return published.reference(
+            environment=environment,
+            settings=state.settings,
+            document=document,
+            prefix=REST_PREFIX,
+            api_url=platform.settings.public_gateway_url,
+            project_name=state.project_name,
+            flows=state.flows,
+            routes=state.routes,
+            runtime=runtime_document(),
+            tables=state.resources.keys(),
+        )
+
+    @d.post("/{env}/ask")
+    async def public_ask(ctx: HttpContext, env: str):
+        """A reader's question, answered from the published reference by the model and key the reader brings (never kept)."""
+        state = await public_state(env)
+        let_in(ctx, state)
+        try:
+            body = json.loads(await ctx.body or b"null")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="send JSON") from exc
+        question, history = assistant.clean_question(body)
+        kind, key, model = assistant.clean_credentials(body)
+        environment = await Environment.get(name=state.env_name)
+        reference = published.reference(
+            environment=environment,
+            settings=state.settings,
+            document=environment_document(await state.compiled(), state, REST_PREFIX),
+            prefix=REST_PREFIX,
+            api_url=platform.settings.public_gateway_url,
+            project_name=state.project_name,
+            flows=state.flows,
+            routes=state.routes,
+            runtime=runtime_document(),
+            tables=state.resources.keys(),
+        )
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1") for k, v in ctx.scope["headers"]
+        }
+        return await assistant.ask(
+            env=state.env_name,
+            ai=published.options(state.settings)["ai"],
+            reference=reference,
+            question=question,
+            history=history,
+            address=proxies.client_ip(ctx.scope, headers),
+            kind=kind,
+            key=key,
+            model=model,
+        )
+
+    @d.get("/{env}/ask/providers")
+    async def public_ask_providers(ctx: HttpContext, env: str):
+        """The AI providers a reader can bring a key for."""
+        state = await public_state(env)
+        let_in(ctx, state)
+        if not published.options(state.settings)["ai"]["enabled"]:
+            raise HTTPException(status_code=404, detail="This reference has no assistant.")
+        return {"data": assistant.providers_offered()}
+
+    @d.post("/{env}/ask/models")
+    async def public_ask_models(ctx: HttpContext, env: str):
+        """The chat models the reader's key can use (and so whether the key works). The key is used for this one call."""
+        state = await public_state(env)
+        let_in(ctx, state)
+        if not published.options(state.settings)["ai"]["enabled"]:
+            raise HTTPException(status_code=404, detail="This reference has no assistant.")
+        try:
+            body = json.loads(await ctx.body or b"null")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="send JSON") from exc
+        kind, key, _ = assistant.clean_credentials(body, model=False)
+        return {"data": await assistant.models(kind, key)}
+
     @d.get("/{env}/openapi.json")
     async def public_openapi(ctx: HttpContext, env: str):
-        from sillo.core.http.response import BaseResponse
-
         state = await public_state(env)
+        let_in(ctx, state)
         compiled = await state.compiled()
-        spec = environment_document(compiled, state, REST_PREFIX)
+        spec = published.published_document(
+            environment_document(compiled, state, REST_PREFIX),
+            published.options(state.settings),
+            REST_PREFIX,
+        )
         return BaseResponse(body=json.dumps(spec).encode(), content_type="application/json")
 
     @d.get("/{env}")
     async def public_docs(ctx: HttpContext, env: str):
         state = await public_state(env)
+        if state.settings.get("api_docs_password"):
+            # A browser can't send the password with Atlas's own fetch: the locked reference is read on Pawabase Cloud's page.
+            raise HTTPException(status_code=401, detail="This API reference needs a password.")
         compiled = await state.compiled()
         document = environment_document(compiled, state, REST_PREFIX)
         info = document.get("info", {})

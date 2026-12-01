@@ -52,13 +52,19 @@ async def test_audit_filters_export_and_retention(api):
 
 async def test_an_environments_audit_log_holds_only_its_own_entries(api):
     await api.studio.post("/platform/v1/envs", json={"name": "other"})
-    await AuditEntry.create(env="development", actor="ada", action="webhook.redelivered", target="d1", details={})
-    await AuditEntry.create(env="other", actor="eve", action="database.write", target="", details={})
+    await AuditEntry.create(
+        env="development", actor="ada", action="webhook.redelivered", target="d1", details={}
+    )
+    await AuditEntry.create(
+        env="other", actor="eve", action="database.write", target="", details={}
+    )
     rows = (await api.studio.get(f"{ENV}/audit"))["data"]
     assert {r["env"] for r in rows} == {"development"} and "eve" not in {r["actor"] for r in rows}
     # asking for another environment in the query string changes nothing: the path decides
     rows = (await api.studio.get(f"{ENV}/audit?env=other"))["data"]
     assert {r["env"] for r in rows} == {"development"}
-    assert [r["actor"] for r in (await api.studio.get(f"{ENV}/audit?action=webhook.*"))["data"]] == ["ada"]
+    assert [
+        r["actor"] for r in (await api.studio.get(f"{ENV}/audit?action=webhook.*"))["data"]
+    ] == ["ada"]
     body = await api.studio.get(f"{ENV}/audit/export?format=csv")
     assert "webhook.redelivered" in body and ",eve," not in body
