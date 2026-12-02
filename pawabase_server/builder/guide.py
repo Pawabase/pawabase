@@ -27,6 +27,8 @@ routes). Each change is validated; if one fails, read the error, fix it and send
 - Only say something exists or was made if a tool showed it. If a change failed, fix it and send it again, or tell the person \
 it failed and why.
 - Reply in plain words, briefly: what you built and how to use it (for example the REST paths). No JSON in replies.
+- Your reply is read in a narrow side panel: short paragraphs and lists. Only use a table for short values (3 columns at most, \
+no long sentences in cells), and never write HTML such as <br>.
 """
 
 PLAN = (
