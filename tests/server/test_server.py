@@ -15,6 +15,18 @@ async def test_the_public_entry_point_answers_for_itself(running):
     assert status["ok"] is True and set(status["services"]) == {"api", "auth", "realtime"}
 
 
+async def test_the_schemas_for_definitions_and_blueprints_are_public(running):
+    index = (await running.public.get("/schemas/v1/index.json")).json()["schemas"]
+    assert {"resource", "flow", "blueprint"} <= set(index)
+    resource = await running.public.get("/schemas/v1/resource.json")
+    assert resource.status_code == 200 and resource.headers["access-control-allow-origin"] == "*"
+    body = resource.json()
+    assert body["$id"].endswith("/resource.json") and "name" in body["properties"] and "operations" in body["properties"]
+    blueprint = (await running.public.get("/schemas/v1/blueprint.json")).json()
+    assert blueprint["properties"]["definitions"]["properties"]["flows"]["items"]["$ref"].endswith("/flow.json")
+    assert (await running.public.get("/schemas/v1/nothing.json")).status_code == 404
+
+
 @pytest.mark.parametrize(
     "path",
     [
