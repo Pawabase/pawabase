@@ -20,7 +20,12 @@ def reserved_routes(state: EnvironmentState) -> set[tuple[str, str]]:
     """Method and path pairs the installed integrations serve, which a project's own route may not take."""
     from pawabase_server.integrations import bachs, payments
 
-    return set(payments.ROUTES) if bachs.KEY in state.integrations else set()
+    if bachs.KEY not in state.integrations:
+        return set()
+    out = set(payments.ROUTES)
+    if bachs.SUBSCRIPTIONS in state.resources and bachs.PAYOUTS in state.resources:
+        out |= set(payments.BILLING_ROUTES)
+    return out
 
 
 def register(app: SilloApp, state: EnvironmentState, problems: list[str]) -> None:

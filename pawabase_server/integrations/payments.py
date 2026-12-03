@@ -31,6 +31,12 @@ if TYPE_CHECKING:
 
 #: The routes this integration serves under ``/rest/v1``. A project's own route may not use them.
 ROUTES = (("POST", "/bachs/payments"), ("GET", "/bachs/payments/{reference}"))
+#: The routes billing adds, served only once the owner turns billing on.
+BILLING_ROUTES = (
+    ("POST", "/bachs/subscriptions"),
+    ("POST", "/bachs/subscriptions/{subscription_id}/cancel"),
+    ("POST", "/bachs/portal"),
+)
 
 
 def refuse(message: str, status: int = 422, code: str = "invalid") -> FlowError:
@@ -209,6 +215,11 @@ def _text(value: Any, limit: int) -> str | None:
     return str(value)[:limit]
 
 
+def _kind(pay: dict[str, Any]) -> str | None:
+    meta = pay.get("metadata")
+    return meta.get("kind") if isinstance(meta, dict) else None
+
+
 def _summary(pay: dict[str, Any], **more: Any) -> dict[str, Any]:
     return {
         "reference": pay.get("reference"),
@@ -228,8 +239,9 @@ def _summary(pay: dict[str, Any], **more: Any) -> dict[str, Any]:
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
-def _fingerprint(draft: dict[str, Any]) -> str:
-    """What the buyer asked for, as one value: a repeat of a request is recognised by it, and a different request under the same key is not."""
+def _fingerprint(draft: dict[str, Any], product_id: str | None = None) -> str:
+    """What the buyer asked for, as one value: a repeat of a request is recognised by it, and a different request under the same key is not.
+    A payment without a product hashes exactly as it always did, so a retry begun before an update still matches."""
     asked = {
         k: draft.get(k)
         for k in (
@@ -243,6 +255,8 @@ def _fingerprint(draft: dict[str, Any]) -> str:
             "metadata",
         )
     }
+    if product_id:
+        asked["product_id"] = product_id
     return hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -356,8 +370,11 @@ async def start(
     *,
     studio: bool = False,
     idempotency_key: str | None = None,
+    product: dict[str, Any] | None = None,
+    customer_id: str | None = None,
 ) -> dict[str, Any]:
-    """Record the payment, ask Bachs for a checkout, and give the link back.
+    """Record the payment, ask Bachs for a checkout, and give the link back. With a ``product`` (a recurring one, from billing), the checkout is
+    for that product at Bachs's own price and for ``customer_id``, and the payment records what the first charge will be.
 
     With an ``Idempotency-Key`` (a header, or ``idempotency_key`` in the body), asking again for the same payment gives back the payment the
     first request made, whatever happened to the first response on its way; the same key for a different payment is refused.
@@ -373,7 +390,7 @@ async def start(
     live = bachs.base_url(creds["api_key"]) == bachs.LIVE
     # A test from Studio comes back to Studio, which is never one of the project's own redirect hosts.
     draft = draft_of(body, {**cfg, "redirect_hosts": []} if studio else cfg, live=live)
-    fingerprint = _fingerprint(draft)
+    fingerprint = _fingerprint(draft, product["id"] if product else None)
 
     scoped = None
     key = idempotency_key or (str(body["idempotency_key"]) if body.get("idempotency_key") else None)
@@ -406,6 +423,9 @@ async def start(
 
     if cfg["before_start_flow"]:
         draft = await _ask_project(rt, cfg["before_start_flow"], draft, cfg, studio, live)
+    if product:
+        # A subscription's price is the product's at Bachs, whatever the buyer or the project's flow asked for.
+        draft = {**draft, "amount": product["amount"], "currency": product["currency"]}
     reference = f"bp_{random_token(24)}"
     try:
         pay = await rt.resource_create(
@@ -448,6 +468,10 @@ async def start(
     }
     if draft["email"]:
         request["customer"] = {"email": draft["email"]}
+    if product:
+        del request["pricing"]
+        request["product_cart"] = [{"product_id": product["id"], "quantity": 1}]
+        request["customer"] = {"customer_id": customer_id}
     if draft["cancel_url"]:
         request["cancel_url"] = draft["cancel_url"]
     # Kept, so an attempt that is cut short can be finished later as the same payment.
@@ -545,6 +569,11 @@ async def settle(
     )
     if pay is None:
         return {"status": "unknown"}
+    if pay["status"] == "paid" and pay.get("checkout_id") and _kind(pay) == "subscription":
+        from pawabase_server.integrations import billing
+
+        # A subscription's payment that was paid but never linked to its subscription (Bachs was out of reach at the time): link it now.
+        await billing.link_paid_subscription(rt, row, pay)
     if pay["status"] != "pending" or not pay.get("checkout_id"):
         return {"status": pay["status"], "payment": pay}
     creds = credentials(rt.platform, rt.state.env_name, row)
@@ -571,6 +600,14 @@ async def settle(
     )
     if exact:
         charge = seen.get("charge") if isinstance(seen.get("charge"), dict) else {}
+        if _kind(pay) == "subscription" and charge.get("subscription_id"):
+            # The paid checkout names the subscription it made, and this payment names who started it: that is how the person gets
+            # their subscription. Done before the payment is marked paid, so a failure here is retried with the delivery.
+            from pawabase_server.integrations import billing
+
+            await billing.sync_subscription(
+                rt, row, str(charge["subscription_id"]), owner=pay.get("user_id"), quick=quick
+            )
         done = await _move(
             rt,
             pay,
@@ -668,6 +705,10 @@ async def receive(
         outcome = (await settle(rt, row, checkout_id=str(data["checkout_id"]), quick=True)).get(
             "status", "ignored"
         )
+    elif event["type"] in bachs.BILLING_EVENTS:
+        from pawabase_server.integrations import billing
+
+        outcome = await billing.handle_event(rt, row, event)
     try:
         await rt.resource_create(
             bachs.EVENTS_TABLE,
@@ -748,6 +789,39 @@ def register(app: SilloApp, state: EnvironmentState) -> list[str]:
             )
         return found
 
+    async def start_subscription(ctx: Any, body: Any):
+        from pawabase_server.integrations import billing
+
+        result = await billing.start_subscription(
+            runtime(ctx),
+            state.integrations[bachs.KEY],
+            body if isinstance(body, dict) else {},
+            idempotency_key=ctx.headers.get("idempotency-key"),
+        )
+        replayed = bool(result.get("replayed"))
+        return json_response(
+            result,
+            status_code=200 if replayed else 201,
+            headers={"Idempotent-Replayed": "true"} if replayed else None,
+        )
+
+    async def cancel_subscription(ctx: Any, body: Any):
+        from pawabase_server.integrations import billing
+
+        return json_response(
+            await billing.cancel_subscription(
+                runtime(ctx),
+                state.integrations[bachs.KEY],
+                ctx.path_params["subscription_id"],
+                reason=(body or {}).get("reason") if isinstance(body, dict) else None,
+            )
+        )
+
+    async def billing_portal(ctx: Any, body: Any):
+        from pawabase_server.integrations import billing
+
+        return json_response(await billing.portal(runtime(ctx), state.integrations[bachs.KEY]))
+
     served = []
     for method, path, handler, name, summary, text, rate, reads_json in (
         (
@@ -769,6 +843,42 @@ def register(app: SilloApp, state: EnvironmentState) -> list[str]:
             "One of your own payments. A pending one is checked with Bachs first.",
             120,
             False,
+        ),
+        *(
+            (
+                (
+                    "POST",
+                    "/bachs/subscriptions",
+                    start_subscription,
+                    "subscribe",
+                    "Start a Bachs subscription",
+                    "Body: product_id (a recurring product), success_url, and optionally email, name, cancel_url and metadata. Send an Idempotency-Key header. Returns checkout_url: send the buyer there; the subscription appears in bachs_subscriptions once Bachs confirms it.",
+                    20,
+                    True,
+                ),
+                (
+                    "POST",
+                    "/bachs/subscriptions/{subscription_id}/cancel",
+                    cancel_subscription,
+                    "cancel",
+                    "Cancel your Bachs subscription",
+                    "Cancels one of your own subscriptions at the end of the period you paid for.",
+                    20,
+                    True,
+                ),
+                (
+                    "POST",
+                    "/bachs/portal",
+                    billing_portal,
+                    "portal",
+                    "Open the Bachs billing portal",
+                    "A short-lived link where you manage your own cards, invoices and plan.",
+                    20,
+                    False,
+                ),
+            )
+            if bachs.SUBSCRIPTIONS in state.resources and bachs.PAYOUTS in state.resources
+            else ()
         ),
     ):
         getattr(app, method.lower())(

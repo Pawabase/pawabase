@@ -38,12 +38,38 @@ PAYMENT_EVENTS = (
     "bachs.payment.expired",
     "bachs.payment.cancelled",
 )
+#: What Bachs sends once billing is on (refunds, subscriptions and their invoices, payouts), and what each becomes for the project's flows.
+BILLING_EVENTS = (
+    "refund.created",
+    "refund.paid",
+    "refund.failed",
+    "customer.subscription.created",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+    "invoice.paid",
+    "invoice.payment_failed",
+    "payout.paid",
+    "payout.failed",
+)
+BILLING_EVENT_NAMES = (
+    "bachs.refund.created",
+    "bachs.refund.paid",
+    "bachs.refund.failed",
+    "bachs.subscription.created",
+    "bachs.subscription.updated",
+    "bachs.subscription.canceled",
+    "bachs.invoice.paid",
+    "bachs.invoice.failed",
+    "bachs.payout.paid",
+    "bachs.payout.failed",
+)
 
 #: Bumped when a release changes what the integration keeps in a project's tables. A project stays on the version it installed until its
 #: owner chooses to update; every version keeps working on the tables it installed.
-VERSION = 2
+VERSION = 3
 #: What each version added, shown to the owner before they update.
 RELEASES = {
+    3: "Refunds. Adds four columns to bachs_payments: refund_id, refund_status, refunded_amount, refund_reason. Your rows are kept. Subscriptions and payouts are separate: turn on billing to add their tables.",
     2: "Safe retries (an Idempotency-Key never starts a second payment) and settlement that cannot be applied twice. Adds four internal columns to bachs_payments: idempotency_key, request_hash, settle_token, checkout_request. Your rows are kept.",
 }
 
@@ -51,6 +77,10 @@ PAYMENTS = "bachs_payments"
 EVENTS_TABLE = "bachs_events"
 #: The project's tables this integration needs. Names that must be free to install.
 TABLES = (PAYMENTS, EVENTS_TABLE)
+#: Added only when the owner turns billing on, so an install that never asks is never changed.
+SUBSCRIPTIONS = "bachs_subscriptions"
+PAYOUTS = "bachs_payouts"
+BILLING_TABLES = (SUBSCRIPTIONS, PAYOUTS)
 
 AMOUNT = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
@@ -66,6 +96,8 @@ DEFAULTS: dict[str, Any] = {
     "before_start_flow": "",  # the name of the project's own flow, or none
     "max_pending_per_user": 20,  # unpaid payments one person may have open at once; 0 is no limit
     "allow_guest_payments": False,  # let someone who is not signed in start a payment (a public checkout); off until the project chooses
+    "allow_payouts": False,  # let the owner send money out of the Bachs balance from Pawabase; off until the project chooses
+    "max_payout_amount": None,  # the most one payout may be, as a decimal string, or none for no cap of Pawabase's own
     "guest_starts_per_minute": 5,  # payments one address may start in a minute without signing in (signed-in people get 20)
 }
 
@@ -136,6 +168,18 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
         if isinstance(rate, bool) or not isinstance(rate, int) or not 1 <= rate <= 60:
             raise ValueError("guest_starts_per_minute is a whole number from 1 to 60")
         out["guest_starts_per_minute"] = rate
+    if "allow_payouts" in body:
+        if not isinstance(body["allow_payouts"], bool):
+            raise ValueError("allow_payouts is true or false")
+        out["allow_payouts"] = body["allow_payouts"]
+    if "max_payout_amount" in body:
+        value = body["max_payout_amount"]
+        if value in (None, ""):
+            out["max_payout_amount"] = None
+        elif isinstance(value, (str, int, float)) and AMOUNT.match(str(value)):
+            out["max_payout_amount"] = str(value)
+        else:
+            raise ValueError('max_payout_amount is a decimal such as "500000.00", or empty')
     if "before_start_flow" in body:
         flow = body["before_start_flow"] or ""
         if not isinstance(flow, str) or (flow and flow not in flows):
@@ -182,6 +226,11 @@ def tables() -> list[dict[str, Any]]:
                 field("request_hash", max_length=64, write_only=True),
                 field("settle_token", max_length=40, write_only=True),
                 field("checkout_request", "json", write_only=True),
+                # Refunds (release 3): one refund a payment, started by the owner and finished by Bachs.
+                field("refund_id", max_length=64, indexed=True),
+                field("refund_status", max_length=24, indexed=True),
+                field("refunded_amount", max_length=32),
+                field("refund_reason", max_length=300),
             ],
             "operations": {
                 "list": {"enabled": True, "policy": "owner:user_id"},
@@ -204,5 +253,67 @@ def tables() -> list[dict[str, Any]]:
 
 #: Columns Pawabase added after the first release: a table without them is still usable, and gets them when the integration installs.
 OPTIONAL_COLUMNS = frozenset(
-    {"idempotency_key", "request_hash", "settle_token", "checkout_request"}
+    {
+        "idempotency_key",
+        "request_hash",
+        "settle_token",
+        "checkout_request",
+        "refund_id",
+        "refund_status",
+        "refunded_amount",
+        "refund_reason",
+    }
 )
+
+
+def billing_tables() -> list[dict[str, Any]]:
+    """The tables billing adds: the subscriptions Bachs keeps for the project's people, and the payouts the owner sent."""
+
+    def field(name: str, kind: str = "string", **extra: Any) -> dict[str, Any]:
+        return {"name": name, "type": kind, **extra}
+
+    return [
+        {
+            "name": SUBSCRIPTIONS,
+            "description": "Each person's subscriptions, as Bachs reports them. Only Pawabase's Bachs integration changes a row.",
+            "fields": [
+                field("subscription_id", max_length=64, required=True, unique=True, indexed=True),
+                field("user_id", max_length=128, indexed=True),
+                field("customer_id", max_length=64, indexed=True),
+                field("email", max_length=200),
+                field("product_id", max_length=64, indexed=True),
+                field("status", max_length=16, indexed=True),
+                field("amount", max_length=32),
+                field("currency", max_length=8),
+                field("interval", max_length=16),
+                field("frequency", "integer"),
+                field("current_period_end", max_length=40),
+                field("next_billed_at", max_length=40),
+                field("trial_end", max_length=40),
+                field("cancel_at_period_end", "boolean"),
+                field("canceled_at", max_length=40),
+            ],
+            "operations": {
+                "list": {"enabled": True, "policy": "owner:user_id"},
+                "get": {"enabled": True, "policy": "owner:user_id"},
+            },
+        },
+        {
+            "name": PAYOUTS,
+            "description": "Money sent out of the Bachs balance from Pawabase. Readable by the project's members only.",
+            "fields": [
+                field("payout_id", max_length=64, required=True, unique=True, indexed=True),
+                field("reference", max_length=128, unique=True, indexed=True),
+                field("destination", max_length=64),
+                field("amount", max_length=32),
+                field("currency", max_length=8),
+                field("fee", max_length=32),
+                field("total_debited", max_length=32),
+                field("status", max_length=16, indexed=True),
+                field("narration", max_length=300),
+                field("failure", max_length=300),
+                field("created_by", max_length=128),
+                field("completed_at", max_length=40),
+            ],
+        },
+    ]

@@ -11,7 +11,7 @@ from sillo.exceptions import HTTPException
 from pawabase_server.integrations import bachs, service
 from pawabase_server.integrations.service import IntegrationError
 from pawabase_server.platform import Platform
-from pawabase_server.routes.common import MANAGE, audit, get_environment
+from pawabase_server.routes.common import MANAGE, actor, audit, get_environment
 
 CATALOG = [
     {
@@ -92,6 +92,46 @@ class TestPayment(BaseModel):
     )
 
 
+class Refund(BaseModel):
+    amount: str | None = Field(
+        default=None,
+        pattern=r"^[0-9]+(\.[0-9]+)?$",
+        description='Part of the payment to refund, such as "10.00". Leave out to refund all of it.',
+    )
+    reason: str | None = Field(default=None, max_length=300)
+    simulate: str | None = Field(
+        default=None,
+        pattern=r"^(success|failed)$",
+        description="Sandbox only: have Bachs finish the refund this way, to try the whole path. A live key refuses it.",
+    )
+
+
+class NewProduct(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+    amount: str = Field(
+        pattern=r"^[0-9]+(\.[0-9]+)?$", description='A decimal string, such as "5.00".'
+    )
+    currency: str = Field(min_length=3, max_length=3)
+    interval: str | None = Field(
+        default=None, description="day, week, month or year. Leave out for a one-time product."
+    )
+    frequency: int = Field(default=1, ge=1, le=120)
+    trial_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class Payout(BaseModel):
+    destination: str = Field(
+        min_length=1, max_length=64, description="One of your saved payout destinations."
+    )
+    amount: str = Field(
+        pattern=r"^[0-9]+(\.[0-9]+)?$",
+        description='What the destination receives, such as "50000.00".',
+    )
+    narration: str | None = Field(default=None, max_length=200)
+    reference: str | None = Field(default=None, max_length=128)
+
+
 class Settings(BaseModel):
     """The rules a project may set. Anything left out stays as it was."""
 
@@ -123,6 +163,13 @@ class Settings(BaseModel):
     allow_guest_payments: bool | None = Field(
         default=None,
         description="Let someone who is not signed in start a payment (a public checkout). Off by default.",
+    )
+    allow_payouts: bool | None = Field(
+        default=None,
+        description="Let the owner send money out of the Bachs balance from Pawabase. Off by default.",
+    )
+    max_payout_amount: str | None = Field(
+        default=None, description='The most one payout may be, such as "500000.00". Empty: no cap.'
     )
     guest_starts_per_minute: int | None = Field(
         default=None,
@@ -366,4 +413,149 @@ def register(r: Router, platform: Platform) -> None:
             result = await service.test_payment(platform, environment, body.model_dump())
         except IntegrationError as exc:
             raise _problem(exc) from exc
+        return created(result)
+
+    # ── billing: refunds, subscriptions and payouts ──
+
+    @r.post(
+        "/envs/{env}/integrations/bachs/billing",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="Turn on Bachs billing: refunds, subscriptions and payouts",
+    )
+    async def bachs_billing(ctx: HttpContext, env: str):
+        """Brings the integration to the latest release, adds the subscriptions and payouts tables, and subscribes the webhook to the billing events. Nothing is removed and no row is changed."""
+        environment = await get_environment(env)
+        try:
+            result = await service.enable_billing(platform, environment)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+        await audit(ctx, "integration.billing", env=env, target=bachs.KEY)
+        return created({**result, "status": await service.status(platform, environment)})
+
+    @r.post(
+        "/envs/{env}/integrations/bachs/payments/{reference}/refund",
+        auth=MANAGE,
+        tags=["integrations"],
+        request_model=Refund,
+        summary="Refund a paid payment, in full or in part",
+    )
+    async def bachs_refund(ctx: HttpContext, env: str, reference: str, body: Refund):
+        """One refund a payment. Bachs finishes it in the background; `bachs.refund.paid` or `bachs.refund.failed` tells your flows how it went."""
+        environment = await get_environment(env)
+        try:
+            result = await service.refund_payment(
+                platform, environment, reference, body.model_dump(exclude_unset=True)
+            )
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+        await audit(
+            ctx, "integration.refund", env=env, target=bachs.KEY, details={"reference": reference}
+        )
+        return created(result)
+
+    @r.get(
+        "/envs/{env}/integrations/bachs/products",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="The Bachs catalogue subscriptions are sold from",
+    )
+    async def bachs_products(ctx: HttpContext, env: str):
+        environment = await get_environment(env)
+        try:
+            return await service.list_products(platform, environment)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+
+    @r.post(
+        "/envs/{env}/integrations/bachs/products",
+        auth=MANAGE,
+        tags=["integrations"],
+        request_model=NewProduct,
+        summary="Create a product (a recurring one, with an interval, is a subscription plan)",
+    )
+    async def bachs_product_create(ctx: HttpContext, env: str, body: NewProduct):
+        environment = await get_environment(env)
+        try:
+            result = await service.create_product(platform, environment, body.model_dump())
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+        await audit(ctx, "integration.product", env=env, target=bachs.KEY)
+        return created(result)
+
+    @r.post(
+        "/envs/{env}/integrations/bachs/products/{product_id}/archive",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="Archive a product so it can no longer be sold",
+    )
+    async def bachs_product_archive(ctx: HttpContext, env: str, product_id: str):
+        environment = await get_environment(env)
+        try:
+            return await service.archive_product(platform, environment, product_id)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+
+    @r.get(
+        "/envs/{env}/integrations/bachs/balances",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="What is in the Bachs balance, by currency",
+    )
+    async def bachs_balances(ctx: HttpContext, env: str):
+        environment = await get_environment(env)
+        try:
+            return await service.get_balances(platform, environment)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+
+    @r.get(
+        "/envs/{env}/integrations/bachs/payout-destinations",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="The saved places money can be paid out to",
+    )
+    async def bachs_destinations(ctx: HttpContext, env: str):
+        environment = await get_environment(env)
+        try:
+            return await service.list_destinations(platform, environment)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+
+    @r.get(
+        "/envs/{env}/integrations/bachs/payouts",
+        auth=MANAGE,
+        tags=["integrations"],
+        summary="Payouts sent from Pawabase",
+    )
+    async def bachs_payouts(ctx: HttpContext, env: str):
+        environment = await get_environment(env)
+        try:
+            return await service.payouts(platform, environment)
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+
+    @r.post(
+        "/envs/{env}/integrations/bachs/payouts",
+        auth=MANAGE,
+        tags=["integrations"],
+        request_model=Payout,
+        summary="Send money out of the Bachs balance to a saved destination",
+    )
+    async def bachs_payout(ctx: HttpContext, env: str, body: Payout):
+        """Money leaves your balance. Refused unless `allow_payouts` is on, and held to `max_payout_amount` when it is set."""
+        environment = await get_environment(env)
+        try:
+            result = await service.send_payout(
+                platform, environment, body.model_dump(exclude_unset=True), actor(ctx)
+            )
+        except IntegrationError as exc:
+            raise _problem(exc) from exc
+        await audit(
+            ctx,
+            "integration.payout",
+            env=env,
+            target=bachs.KEY,
+            details={"amount": body.amount, "destination": body.destination},
+        )
         return created(result)

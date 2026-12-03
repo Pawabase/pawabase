@@ -473,23 +473,34 @@ class ApiRuntime(BaseRuntime):
     async def http_request(
         self, method, url, *, headers=None, json=None, params=None, timeout=30.0, retries=0
     ):
+        import httpx
+
         from pawabase_server.infra.outbound import request_with_retries
 
-        return await request_with_retries(
-            self.platform.outbound,
-            method,
-            url,
-            headers=headers,
-            json_body=json,
-            params=params,
-            timeout=timeout,
-            retries=retries,
-            allow_hosts=[
-                h.strip()
-                for h in self.platform.settings.outbound_allow_hosts.split(",")
-                if h.strip()
-            ],
-        )
+        try:
+            return await request_with_retries(
+                self.platform.outbound,
+                method,
+                url,
+                headers=headers,
+                json_body=json,
+                params=params,
+                timeout=timeout,
+                retries=retries,
+                allow_hosts=[
+                    h.strip()
+                    for h in self.platform.settings.outbound_allow_hosts.split(",")
+                    if h.strip()
+                ],
+            )
+        except httpx.TransportError as exc:
+            # No answer at all (a timeout, a refused or dropped connection). The block's `failed` way out is for this too,
+            # so a flow can say what to do when the other side is not there; status 0 marks it.
+            return {
+                "status": 0,
+                "body": {"error": type(exc).__name__, "message": str(exc) or type(exc).__name__},
+                "headers": {},
+            }
 
     async def webhook_send(self, event, payload):
         from pawabase_server.automation.webhooks import queue_deliveries

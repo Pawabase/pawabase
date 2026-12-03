@@ -26,7 +26,7 @@ from pawabase_server.db.models import (
 from pawabase_server.environments.state import bump
 from pawabase_server.flows import FlowError
 from pawabase_server.infra.outbound import OutboundRefused, check_target, request_with_retries
-from pawabase_server.integrations import bachs, payments
+from pawabase_server.integrations import bachs, billing, payments
 from pawabase_server.pwa.project import PlatformApi, problem_text
 
 if TYPE_CHECKING:
@@ -294,6 +294,12 @@ async def status(
     key = creds.get("api_key", "")
     base = bachs.base_url(key) if key else None
     parts = await installed(environment)
+    parts_billing = all(
+        [
+            await Resource.filter(environment=environment, name=n).exists()
+            for n in bachs.BILLING_TABLES
+        ]
+    )
     counters = dict(row.state or {}) if row else {}
     return {
         "integration": bachs.KEY,
@@ -308,7 +314,7 @@ async def status(
             "enabled": bool(creds.get("webhook_secret")),
             "received": int(counters.get("received") or 0),
             "last_received_at": counters.get("last_received_at"),
-            "events": list(bachs.EVENTS),
+            "events": [*bachs.EVENTS, *(bachs.BILLING_EVENTS if parts_billing else ())],
         },
         "routes": {
             "start": "POST /rest/v1/bachs/payments",
@@ -318,7 +324,17 @@ async def status(
         "table_state": await inspect_tables(environment),
         "release": release_notes(row),
         "legacy": await legacy(environment),
-        "event_names": list(bachs.PAYMENT_EVENTS),
+        "event_names": [
+            *bachs.PAYMENT_EVENTS,
+            *(bachs.BILLING_EVENT_NAMES if parts_billing else ()),
+        ],
+        "billing": {
+            "enabled": parts_billing,
+            "tables": list(bachs.BILLING_TABLES),
+            "routes": [f"{m} {path}" for m, path in payments.BILLING_ROUTES]
+            if parts_billing
+            else [],
+        },
         "settings": bachs.settings(row.config if row else None),
     }
 
@@ -632,3 +648,158 @@ async def test_payment(
         )
     except FlowError as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
+
+
+# ── billing: refunds, subscriptions and payouts ────────────────────────────
+
+
+async def _billing_run(platform: Platform, environment: Environment, action: Any) -> Any:
+    """Run one billing action as Studio, answering what the project's own routes would, and telling the person what went wrong."""
+    state, row = await _live_row(platform, environment)
+    try:
+        return await action(_runtime(platform, state, "studio"), row)
+    except FlowError as exc:
+        raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
+
+
+async def _sync_webhook_events(platform: Platform, environment: Environment) -> dict[str, Any]:
+    """Subscribe the Bachs webhook endpoint to the billing events too. Says what it did; never fails the caller, because the owner can add
+    the events by hand in the Bachs dashboard when Pawabase cannot reach it."""
+    row = await record(environment)
+    key = payments.credentials(platform, environment.name, row).get("api_key", "")
+    base = bachs.base_url(key) if key else None
+    wanted = [*bachs.EVENTS, *bachs.BILLING_EVENTS]
+    out: dict[str, Any] = {"status": "manual", "events": wanted}
+    if base is None:
+        out["reason"] = "Connect a Bachs key first."
+        return out
+    listed = await _bachs(platform, base, key, "GET", "/v1/webhooks/endpoints")
+    body = listed.get("body")
+    items = (
+        body.get("items") or body.get("endpoints") or body.get("data")
+        if isinstance(body, dict)
+        else body
+    )
+    suffix = f"/hooks/v1/{environment.name}/{bachs.HOOK_SLUG}"
+    found = next(
+        (
+            e
+            for e in items or []
+            if isinstance(e, dict) and str(e.get("url") or "").endswith(suffix)
+        ),
+        None,
+    )
+    if found is None or not found.get("endpoint_id"):
+        out["reason"] = (
+            "Pawabase's webhook endpoint was not found at Bachs. Add these events to it in the Bachs dashboard: "
+            + ", ".join(bachs.BILLING_EVENTS)
+        )
+        return out
+    reply = await _bachs(
+        platform,
+        base,
+        key,
+        "PATCH",
+        f"/v1/webhooks/endpoints/{found['endpoint_id']}",
+        json={"event_types": wanted},
+    )
+    code = int(reply.get("status") or 0)
+    if code in (200, 201):
+        return {"status": "connected", "events": wanted, "endpoint_id": found["endpoint_id"]}
+    out["reason"] = f"Bachs answered {code}: {_reason(reply) or 'add the events by hand'}"
+    return out
+
+
+async def enable_billing(platform: Platform, environment: Environment) -> dict[str, Any]:
+    """Turn on refunds, subscriptions and payouts: bring the integration to the latest release, add billing's two tables, and subscribe the
+    webhook to the billing events. Nothing is removed and no row is touched."""
+    row = await record(environment)
+    if row is None:
+        raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
+    updated = (
+        await update(platform, environment)
+        if release_notes(row)["available"]
+        else {"updated": False}
+    )
+    existing = [
+        name
+        for name in bachs.BILLING_TABLES
+        if await Resource.filter(environment=environment, name=name).exists()
+    ]
+    missing = [t for t in bachs.billing_tables() if t["name"] not in existing]
+    if existing and missing:
+        raise IntegrationError(
+            f"Billing can't be turned on: {', '.join(existing)} already exists here without the rest.",
+            409,
+            code="names_in_use",
+        )
+    report: dict[str, Any] = {}
+    if missing:
+        report = await _add_tables(platform, environment, missing)
+    hook = await _sync_webhook_events(platform, environment)
+    return {
+        "enabled": True,
+        "created_tables": [t["name"] for t in missing],
+        "updated": bool(updated.get("updated")),
+        "webhook": hook,
+        **report,
+    }
+
+
+async def refund_payment(
+    platform: Platform, environment: Environment, reference: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    return await _billing_run(
+        platform,
+        environment,
+        lambda rt, row: billing.refund(
+            rt,
+            row,
+            reference,
+            amount=body.get("amount"),
+            reason=body.get("reason"),
+            simulate=body.get("simulate"),
+        ),
+    )
+
+
+async def list_products(platform: Platform, environment: Environment) -> dict[str, Any]:
+    return {"data": await _billing_run(platform, environment, billing.products)}
+
+
+async def create_product(
+    platform: Platform, environment: Environment, body: dict[str, Any]
+) -> dict[str, Any]:
+    return await _billing_run(
+        platform, environment, lambda rt, row: billing.create_product(rt, row, body)
+    )
+
+
+async def archive_product(
+    platform: Platform, environment: Environment, product_id: str
+) -> dict[str, Any]:
+    return await _billing_run(
+        platform, environment, lambda rt, row: billing.archive_product(rt, row, product_id)
+    )
+
+
+async def get_balances(platform: Platform, environment: Environment) -> dict[str, Any]:
+    return await _billing_run(platform, environment, billing.balances)
+
+
+async def list_destinations(platform: Platform, environment: Environment) -> dict[str, Any]:
+    return {"data": await _billing_run(platform, environment, billing.destinations)}
+
+
+async def send_payout(
+    platform: Platform, environment: Environment, body: dict[str, Any], by: str | None
+) -> dict[str, Any]:
+    return await _billing_run(
+        platform, environment, lambda rt, row: billing.create_payout(rt, row, body, by=by)
+    )
+
+
+async def payouts(platform: Platform, environment: Environment) -> dict[str, Any]:
+    return {
+        "data": await _billing_run(platform, environment, lambda rt, row: billing.list_payouts(rt))
+    }
