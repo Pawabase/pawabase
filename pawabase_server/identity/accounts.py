@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 from sillo.cache import base as cache_base
 from sillo.exceptions import HTTPException
-from sillo.hashing import validate_password, verify_password
+from sillo.hashing import validate_password
 from sillo.helpers.signing import URLSafeTimedSerializer
 
 from pawabase_server.core import envvars
@@ -24,7 +24,7 @@ from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.ids import is_ulid
 from pawabase_server.core.tokens import derive_env_secret
 from pawabase_server.db.models import AuthUser, Identity, Membership, PasswordHistory
-from pawabase_server.identity import signup_form
+from pawabase_server.identity import hashing, signup_form
 from pawabase_server.identity.environment import AuthConfig
 from pawabase_server.projects import quotas
 
@@ -127,7 +127,7 @@ async def set_password(config: AuthConfig, user: AuthUser, password: str) -> Non
             row.password_hash
             for row in await PasswordHistory.filter(user=user).order_by("-id").limit(keep)
         ]
-        if any(verify_password(password, old) for old in recent[: keep + 1]):
+        if await hashing.check_any(password, recent[: keep + 1]):
             raise HTTPException(
                 status_code=422,
                 detail={
@@ -148,7 +148,7 @@ async def set_password(config: AuthConfig, user: AuthUser, password: str) -> Non
         stale = await PasswordHistory.filter(user=user).order_by("-id").offset(keep)
         if stale:
             await PasswordHistory.filter(id__in=[row.id for row in stale]).delete()
-    user.set_password(password)
+    user.password = await hashing.make(password)
     user.password_changed_at = datetime.now(UTC)
 
 
@@ -254,7 +254,7 @@ async def create_account(
                     "problems": ["That password has appeared in a data breach. Choose another."],
                 },
             )
-        user.set_password(password)
+        user.password = await hashing.make(password)
         user.password_changed_at = datetime.now(UTC)
     else:
         user.set_unusable_password()

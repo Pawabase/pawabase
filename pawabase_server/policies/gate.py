@@ -48,6 +48,17 @@ def _safe_user(ctx: Any) -> Any:
         return None
 
 
+def _plain(mapping: Any) -> dict[str, Any]:
+    """The route parameters as a plain dict. Sillo's ``RouteParam`` keeps a dict inside; copying that is one call, where
+    ``dict(mapping)`` walks it key by key through ``keys()`` and ``__getitem__`` (4% of a read's CPU in the profile)."""
+    if mapping is None:
+        return {}
+    inner = getattr(mapping, "data", None)
+    if isinstance(inner, dict):
+        return dict(inner)
+    return dict(mapping)
+
+
 def request_context(ctx: Any) -> dict[str, Any]:
     """What policies see under ``request``."""
     client = getattr(ctx, "client", None)
@@ -55,7 +66,7 @@ def request_context(ctx: Any) -> dict[str, Any]:
         "method": ctx.scope.get("method"),
         "path": ctx.scope.get("path"),
         "ip": getattr(client, "host", None) if client else None,
-        "params": dict(ctx.path_params) if hasattr(ctx, "path_params") else {},
+        "params": _plain(getattr(ctx, "path_params", None)),
         "query": dict(ctx.query_params) if hasattr(ctx, "query_params") else {},
     }
 

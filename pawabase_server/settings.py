@@ -17,7 +17,6 @@ from pawabase_server.core.dburl import pooled
 #: The connections Tortoise's Postgres client keeps at most per database when ``db_pool_max`` is not set.
 DEFAULT_POOL_MAX = 5
 #: The fewest connections per database a server process gets when several share the budget.
-MIN_PROCESS_POOL = 3
 #: With several server processes, how long a connection to a project's database may sit unused before its process closes it.
 DATA_IDLE_SECONDS = 60.0
 
@@ -67,7 +66,17 @@ class Settings(Config):
 
     Identity
         ``lockout_*`` is the failed sign-ins before a temporary lock; ``config_ttl`` is how long an environment's auth configuration and
-        channel rules are cached.
+        channel rules are cached. Passwords are hashed with bcrypt at the library's cost, and the hashing runs in a bounded set of worker
+        threads, never on the event loop: ``auth_hash_workers`` is how many run at once in each server process (0: half the CPUs a
+        process can use, at least one), and ``auth_hash_wait_seconds`` is how long a sign-in may wait for a free worker before the
+        server answers 503 with a ``Retry-After`` instead of queueing for ever.
+
+    Redis connections
+        Every server process shares one pool of at most ``redis_pool_max`` connections per kind of client (raw and text) for all its
+        Redis work (keys, cache, quotas, rate limits, cluster, captcha), whatever the number of limited routes. A call that finds the
+        pool busy waits up to ``redis_pool_timeout`` seconds for a connection, then fails. ``redis_socket_timeout`` and
+        ``redis_connect_timeout`` bound one command and one connect; ``redis_health_check_seconds`` checks an idle connection before use
+        (0 turns it off). Size ``redis_pool_max`` so that processes times pool stays well under Redis's ``maxclients``.
 
     Realtime
         ``max_*`` and ``rate_*`` bound what one connection may do; ``presence_ttl``, ``heartbeat_interval`` and ``sweep_interval`` keep
@@ -126,6 +135,19 @@ class Settings(Config):
     master_key: str = "dev-master-key-change-me-please-32bytes"
 
     redis_url: str = ""
+    #: The JSON codec for responses, request bodies and everything the server reads or writes as JSON: ``auto`` (orjson, else ujson, else
+    #: the standard library), or one of ``orjson``, ``ujson``, ``stdlib`` to force it. See ``core/jsonio.py``.
+    json_backend: str = "auto"
+    #: Connections one process may hold to Redis, per kind of client (raw and text). See "Redis connections" above.
+    redis_pool_max: int = 40
+    #: Seconds a call waits for a free connection when the pool is busy, before failing.
+    redis_pool_timeout: float = 2.0
+    #: Seconds one Redis command may take.
+    redis_socket_timeout: float = 5.0
+    #: Seconds to open a connection to Redis.
+    redis_connect_timeout: float = 2.0
+    #: Seconds of idleness after which a connection is checked before it is used again (0: never).
+    redis_health_check_seconds: int = 30
 
     # ── database ─────────────────────────────────────────────────────────
     database_url: str = "postgres://pawabase:pawabase@127.0.0.1:5432/pawabase"
@@ -285,6 +307,9 @@ class Settings(Config):
     key_cache_ttl: int = 30
     #: Seconds a resolved key may still be used when it cannot be re-checked.
     key_stale_ttl: int = 60
+    #: Seconds this process remembers a resolved key before asking the shared cache again (one Redis round trip per request saved).
+    #: A revoked key is refused at most this long later; 0 asks every request.
+    key_local_ttl: float = 1.0
     rate_limit: int = 600
     rate_window: int = 60
     max_body_bytes: int = 100 * 1024 * 1024
@@ -315,6 +340,10 @@ class Settings(Config):
 
     # ── identity ─────────────────────────────────────────────────────────
     lockout_threshold: int = 10
+    #: Password hashes (bcrypt) a server process runs at once, each in its own thread. 0: half the CPUs it can use, at least one.
+    auth_hash_workers: int = 0
+    #: Seconds a sign-in waits for a free hashing worker before the server answers 503 (Retry-After) instead.
+    auth_hash_wait_seconds: float = 10.0
     lockout_minutes: int = 15
     config_ttl: int = 10
 
@@ -371,7 +400,7 @@ class Settings(Config):
         """*url* with this deployment's pool settings applied (Postgres only).
 
         With several server processes the pool size is the server's budget per database, shared out between them: each process gets
-        its share (never fewer than :data:`MIN_PROCESS_POOL` connections, so a slow query or two cannot starve one), instead of every
+        its share (at least one connection), instead of every
         process opening a full pool and the server multiplying its connections by the number of processes.
         """
         minimum, maximum = self.pool_bounds() or (self.db_pool_min, self.db_pool_max)
@@ -394,8 +423,10 @@ class Settings(Config):
         """``(minimum, maximum)`` connections per database for this process, or ``None`` to leave the drivers' defaults."""
         minimum, maximum = self.db_pool_min, self.db_pool_max
         if self.process_count > 1:
-            budget = maximum if maximum is not None else DEFAULT_POOL_MAX
-            maximum = max(MIN_PROCESS_POOL, -(-budget // self.process_count))
+            # The budget is the most connections the whole server may hold per database; it is divided, never multiplied. Unset, it
+            # grows with the processes (two each) so that none is starved. A set budget is respected: one connection per process at least.
+            budget = maximum if maximum is not None else max(DEFAULT_POOL_MAX, 2 * self.process_count)
+            maximum = max(1, budget // self.process_count)
             return (min(minimum, maximum) if minimum is not None else 1), maximum
         if minimum is None and maximum is None:
             return None

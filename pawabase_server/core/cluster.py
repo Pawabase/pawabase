@@ -27,7 +27,7 @@ import socket
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-import redis.asyncio as aioredis
+from pawabase_server.core import redis as shared_redis
 
 logger = logging.getLogger("pawabase.cluster")
 
@@ -157,7 +157,7 @@ class Cluster:
     async def start(self) -> None:
         if not self.active:
             return
-        self._redis = self._client or aioredis.from_url(self.redis_url, decode_responses=True)
+        self._redis = self._client or shared_redis.client(self.redis_url, decode_responses=True)
         self._scripts = {
             "acquire": self._redis.register_script(_ACQUIRE),
             "release": self._redis.register_script(_RELEASE),
@@ -185,9 +185,7 @@ class Cluster:
             if self._pubsub is not None:
                 with contextlib.suppress(Exception):
                     await self._pubsub.aclose()
-            if self._client is None:
-                with contextlib.suppress(Exception):
-                    await self._redis.aclose()
+            # The client is the process's shared one (or one the caller gave): neither is ours to close.
         self._redis = self._pubsub = None
 
     @property

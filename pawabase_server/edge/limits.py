@@ -17,6 +17,7 @@ from typing import Any
 from sillo.security import RateLimitConfig, RateLimitMiddleware
 
 from pawabase_server.core.namespace import scoped
+from pawabase_server.core.ratelimit import atomic_bucket
 from pawabase_server.edge.quotas import RequestQuota
 
 logger = logging.getLogger("pawabase.gateway")
@@ -112,13 +113,15 @@ class EnvironmentLimits:
                 scope=f"project:{project_id}",
             )
         if rate:
-            limit.limiter = RateLimitMiddleware(
-                RateLimitConfig(
-                    limit=rate,
-                    window=window or settings.rate_window,
-                    namespace=scoped(f"gw:project:{project_id}"),
-                    backend=self._backend,
-                    key_func=self._key_func,
+            limit.limiter = atomic_bucket(
+                RateLimitMiddleware(
+                    RateLimitConfig(
+                        limit=rate,
+                        window=window or settings.rate_window,
+                        namespace=scoped(f"gw:project:{project_id}"),
+                        backend=self._backend,
+                        key_func=self._key_func,
+                    )
                 )
             )
         if connections:

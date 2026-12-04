@@ -17,6 +17,7 @@ from sillo.security import RateLimitConfig, RateLimitMiddleware
 
 from pawabase_server.core import cluster
 from pawabase_server.core.namespace import scoped
+from pawabase_server.core.ratelimit import atomic_bucket
 from pawabase_server.core.telemetry import note
 from pawabase_server.edge.errors import WS_CAPACITY, Refusal
 from pawabase_server.edge.limits import EnvironmentLimits
@@ -54,13 +55,15 @@ class Admission:
         request_quota: RequestQuota | None = None,
     ) -> None:
         self.stats = stats
-        self.limiter = RateLimitMiddleware(
-            RateLimitConfig(
-                limit=settings.rate_limit,
-                window=settings.rate_window,
-                namespace=scoped("gw"),
-                backend=rate_backend,
-                key_func=limit_key,
+        self.limiter = atomic_bucket(
+            RateLimitMiddleware(
+                RateLimitConfig(
+                    limit=settings.rate_limit,
+                    window=settings.rate_window,
+                    namespace=scoped("gw"),
+                    backend=rate_backend,
+                    key_func=limit_key,
+                )
             )
         )
         self.request_quota = request_quota or RequestQuota()

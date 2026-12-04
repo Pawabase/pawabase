@@ -91,6 +91,10 @@ async def lookup_key(
     }
 
 
+#: Most answers one process keeps locally.
+LOCAL_MAX = 10_000
+
+
 class KeyResolver:
     def __init__(
         self,
@@ -100,6 +104,7 @@ class KeyResolver:
         ttl: int = 30,
         stale_ttl: int = 0,
         clock: Callable[[], float] = time.monotonic,
+        local_ttl: float = 0.0,
     ) -> None:
         self.lookup = lookup
         self.cache = cache or MemoryCache(namespace="edge-keys")
@@ -110,6 +115,12 @@ class KeyResolver:
         self._last_good: dict[str, tuple[float, dict[str, Any]]] = {}
         self.lookups = 0
         self.stale_served = 0
+        #: Answers kept in this process for ``local_ttl`` seconds (never longer than ``ttl``), so a busy key does not ask the shared
+        #: cache (a Redis round trip) on every request. ``0`` asks every time. A revoked key is refused at the latest ``local_ttl``
+        #: seconds after the shared cache would have refused it.
+        self.local_ttl = min(max(0.0, float(local_ttl)), float(ttl))
+        self._local: dict[str, tuple[float, dict[str, Any]]] = {}
+        self.local_hits = 0
 
     @staticmethod
     def _key(raw: str, env: str | None, project: str | None = None) -> str:
@@ -122,13 +133,28 @@ class KeyResolver:
         self, raw: str, *, env: str | None = None, project: str | None = None
     ) -> tuple[PlatformContext, dict[str, Any]]:
         cache_key = self._key(raw, env, project)
+        if self.local_ttl > 0:
+            kept = self._local.get(cache_key)
+            if kept is not None and self._clock() < kept[0]:
+                self.local_hits += 1
+                if kept[1].get("rejected"):
+                    raise KeyRejected(kept[1]["rejected"])
+                return self._context(kept[1]), kept[1]
         cached = await self.cache.get(cache_key)
         if cached is not getattr(cache_base, "_MISSING", None) and cached is not None:
+            self._remember(cache_key, cached)
             if cached.get("rejected"):
                 raise KeyRejected(cached["rejected"])
             return self._context(cached), cached
         info = await self._lookup(cache_key, raw, env, project)
         return self._context(info), info
+
+    def _remember(self, cache_key: str, answer: dict[str, Any]) -> None:
+        if self.local_ttl <= 0:
+            return
+        if len(self._local) >= LOCAL_MAX:
+            self._local.clear()  # a flood of distinct keys cannot grow the process without bound
+        self._local[cache_key] = (self._clock() + self.local_ttl, answer)
 
     async def _lookup(
         self, cache_key: str, raw: str, env: str | None, project: str | None = None
@@ -164,6 +190,7 @@ class KeyResolver:
         except Exception as exc:
             return self._stale_or_raise(cache_key, exc)
         await self.cache.set(cache_key, info, ttl=self.ttl)
+        self._remember(cache_key, info)
         if self.stale_ttl > 0:
             self._last_good[cache_key] = (self._clock(), info)
         return info

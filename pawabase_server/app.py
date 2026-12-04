@@ -33,6 +33,8 @@ from sillo.security import CorsConfig, CORSMiddleware
 
 from pawabase_server.compiler.dispatch import DataPlaneDispatcher
 from pawabase_server.core import cluster as cluster_mod
+from pawabase_server.core import jsonio
+from pawabase_server.core import redis as shared_redis
 from pawabase_server.core.auth import UserBackend
 from pawabase_server.core.namespace import scoped
 from pawabase_server.core.service import DatabaseContext, create_service
@@ -47,6 +49,7 @@ from pawabase_server.edge.key_resolver import KeyResolver, lookup_key
 from pawabase_server.edge.networking import DomainSync
 from pawabase_server.edge.quotas import RequestQuota
 from pawabase_server.gateway.registry import GatewayRegistry
+from pawabase_server.identity import hashing
 from pawabase_server.identity.accounts import Accounts
 from pawabase_server.observability.request_metrics import RequestRollup
 from pawabase_server.observability.status import StatusProber
@@ -109,6 +112,9 @@ def create_app(
     server needs, such as realtime or request metrics.
     """
     settings = settings or Settings()
+    shared_redis.configure(settings)
+    hashing.configure(settings)
+    jsonio.install(settings.json_backend)
     platform = platform or Platform(settings)
     realtime = realtime or Realtime(settings, platform=platform)
     platform.realtime = realtime
@@ -223,6 +229,7 @@ def create_app(
             await gateway_registry.stop()
         await cluster.stop()
         await platform.stop()
+        await shared_redis.close_all()
 
     # Shutdown handlers run in the order they were added, and the database installable added its own when the service was created.
     # Stopping the platform *after* that closes the database: the last request-metrics flush and any job still finishing then write to a
@@ -255,10 +262,11 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
     rate_backend: Any = "memory"
     if settings.redis_url:
         from sillo.cache import RedisCache
-        from sillo.security import RedisBackend
 
-        cache = RedisCache(url=settings.redis_url, namespace=scoped("edge"))
-        rate_backend = RedisBackend(url=settings.redis_url)
+        from pawabase_server.core.ratelimit import shared_backend
+
+        cache = RedisCache(namespace=scoped("edge"), client=shared_redis.client(settings.redis_url))
+        rate_backend = shared_backend(settings.redis_url)
     record = app.state["record"]
 
     async def lookup(raw: str, env: str | None) -> dict[str, Any]:
@@ -267,7 +275,11 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
         return await record.ensure_context(None, lambda: lookup_key(raw, env))
 
     resolver = KeyResolver(
-        lookup, cache=cache, ttl=settings.key_cache_ttl, stale_ttl=settings.key_stale_ttl
+        lookup,
+        cache=cache,
+        ttl=settings.key_cache_ttl,
+        stale_ttl=settings.key_stale_ttl,
+        local_ttl=settings.key_local_ttl,
     )
     quota = RequestQuota(
         daily_limit=settings.daily_request_limit,

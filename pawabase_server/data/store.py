@@ -417,10 +417,12 @@ class ResourceStore:
         runner = client or self.source.client
         try:
             if dialect == "postgres":
-                query = query.returning(self.table.field(self.spec.primary_key))
+                # The new row comes back from the insert itself, so it is not read again with a second statement (and a second trip
+                # through the pool). It is the row as stored, defaults included.
+                query = query.returning(Star())
                 sql, params = query.get_parameterized_sql()
                 rows = await timed(runner, "execute_query_dict", sql, params)
-                new_id = rows[0][self.spec.primary_key]
+                return self._decode(rows[0])
             else:
                 sql, params = query.get_parameterized_sql()
                 new_id = await timed(runner, "execute_insert", sql, params)
@@ -463,8 +465,13 @@ class ResourceStore:
                 self._column(self.spec.primary_key)
                 == self._encode(self.spec.primary_key, record_id)
             )
-            sql, params = query.get_parameterized_sql()
             try:
+                if self.source.dialect == "postgres":
+                    # The updated row comes back from the statement itself, so it is not read again (one statement instead of two).
+                    sql, params = query.returning(Star()).get_parameterized_sql()
+                    rows = await timed(runner, "execute_query_dict", sql, params)
+                    return self._decode(rows[0]) if rows else None
+                sql, params = query.get_parameterized_sql()
                 await timed(runner, "execute_query", sql, params)
             except IntegrityError as exc:
                 raise constraint_error(exc) from exc
