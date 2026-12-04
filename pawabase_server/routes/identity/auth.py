@@ -16,6 +16,7 @@ from pawabase_server.identity import (
     avatars,
     captcha,
     devices,
+    hashing,
     legal,
     links,
     machines,
@@ -135,7 +136,7 @@ async def authenticate_password(
     if is_locked(user):
         await log_event(config.env, "sign_in", user=user, success=False, reason="locked", ctx=ctx)
         raise HTTPException(status_code=429, detail="too many failed attempts; try again later")
-    if not user.check_password(password):
+    if not await hashing.check(password, user.password):
         await record_failure(
             user,
             *config.lockout(accounts.settings.lockout_threshold, accounts.settings.lockout_minutes),
@@ -463,7 +464,9 @@ def register(r: Router, accounts: Accounts) -> None:
             user.user_metadata = {**existing, **body.data, **collected.metadata}
             changed.append("user_metadata")
         if body.password is not None:
-            if user.has_usable_password() and not user.check_password(body.current_password or ""):
+            if user.has_usable_password() and not await hashing.check(
+                body.current_password or "", user.password
+            ):
                 raise HTTPException(status_code=400, detail="current_password is wrong")
             await set_password(config, user, body.password)
             changed.append("password")

@@ -20,6 +20,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -92,7 +93,11 @@ SECRET_PARAMS = frozenset(
 
 
 def is_secret(name: str, *, param: bool = False) -> bool:
-    lowered = name.lower()
+    return _is_secret(name.lower(), param)
+
+
+@lru_cache(maxsize=2048)  # a request has about a dozen header names and they repeat from request to request; this ran 12 times each
+def _is_secret(lowered: str, param: bool) -> bool:
     if lowered in (SECRET_PARAMS if param else SECRET_HEADERS) or any(
         word in lowered for word in SECRET_WORDS
     ):

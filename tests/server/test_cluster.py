@@ -246,10 +246,10 @@ def test_project_databases_hold_no_idle_connections_in_any_process():
     assert alone.tuned(url, data=True) == url + "?minsize=0&max_inactive_connection_lifetime=60.0"
     assert alone.tuned(url) == url  # the platform's own database keeps the driver's defaults
     shared = Settings(**base, process_count=4)
-    assert shared.tuned(url) == url + "?minsize=1&maxsize=3"
+    assert shared.tuned(url) == url + "?minsize=1&maxsize=2"
     assert (
         shared.tuned(url, data=True)
-        == url + "?minsize=0&maxsize=3&max_inactive_connection_lifetime=60.0"
+        == url + "?minsize=0&maxsize=2&max_inactive_connection_lifetime=60.0"
     )
     chosen = Settings(**base, process_count=4, db_pool_min=2)
     assert "minsize=2" in chosen.tuned(url, data=True)
@@ -263,3 +263,15 @@ def test_the_platform_database_keeps_one_idle_connection_per_process_by_default(
     assert (alone.pool_size, alone.max_overflow) == (1, 4)  # not Sillo's five held open for good
     capped = database_config(Settings(**base, db_pool_min=0, db_pool_max=3))
     assert (capped.pool_size, capped.max_overflow) == (0, 3)
+
+
+def test_the_connection_budget_is_divided_between_processes_never_multiplied():
+    base = dict(_env_file=None, app_env="testing")
+    for processes in (1, 4, 8, 16):
+        per = Settings(**base, process_count=processes, db_pool_max=32).pool_bounds()
+        assert per is not None
+        assert per[1] * processes <= 32
+    # a budget smaller than the process count still leaves each process one connection
+    assert Settings(**base, process_count=8, db_pool_max=4).pool_bounds()[1] == 1
+    # unset, the budget grows with the processes: two each
+    assert Settings(**base, process_count=8).pool_bounds()[1] == 2

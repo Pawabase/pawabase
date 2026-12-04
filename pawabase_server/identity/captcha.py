@@ -40,12 +40,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-import redis.asyncio as aioredis
 from sillo import json as json_response
 from sillo.exceptions import HTTPException
 from sillo.helpers.signing import BadSignature, SignatureExpired
 from sillo.middleware.base import BaseMiddleware
 
+from pawabase_server.core import redis as shared_redis
 from pawabase_server.core.context import SCOPE_KEY, PlatformContext
 from pawabase_server.core.namespace import scoped
 from pawabase_server.core.telemetry import note
@@ -323,7 +323,7 @@ class Store:
 
     def __init__(self, redis_url: str = "", client: Any = None) -> None:
         self._redis = client or (
-            aioredis.from_url(redis_url, decode_responses=True) if redis_url else None
+            shared_redis.client(redis_url, decode_responses=True) if redis_url else None
         )
         self._memory: dict[str, tuple[float, Any]] = {}
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+from pawabase_server.core import redis as shared_redis
 from pawabase_server.core.namespace import scoped
 
 _RESERVE_LUA = """
@@ -73,9 +74,7 @@ class RequestQuota:
         self._local: dict[str, int] = {}
         self._redis = None
         if redis_url and (self.daily_limit or self.monthly_limit):
-            import redis.asyncio as aioredis
-
-            self._redis = aioredis.from_url(redis_url, decode_responses=True)
+            self._redis = shared_redis.client(redis_url, decode_responses=True)
 
     @property
     def _local_prefix(self) -> str:

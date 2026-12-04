@@ -25,6 +25,7 @@ from tortoise.exceptions import IntegrityError
 from pawabase_server.ai.gateway import Gateway
 from pawabase_server.connectors.hub import ConnectorHub
 from pawabase_server.core import cluster, envvars, namespace
+from pawabase_server.core import redis as shared_redis
 from pawabase_server.core.context import PlatformContext
 from pawabase_server.core.crypto import SecretBox, is_reference, reference_name
 from pawabase_server.core.events import EventBus, PlatformEvent
@@ -106,7 +107,10 @@ class Platform:
         if self.settings.redis_url:
             from sillo.cache import RedisCache
 
-            return RedisCache(url=self.settings.redis_url, namespace=namespace.scoped("pawabase"))
+            return RedisCache(
+                namespace=namespace.scoped("pawabase"),
+                client=shared_redis.client(self.settings.redis_url),
+            )
         return MemoryCache(namespace="pawabase")
 
     def _build_queue(self) -> Any:

@@ -99,19 +99,45 @@ def verify_service_token(token: str, secret: str, *, audience: str) -> dict[str,
 # ── context tokens ──────────────────────────────────────────────────────────
 
 
+#: Context tokens already signed, by ``(secret, context, ttl)``: ``(when, token)``. A request used to sign a fresh token and the server then
+#: verified it again (two HMACs, 15% of a request's CPU); a busy key sends the same context every time, so the token is signed once and
+#: reused while at least half its life is left. The context is a frozen dataclass, so it is its own cache key.
+_issued: dict[tuple[str, PlatformContext, int], tuple[float, str]] = {}
+#: Context tokens already verified, by ``(token, secret)``: ``(expires, context)``. A token only ever leaves the cache by expiring.
+_verified: dict[tuple[str, str], tuple[float, PlatformContext]] = {}
+_CACHE_MAX = 4096
+
+
 def issue_context_token(secret: str, context: PlatformContext, *, ttl: int = 60) -> str:
     """Sign *context* for forwarding to an internal service."""
-    now = int(time.time())
-    payload = {**context.to_claims(), "iat": now, "exp": now + ttl, "typ": "context"}
-    return sillo_jwt.encode(payload, secret)
+    key = (secret, context, ttl)
+    now = time.time()
+    found = _issued.get(key)
+    if found is not None and now - found[0] < ttl / 2:
+        return found[1]
+    stamp = int(now)
+    payload = {**context.to_claims(), "iat": stamp, "exp": stamp + ttl, "typ": "context"}
+    token = sillo_jwt.encode(payload, secret)
+    if len(_issued) >= _CACHE_MAX:
+        _issued.clear()
+    _issued[key] = (now, token)
+    return token
 
 
 def verify_context_token(token: str, secret: str) -> PlatformContext:
     """Verify a context header. Raises :class:`TokenInvalid`."""
+    key = (token, secret)
+    found = _verified.get(key)
+    if found is not None and time.time() < found[0]:
+        return found[1]
     claims = _decode(token, secret)
     if claims.get("typ") != "context":
         raise TokenInvalid("not a context token")
-    return PlatformContext.from_claims(claims)
+    context = PlatformContext.from_claims(claims)
+    if len(_verified) >= _CACHE_MAX:
+        _verified.clear()
+    _verified[key] = (float(claims.get("exp", 0)), context)
+    return context
 
 
 # ── user tokens ─────────────────────────────────────────────────────────────
