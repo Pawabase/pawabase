@@ -138,6 +138,8 @@ class SendlyClient:
         """One call, retried on a 5xx or a dropped connection. Returns ``(status, parsed body, headers)``; never raises for an HTTP
         status (the caller decides), only for a connection that could not be made at all."""
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"  # without it Sendly reads no body at all and answers "to must be an array"
         last: Exception | None = None
         for attempt in range(ATTEMPTS):
             try:

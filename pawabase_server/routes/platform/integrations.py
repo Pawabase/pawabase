@@ -36,9 +36,9 @@ CATALOG = [
         "key": "sendly",
         "name": "Sendly",
         "category": "messaging",
-        "summary": "Send this environment's email, and sign-in codes by SMS, through your own Sendly account.",
+        "summary": "Send this environment's email through your own Sendly account. Text messages (SMS) are coming soon.",
         "docs": "https://developer.sendlyai.com/docs",
-        "tags": ["Email", "SMS", "Delivery events"],
+        "tags": ["Email", "Delivery events", "SMS soon"],
         "needs": [
             "A Sendly API key (sk_test_… or sk_live_…) and a sending domain verified in Sendly"
         ],

@@ -30,6 +30,7 @@ async def test_a_send_posts_the_message_with_tracking_off_and_an_idempotency_key
     def handler(request):
         seen["auth"] = request.headers["authorization"]
         seen["idem"] = request.headers["idempotency-key"]
+        seen["type"] = request.headers.get("content-type")
         seen["url"] = str(request.url)
         seen["body"] = json.loads(request.content)
         return answer(202, {"id": "m-1", "accepted": 2, "skipped": 0, "status": "queued"})
@@ -48,6 +49,7 @@ async def test_a_send_posts_the_message_with_tracking_off_and_an_idempotency_key
     assert result.provider_response["accepted"] == 2
     assert result.provider_response["mode"] == "live"
     assert seen["url"] == "https://api.sendlyai.com/v1/messages"
+    assert seen["type"] == "application/json"
     assert seen["auth"] == f"Bearer {KEY}"
     assert seen["idem"] == "log-1"
     body = seen["body"]
