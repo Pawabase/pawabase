@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import jwt
 from pydantic import ValidationError
 
 from pawabase_server.core.schemas import validate_payload
@@ -279,6 +280,99 @@ class Hash(Block):
                 raise FlowError("HMAC needs an existing secret", code="missing_secret")
             return BlockResult(output=hmac.new(secret.encode(), text, hashlib.sha256).hexdigest())
         return BlockResult(output=hashlib.new(algorithm, text).hexdigest())
+
+
+class JwtSign(Block):
+    """Signs a JSON Web Token with a key kept in a secret: a PEM private key (RS256, ES256) or a shared secret (HS256).
+
+    `expires_in` adds `iat` (a minute in the past, for clock skew) and `exp`. The key never leaves the secret store; the output is the
+    token only.
+    """
+
+    key = "crypto.jwt_sign"
+    title = "Sign a JWT"
+    category = "data"
+    config = [
+        {"name": "claims", "type": "json", "required": True, "description": "The token's payload"},
+        {"name": "secret", "type": "string", "required": True, "description": "Name of the secret holding the signing key"},
+        {"name": "algorithm", "type": "string", "enum": ["RS256", "ES256", "HS256"], "default": "RS256"},
+        {"name": "expires_in", "type": "integer", "description": "Seconds until it expires (adds iat and exp)"},
+        {"name": "headers", "type": "json", "description": "Extra JOSE headers, such as kid"},
+    ]
+
+    async def run(self, config, run):
+        claims = config.get("claims")
+        if not isinstance(claims, dict):
+            raise FlowError("claims must be an object", code="bad_config")
+        key = await run.runtime.secret(config.get("secret") or "")
+        if not key:
+            raise FlowError("the signing key's secret is missing or empty", code="missing_secret")
+        claims = dict(claims)
+        expires_in = config.get("expires_in")
+        if expires_in:
+            now = datetime.now(UTC)
+            claims.setdefault("iat", int((now - timedelta(seconds=60)).timestamp()))
+            claims.setdefault("exp", int((now + timedelta(seconds=int(expires_in))).timestamp()))
+        try:
+            token = jwt.encode(claims, key, algorithm=config.get("algorithm") or "RS256", headers=config.get("headers") or None)
+        except (ValueError, TypeError, jwt.PyJWTError) as exc:
+            raise FlowError(f"could not sign: {exc}", code="sign_failed") from exc
+        return BlockResult(output=token)
+
+
+class JwtDecode(Block):
+    """Reads a JSON Web Token. With a secret it checks the signature, the expiry and (when given) the audience and issuer; without one it
+    only reads the claims and says so, because nothing was proven about who made the token.
+
+    The key is a secret kept by name: a PEM public key (RS256, ES256) or a shared secret (HS256). An invalid token is a result
+    (`valid: false` with the reason), not a failed run, so a flow can branch on it.
+    """
+
+    key = "crypto.jwt_decode"
+    title = "Read a JWT"
+    category = "data"
+    config = [
+        {"name": "token", "type": "string", "required": True, "description": "The token to read"},
+        {"name": "secret", "type": "string", "description": "Name of the secret holding the public key or shared secret; leave empty to read without checking"},
+        {"name": "algorithms", "type": "json", "description": "Allowed algorithms (default: RS256, ES256, HS256)"},
+        {"name": "audience", "type": "string", "description": "Required `aud` claim"},
+        {"name": "issuer", "type": "string", "description": "Required `iss` claim"},
+        {"name": "leeway", "type": "integer", "description": "Seconds of clock skew to allow (default 30)"},
+    ]
+
+    async def run(self, config, run):
+        token = config.get("token")
+        if not isinstance(token, str) or not token.strip():
+            raise FlowError("token must be text", code="bad_config")
+        token = token.strip()
+        name = config.get("secret") or ""
+        try:
+            header = jwt.get_unverified_header(token)
+        except jwt.PyJWTError as exc:
+            return BlockResult(output={"valid": False, "verified": False, "error": f"not a token: {exc}", "claims": None, "header": None})
+        if not name:
+            try:
+                claims = jwt.decode(token, options={"verify_signature": False, "verify_exp": False, "verify_aud": False})
+            except jwt.PyJWTError as exc:
+                return BlockResult(output={"valid": False, "verified": False, "error": str(exc), "claims": None, "header": header})
+            return BlockResult(output={"valid": True, "verified": False, "error": None, "claims": claims, "header": header})
+        key = await run.runtime.secret(name)
+        if not key:
+            raise FlowError("the verifying key's secret is missing or empty", code="missing_secret")
+        algorithms = config.get("algorithms") or ["RS256", "ES256", "HS256"]
+        if not isinstance(algorithms, list) or not all(isinstance(a, str) for a in algorithms):
+            raise FlowError("algorithms must be a list of names", code="bad_config")
+        if "none" in [a.lower() for a in algorithms]:
+            raise FlowError("the none algorithm is not allowed", code="bad_config")
+        options = {"verify_aud": bool(config.get("audience"))}
+        try:
+            claims = jwt.decode(
+                token, key, algorithms=algorithms, audience=config.get("audience") or None, issuer=config.get("issuer") or None,
+                leeway=int(config.get("leeway") if config.get("leeway") is not None else 30), options=options,
+            )
+        except jwt.PyJWTError as exc:
+            return BlockResult(output={"valid": False, "verified": True, "error": str(exc), "claims": None, "header": header})
+        return BlockResult(output={"valid": True, "verified": True, "error": None, "claims": claims, "header": header})
 
 
 class Now(Block):
@@ -624,6 +718,8 @@ BLOCKS = [
     Calculate,
     GenerateId,
     Hash,
+    JwtSign,
+    JwtDecode,
     Now,
     Filter,
     Sort,
