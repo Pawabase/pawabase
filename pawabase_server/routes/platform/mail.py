@@ -77,7 +77,12 @@ class RenderBody(BaseModel):
 
 
 class ConnectionBody(BaseModel):
-    host: str
+    #: ``smtp`` (the default) connects to a mail server; ``sendly`` asks Sendly whether an API key works and which domains it sends from.
+    provider: str = Field(default="smtp", pattern="^(smtp|sendly)$")
+    host: str = ""
+    api_key: str | None = None
+    #: A saved Sendly key: the name of the secret holding it.
+    api_key_secret: str | None = None
     port: int = 587
     username: str | None = None
     password: str | None = None
@@ -170,10 +175,16 @@ def register(r: Router, platform: Platform) -> None:
         auth=MANAGE,
         tags=["mail"],
         request_model=ConnectionBody,
-        summary="Connect and sign in to an SMTP server without sending",
+        summary="Connect and sign in to an SMTP server, or check a Sendly key, without sending",
     )
     async def mail_connection(ctx: HttpContext, env: str, body: ConnectionBody):
         await get_environment(env)
+        if body.provider == "sendly":
+            return await platform.mail.test_sendly(
+                await platform.state(env), body.model_dump(exclude_none=True)
+            )
+        if not body.host.strip():
+            raise HTTPException(status_code=422, detail="a host is required")
         try:
             return await platform.mail.test_connection(
                 await platform.state(env), body.model_dump(exclude_none=True)

@@ -42,7 +42,8 @@ class Settings(Config):
         ``storage_*`` describe the S3-compatible service every Pawabase bucket lives in as a key prefix. ``storage_driver`` empty means
         ``s3`` when ``storage_endpoint`` is set, else ``local``. ``storage_public_endpoint`` is where browsers reach it, for presigned URLs.
         ``mail_*`` is the SMTP service every environment sends through (an environment can use another with ``<ENV>_MAIL_*``); without a
-        host mail is logged and not sent.
+        host mail is logged and not sent. ``sendly_*`` is Pawabase's own Sendly account: when ``sendly_key`` is set it is the default
+        mail service instead, and SMTP stays as the fallback.
 
     Flows and jobs
         ``code_path`` is where mounted code (``policies.py``, ``transformers.py``, ``routes.py``) is read from. The queue worker and the scheduler are
@@ -190,6 +191,15 @@ class Settings(Config):
     mail_use_ssl: bool | None = None
     mail_use_tls: bool | None = None
     mail_suppress: bool = False
+    #: Pawabase's own Sendly account (https://sendlyai.com), the default sender for environments that bring no provider. With a key set,
+    #: Pawabase mail goes out through Sendly and ``mail_*`` (SMTP) is only the fallback. ``sendly_from`` is the sender address: it must be
+    #: on a domain verified in that account. ``sendly_webhook_secret`` is the signing secret of the webhook endpoint
+    #: ``/hooks/v1/sendly`` (delivery, bounce and complaint events).
+    sendly_key: str = ""
+    sendly_from: str = ""
+    sendly_base_url: str = "https://api.sendlyai.com"
+    sendly_webhook_secret: str = ""
+    sendly_timeout: float = 15.0
 
     # ── the builder (Pawabase's own AI that builds in Studio; builder/) ──
     #: Off until it is ready for people: Studio shows the builder as "still in development" and nothing runs. True opens it.
@@ -425,7 +435,9 @@ class Settings(Config):
         if self.process_count > 1:
             # The budget is the most connections the whole server may hold per database; it is divided, never multiplied. Unset, it
             # grows with the processes (two each) so that none is starved. A set budget is respected: one connection per process at least.
-            budget = maximum if maximum is not None else max(DEFAULT_POOL_MAX, 2 * self.process_count)
+            budget = (
+                maximum if maximum is not None else max(DEFAULT_POOL_MAX, 2 * self.process_count)
+            )
             maximum = max(1, budget // self.process_count)
             return (min(minimum, maximum) if minimum is not None else 1), maximum
         if minimum is None and maximum is None:

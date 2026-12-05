@@ -531,7 +531,10 @@ async def test_the_list_shows_each_integration_and_where_it_stands(bachs):
     before = (await api.studio.get(f"{ENV}/integrations"))["data"]
     assert [
         (i["key"], i["name"], i["category"], i["installed"], i["connected"]) for i in before
-    ] == [("bachs", "Bachs", "payments", False, False)]
+    ] == [
+        ("bachs", "Bachs", "payments", False, False),
+        ("sendly", "Sendly", "messaging", False, False),
+    ]
     assert "Hosted checkout" in before[0]["tags"] and before[0]["summary"]
     await install(api)
     after = (await api.studio.get(f"{ENV}/integrations"))["data"]

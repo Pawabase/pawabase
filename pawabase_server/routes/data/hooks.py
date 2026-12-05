@@ -29,6 +29,7 @@ from pawabase_server.db.models import Environment, InboundHook
 from pawabase_server.edge.clientip import TrustedProxies
 from pawabase_server.environments import keys as project_keys
 from pawabase_server.flows import FlowError
+from pawabase_server.infra import sendly_events
 from pawabase_server.platform import Platform
 from pawabase_server.projects import quotas
 
@@ -38,9 +39,35 @@ MAX_HOOK_BYTES = 1024 * 1024
 def register(app: Any, platform: Platform) -> None:
     r = Router(prefix="/hooks/v1", tags=["webhooks"])
 
+    async def sendly_delivery(ctx: HttpContext, secret: str, env: str | None) -> Any:
+        """A Sendly event: delivered, bounced, complained. Signed with the account's webhook secret; applied once to the mail it names."""
+        if not secret:
+            raise HTTPException(status_code=404, detail="Not found")
+        raw = await ctx.body
+        if len(raw) > MAX_HOOK_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        if not sendly_events.verified(secret, raw, {k.lower(): v for k, v in ctx.headers.items()}):
+            raise HTTPException(status_code=401, detail="invalid signature")
+        try:
+            event = json.loads(raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="the body is not JSON") from exc
+        if not isinstance(event, dict):
+            raise HTTPException(status_code=400, detail="the body is not an event")
+        return json_response({"received": True, **await sendly_events.apply(event, env=env)})
+
+    @r.post("/sendly", summary="Receive delivery events from Pawabase's own Sendly account")
+    async def sendly_platform(ctx: HttpContext):
+        return await sendly_delivery(ctx, platform.settings.sendly_webhook_secret, None)
+
     @r.post("/{env}/{slug}", summary="Receive an inbound webhook")
     async def receive(ctx: HttpContext, env: str, slug: str):
         state = await platform.state(env)
+        if slug == "sendly":
+            # The environment's own Sendly account (set in Studio under Mail > Delivery), signed with that environment's secret.
+            return await sendly_delivery(
+                ctx, platform.mail.sendly_account(state).get("webhook_secret", ""), env
+            )
         if slug in state.integrations:
             # An installed integration's own webhook (Bachs): Pawabase's code checks the signature and acts on it.
             raw = await ctx.body

@@ -10,6 +10,7 @@ and must not reach Python internals.
 from __future__ import annotations
 
 import base64
+import hashlib
 import smtplib
 import time
 from collections.abc import Mapping
@@ -19,11 +20,12 @@ from typing import TYPE_CHECKING, Any
 
 from jinja2.sandbox import SandboxedEnvironment
 from sillo.helpers.concurrency import run_in_threadpool
-from sillo.mail import MailClient, MailConfig
+from sillo.mail import EmailResult, MailClient, MailConfig
 
 from pawabase_server.core import envvars
 from pawabase_server.core.telemetry import span
 from pawabase_server.db.models import MailLog
+from pawabase_server.infra.sendly import SendlyClient, key_mode
 
 if TYPE_CHECKING:
     from pawabase_server.environments.state import EnvironmentState
@@ -35,7 +37,7 @@ _jinja = SandboxedEnvironment(autoescape=True)
 class MailManager:
     def __init__(self, platform: Platform) -> None:
         self.platform = platform
-        self._clients: dict[tuple[str, str, str], MailClient] = {}
+        self._clients: dict[tuple[str, ...], Any] = {}
 
     def _text(self, state: EnvironmentState, key: str, fallback: str) -> str:
         """``<ENV>_<KEY>`` from the process environment (secret references resolved), else *fallback*."""
@@ -43,27 +45,70 @@ class MailManager:
 
     def _stored(self, state: EnvironmentState) -> dict[str, Any]:
         """The provider saved on the environment in Studio, with secret references resolved; empty when none."""
-        raw = {
+        raw = self._saved(state)
+        return raw if raw.get("host") and raw.get("kind") != "sendly" else {}
+
+    def _saved(self, state: EnvironmentState) -> dict[str, Any]:
+        """Everything saved on the environment's mail block (``infra.mail``), with secret references resolved."""
+        return {
             key: self.platform.resolve_value(state, value)
             for key, value in (state.infra.get("mail") or {}).items()
         }
-        return raw if raw.get("host") else {}
+
+    def sendly_account(self, state: EnvironmentState) -> dict[str, Any]:
+        """The environment's own Sendly account (saved in Studio as ``kind: sendly``, or ``<ENV>_SENDLY_KEY``); empty when it has none."""
+        saved = self._saved(state)
+        if saved.get("kind") == "sendly" and saved.get("api_key"):
+            return {
+                "key": str(saved["api_key"]),
+                "from": saved.get("from") or "",
+                "reply_to": saved.get("reply_to") or "",
+                "suppress": bool(saved.get("suppress")),
+                "webhook_secret": str(saved.get("webhook_secret") or ""),
+                "source": "saved",
+            }
+        key = self._text(state, "SENDLY_KEY", "")
+        if key:
+            return {
+                "key": key,
+                "from": self._text(state, "SENDLY_FROM", ""),
+                "reply_to": self._text(state, "MAIL_REPLY_TO", ""),
+                "suppress": envvars.boolean(state.env_name, "MAIL_SUPPRESS", False),
+                "webhook_secret": self._text(state, "SENDLY_WEBHOOK_SECRET", ""),
+                "source": "environment",
+            }
+        return {}
 
     def provider(self, state: EnvironmentState) -> str:
-        """Who sends this environment's mail: ``own`` (a provider saved in Studio, or ``<ENV>_MAIL_HOST``), ``pawabase`` (the server's
-        own service, ``PAWABASE_MAIL_*``, for environments without one, limited by ``max_pawabase_emails_per_month``), or ``none``
-        (nothing is sent; messages are logged)."""
-        if self._stored(state) or envvars.get(state.env_name, "MAIL_HOST"):
+        """Who sends this environment's mail: ``sendly`` (the environment's own Sendly account), ``own`` (an SMTP service saved in Studio,
+        or ``<ENV>_MAIL_HOST``), ``pawabase`` (the server's own service for environments without one: Sendly when ``PAWABASE_SENDLY_KEY``
+        is set, else the ``PAWABASE_MAIL_*`` SMTP service; limited by ``max_pawabase_emails_per_month``), or ``none`` (nothing is sent;
+        messages are logged)."""
+        saved = self._saved(state)
+        if saved.get("kind") == "sendly":
+            return "sendly" if self.sendly_account(state) else "none"
+        if saved.get("host") or envvars.get(state.env_name, "MAIL_HOST"):
             return "own"
-        return "pawabase" if self.platform.settings.mail_host else "none"
+        if self.sendly_account(state):
+            return "sendly"
+        settings = self.platform.settings
+        return "pawabase" if (settings.sendly_key or settings.mail_host) else "none"
+
+    def transport(self, state: EnvironmentState) -> str:
+        """``sendly`` when this environment's mail goes out through Sendly's API, else ``smtp``."""
+        provider = self.provider(state)
+        if provider == "sendly" or (provider == "pawabase" and self.platform.settings.sendly_key):
+            return "sendly"
+        return "smtp"
 
     def _pawabase_sender(
         self, from_email: str | None, reply_to: str | None
     ) -> tuple[str, str | None]:
         """Pawabase's mailbox sends as itself only: the sender's name is kept on Pawabase's address and its own address becomes
         the reply-to, so replies still reach the app's owner."""
-        _, address = parseaddr(self.platform.settings.mail_from or "")
-        own_name, _ = parseaddr(self.platform.settings.mail_from or "")
+        settings = self.platform.settings
+        own = settings.sendly_from if settings.sendly_key else settings.mail_from
+        own_name, address = parseaddr(own or settings.mail_from or "")
         name, wanted = parseaddr(from_email or "")
         return formataddr((name or own_name, address)), reply_to or wanted or None
 
@@ -185,16 +230,52 @@ class MailManager:
                     row["value"] = "Pawabase mail" if row["setting"] == "host" else None
                     row["source"] = "pawabase"
                     row.pop("global_variable", None)
+        transport = self.transport(state)
+        own = self.sendly_account(state)
+        sendly = None
+        if transport == "sendly":
+            key = own["key"] if own else settings.sendly_key
+            sendly = {
+                "mode": key_mode(key),
+                "from": own.get("from") if own else settings.sendly_from,
+                "reply_to": own.get("reply_to") if own else "",
+                "source": own.get("source", "pawabase") if own else "pawabase",
+                "webhook": bool(own.get("webhook_secret"))
+                if own
+                else bool(settings.sendly_webhook_secret),
+            }
         return {
-            "configured": bool(effective["host"]),
+            "configured": bool(effective["host"]) or transport == "sendly",
             "provider": provider,
-            "suppressed": config.suppress_send,
+            "transport": transport,
+            "sendly": sendly,
+            "suppressed": bool(own.get("suppress"))
+            if transport == "sendly"
+            else config.suppress_send,
             "settings": rows,
             "source": "saved" if stored else ("variables" if host else "none"),
             "environment_prefix": f"{prefix}_MAIL_",
         }
 
-    def client(self, state: EnvironmentState) -> MailClient:
+    def sendly_client(self, state: EnvironmentState) -> SendlyClient:
+        """The Sendly account this environment's mail goes through: its own, else Pawabase's."""
+        own = self.sendly_account(state)
+        settings = self.platform.settings
+        key = own["key"] if own else settings.sendly_key
+        digest = hashlib.sha256(key.encode()).hexdigest()[
+            :16
+        ]  # the key itself is never a dictionary key we could print
+        cache = ("sendly", digest, settings.sendly_base_url)
+        client = self._clients.get(cache)
+        if client is None:
+            client = self._clients[cache] = SendlyClient(
+                key, base_url=settings.sendly_base_url, timeout=settings.sendly_timeout
+            )
+        return client
+
+    def client(self, state: EnvironmentState) -> MailClient | SendlyClient:
+        if self.transport(state) == "sendly":
+            return self.sendly_client(state)
         config = self._config(state)
         key = (state.env_name, repr(sorted(vars(config).items())))
         client = self._clients.get(key)
@@ -243,10 +324,12 @@ class MailManager:
         bcc: list[str] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         label: str = "",
+        idempotency_key: str | None = None,
     ):
         # Every delivery attempt counts against the plan's monthly emails, a retry too: a provider charges for it.
         await self.platform.usage.consume(state, "max_emails_per_month")
-        if self.provider(state) == "pawabase":
+        provider = self.provider(state)
+        if provider == "pawabase":
             # Pawabase's own service has its own, smaller allowance, and sends from Pawabase's address.
             await self.platform.usage.consume(state, "max_pawabase_emails_per_month")
             from_email, reply_to = self._pawabase_sender(from_email, reply_to)
@@ -259,6 +342,29 @@ class MailManager:
             for item in attachments or []
         ]
         with span("mail", f"send {label or subject}"[:200], recipients=len(to)):
+            if self.transport(state) == "sendly":
+                own = self.sendly_account(state)
+                if own.get("suppress"):
+                    # "Log but never send": the message is recorded as suppressed, and Sendly is not called.
+                    return EmailResult(
+                        success=True,
+                        message_id="",
+                        to=to,
+                        subject=subject,
+                        provider_response={"provider": "sendly", "suppressed": True},
+                    )
+                return await self.sendly_client(state).send_email(
+                    to=to,
+                    subject=subject,
+                    body=text or "",
+                    html_body=html,
+                    from_email=from_email or own.get("from") or None,
+                    reply_to=reply_to or own.get("reply_to") or None,
+                    cc=cc or None,
+                    bcc=bcc or None,
+                    attachments=files or None,
+                    idempotency_key=idempotency_key,
+                )
             return await self.client(state).send_email(
                 to=to,
                 subject=subject,
@@ -436,6 +542,8 @@ class MailManager:
         use_ssl = bool(settings.get("use_ssl", port == 465))
         use_tls = bool(settings.get("use_tls", not use_ssl and port == 587))
         username = settings.get("username") or None
+        if isinstance(username, str) and username.startswith("secret://"):
+            username = self.platform.resolve_value(state, username) or None  # a login that is itself a secret (Postmark's token)
         secret = settings.get("password_secret")
         password = (
             settings.get("password")
@@ -475,6 +583,28 @@ class MailManager:
             return {"ok": True, "steps": await run_in_threadpool(probe)}
         except Exception as exc:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    async def test_sendly(
+        self, state: EnvironmentState, settings: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Ask Sendly whether a key works, and which domains it can send from, without sending anything. A key left out uses the one
+        saved on the environment; ``api_key_secret`` names a secret holding it."""
+        secret = settings.get("api_key_secret")
+        key = (
+            settings.get("api_key")
+            or (state.secret_values.get(secret) if secret else None)
+            or self.sendly_account(state).get("key")
+            or ""
+        )
+        client = SendlyClient(
+            key,
+            base_url=self.platform.settings.sendly_base_url,
+            timeout=self.platform.settings.sendly_timeout,
+        )
+        try:
+            return await client.check()
+        finally:
+            await client.aclose()
 
     async def close(self) -> None:
         for client in self._clients.values():

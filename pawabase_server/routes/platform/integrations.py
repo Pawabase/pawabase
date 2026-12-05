@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
+from pawabase_server.infra.sendly import key_mode
 from pawabase_server.integrations import bachs, service
 from pawabase_server.integrations.service import IntegrationError
 from pawabase_server.platform import Platform
@@ -30,10 +31,40 @@ CATALOG = [
                 f"/hooks/v1/{{env}}/{bachs.HOOK_SLUG}",
             ],
         },
-    }
+    },
+    {
+        "key": "sendly",
+        "name": "Sendly",
+        "category": "messaging",
+        "summary": "Send this environment's email, and sign-in codes by SMS, through your own Sendly account.",
+        "docs": "https://developer.sendlyai.com/docs",
+        "tags": ["Email", "SMS", "Delivery events"],
+        "needs": [
+            "A Sendly API key (sk_test_… or sk_live_…) and a sending domain verified in Sendly"
+        ],
+        "installs": {
+            "tables": [],
+            "built_in": ["Mail > Delivery uses Sendly", "/hooks/v1/{env}/sendly"],
+        },
+    },
 ]
+
+
+async def sendly_status(platform: Platform, environment: Any) -> dict[str, Any]:
+    """Sendly is the mail provider, so it is "installed" when this environment's mail goes through its own Sendly account."""
+    state = await platform.state(environment.name)
+    own = platform.mail.sendly_account(state)
+    connected = platform.mail.provider(state) == "sendly"
+    mode = key_mode(own.get("key")) if own else None
+    return {
+        "installed": connected,
+        "connected": connected,
+        "mode": None if mode == "unknown" else mode,
+    }
+
+
 #: How each integration reports where it stands in an environment.
-STATUS = {bachs.KEY: service.status}
+STATUS = {bachs.KEY: service.status, "sendly": sendly_status}
 
 
 class Connect(BaseModel):

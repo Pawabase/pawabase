@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-
 Unit = Literal["count", "bytes", "seconds", "days"]
 #: ``total``: how many exist at once; ``month``: used up over a month; ``item``: bounds one thing; ``rate``: a rate-limit setting;
 #: ``retention``: days a kind of log is kept (``0``: the platform default, see ``observability/retention.py``).

@@ -70,6 +70,9 @@ jobs:
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          SENDLY_KEY: ${{ secrets.SENDLY_KEY }}
+          SENDLY_FROM: ${{ secrets.SENDLY_FROM }}
+          SENDLY_WEBHOOK_SECRET: ${{ secrets.SENDLY_WEBHOOK_SECRET }}
         run: |
           flags=()
           if [ "${{ inputs.dry_run }}" = "true" ]; then flags+=(--dry-run); fi

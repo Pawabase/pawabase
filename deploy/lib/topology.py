@@ -93,6 +93,9 @@ API_OPTIONAL = [
     "MAIL_USERNAME",
     "MAIL_PASSWORD",
     "MAIL_FROM",
+    "SENDLY_KEY",
+    "SENDLY_FROM",
+    "SENDLY_WEBHOOK_SECRET",
     "REGISTRY_USER",
     "REGISTRY_TOKEN",
 ]
@@ -359,6 +362,9 @@ def render_env(topology: dict, code: str) -> str:
         ("MAIL_USERNAME", "PAWABASE_MAIL_USERNAME"),
         ("MAIL_PASSWORD", "PAWABASE_MAIL_PASSWORD"),
         ("MAIL_FROM", "PAWABASE_MAIL_FROM"),
+        ("SENDLY_KEY", "PAWABASE_SENDLY_KEY"),
+        ("SENDLY_FROM", "PAWABASE_SENDLY_FROM"),
+        ("SENDLY_WEBHOOK_SECRET", "PAWABASE_SENDLY_WEBHOOK_SECRET"),
     ):
         if value := secret(name, required=False):
             lines.append(f"{key}={value}")
