@@ -269,10 +269,10 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
         rate_backend = shared_backend(settings.redis_url)
     record = app.state["record"]
 
-    async def lookup(raw: str, env: str | None) -> dict[str, Any]:
+    async def lookup(raw: str, env: str | None, project: str | None = None) -> dict[str, Any]:
         # The edge runs outside the application's own middleware, so it enters the database context itself: on a real server a request
-        # is its own task and does not inherit the one startup opened.
-        return await record.ensure_context(None, lambda: lookup_key(raw, env))
+        # is its own task and does not inherit the one startup opened. ``project`` is the caller's hint (the SDKs always send one).
+        return await record.ensure_context(None, lambda: lookup_key(raw, env, project))
 
     resolver = KeyResolver(
         lookup,

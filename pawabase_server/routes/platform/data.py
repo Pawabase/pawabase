@@ -8,6 +8,8 @@ side effects as the public API (cache invalidation, events, realtime).
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -60,6 +62,10 @@ class ImportBody(BaseModel):
 
 EXPORT_DEFAULT = 50_000
 EXPORT_MAX = 200_000
+
+
+#: Built once per process: the server's own API document, for the reference Studio reads.
+_held: dict[str, Any] = {}
 
 
 def _problems(error: ValidationError) -> str:
@@ -338,6 +344,41 @@ def register(r: Router, platform: Platform) -> None:
             ),
             "languages": list(published.LANGUAGES),
         }
+
+    @r.get(
+        f"{base}/api-docs/reference",
+        auth=MANAGE,
+        tags=["resources"],
+        summary="The API reference as Studio shows it: every part by default, or as=readers for what the published page shows",
+    )
+    async def api_docs_reference(ctx: HttpContext, env: str):
+        version = ctx.query_params.get("version") or "v1"
+        view = ctx.query_params.get("as") or "all"
+        if not re.fullmatch(r"v\d{1,4}", version) or view not in ("all", "readers"):
+            raise HTTPException(status_code=422, detail="version is like v1, and as is all or readers")
+        state = await platform.state_for_version(PlatformContext(env=env, role="service"), version)
+        settings = state.settings
+        if view == "all":
+            chosen = dict(settings.get("api_docs") or {})
+            chosen.update(sections=list(published.SECTIONS), hidden=[])
+            settings = {**settings, "api_docs": chosen}
+        if "runtime" not in _held:
+            # The server's own APIs (sign-in, storage, realtime, AI): the same document the public page uses, built once.
+            _held["runtime"] = json.loads(ctx.base_app.build_openapi(""))
+        prefix = f"/rest/{version}"
+        found = published.reference(
+            environment=await get_environment(state.env_name),
+            settings=settings,
+            document=environment_document(await state.compiled(), state, prefix),
+            prefix=prefix,
+            api_url=platform.settings.public_gateway_url,
+            project_name=state.project_name,
+            flows=state.flows,
+            routes=state.routes,
+            runtime=_held["runtime"],
+            tables=state.resources.keys(),
+        )
+        return {**found, "published": bool(state.settings.get("public_docs"))}
 
     @r.get(
         f"{base}/resources/{{name}}/openapi",

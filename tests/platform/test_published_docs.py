@@ -119,6 +119,20 @@ async def test_studio_sees_what_it_can_choose_from(shop):  # noqa: F811
     }
 
 
+async def test_studio_reads_the_whole_reference_published_or_not(shop):  # noqa: F811
+    await settings(shop, api_docs={"sections": ["tables"], "hidden": ["items"], "title": "Shop API"})
+    whole = await shop.studio.get(f"{ENV}/api-docs/reference")
+    assert whole["published"] is False and whole["title"] == "Shop API"
+    assert whole["sections"] == list(published.SECTIONS)
+    paths = whole["document"]["paths"]
+    assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" in paths and "/auth/v1/token" in paths
+    readers = await shop.studio.get(f"{ENV}/api-docs/reference", params={"as": "readers"})
+    assert readers["sections"] == ["tables"] and "/rest/v1/items" not in readers["document"]["paths"]
+    assert (await shop.http.get(REFERENCE)).status_code == 404  # still not public
+    with pytest.raises(ServiceError):
+        await shop.studio.get(f"{ENV}/api-docs/reference", params={"version": "latest"})
+
+
 QUOTE = {
     "name": "quote",
     "description": "Price a basket.",
