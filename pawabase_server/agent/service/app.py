@@ -172,6 +172,15 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         return await provisioner.move_database(ref, url)
 
     @r.post(
+        "/projects/{ref}/database/release",
+        tags=["projects"],
+        summary="If the project's database has no tables: drop it, unbind the project and pause it (?check=1 only reports)",
+    )
+    async def release_database(ctx: HttpContext, ref: str):
+        check = str(ctx.query_params.get("check") or "").lower() in ("1", "true", "yes")
+        return await provisioner.release_database(ref, check=check)
+
+    @r.post(
         "/projects/{ref}/database/rotate",
         tags=["projects"],
         summary="Re-assert the project's role with the seed's password and rebind to it",

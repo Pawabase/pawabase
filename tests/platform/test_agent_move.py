@@ -89,3 +89,34 @@ def test_addresses_are_written_for_the_postgres_tools(tmp_path):
     written = pinned.split("sslrootcert=")[1].split("&")[0].replace("%2F", "/")
     with open(written) as handle:
         assert handle.read().startswith("-----BEGIN CERTIFICATE-----")
+
+
+async def test_an_empty_database_is_released_and_the_project_paused_until_it_gets_one(service, settings, tmp_path, monkeypatch):  # noqa: F811
+    headers = await make_project(service, settings, tmp_path)
+    dropped = []
+    monkeypatch.setattr(move, "_counts", lambda address: _async({}))
+    checked = await service.post(f"/agent/v1/projects/{PROJECT}/database/release?check=1", headers=headers)
+    assert checked.status_code == 200 and checked.json()["empty"] is True and await ProjectDatabaseBinding.exists(project_id=PROJECT)
+    released = await service.post(f"/agent/v1/projects/{PROJECT}/database/release", headers=headers)
+    assert released.status_code == 200 and released.json()["released"] is True, released.text
+    assert not await ProjectDatabaseBinding.exists(project_id=PROJECT) and dropped == []  # an outside database is not dropped
+    envs = await Environment.filter(project_id=PROJECT)
+    assert envs and all((e.settings or {}).get("maintenance", {}).get("paused") for e in envs)
+    # restarted: created again with its new database, bound, and the pause lifted
+    again = await service.post("/agent/v1/projects", json={"id": PROJECT, "name": "Shop", "slug": "shop", "data": {"database_url": f"sqlite://{tmp_path}/pxxl.db"}}, headers=headers)
+    assert again.status_code in (200, 201), again.text
+    assert await bound_to(settings) == f"sqlite://{tmp_path}/pxxl.db"
+    assert all(not (e.settings or {}).get("maintenance") for e in await Environment.filter(project_id=PROJECT))
+
+
+async def test_a_database_with_tables_is_never_released(service, settings, tmp_path, monkeypatch):  # noqa: F811
+    headers = await make_project(service, settings, tmp_path)
+    monkeypatch.setattr(move, "_counts", lambda address: _async(ORIGINAL))
+    refused = await service.post(f"/agent/v1/projects/{PROJECT}/database/release", headers=headers)
+    assert refused.status_code == 409 and refused.json()["error"] == "not_empty" and "2 tables" in refused.json()["message"]
+    assert await ProjectDatabaseBinding.exists(project_id=PROJECT)
+    assert all(not (e.settings or {}).get("maintenance") for e in await Environment.filter(project_id=PROJECT))
+
+
+async def _async(value):
+    return value

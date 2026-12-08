@@ -36,7 +36,7 @@ def translate(error: Exception) -> AgentError:
     if isinstance(error, AgentError):
         return error
     if isinstance(error, ProjectError):
-        status = {"not_found": 404, "slug_taken": 409, "key_taken": 409, "already_bound": 409, "busy": 409}.get(
+        status = {"not_found": 404, "slug_taken": 409, "key_taken": 409, "already_bound": 409, "busy": 409, "not_empty": 409}.get(
             error.code, 502 if error.code == "unreachable" else 400
         )
         return AgentError(str(error), status=status, code=error.code)
@@ -181,6 +181,7 @@ class Provisioner:
             await self.manager.bind_database(
                 id, url=str(data.get("database_url") or ""), mode="external"
             )
+            await move.unpause(id)  # a paused project whose empty database was released: it has one again
             created = await self.executor.environment_create(
                 {
                     "project_id": id,
@@ -252,6 +253,14 @@ class Provisioner:
         """Copy the project's database to *url* (a dedicated server's), check the copy, and bind the project to it (move.py)."""
         try:
             return await move.move_database(self.manager, ref, url)
+        except ProjectError as error:
+            raise translate(error) from error
+
+    async def release_database(self, ref: str, *, check: bool = False) -> dict[str, Any]:
+        """Drop the project's database if it is empty, unbind and pause the project (move.release_database)."""
+        try:
+            project = await self.manager.find(ref)
+            return await move.release_database(self.manager, self.plane.drop_database, names_for(project.id), ref, check=check)
         except ProjectError as error:
             raise translate(error) from error
 

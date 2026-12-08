@@ -47,6 +47,9 @@ TOOL_ENV = {
 KEEPALIVES = {"keepalives": "1", "keepalives_idle": "30", "keepalives_interval": "10", "keepalives_count": "3"}
 MAINTENANCE = {"enabled": True, "message": "This project is moving to a dedicated server. It will be back in a few minutes.",
                "retry_after": 120, "allow_secret_keys": False}
+#: What a paused project's environments answer while it has no database (``release_database``); lifted when it gets one again.
+PAUSED = {"enabled": True, "message": "This project is paused. Its owner can restart it from the Pawabase dashboard.",
+          "retry_after": 3600, "allow_secret_keys": False, "paused": True}
 #: Projects being moved by this agent now: a second request for one of them is turned away instead of copying over the first.
 _moving: set[str] = set()
 
@@ -196,3 +199,50 @@ async def move_database(manager: ProjectManager, ref: str, url: str) -> dict[str
     logger.info("moved %s in %.0fs (%d tables)", project.id, time.monotonic() - started, len(before))
     return {"moved": True, "tables": len(before), "rows": sum(before.values()), "seconds": round(time.monotonic() - started),
             "warnings": warnings[-500:] if warnings else "", "database": bound}
+
+
+async def release_database(manager: ProjectManager, drop, names: dict[str, str], ref: str, *, check: bool = False) -> dict[str, Any]:
+    """Free an empty project database: when it has no tables, drop it (and its role, when this plane made it), unbind the project and
+    pause it (every environment answers "paused" instead of falling back to the plane's own database). The project gets a database again
+    when it is next created with one (``create_external`` binds it and lifts the pause). A database with any table is refused: nothing
+    with data is ever dropped. *check* only reports what it would do."""
+    project = await manager.find(ref)
+    binding = await ProjectDatabaseBinding.get_or_none(project_id=project.id)
+    if binding is None:
+        if not check:
+            await _pause(project)
+            await manager._invalidate(project)  # noqa: SLF001
+        return {"released": False, "unbound": True, "tables": 0}
+    address = refs.resolve_ref(manager.box, binding.connection_ref)
+    counts = await _counts(address)
+    if counts:
+        raise ProjectError(f"the database has {len(counts)} tables ({sum(counts.values())} rows): it is kept", "not_empty")
+    if check:
+        return {"released": False, "empty": True, "tables": 0, "managed": binding.mode == "managed"}
+    await _pause(project)
+    await ProjectDatabaseBinding.filter(project_id=project.id).delete()
+    if binding.mode == "managed":  # made by this plane: its database and role go (an outside one is its owner's to remove)
+        await drop(role=names["role"], database=names["database"])
+    project.details = {**(project.details or {}), "database": "external"}  # its next database is its own, elsewhere
+    await project.save()
+    await manager._invalidate(project)  # noqa: SLF001
+    logger.info("released the empty database of %s", project.id)
+    return {"released": True, "tables": 0, "database": names["database"] if binding.mode == "managed" else None}
+
+
+async def _pause(project: Any) -> None:
+    for env in await Environment.filter(project_id=project.id):
+        settings = dict(env.settings or {})
+        settings["maintenance"] = PAUSED
+        env.settings = settings
+        await env.save(update_fields=["settings"])
+
+
+async def unpause(project_id: str) -> None:
+    """Lift the pause ``release_database`` put on the project's environments (any other maintenance is left as it is)."""
+    for env in await Environment.filter(project_id=project_id):
+        settings = dict(env.settings or {})
+        if (settings.get("maintenance") or {}).get("paused"):
+            settings.pop("maintenance", None)
+            env.settings = settings
+            await env.save(update_fields=["settings"])
