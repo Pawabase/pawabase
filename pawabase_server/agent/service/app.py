@@ -6,6 +6,7 @@ may only call GET routes. Errors are ``{"error": code, "message": …}`` with th
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -91,6 +92,10 @@ def _minutes(ctx: HttpContext) -> int:
         return metrics.window_of(int(ctx.query_params.get("minutes", 60)))
     except ValueError:
         raise AgentError("minutes is a whole number", code="invalid") from None
+
+
+_moves: list = []
+app_record: Any = None
 
 
 def build_router(settings: Settings, provisioner: Provisioner) -> Router:
@@ -183,7 +188,20 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         summary="Move the project's platform data (environments, users, keys, activity) into its own database",
     )
     async def platform_move_in(ctx: HttpContext, ref: str):
-        return await _platform_move(ref, platform_move.move_in)
+        # A move takes longer than a request may (every row crosses to the project's database): it runs in the background, and a
+        # second call answers "already" once it is done.
+        project = await Project.filter(id=ref).first() or await Project.filter(slug=ref).first()
+        if project is None:
+            raise AgentError(f"no project {ref!r}", status=404, code="not_found")
+
+        async def run() -> None:
+            try:
+                await app_record.ensure_context(None, lambda: platform_move.move_in(project.id))
+            except Exception as error:  # noqa: BLE001
+                logger.error("moving the platform of %s failed: %s", project.id, error)
+
+        _moves.append(asyncio.create_task(run()))
+        return json({"started": True, "project": project.id}, status_code=202)
 
     @r.post(
         "/projects/{ref}/platform/move-out",
@@ -374,6 +392,8 @@ def create_agent_app(settings: Settings | None = None) -> SilloApp:
     tenancy.configure(settings.master_key)
     app.install(PlatformRecord(database_config(settings), tuple(MODEL_MODULES)))
     app.state["record"].set_migrations(MIGRATIONS_MODULE)
+    global app_record
+    app_record = app.state["record"]
 
     # A call about one project runs where that project keeps its platform (db.tenancy); inside the database context, after the key check.
     app.use(AgentProjectLayer())
