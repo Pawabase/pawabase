@@ -263,6 +263,8 @@ async def _upsert(model: Any, key: str, value: str, project_id: str) -> None:
 
 @post_save(Environment)
 async def _environment_saved(sender: Any, instance: Environment, created: bool, using_db: Any, update_fields: Any) -> None:
+    if not instance.project_id:  # not attached to a project yet: indexed once it is
+        return
     async with use_core():
         await _upsert(EnvironmentIndex, "name", instance.name, instance.project_id)
     _env_projects.pop(instance.name, None)
@@ -277,7 +279,7 @@ async def _environment_deleted(sender: Any, instance: Environment, using_db: Any
 
 @post_save(ApiKey)
 async def _key_saved(sender: Any, instance: ApiKey, created: bool, using_db: Any, update_fields: Any) -> None:
-    if update_fields and "key_hash" not in update_fields:
+    if (update_fields and "key_hash" not in update_fields) or not instance.project_id:
         return
     async with use_core():
         await _upsert(KeyIndex, "key_hash", instance.key_hash, instance.project_id)
@@ -321,9 +323,11 @@ async def rebuild_indexes() -> dict[str, int]:
         key_rows = await ApiKey.all().values("key_hash", "project_id")
         async with use_core():
             for row in rows:
-                await _upsert(EnvironmentIndex, "name", row["name"], row["project_id"])
+                if row["project_id"]:
+                    await _upsert(EnvironmentIndex, "name", row["name"], row["project_id"])
             for row in key_rows:
-                await _upsert(KeyIndex, "key_hash", row["key_hash"], row["project_id"])
+                if row["project_id"]:
+                    await _upsert(KeyIndex, "key_hash", row["key_hash"], row["project_id"])
         envs += len(rows)
         keys += len(key_rows)
 
@@ -377,3 +381,24 @@ class ProjectLayer:
             return
         async with use_env(name):
             await self.app(scope, receive, send)
+
+
+# ── transactions ────────────────────────────────────────────────────────
+
+def _default_transaction_connection() -> None:
+    """``in_transaction()`` with no name means ``default`` here: the installation has a second connection (``core``) only for the
+    registry, and Tortoise would otherwise refuse every unnamed transaction once two connections are configured."""
+    import tortoise.transactions as transactions
+
+    original = transactions._get_connection
+    if getattr(original, "pawabase_default", False):
+        return
+
+    def get_connection(connection_name: str | None) -> Any:
+        return original(connection_name or "default")
+
+    get_connection.pawabase_default = True  # type: ignore[attr-defined]
+    transactions._get_connection = get_connection
+
+
+_default_transaction_connection()
