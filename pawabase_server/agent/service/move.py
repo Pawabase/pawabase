@@ -35,8 +35,16 @@ logger = logging.getLogger("pawabase.agent.move")
 
 #: Seconds to wait after maintenance is switched on, for every gateway to see it (their key and settings caches live about a minute).
 SETTLE_SECONDS = 65
-#: Longest a copy may run before the move gives up (and the project goes back to its old database).
-COPY_TIMEOUT = 3 * 3600
+#: Longest a copy may run before the move gives up (and the project goes back to its old database): the project is in maintenance
+#: meanwhile, so a database that stops answering must not hold it there for long.
+COPY_TIMEOUT = 45 * 60
+#: What the Postgres tools are given so a database that stops answering fails the copy instead of hanging it (seen 2026-12-08: a new
+#: managed database took connections, then hung pg_restore for 19 minutes with the project in maintenance).
+TOOL_ENV = {
+    "PGCONNECT_TIMEOUT": "20",
+    "PGOPTIONS": "-c statement_timeout=900000 -c lock_timeout=30000 -c idle_in_transaction_session_timeout=300000",
+}
+KEEPALIVES = {"keepalives": "1", "keepalives_idle": "30", "keepalives_interval": "10", "keepalives_count": "3"}
 MAINTENANCE = {"enabled": True, "message": "This project is moving to a dedicated server. It will be back in a few minutes.",
                "retry_after": 120, "allow_secret_keys": False}
 #: Projects being moved by this agent now: a second request for one of them is turned away instead of copying over the first.
@@ -71,6 +79,8 @@ def tool_url(url: str, workdir: str) -> str:
         query["sslrootcert"] = "system"
     if mode:
         query["sslmode"] = mode
+    for key, value in KEEPALIVES.items():  # a connection that goes quiet is noticed in about a minute
+        query.setdefault(key, value)
     return urlunsplit(("postgresql", parts.netloc, parts.path, urlencode(query), ""))
 
 
@@ -97,14 +107,15 @@ async def copy(source_url: str, target_url: str) -> str:
     such as an extension already there); raises when either tool fails outright."""
     with tempfile.TemporaryDirectory(prefix="pawabase-move-") as workdir:
         source, target = tool_url(source_url, workdir), tool_url(target_url, workdir)
+        env = {**os.environ, **TOOL_ENV}
         dump = await asyncio.create_subprocess_exec(
             "pg_dump", "--format=custom", "--no-owner", "--no-privileges", f"--dbname={source}",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
         )
         restore = await asyncio.create_subprocess_exec(
             # --clean: a copy an earlier attempt left half made is replaced, so a move can always be tried again
             "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", f"--dbname={target}",
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, env=env,
         )
 
         async def pump() -> None:

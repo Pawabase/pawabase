@@ -80,7 +80,9 @@ async def test_a_new_database_that_does_not_answer_is_refused_before_anything_ha
 
 def test_addresses_are_written_for_the_postgres_tools(tmp_path):
     public = move.tool_url("postgres://u:p%40ss@db.example.com:41000/app?ssl=verify-full&schema=development", str(tmp_path))
-    assert public == "postgresql://u:p%40ss@db.example.com:41000/app?sslrootcert=system&sslmode=verify-full"
+    assert public == ("postgresql://u:p%40ss@db.example.com:41000/app?sslrootcert=system&sslmode=verify-full"
+                      "&keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=3")
+    assert move.TOOL_ENV["PGCONNECT_TIMEOUT"] and "statement_timeout" in move.TOOL_ENV["PGOPTIONS"] and move.COPY_TIMEOUT <= 3600
     der = ssl.PEM_cert_to_DER_cert(self_signed())
     pinned = move.tool_url(f"postgres://u:p@102.209.46.90:5432/app?ssl=require&ssl_ca={base64.urlsafe_b64encode(der).decode().rstrip('=')}", str(tmp_path))
     assert "sslmode=verify-ca" in pinned and "sslrootcert=" in pinned and "ssl_ca" not in pinned
