@@ -123,10 +123,19 @@ def project_client(url: str, schema: str, *, name: str) -> Any:
     credentials.update(tls)
     if "postgres" in info["engine"]:
         credentials.update({"schema": schema, "minsize": 0, "maxsize": PROJECT_POOL_MAX, "max_inactive_connection_lifetime": 300,
-                            "init": _search_path(schema), "reset": _reset(schema)})
+})
     module = __import__(info["engine"], fromlist=["client_class"])
     client_class = module.get_client_class(info) if hasattr(module, "get_client_class") else module.client_class
-    return client_class(connection_name=name, **credentials)
+    client = client_class(connection_name=name, **credentials)
+    if "postgres" in info["engine"]:
+        # Tortoise passes only the pool options it knows: the search path is set by wrapping how it makes its pool.
+        make_pool = client.create_pool
+
+        async def create_pool(**kwargs: Any) -> Any:
+            return await make_pool(**kwargs, init=_search_path(schema), reset=_reset(schema))
+
+        client.create_pool = create_pool
+    return client
 
 
 async def _address(project_id: str) -> str | None:
