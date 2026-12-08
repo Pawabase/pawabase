@@ -66,6 +66,25 @@ def pinned_ca(url: str) -> tuple[str, ssl.SSLContext | None]:
     return urlunsplit(parts._replace(query=rest)), context
 
 
+def tls_options(url: str, pinned: ssl.SSLContext | None) -> tuple[str, dict[str, Any]]:
+    """The URL without its TLS mode when the driver needs a context for it, and that context.
+
+    ``ssl=verify-full`` / ``verify-ca`` (or ``sslmode=``) trust the public authorities, checking the host name for ``verify-full``: the driver
+    alone would look for ``~/.postgresql/root.crt`` and fail. A pinned certificate (``ssl_ca``) always wins over the public authorities."""
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    values = dict(query)
+    mode = values.get("ssl", values.get("sslmode", "")).lower()
+    context = pinned
+    if context is None and mode in ("verify-full", "verify-ca"):
+        context = ssl.create_default_context()
+        context.check_hostname = mode == "verify-full"
+    if context is None:
+        return url, {}
+    rest = urlencode([(key, value) for key, value in query if key not in ("ssl", "sslmode")])
+    return urlunsplit(parts._replace(query=rest)), {"ssl": context}
+
+
 class DataSource:
     """One open connection to a developer database.
 
@@ -91,15 +110,14 @@ class DataSource:
             if self.client is not None:
                 return self
             url, pinned = pinned_ca(self.url)
+            url, tls = tls_options(url, pinned)
             try:
                 info = expand_db_url(url)
             except Exception as exc:
                 raise DataSourceError(f"invalid database URL: {exc}") from exc
             credentials = dict(info["credentials"])
-            if pinned is not None:
-                credentials["ssl"] = (
-                    pinned  # asyncpg takes a context; Tortoise would only pass ``ssl`` as true (the public authorities)
-                )
+            # asyncpg takes a context (Tortoise would only pass ``ssl`` as true: the public authorities), and direct_tls as is
+            credentials.update(tls)
             file_path = credentials.get("file_path")
             if file_path and file_path != ":memory:":
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)

@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from pawabase_server.data.source import DataSourceError, pinned_ca
+from pawabase_server.data.source import DataSourceError, pinned_ca, tls_options
 
 
 def certificate(ip: str) -> bytes:
@@ -60,3 +60,20 @@ def test_ssl_ca_becomes_a_context_trusting_only_that_certificate_and_leaves_the_
 def test_a_broken_ssl_ca_is_refused():
     with pytest.raises(DataSourceError, match="invalid ssl_ca"):
         pinned_ca("postgres://u:p@h:5432/db?ssl_ca=bm90LWEtY2VydA")
+
+
+def test_verify_full_trusts_the_public_authorities_and_checks_the_host_name():
+    # a managed database (Pxxl) with a publicly signed certificate: the driver alone would look for ~/.postgresql/root.crt
+    url, options = tls_options("postgres://u:p@db.example.com:41000/app?ssl=verify-full&schema=development", None)
+    assert url == "postgres://u:p@db.example.com:41000/app?schema=development"
+    context = options["ssl"]
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    _, ca_only = tls_options("postgres://u:p@h/app?sslmode=verify-ca", None)
+    assert not ca_only["ssl"].check_hostname and ca_only["ssl"].verify_mode == ssl.CERT_REQUIRED
+
+
+def test_other_tls_modes_are_left_to_the_driver_and_a_pinned_certificate_wins():
+    assert tls_options("postgres://u:p@h/app?ssl=require", None) == ("postgres://u:p@h/app?ssl=require", {})
+    pinned = ssl.create_default_context()
+    url, options = tls_options("postgres://u:p@h/app?ssl=verify-full", pinned)
+    assert options["ssl"] is pinned and url == "postgres://u:p@h/app"
