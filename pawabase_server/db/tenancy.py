@@ -26,8 +26,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from tortoise import connections
-from tortoise.exceptions import ConfigurationError
 from tortoise.backends.base.config_generator import expand_db_url
+from tortoise.exceptions import ConfigurationError
 from tortoise.signals import post_delete, post_save
 
 from pawabase_server.core.crypto import SecretBox
@@ -100,6 +100,19 @@ def _search_path(schema: str) -> Any:
     return init
 
 
+def _reset(schema: str) -> Any:
+    """What a connection runs when it goes back to the pool. asyncpg's own reset ends with ``RESET ALL``, which would put the search path
+    back to ``public`` after the first use: the same clean-up, then the platform's schema again, in the one round trip it already costs."""
+    quoted = schema.replace('"', "")
+
+    async def reset(connection: Any) -> None:
+        await connection.execute(
+            f'SELECT pg_advisory_unlock_all(); CLOSE ALL; UNLISTEN *; RESET ALL; SET search_path TO "{quoted}", public'
+        )
+
+    return reset
+
+
 def project_client(url: str, schema: str, *, name: str) -> Any:
     """A client for *schema* inside the database at *url*: TLS as the URL asks (a pinned certificate included), its own small pool."""
     url = url.replace("{env}", schema)  # a SQLite binding is a file per environment: the platform gets one of its own beside them
@@ -110,7 +123,7 @@ def project_client(url: str, schema: str, *, name: str) -> Any:
     credentials.update(tls)
     if "postgres" in info["engine"]:
         credentials.update({"schema": schema, "minsize": 0, "maxsize": PROJECT_POOL_MAX, "max_inactive_connection_lifetime": 300,
-                            "init": _search_path(schema)})
+                            "init": _search_path(schema), "reset": _reset(schema)})
     module = __import__(info["engine"], fromlist=["client_class"])
     client_class = module.get_client_class(info) if hasattr(module, "get_client_class") else module.client_class
     return client_class(connection_name=name, **credentials)
