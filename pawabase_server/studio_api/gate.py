@@ -18,6 +18,7 @@ from typing import Any
 
 import jwt
 
+from pawabase_server.db import tenancy
 from pawabase_server.studio_api.scope import ProjectScope
 
 logger = logging.getLogger("pawabase.studio.gate")
@@ -95,6 +96,11 @@ class StudioTokenGate:
             )
             return
         scope["studio_project"] = project
+        # Everything Studio reads and writes for this project is where the project keeps its platform (db.tenancy).
+        async with tenancy.use_project(project):
+            await self._gated(scope, receive, send, project, path)
+
+    async def _gated(self, scope, receive, send, project: str, path: str) -> None:
         if path == SESSION:
             allowed = True
         else:

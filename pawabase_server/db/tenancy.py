@@ -26,6 +26,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from tortoise import connections
+from tortoise.exceptions import ConfigurationError
 from tortoise.backends.base.config_generator import expand_db_url
 from tortoise.signals import post_delete, post_save
 
@@ -121,7 +122,10 @@ async def client_for(project_id: str) -> Any | None:
     async with lock:
         if project_id in _clients:
             return _clients[project_id]
-        platform = await ProjectPlatform.get_or_none(project_id=project_id, status="ready")
+        try:
+            platform = await ProjectPlatform.get_or_none(project_id=project_id, status="ready")
+        except ConfigurationError:  # no database configured here (a service without the platform's models)
+            return None
         url = await _address(project_id) if platform is not None else None
         if platform is None or url is None:
             _none_until[project_id] = time.monotonic() + REGISTRY_TTL
@@ -191,16 +195,22 @@ async def project_of_env(name: str) -> str | None:
     cached = _env_projects.get(name)
     if cached is not None and cached[0] > time.monotonic():
         return cached[1]
-    async with use_core():
-        row = await EnvironmentIndex.get_or_none(name=name)
+    try:
+        async with use_core():
+            row = await EnvironmentIndex.get_or_none(name=name)
+    except ConfigurationError:
+        return None
     project_id = row.project_id if row else None
     _env_projects[name] = (time.monotonic() + REGISTRY_TTL, project_id)
     return project_id
 
 
 async def project_of_key(key_hash: str) -> str | None:
-    async with use_core():
-        row = await KeyIndex.get_or_none(key_hash=key_hash)
+    try:
+        async with use_core():
+            row = await KeyIndex.get_or_none(key_hash=key_hash)
+    except ConfigurationError:
+        return None
     return row.project_id if row else None
 
 
