@@ -23,6 +23,7 @@ from sillo.core.http import HttpContext
 from sillo.http import get_request_id_from_request
 
 from pawabase_server.core.context import SCOPE_KEY
+from pawabase_server.db import tenancy
 from pawabase_server.edge import policy
 from pawabase_server.edge.admission import IP_SCOPE, KEY_SCOPE, Admission, Rejected
 from pawabase_server.edge.clientip import TrustedProxies, parse_address
@@ -368,7 +369,8 @@ class Edge:
             await send(message)
 
         started = time.perf_counter()
-        await self.app(inner, body, guarded_send)
+        async with tenancy.use_project(getattr(context, "project_id", None)):
+            await self.app(inner, body, guarded_send)
         self.latency.record(upstream.group, (time.perf_counter() - started) * 1000, state["status"])
         self.stats["proxied"] += 1
 
@@ -420,7 +422,8 @@ class Edge:
                     return replay.pop() if replay else await receive()
 
                 self.stats["websockets"] += 1
-                await self.app(inner, receive_with_connect, send)
+                async with tenancy.use_project(getattr(context, "project_id", None)):
+                    await self.app(inner, receive_with_connect, send)
         except Rejected as rejected:
             await close_websocket(send, rejected.refusal)
 

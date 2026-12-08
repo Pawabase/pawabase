@@ -33,6 +33,7 @@ from pawabase_server.core.mounted_code import MountedCode, forget_mounted_code, 
 from pawabase_server.core.record_buffer import RecordBuffer
 from pawabase_server.core.telemetry import note, span
 from pawabase_server.data.source import DataSourcePool
+from pawabase_server.db import tenancy
 from pawabase_server.environments.state import EnvironmentCache, EnvironmentState
 from pawabase_server.infra.mail import MailManager
 from pawabase_server.infra.storage.manager import StorageManager
@@ -130,6 +131,26 @@ class Platform:
         await self.bus.start()
         self.records.start()
         logger.info(await self.storage.prepare_default())
+        await self.prepare_tenancy()
+
+    async def prepare_tenancy(self) -> None:
+        """Fill the registry's environment and key indexes, and give every project that keeps its platform in its own database any
+        table added since it moved (db.tenancy). Safe to run at every start; a project whose database does not answer is skipped."""
+        from pawabase_server.db import platform_move
+
+        try:
+            found = await tenancy.rebuild_indexes()
+        except Exception as error:  # noqa: BLE001 - before migrations ran, the registry tables may not exist yet
+            logger.warning("the tenancy indexes were not rebuilt: %s", error)
+            return
+        logger.info("tenancy: %(environments)s environments and %(keys)s keys indexed", found)
+        for project_id in await tenancy.projects_with_platform():
+            try:
+                client = await tenancy.client_for(project_id)
+                if client is not None:
+                    await platform_move.prepare_schema(client)
+            except Exception as error:  # noqa: BLE001
+                logger.warning("tenancy: the platform schema of %s was not checked: %s", project_id, error)
 
     async def audit_configuration(self) -> None:
         """Say, once at start-up, which configuration is kept where it should not be.
@@ -184,7 +205,9 @@ class Platform:
     # ── environments ─────────────────────────────────────────────────────
 
     async def state(self, env: str) -> EnvironmentState:
-        state = await self.envs.get(env)
+        # Read where the environment's project keeps its platform (db.tenancy): a no-op inside a request already switched to it.
+        async with tenancy.use_env(env):
+            state = await self.envs.get(env)
         self.ensure_code()
         return state
 
@@ -304,7 +327,21 @@ class Platform:
         source: str = "api",
         **kwargs: Any,
     ) -> str:
-        """Push a Pawabase job onto its queue and record it for Studio."""
+        """Push a Pawabase job onto its queue and record it for Studio (in the environment's project's platform database)."""
+        async with tenancy.use_env(env):
+            return await self._dispatch(job, env=env, queue=queue, delay=delay, target=target, source=source, **kwargs)
+
+    async def _dispatch(
+        self,
+        job: type,
+        *,
+        env: str,
+        queue: str | None = None,
+        delay: int = 0,
+        target: str = "",
+        source: str = "api",
+        **kwargs: Any,
+    ) -> str:
         from pawabase_server.db.models import JobRun
 
         queue_name = queue or job.queue
@@ -481,7 +518,8 @@ class Platform:
         self, env: str, name: str, payload: Any, *, actor: str | None = None
     ) -> str:
         """Publish a platform event for *env* by name, for parts of the server that hold no environment state."""
-        return await self.emit(await self.state(env), name, payload, actor=actor)
+        async with tenancy.use_env(env):
+            return await self.emit(await self.state(env), name, payload, actor=actor)
 
     async def queue_mail(
         self,

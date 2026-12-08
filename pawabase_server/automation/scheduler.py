@@ -31,6 +31,7 @@ from sillo.work.scheduler import CronTrigger, IntervalTrigger, SchedulerManager
 
 from pawabase_server.backup import snapshots
 from pawabase_server.core import leases
+from pawabase_server.db import tenancy
 from pawabase_server.db.models import Environment, JobRun, Schedule, ScheduleRun
 from pawabase_server.identity import guests
 from pawabase_server.observability import alarms, retention
@@ -67,7 +68,14 @@ class PlatformScheduler:
     # ── desired state ────────────────────────────────────────────────────
 
     async def desired(self) -> dict[str, dict[str, Any]]:
-        """Every schedule that should be registered, by a key that changes with it."""
+        """Every schedule that should be registered, by a key that changes with it: from the installation's database and from each
+        project that keeps its platform in its own (db.tenancy)."""
+        wanted: dict[str, dict[str, Any]] = {}
+        for found in await tenancy.for_each_platform(self._desired_here):
+            wanted.update(found)
+        return wanted
+
+    async def _desired_here(self) -> dict[str, dict[str, Any]]:
         wanted: dict[str, dict[str, Any]] = {}
         for schedule in await Schedule.filter(enabled=True).select_related("environment"):
             env = schedule.environment
@@ -115,7 +123,7 @@ class PlatformScheduler:
         if self.leader:
             # Mail scheduled in Studio goes out from the lease holder, so it is sent once.
             try:
-                await self.platform.mail.send_due()
+                await tenancy.for_each_platform(self.platform.mail.send_due)
             except Exception:
                 logger.exception("sending scheduled mail failed")
         wanted = await self.desired()
@@ -139,7 +147,10 @@ class PlatformScheduler:
             self._registered[key] = job.id
 
     async def _expire_previews(self) -> None:
-        """Remove expired preview environments and all their dependent rows."""
+        """Remove expired preview environments and all their dependent rows (in every platform database)."""
+        await tenancy.for_each_platform(self._expire_previews_here)
+
+    async def _expire_previews_here(self) -> None:
         now = datetime.now(UTC)
         expired = await Environment.filter(preview_expires_at__lte=now)
         for environment in expired:
@@ -152,6 +163,10 @@ class PlatformScheduler:
 
     async def fire(self, spec: dict[str, Any], *, manual: bool = False) -> None:
         """Run one schedule now. A timed firing happens only on the leader; *manual* ("Run now" in Studio) runs wherever it is asked."""
+        async with tenancy.use_env(spec["env"]):
+            await self._fire(spec, manual=manual)
+
+    async def _fire(self, spec: dict[str, Any], *, manual: bool = False) -> None:
         from pawabase_server.automation.jobs.flows import RunFlowJob
 
         if not self.leader and not manual:
@@ -298,7 +313,11 @@ class PlatformScheduler:
         ).exists()
 
     async def catch_up(self) -> int:
-        """Fire, once, each ``catch_up`` cron schedule whose last slot passed while no scheduler led. Returns how many fired."""
+        """Fire, once, each ``catch_up`` cron schedule whose last slot passed while no scheduler led (in every platform database).
+        Returns how many fired."""
+        return sum(await tenancy.for_each_platform(self._catch_up_here))
+
+    async def _catch_up_here(self) -> int:
         fired = 0
         now = datetime.now(UTC)
         for schedule in await Schedule.filter(enabled=True, catch_up=True).select_related(
@@ -352,11 +371,12 @@ class PlatformScheduler:
         """Run whichever platform tasks are due. A failing task is logged and tried again next time. Only the leader runs them."""
         if not self.leader:
             return
+        # Each runs against the installation's database and every project that keeps its platform in its own (db.tenancy).
         runners = {
-            "alarms": lambda: alarms.evaluate_all(self.platform),
-            "status": lambda: status_page.sample_local(self.platform),
-            "backups": lambda: snapshots.run_due(self.platform),
-            "retention": self._retention,
+            "alarms": lambda: tenancy.for_each_platform(lambda: alarms.evaluate_all(self.platform)),
+            "status": lambda: tenancy.for_each_platform(lambda: status_page.sample_local(self.platform)),
+            "backups": lambda: tenancy.for_each_platform(lambda: snapshots.run_due(self.platform)),
+            "retention": lambda: tenancy.for_each_platform(self._retention),
         }
         for name, every in self.TASKS:
             if time.monotonic() - self._last.get(name, -1e9) < every:

@@ -21,6 +21,7 @@ from pawabase_server.core.tokens import (
     verify_service_token,
     verify_user_token,
 )
+from pawabase_server.db import tenancy
 
 SERVICE_HEADER = "x-pawabase-service"
 
@@ -71,7 +72,14 @@ class ContextMiddleware:
         scope[SCOPE_KEY] = context
         token = bind_context(context)
         try:
-            await self.app(scope, receive, send)
+            # The request reads and writes the platform database of its environment's project (db.tenancy): the context names the
+            # environment; without one, the path or the x-environment header may.
+            name = context.env if context is not None else tenancy.env_of_scope(scope)
+            if name and tenancy.current_project() is None:
+                async with tenancy.use_env(name):
+                    await self.app(scope, receive, send)
+            else:
+                await self.app(scope, receive, send)
         finally:
             reset_context(token)
 

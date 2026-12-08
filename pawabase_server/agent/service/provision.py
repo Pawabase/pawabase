@@ -182,6 +182,10 @@ class Provisioner:
                 id, url=str(data.get("database_url") or ""), mode="external"
             )
             await move.unpause(id)  # a paused project whose empty database was released: it has one again
+            if self.settings.agent_platform_in_project:  # its platform data goes into its own database too (db.tenancy)
+                from pawabase_server.db import platform_move
+
+                await platform_move.move_in(id)
             created = await self.executor.environment_create(
                 {
                     "project_id": id,

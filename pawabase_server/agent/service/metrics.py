@@ -16,9 +16,10 @@ from typing import Any
 from tortoise.functions import Avg, Count
 
 from pawabase_server.agent.service.dataplane import DataPlane, names_for
+from pawabase_server.db import tenancy
 from pawabase_server.db.models import (
     AgentOperation,
-    Environment,
+    EnvironmentIndex,
     FailedJobRecord,
     FlowRun,
     JobRun,
@@ -128,7 +129,15 @@ async def _grouped(query: Any, key: str = "env") -> dict[str, int]:
 
 
 async def request_stats(minutes: int) -> dict[str, dict[str, Any]]:
-    """Per environment: requests, server errors (5xx), client errors (4xx) and average latency over the window."""
+    """Per environment: requests, server errors (5xx), client errors (4xx) and average latency over the window (every platform
+    database: the installation's and each project's own, db.tenancy)."""
+    merged: dict[str, dict[str, Any]] = {}
+    for found in await tenancy.for_each_platform(lambda: _request_stats_here(minutes)):
+        merged.update(found)
+    return merged
+
+
+async def _request_stats_here(minutes: int) -> dict[str, dict[str, Any]]:
     since = _since(minutes)
     base = RequestLog.filter(started_at__gte=since)
     total = await _grouped(base)
@@ -155,7 +164,19 @@ def _sum(rows: list[dict[str, Any]], *keys: str) -> dict[str, int]:
 
 
 async def errors(minutes: int, *, env: str | None = None, limit: int = 10) -> dict[str, Any]:
-    """Error rates across the installation, and which routes and requests fail most."""
+    """Error rates across the installation, and which routes and requests fail most (every platform database)."""
+    if env:
+        async with tenancy.use_env(env):
+            return await _errors_here(minutes, env=env, limit=limit)
+    parts = await tenancy.for_each_platform(lambda: _errors_here(minutes, env=None, limit=limit))
+    total, failed = sum(p["requests"] for p in parts), sum(p["server_errors"] for p in parts)
+    routes = sorted((r for p in parts for r in p["top_failing_routes"]), key=lambda r: -r["count"])[:limit]
+    recent = sorted((r for p in parts for r in p["recent"]), key=lambda r: str(r.get("started_at") or ""), reverse=True)[:limit]
+    return {"window_minutes": minutes, "requests": total, "server_errors": failed, "error_rate": rate(failed, total),
+            "top_failing_routes": routes, "recent": recent}
+
+
+async def _errors_here(minutes: int, *, env: str | None, limit: int) -> dict[str, Any]:
     since = _since(minutes)
     base = RequestLog.filter(started_at__gte=since)
     if env:
@@ -193,7 +214,35 @@ async def errors(minutes: int, *, env: str | None = None, limit: int = 10) -> di
 
 
 async def jobs(minutes: int, *, envs: list[str] | None = None) -> dict[str, Any]:
-    """Queue jobs, flow runs and webhook deliveries over the window, with what failed, plus the workers."""
+    """Queue jobs, flow runs and webhook deliveries over the window, with what failed, plus the workers (every platform database)."""
+    parts = await tenancy.for_each_platform(lambda: _jobs_here(minutes, envs=envs))
+    first = parts[0]
+
+    def add(key: str) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for part in parts:
+            for status, n in part[key]["by_status"].items():
+                out[status] = out.get(status, 0) + n
+        return out
+
+    job_status, flow_status, hook_status = add("jobs"), add("flows"), add("webhooks")
+    failing: dict[str, int] = {}
+    for part in parts:
+        for row in part["jobs"]["top_failing"]:
+            failing[row["job"]] = failing.get(row["job"], 0) + row["count"]
+    first["jobs"] = {
+        "by_status": job_status, "total": sum(job_status.values()),
+        "failure_rate": rate(job_status.get("failed", 0), sum(job_status.values())),
+        "waiting_or_running": sum(p["jobs"]["waiting_or_running"] for p in parts),
+        "top_failing": [{"job": j, "count": n} for j, n in sorted(failing.items(), key=lambda x: -x[1])[:10]],
+    }
+    first["failed_jobs_stored"] = sum(p["failed_jobs_stored"] for p in parts)
+    first["flows"] = {"by_status": flow_status, "failure_rate": rate(flow_status.get("failed", 0), sum(flow_status.values()))}
+    first["webhooks"] = {"by_status": hook_status, "failure_rate": rate(hook_status.get("failed", 0), sum(hook_status.values()))}
+    return first
+
+
+async def _jobs_here(minutes: int, *, envs: list[str] | None = None) -> dict[str, Any]:
     since = datetime.now(UTC) - timedelta(minutes=minutes)
     job_query = JobRun.filter(created_at__gte=since)
     flow_query = FlowRun.filter(created_at__gte=since)
@@ -269,9 +318,8 @@ async def projects(
     if not listed:
         return []
     ids = [p.id for p in listed]
-    environments = await Environment.filter(project_id__in=ids)
     by_project: dict[str, list[str]] = {}
-    for e in environments:
+    for e in await EnvironmentIndex.filter(project_id__in=ids):  # the registry knows every project's environments, wherever they live
         by_project.setdefault(e.project_id, []).append(e.name)
     traffic = await request_stats(minutes)
     storage = {
@@ -283,15 +331,16 @@ async def projects(
     except Exception:  # noqa: BLE001 - metrics keep working when the database server does not answer
         sizes = {}
     bindings = {b.project_id: b for b in await ProjectDatabaseBinding.filter(project_id__in=ids)}
-    failed_jobs = {
-        row["env"]: int(row["n"])
-        for row in await JobRun.filter(
-            status="failed", created_at__gte=datetime.now(UTC) - timedelta(minutes=minutes)
-        )
-        .annotate(n=Count("id"))
-        .group_by("env")
-        .values("env", "n")
-    }
+    async def failed_here() -> dict[str, int]:
+        return {
+            row["env"]: int(row["n"])
+            for row in await JobRun.filter(status="failed", created_at__gte=datetime.now(UTC) - timedelta(minutes=minutes))
+            .annotate(n=Count("id")).group_by("env").values("env", "n")
+        }
+
+    failed_jobs: dict[str, int] = {}
+    for found in await tenancy.for_each_platform(failed_here):
+        failed_jobs.update(found)
     out = []
     for project in listed:
         envs = by_project.get(project.id, [])
@@ -363,35 +412,33 @@ async def usage(plane: DataPlane, *, ref: str | None = None) -> dict[str, Any]:
         sizes = {}
     out = []
     for project in listed:
-        names = await quotas.environment_names(project.id)
-        traffic = await quotas.month_totals(project.id, start)
-        row: dict[str, Any] = {
-            "id": project.id,
-            "slug": project.slug,
-            "requests": traffic["requests"],
-            "bandwidth_bytes": traffic["bytes_out"],
-            "users": len(
-                set(
-                    await SessionInfo.filter(env__in=names, created_at__gte=start).values_list(
-                        "user_id", flat=True
-                    )
-                )
-            )
-            if names
-            else 0,
-            "file_bytes": stored.get(project.id, 0),
-            "database_bytes": sizes.get(names_for(project.id)["database"]),
-        }
-        for metric, key in BILLED_COUNTERS.items():
-            found = counters.get((project.id, metric))
-            if found is None and metric in quotas.SEEDS:
-                try:
-                    found = await quotas.SEEDS[metric](names, start)
-                except Exception:  # noqa: BLE001 - no record to count from: nothing used
-                    found = 0
-            row[key] = int(found or 0)
-        out.append(row)
+        async with tenancy.use_project(project.id):  # its users and counters are where its platform lives
+            out.append(await _usage_row(project, start, counters, stored, sizes))
     return {"period": period, "read_at": datetime.now(UTC).isoformat(), "projects": out}
+
+
+async def _usage_row(project: Any, start: Any, counters: dict, stored: dict, sizes: dict) -> dict[str, Any]:
+    names = await quotas.environment_names(project.id)
+    traffic = await quotas.month_totals(project.id, start)
+    users = await SessionInfo.filter(env__in=names, created_at__gte=start).values_list("user_id", flat=True) if names else []
+    row: dict[str, Any] = {
+        "id": project.id,
+        "slug": project.slug,
+        "requests": traffic["requests"],
+        "bandwidth_bytes": traffic["bytes_out"],
+        "users": len(set(users)),
+        "file_bytes": stored.get(project.id, 0),
+        "database_bytes": sizes.get(names_for(project.id)["database"]),
+    }
+    for metric, key in BILLED_COUNTERS.items():
+        found = counters.get((project.id, metric))
+        if found is None and metric in quotas.SEEDS:
+            try:
+                found = await quotas.SEEDS[metric](names, start)
+            except Exception:  # noqa: BLE001 - no record to count from: nothing used
+                found = 0
+        row[key] = int(found or 0)
+    return row
 
 
 async def overview(settings: Settings, minutes: int) -> dict[str, Any]:

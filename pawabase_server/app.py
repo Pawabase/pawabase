@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sillo import SilloApp
-from sillo.record import Record
+from sillo.auth.apikey import hash_api_key
 from sillo.security import CorsConfig, CORSMiddleware
 
 from pawabase_server.compiler.dispatch import DataPlaneDispatcher
@@ -38,9 +38,11 @@ from pawabase_server.core import redis as shared_redis
 from pawabase_server.core.auth import UserBackend
 from pawabase_server.core.namespace import scoped
 from pawabase_server.core.service import DatabaseContext, create_service
+from pawabase_server.db import tenancy
 from pawabase_server.db.database import (
     MIGRATIONS_MODULE,
     MODEL_MODULES,
+    PlatformRecord,
     database_config,
 )
 from pawabase_server.db.models import Environment
@@ -112,6 +114,7 @@ def create_app(
     server needs, such as realtime or request metrics.
     """
     settings = settings or Settings()
+    tenancy.configure(settings.master_key)
     shared_redis.configure(settings)
     hashing.configure(settings)
     jsonio.install(settings.json_backend)
@@ -127,7 +130,7 @@ def create_app(
         description="Identity, the management plane, the data plane, storage, functions, flows, events and realtime.",
         backends=[UserBackend(settings.jwt_master_secret)],
         inner=[DataPlaneDispatcher(platform)],
-        installables=[Record(database_config(settings), tuple(MODEL_MODULES))],
+        installables=[PlatformRecord(database_config(settings), tuple(MODEL_MODULES))],
     )
     app.state["record"].set_migrations(MIGRATIONS_MODULE)
     app.state["platform"] = platform
@@ -272,7 +275,13 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
     async def lookup(raw: str, env: str | None, project: str | None = None) -> dict[str, Any]:
         # The edge runs outside the application's own middleware, so it enters the database context itself: on a real server a request
         # is its own task and does not inherit the one startup opened. ``project`` is the caller's hint (the SDKs always send one).
-        return await record.ensure_context(None, lambda: lookup_key(raw, env, project))
+        # The key is read where its project's platform lives: the registry says which project holds it.
+        async def find() -> dict[str, Any]:
+            owner = await tenancy.project_of_key(hash_api_key(raw))
+            async with tenancy.use_project(owner):
+                return await lookup_key(raw, env, project)
+
+        return await record.ensure_context(None, find)
 
     resolver = KeyResolver(
         lookup,
@@ -348,11 +357,11 @@ def create_public(app: SilloApp, settings: Settings | None = None) -> Any:
     )
     cors.app = edge
     if not settings.studio_api_secret:
-        return DatabaseContext.around(record, cors)
+        return DatabaseContext.around(record, tenancy.ProjectLayer(cors))
     # Studio in the browser (Pawabase Cloud) manages a project through ``/studio/…``, with a token Cloud signed for that project.
     # The edge reads the database (API keys, project limits) before the application sees the request: it runs in the application's
     # database context too, so it shares the one connection pool.
-    return DatabaseContext.around(record, StudioRouter(cors, create_studio_api(app, settings)))
+    return DatabaseContext.around(record, tenancy.ProjectLayer(StudioRouter(cors, create_studio_api(app, settings))))
 
 
 # ── everything ──────────────────────────────────────────────────────────────

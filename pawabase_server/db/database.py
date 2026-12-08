@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from sillo.record import DatabaseConfig, DatabaseManager
+from sillo.record import DatabaseConfig, DatabaseManager, Record
 
 from pawabase_server.settings import DEFAULT_POOL_MAX, Settings
 
@@ -38,8 +38,36 @@ def database_config(settings: Settings) -> DatabaseConfig:
     return config
 
 
+class PlatformDatabase(DatabaseManager):
+    """The installation's database, plus a ``core`` connection to the same place and the router that sends the registry models there
+    while a task uses a project's own platform database (``db.tenancy``). Outside a project, nothing changes: ``core`` is opened only
+    when first used."""
+
+    def _build_tortoise_config(self) -> dict:
+        config = super()._build_tortoise_config()
+        default = config["connections"]["default"]
+        core = {"engine": default["engine"], "credentials": dict(default["credentials"])}
+        config["connections"]["core"] = core
+        config["routers"] = ["pawabase_server.db.tenancy.Router"]
+        return config
+
+
+class PlatformRecord(Record):
+    """Sillo's ``Record`` with :class:`PlatformDatabase` as its manager."""
+
+    def install(self, app) -> DatabaseManager:
+        manager = PlatformDatabase(self.config)
+        if self.model_modules:
+            manager.register_models(*self.model_modules)
+        app.state[self.name] = manager
+        app.use(manager.ensure_context)
+        app.on_startup(manager.init)
+        app.on_shutdown(manager.shutdown)
+        return manager
+
+
 def database(settings: Settings) -> DatabaseManager:
-    manager = DatabaseManager(database_config(settings))
+    manager = PlatformDatabase(database_config(settings))
     manager.register_models(*MODEL_MODULES).set_migrations(MIGRATIONS_MODULE)
     return manager
 

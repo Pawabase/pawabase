@@ -85,8 +85,11 @@ from pawabase_server.db.models.projects import (
     AgentKey,
     AgentOperation,
     DatabaseConnector,
+    EnvironmentIndex,
+    KeyIndex,
     Project,
     ProjectDatabaseBinding,
+    ProjectPlatform,
     UsageCounter,
 )
 from pawabase_server.db.models.realtime import (
@@ -116,6 +119,9 @@ from pawabase_server.db.models.users import (
 from pawabase_server.db.models.versions import ReleasedVersion
 
 __all__ = [
+    "EnvironmentIndex",
+    "KeyIndex",
+    "ProjectPlatform",
     "Agent",
     "AgentRun",
     "AiModel",

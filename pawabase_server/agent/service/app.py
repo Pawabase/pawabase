@@ -11,14 +11,20 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import Record
 
 from pawabase_server import __version__
 from pawabase_server.agent.service import keys, metrics
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.agent.service.provision import Provisioner
 from pawabase_server.core.service import DatabaseContext
-from pawabase_server.db.database import MIGRATIONS_MODULE, MODEL_MODULES, database_config
+from pawabase_server.db import platform_move, tenancy
+from pawabase_server.db.database import (
+    MIGRATIONS_MODULE,
+    MODEL_MODULES,
+    PlatformRecord,
+    database_config,
+)
+from pawabase_server.db.models import Project
 from pawabase_server.observability import traces
 from pawabase_server.settings import Settings
 
@@ -172,6 +178,31 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         return await provisioner.move_database(ref, url)
 
     @r.post(
+        "/projects/{ref}/platform/move-in",
+        tags=["projects"],
+        summary="Move the project's platform data (environments, users, keys, activity) into its own database",
+    )
+    async def platform_move_in(ctx: HttpContext, ref: str):
+        return await _platform_move(ref, platform_move.move_in)
+
+    @r.post(
+        "/projects/{ref}/platform/move-out",
+        tags=["projects"],
+        summary="Move the project's platform data back into this installation's database",
+    )
+    async def platform_move_out(ctx: HttpContext, ref: str):
+        return await _platform_move(ref, platform_move.move_out)
+
+    async def _platform_move(ref: str, move: Any) -> dict[str, Any]:
+        project = await Project.filter(id=ref).first() or await Project.filter(slug=ref).first()
+        if project is None:
+            raise AgentError(f"no project {ref!r}", status=404, code="not_found")
+        try:
+            return await move(project.id)
+        except platform_move.MoveError as error:
+            raise AgentError(str(error), status=409, code="move_failed") from error
+
+    @r.post(
         "/projects/{ref}/database/release",
         tags=["projects"],
         summary="If the project's database has no tables: drop it, unbind the project and pause it (?check=1 only reports)",
@@ -309,6 +340,26 @@ def authenticate(settings: Settings):
     return middleware
 
 
+class AgentProjectLayer:
+    """Runs ``/agent/v1/projects/{ref}/…`` in the platform database of that project (by id or slug)."""
+
+    PREFIX = "/agent/v1/projects/"
+
+    def __init__(self) -> None:
+        self.app: Any = None
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        ref = path[len(self.PREFIX):].split("/")[0] if path.startswith(self.PREFIX) else ""
+        if not ref or "/platform/" in path:  # moving a platform switches databases itself
+            await self.app(scope, receive, send)
+            return
+        async with tenancy.use_core():
+            project = await Project.filter(id=ref).first() or await Project.filter(slug=ref).first()
+        async with tenancy.use_project(project.id if project else None):
+            await self.app(scope, receive, send)
+
+
 def create_agent_app(settings: Settings | None = None) -> SilloApp:
     settings = settings or Settings()
     provisioner = Provisioner(settings)
@@ -320,9 +371,12 @@ def create_agent_app(settings: Settings | None = None) -> SilloApp:
     )
     app.state["settings"] = settings
     app.state["provisioner"] = provisioner
-    app.install(Record(database_config(settings), tuple(MODEL_MODULES)))
+    tenancy.configure(settings.master_key)
+    app.install(PlatformRecord(database_config(settings), tuple(MODEL_MODULES)))
     app.state["record"].set_migrations(MIGRATIONS_MODULE)
 
+    # A call about one project runs where that project keeps its platform (db.tenancy); inside the database context, after the key check.
+    app.use(AgentProjectLayer())
     app.use(authenticate(settings))
     # The key lookup needs the database context, so the context goes outside it (as in every Pawabase service).
     app.http_middleware[:] = [

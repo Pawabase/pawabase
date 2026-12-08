@@ -161,3 +161,41 @@ class DatabaseConnector(Model):
     class Meta:
         table = "pb_database_connectors"
         ordering = ["-created_at"]
+
+
+class ProjectPlatform(Model):
+    """Where a project's platform data lives when it is not the installation's own database: a ``pawabase`` schema inside the
+    project's database (its binding), holding its environments, definitions, users, keys and activity (``db.tenancy``).
+
+    A project with no row here keeps everything in the installation's database, as every project did before. ``status`` is ``copying``
+    while its rows are moved and ``ready`` once requests use it.
+    """
+
+    project_id = fields.CharField(max_length=64, primary_key=True)
+    schema = fields.CharField(max_length=63, default="pawabase")
+    status = fields.CharField(max_length=16, default="copying")
+    moved_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "pb_project_platforms"
+
+
+class EnvironmentIndex(Model):
+    """Which project an environment belongs to, by its full name: kept in the installation's database so a request naming an
+    environment finds the database that holds it before reading anything else (``db.tenancy``)."""
+
+    name = fields.CharField(max_length=128, primary_key=True)
+    project_id = fields.CharField(max_length=64, db_index=True)
+
+    class Meta:
+        table = "pb_environment_index"
+
+
+class KeyIndex(Model):
+    """Which project an API key belongs to, by the key's hash: how a request with only a key finds its project's database."""
+
+    key_hash = fields.CharField(max_length=128, primary_key=True)
+    project_id = fields.CharField(max_length=64, db_index=True)
+
+    class Meta:
+        table = "pb_key_index"

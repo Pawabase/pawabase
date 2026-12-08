@@ -18,6 +18,7 @@ import logging
 import time
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from tortoise import connections
 from tortoise.expressions import F
@@ -31,6 +32,8 @@ REQUESTS_METRIC = "pawabase.requests"
 BANDWIDTH_METRIC = "pawabase.bandwidth"
 FLUSH_SECONDS = 5.0
 PRUNE_SECONDS = 3600.0
+
+from pawabase_server.db import tenancy  # noqa: E402
 
 logger = logging.getLogger("pawabase.api.metrics")
 
@@ -159,31 +162,35 @@ class RequestRollup:
         traffic, self.traffic = self.traffic, defaultdict(lambda: [0, 0.0])
         requests, self.requests = self.requests, []
         if requests:
-            try:
-                await _store_requests(requests)
-            except Exception:
-                logger.exception("could not store request history")
+            # Each environment's requests go to the database its project keeps its platform in (db.tenancy).
+            by_env: dict[str, list[RequestRecord]] = defaultdict(list)
+            for item in requests:
+                by_env[item.env or ""].append(item)
+            for env, batch in by_env.items():
+                try:
+                    async with tenancy.use_env(env or None):
+                        await _store_requests(batch)
+                except Exception:
+                    logger.exception("could not store request history")
         for name, counters in ((REQUESTS_METRIC, pending), (BANDWIDTH_METRIC, traffic)):
             await self._store(name, counters)
 
     async def _store(self, name: str, counters: dict[Key, list[float]]) -> None:
         for (env, window, tags), (count, total_ms) in counters.items():
-            match = MetricCounter.filter(env=env, name=name, tags=tags, window=window)
             try:
-                if not await match.update(value=F("value") + total_ms, count=F("count") + count):
-                    try:
-                        await MetricCounter.create(
-                            env=env,
-                            name=name,
-                            tags=tags,
-                            window=window,
-                            value=total_ms,
-                            count=int(count),
-                        )
-                    except Exception:  # another process created the row first
-                        await match.update(value=F("value") + total_ms, count=F("count") + count)
+                async with tenancy.use_env(env):
+                    await self._store_one(name, env, window, tags, count, total_ms)
             except Exception:
                 logger.exception("could not store request metrics")
+
+    async def _store_one(self, name: str, env: str, window: Any, tags: str, count: float, total_ms: float) -> None:
+        match = MetricCounter.filter(env=env, name=name, tags=tags, window=window)
+        if await match.update(value=F("value") + total_ms, count=F("count") + count):
+            return
+        try:
+            await MetricCounter.create(env=env, name=name, tags=tags, window=window, value=total_ms, count=int(count))
+        except Exception:  # another process created the row first
+            await match.update(value=F("value") + total_ms, count=F("count") + count)
 
     def start(self) -> None:
         if self._task is None:
@@ -207,7 +214,7 @@ class RequestRollup:
             return 0
         cutoff = (datetime.now(UTC) - timedelta(days=self.retention_days)).isoformat()
         try:
-            return await RequestLog.filter(started_at__lt=cutoff).delete()
+            return sum(await tenancy.for_each_platform(lambda: RequestLog.filter(started_at__lt=cutoff).delete()))
         except Exception:
             logger.exception("could not prune request history")
             return 0

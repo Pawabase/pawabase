@@ -16,6 +16,8 @@ import logging
 from collections import defaultdict
 from typing import Any
 
+from pawabase_server.db import tenancy
+
 logger = logging.getLogger("pawabase.api.records")
 
 #: Records that make a flush start at once instead of waiting for the interval.
@@ -41,9 +43,10 @@ class RecordBuffer:
     async def add(self, record: Any) -> None:
         """Take a record to write. With an interval of 0 it is written before this returns."""
         if self.interval <= 0:
-            await self._write([record])
+            await self._write([(tenancy.current_project(), record)])
             return
-        self.pending.append(record)
+        # The project whose platform database the record belongs in: the flush runs later, outside the request (db.tenancy).
+        self.pending.append((tenancy.current_project(), record))
         if len(self.pending) > self.limit:
             del self.pending[: len(self.pending) - self.limit]
             self.dropped += 1
@@ -57,13 +60,14 @@ class RecordBuffer:
             if batch:
                 await self._write(batch)
 
-    async def _write(self, records: list[Any]) -> None:
-        by_model: dict[type, list[Any]] = defaultdict(list)
-        for record in records:
-            by_model[type(record)].append(record)
-        for model, rows in by_model.items():
+    async def _write(self, records: list[tuple[str | None, Any]]) -> None:
+        by_model: dict[tuple[str | None, type], list[Any]] = defaultdict(list)
+        for project_id, record in records:
+            by_model[(project_id, type(record))].append(record)
+        for (project_id, model), rows in by_model.items():
             try:
-                await model.bulk_create(rows)
+                async with tenancy.use_project(project_id):
+                    await model.bulk_create(rows)
                 self.written += len(rows)
             except Exception as exc:
                 # Observability must not fail anything: say once what was lost and why (the short form, not the traceback).

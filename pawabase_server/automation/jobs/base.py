@@ -30,6 +30,7 @@ from sillo.work.queue import Job
 from tortoise.exceptions import IntegrityError
 
 from pawabase_server.core.retry import RetryPolicy
+from pawabase_server.db import tenancy
 from pawabase_server.db.models import JobRun
 from pawabase_server.platform import get_platform, json_safe
 
@@ -102,6 +103,11 @@ class PawabaseJob(Job):
         return await self.perform()
 
     async def fire(self) -> Any:
+        # The job reads and writes where its environment's project keeps its platform (db.tenancy).
+        async with tenancy.use_env(self.env):
+            return await self._fire()
+
+    async def _fire(self) -> Any:
         started = time.perf_counter()
         try:
             result = await super().fire()

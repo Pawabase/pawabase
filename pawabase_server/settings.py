@@ -285,6 +285,9 @@ class Settings(Config):
     #: caller then sends the project's database address and S3 settings, which are sealed with this installation's key. Off: every
     #: project's database and bucket are made on this plane's own data servers, as always.
     agent_allow_external_data: bool = False
+    #: A project made with its own database keeps its platform data there too (environments, users, keys, activity: db.tenancy),
+    #: instead of in the installation's database.
+    agent_platform_in_project: bool = False
     request_retention_days: int = 14
     #: Days a guest account (anonymous sign-in) that nobody has used is kept before it is removed; 0 keeps guests for ever.
     anonymous_retention_days: int = 30
