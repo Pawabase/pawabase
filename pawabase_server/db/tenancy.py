@@ -89,6 +89,17 @@ class Router:
 
 # ── a project's database client ─────────────────────────────────────────
 
+def _search_path(schema: str) -> Any:
+    """Each new connection sets its own search path: a managed database's proxy (Pxxl's) does not pass on the one asked for when
+    connecting, so the platform's tables would otherwise be read and made in ``public``. ``public`` stays second, for extensions."""
+    quoted = schema.replace('"', "")
+
+    async def init(connection: Any) -> None:
+        await connection.execute(f'SET search_path TO "{quoted}", public')
+
+    return init
+
+
 def project_client(url: str, schema: str, *, name: str) -> Any:
     """A client for *schema* inside the database at *url*: TLS as the URL asks (a pinned certificate included), its own small pool."""
     url = url.replace("{env}", schema)  # a SQLite binding is a file per environment: the platform gets one of its own beside them
@@ -98,7 +109,8 @@ def project_client(url: str, schema: str, *, name: str) -> Any:
     credentials = dict(info["credentials"])
     credentials.update(tls)
     if "postgres" in info["engine"]:
-        credentials.update({"schema": schema, "minsize": 0, "maxsize": PROJECT_POOL_MAX, "max_inactive_connection_lifetime": 300})
+        credentials.update({"schema": schema, "minsize": 0, "maxsize": PROJECT_POOL_MAX, "max_inactive_connection_lifetime": 300,
+                            "init": _search_path(schema)})
     module = __import__(info["engine"], fromlist=["client_class"])
     client_class = module.get_client_class(info) if hasattr(module, "get_client_class") else module.client_class
     return client_class(connection_name=name, **credentials)
