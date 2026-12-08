@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from pawabase_server.agent.executor import Executor, OperationError, derive_password
+from pawabase_server.agent.service import move
 from pawabase_server.agent.service.dataplane import DataPlane, names_for
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.db.models import (
@@ -35,7 +36,7 @@ def translate(error: Exception) -> AgentError:
     if isinstance(error, AgentError):
         return error
     if isinstance(error, ProjectError):
-        status = {"not_found": 404, "slug_taken": 409, "key_taken": 409, "already_bound": 409}.get(
+        status = {"not_found": 404, "slug_taken": 409, "key_taken": 409, "already_bound": 409, "busy": 409}.get(
             error.code, 502 if error.code == "unreachable" else 400
         )
         return AgentError(str(error), status=status, code=error.code)
@@ -246,6 +247,13 @@ class Provisioner:
         except (ProjectError, OperationError) as error:
             raise translate(error) from error
         return made
+
+    async def move_database(self, ref: str, url: str) -> dict[str, Any]:
+        """Copy the project's database to *url* (a dedicated server's), check the copy, and bind the project to it (move.py)."""
+        try:
+            return await move.move_database(self.manager, ref, url)
+        except ProjectError as error:
+            raise translate(error) from error
 
     async def rotate_database_password(self, ref: str) -> dict[str, Any]:
         """Re-assert the project's role with the password the seed derives, and rebind the project to it.

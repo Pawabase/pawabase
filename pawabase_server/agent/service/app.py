@@ -157,6 +157,21 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         )
 
     @r.post(
+        "/projects/{ref}/database/move",
+        tags=["projects"],
+        summary="Copy the project's database to another one, check the copy, and bind the project to it (maintenance meanwhile)",
+    )
+    async def move_database(ctx: HttpContext, ref: str):
+        try:
+            body = await ctx.json
+        except ValueError as exc:
+            raise AgentError("send JSON: {\"database_url\": \"postgres://…\"}", status=400, code="invalid") from exc
+        url = str((body or {}).get("database_url") or "")
+        if "://" not in url:
+            raise AgentError("database_url is a database address (postgres://…)", status=422, code="invalid")
+        return await provisioner.move_database(ref, url)
+
+    @r.post(
         "/projects/{ref}/database/rotate",
         tags=["projects"],
         summary="Re-assert the project's role with the seed's password and rebind to it",
