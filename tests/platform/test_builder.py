@@ -396,7 +396,7 @@ async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, bu
 
     builder_on.setattr(runner, "send", answered)
     overview = await api.studio.get(f"{ENV}/builder")
-    assert overview["plan"] == {"included": True, "allowed": None, "used": 0, "left": None}
+    assert overview["plan"]["allowed"] is None and overview["plan"]["included"] is True
 
     await plan(api, builder_messages_per_month=0)
     assert (await api.studio.get(f"{ENV}/builder"))["plan"]["included"] is False
@@ -411,10 +411,20 @@ async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, bu
     with pytest.raises(ServiceError) as used_up:
         await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "again"})
     assert used_up.value.status == 403 and "quota_exceeded" in str(used_up.value.body)
-    assert (await api.studio.get(f"{ENV}/builder"))["plan"] == {"included": True, "allowed": 2, "used": 2, "left": 0}
+    shown = (await api.studio.get(f"{ENV}/builder"))["plan"]
+    assert (shown["allowed"], shown["used"], shown["left"], shown["extra"]["on"]) == (2, 2, 0, False)
+
+    # Extra messages, paid from the balance: Cloud sets how many; each one is counted apart, then they run out too.
+    await plan(api, builder_messages_per_month=2, builder_extra_per_month=1)
+    await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "one more, paid"})
+    extra = (await api.studio.get(f"{ENV}/builder"))["plan"]["extra"]
+    assert extra == {"on": True, "allowed": 1, "used": 1, "left": 0}
+    with pytest.raises(ServiceError) as no_more:
+        await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "and another"})
+    assert no_more.value.status == 403
 
     # A message the builder refuses (busy) is given back.
-    await plan(api, builder_messages_per_month=3)
+    await plan(api, builder_messages_per_month=3, builder_extra_per_month=1)
 
     async def busy(platform, row, message, mode, **_):
         raise runner.BuilderError(409, "It's still working on the last message.")

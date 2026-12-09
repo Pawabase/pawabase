@@ -85,6 +85,7 @@ NOUNS = {
     "monthly_bandwidth_bytes": "bytes of bandwidth this month",
     "max_queued_jobs": "jobs waiting to run",
     "builder_messages_per_month": "AI builder messages this month",
+    "builder_extra_per_month": "extra AI builder messages this month",
 }
 
 
@@ -683,6 +684,9 @@ async def usage_report(platform: Any, state: Any) -> list[dict[str, Any]]:
 #: builder. Absent (a self-hosted installation, or a project without limits) means no limit.
 BUILDER = "builder_messages_per_month"
 BUILDER_METRIC = "builder_messages"
+#: Messages past the plan's, paid from the organization's balance: the most this month (set by Cloud from what the balance covers).
+EXTRA = "builder_extra_per_month"
+EXTRA_METRIC = "builder_extra"
 
 
 class BuilderNotIncluded(PawabaseError):
@@ -710,40 +714,56 @@ def builder_allowance(limits: dict[str, Any] | None) -> int | None:
     return value
 
 
+async def _builder_count(project_id: str, metric: str) -> int:
+    row = await UsageCounter.get_or_none(project_id=project_id, metric=metric, period=month()[0])
+    return row.value if row else 0
+
+
 async def builder_usage(state: Any) -> dict[str, Any]:
-    """What the builder panel shows: whether the plan includes it, how many messages a month, and how many are used."""
+    """What the builder panel shows: whether the plan includes it, its messages a month and how many are used, and the extra
+    messages (paid from the organization's balance, when its owner turned them on) allowed and used."""
     allowed = builder_allowance(state.project_limits) if state.project_id else None
-    used = 0
+    used = extra_used = 0
     if state.project_id:
-        row = await UsageCounter.get_or_none(project_id=state.project_id, metric=BUILDER_METRIC, period=month()[0])
-        used = row.value if row else 0
-    return {"included": allowed != 0, "allowed": allowed, "used": used,
-            "left": None if allowed is None else max(0, allowed - used)}
+        used = await _builder_count(state.project_id, BUILDER_METRIC)
+        extra_used = await _builder_count(state.project_id, EXTRA_METRIC)
+    extra = allowance(state.project_limits, EXTRA) if state.project_id else 0
+    left = None if allowed is None else max(0, allowed - used)
+    return {"included": allowed != 0, "allowed": allowed, "used": used, "left": left,
+            "extra": {"on": bool(extra), "allowed": extra, "used": extra_used, "left": max(0, extra - extra_used)}}
 
 
-async def use_builder_message(state: Any) -> bool:
+async def _take(project_id: str, metric: str, allowed: int) -> bool:
+    """Count one against *allowed* in one statement, so two messages at once can't both take the last one."""
+    period = month()[0]
+    try:
+        row, _ = await UsageCounter.get_or_create(project_id=project_id, metric=metric, period=period, defaults={"value": 0})
+    except IntegrityError:
+        row = await UsageCounter.get(project_id=project_id, metric=metric, period=period)
+    return bool(await UsageCounter.filter(id=row.id, value__lt=allowed).update(value=F("value") + 1))
+
+
+async def use_builder_message(state: Any) -> str | None:
     """Count one message to the builder, or refuse it: :class:`BuilderNotIncluded` on a plan without the builder,
-    :class:`QuotaExceeded` when the month's messages are used up. True when it was counted (see :func:`return_builder_message`)."""
+    :class:`QuotaExceeded` when the month's messages (and any extra ones) are used up. Answers which allowance it came from
+    (``"plan"`` or ``"extra"``, the extra ones are billed), or None when nothing limits it; see :func:`return_builder_message`."""
     allowed = builder_allowance(state.project_limits) if state.project_id else None
     if allowed is None:
-        return False
+        return None
     if allowed == 0:
         raise BuilderNotIncluded()
-    period, _ = month()
-    try:
-        row, _ = await UsageCounter.get_or_create(
-            project_id=state.project_id, metric=BUILDER_METRIC, period=period, defaults={"value": 0}
-        )
-    except IntegrityError:
-        row = await UsageCounter.get(project_id=state.project_id, metric=BUILDER_METRIC, period=period)
-    # One statement, so two messages at once can't both take the last one.
-    if not await UsageCounter.filter(id=row.id, value__lt=allowed).update(value=F("value") + 1):
-        raise QuotaExceeded(BUILDER, allowed, allowed)
-    return True
+    if await _take(state.project_id, BUILDER_METRIC, allowed):
+        return "plan"
+    extra = allowance(state.project_limits, EXTRA)
+    if extra and await _take(state.project_id, EXTRA_METRIC, extra):
+        return "extra"
+    raise QuotaExceeded(BUILDER, allowed, allowed)
 
 
-async def return_builder_message(state: Any) -> None:
+async def return_builder_message(state: Any, taken: str | None) -> None:
     """Give back a message that was counted but never started (the builder was busy or refused it)."""
+    if not taken:
+        return
     await UsageCounter.filter(
-        project_id=state.project_id, metric=BUILDER_METRIC, period=month()[0], value__gt=0
+        project_id=state.project_id, metric=EXTRA_METRIC if taken == "extra" else BUILDER_METRIC, period=month()[0], value__gt=0
     ).update(value=F("value") - 1)

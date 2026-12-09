@@ -438,6 +438,9 @@ async def _usage_row(project: Any, start: Any, counters: dict, stored: dict, siz
             except Exception:  # noqa: BLE001 - no record to count from: nothing used
                 found = 0
         row[key] = int(found or 0)
+    # Extra builder messages (past the plan's), billed per message. Read here: the counter lives where the project's platform does.
+    extra = await UsageCounter.get_or_none(project_id=project.id, metric=quotas.EXTRA_METRIC, period=quotas.month()[0])
+    row["builder_extra"] = int(extra.value) if extra else 0
     return row
 
 

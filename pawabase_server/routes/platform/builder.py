@@ -86,8 +86,7 @@ def register(r: Router, platform: Platform) -> None:
         try:
             row = await runner.send(platform, row, body.message, body.mode)
         except runner.BuilderError as error:
-            if counted:
-                await quotas.return_builder_message(state)
+            await quotas.return_builder_message(state, counted)
             raise _refuse(error) from error
         await audit(ctx, "builder.started", env=env, target=row.id)
         return runner.view(row)
@@ -123,8 +122,7 @@ def register(r: Router, platform: Platform) -> None:
         try:
             return runner.view(await runner.send(platform, row, body.message, body.mode))
         except runner.BuilderError as error:
-            if counted:
-                await quotas.return_builder_message(state)
+            await quotas.return_builder_message(state, counted)
             raise _refuse(error) from error
 
     @r.post(

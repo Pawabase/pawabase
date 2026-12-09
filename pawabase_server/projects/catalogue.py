@@ -62,6 +62,8 @@ LIMITS: tuple[Limit, ...] = (
     Limit("max_queued_jobs", "Queued jobs", "Automation", reported=False),
     # Absent: no limit (self-hosted). 0: not part of the plan. The builder panel shows what is left, so not on the usage page.
     Limit("builder_messages_per_month", "AI builder messages", "Automation", kind="month", reported=False),
+    # Extra builder messages past the plan's, paid from the organization's balance (Cloud sets what the balance covers). Absent: none.
+    Limit("builder_extra_per_month", "Extra AI builder messages", "Automation", kind="month", reported=False),
     Limit("max_environments", "Environments", "Project"),
     Limit(
         "request_retention_days", "Request log history", "Logs", "days", "retention", reported=False

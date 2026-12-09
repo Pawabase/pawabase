@@ -78,6 +78,24 @@ def validate_limits(limits: dict[str, Any]) -> dict[str, int]:
     return cleaned
 
 
+def stored_limits(limits: dict[str, Any] | None) -> dict[str, int]:
+    """A project's limits as saved, for reading: a key this version doesn't know (saved by a newer one, before a rollback) is
+    skipped with a warning instead of failing every request for the project. Writes still go through :func:`validate_limits`."""
+    known = {}
+    for name, value in (limits or {}).items():
+        if name in RETIRED_LIMITS:
+            continue
+        if name not in LIMIT_FIELDS:
+            logger.warning("ignoring project limit %s: not known to this version", name)
+            continue
+        known[name] = value
+    try:
+        return validate_limits(known)
+    except ProjectError as error:
+        logger.error("ignoring invalid project limits: %s", error)
+        return {}
+
+
 def view(project: Project, binding: ProjectDatabaseBinding | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": project.id,
@@ -87,7 +105,7 @@ def view(project: Project, binding: ProjectDatabaseBinding | None = None) -> dic
         "origin": project.origin,
         "external_ref": project.external_ref,
         "is_default": project.is_default,
-        "limits": validate_limits(project.limits or {}),
+        "limits": stored_limits(project.limits),
         "limits_version": project.limits_version,
         "created_at": project.created_at.isoformat() if project.created_at else None,
     }
@@ -266,7 +284,7 @@ class ProjectManager:
         self, ref: str, changes: dict[str, Any], *, reset: bool = False
     ) -> dict[str, Any]:
         project = await self.find(ref)
-        policy = {} if reset else validate_limits(project.limits or {})
+        policy = {} if reset else stored_limits(project.limits)
         policy.update(changes)
         return await self.update(project.id, limits=policy)
 
