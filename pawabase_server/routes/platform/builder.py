@@ -11,6 +11,7 @@ from sillo.exceptions import HTTPException
 from pawabase_server.builder import agent as builder
 from pawabase_server.builder import runner
 from pawabase_server.db.models import BuilderSession
+from pawabase_server.projects import quotas
 from pawabase_server.routes.common import MANAGE, actor, audit, get_environment
 
 if TYPE_CHECKING:
@@ -56,6 +57,8 @@ def register(r: Router, platform: Platform) -> None:
             "available": builder.available(platform),
             # Not open to people yet (PAWABASE_BUILDER_ENABLED is off): Studio says it is still in development.
             "in_development": not platform.settings.builder_enabled,
+            # What the project's plan allows: {included, allowed (None: no limit), used, left} this month.
+            "plan": await quotas.builder_usage(await platform.state(env)),
             "data": [
                 {
                     k: v
@@ -77,10 +80,14 @@ def register(r: Router, platform: Platform) -> None:
         await get_environment(env)
         if not builder.available(platform):
             raise HTTPException(status_code=503, detail=builder.unavailable_reason(platform))
+        state = await platform.state(env)
+        counted = await quotas.use_builder_message(state)
         row = await BuilderSession.create(env=env, mode=body.mode, actor=str(actor(ctx) or ""))
         try:
             row = await runner.send(platform, row, body.message, body.mode)
         except runner.BuilderError as error:
+            if counted:
+                await quotas.return_builder_message(state)
             raise _refuse(error) from error
         await audit(ctx, "builder.started", env=env, target=row.id)
         return runner.view(row)
@@ -110,13 +117,14 @@ def register(r: Router, platform: Platform) -> None:
         summary="Send the next message",
     )
     async def message(ctx: HttpContext, env: str, session_id: str, body: MessageBody):
+        row = await session_or_404(env, session_id)
+        state = await platform.state(env)
+        counted = await quotas.use_builder_message(state)
         try:
-            return runner.view(
-                await runner.send(
-                    platform, await session_or_404(env, session_id), body.message, body.mode
-                )
-            )
+            return runner.view(await runner.send(platform, row, body.message, body.mode))
         except runner.BuilderError as error:
+            if counted:
+                await quotas.return_builder_message(state)
             raise _refuse(error) from error
 
     @r.post(

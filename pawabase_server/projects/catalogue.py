@@ -60,6 +60,8 @@ LIMITS: tuple[Limit, ...] = (
     Limit("max_webhooks", "Outbound webhooks", "Automation"),
     Limit("max_inbound_hooks", "Inbound webhooks", "Automation"),
     Limit("max_queued_jobs", "Queued jobs", "Automation", reported=False),
+    # Absent: no limit (self-hosted). 0: not part of the plan. The builder panel shows what is left, so not on the usage page.
+    Limit("builder_messages_per_month", "AI builder messages", "Automation", kind="month", reported=False),
     Limit("max_environments", "Environments", "Project"),
     Limit(
         "request_retention_days", "Request log history", "Logs", "days", "retention", reported=False
@@ -103,6 +105,8 @@ LIMITS: tuple[Limit, ...] = (
 )
 
 KEYS = frozenset(limit.key for limit in LIMITS)
+#: Limits where 0 means "none" rather than "unlimited", so a 0 is kept (absent is still unlimited): a plan without the AI builder.
+ZERO_MEANS_NONE = frozenset({"builder_messages_per_month"})
 BY_KEY = {limit.key: limit for limit in LIMITS}
 
 

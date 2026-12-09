@@ -14,6 +14,7 @@ from pawabase_server.builder import agent as builder
 from pawabase_server.builder import runner
 from pawabase_server.core.clients import ServiceError
 from pawabase_server.db.models import BuilderSession
+from tests.platform.test_plan_limits import plan
 
 ENV = "/platform/v1/envs/development"
 
@@ -386,3 +387,39 @@ async def test_a_new_message_after_a_failed_run_is_answered(api, builder_on):
     use(builder_on, model)
     again = await runner.send(api.platform, failed, "carry on", "auto", background=False)
     assert again.status == "idle", again.error
+
+
+async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, builder_on):
+    """Free plans (0) don't get the builder, paid plans get messages a month, and a project without the limit has no limit."""
+    async def answered(platform, row, message, mode, **_):
+        return row
+
+    builder_on.setattr(runner, "send", answered)
+    overview = await api.studio.get(f"{ENV}/builder")
+    assert overview["plan"] == {"included": True, "allowed": None, "used": 0, "left": None}
+
+    await plan(api, builder_messages_per_month=0)
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"]["included"] is False
+    with pytest.raises(ServiceError) as refused:
+        await api.studio.post(f"{ENV}/builder/sessions", json={"message": "hi"})
+    assert refused.value.status == 403 and "builder_not_included" in str(refused.value.body)
+    assert await BuilderSession.filter(env="development").count() == 0
+
+    await plan(api, builder_messages_per_month=2)
+    session = await api.studio.post(f"{ENV}/builder/sessions", json={"message": "hi"})
+    await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "and more"})
+    with pytest.raises(ServiceError) as used_up:
+        await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "again"})
+    assert used_up.value.status == 403 and "quota_exceeded" in str(used_up.value.body)
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"] == {"included": True, "allowed": 2, "used": 2, "left": 0}
+
+    # A message the builder refuses (busy) is given back.
+    await plan(api, builder_messages_per_month=3)
+
+    async def busy(platform, row, message, mode, **_):
+        raise runner.BuilderError(409, "It's still working on the last message.")
+
+    builder_on.setattr(runner, "send", busy)
+    with pytest.raises(ServiceError):
+        await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "wait"})
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"]["used"] == 2

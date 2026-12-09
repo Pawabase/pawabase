@@ -25,7 +25,7 @@ from pawabase_server.db.models import Environment, Project, ProjectDatabaseBindi
 from pawabase_server.environments import keys as project_keys
 from pawabase_server.environments.state import data_schema_name, project_data_url, recheck
 from pawabase_server.projects import quotas, refs
-from pawabase_server.projects.catalogue import KEYS
+from pawabase_server.projects.catalogue import KEYS, ZERO_MEANS_NONE
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.projects")
@@ -62,7 +62,7 @@ RETIRED_LIMITS = frozenset(
 
 
 def validate_limits(limits: dict[str, Any]) -> dict[str, int]:
-    """Validate the persisted project gateway policy. Zero means unlimited."""
+    """Validate the persisted project gateway policy. Zero means unlimited, except where it means none (``ZERO_MEANS_NONE``)."""
     if not isinstance(limits, dict):
         raise ProjectError("project limits must be an object")
     limits = {name: value for name, value in limits.items() if name not in RETIRED_LIMITS}
@@ -73,7 +73,7 @@ def validate_limits(limits: dict[str, Any]) -> dict[str, int]:
     for name, value in limits.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ProjectError(f"{name} must be a non-negative whole number")
-        if value:
+        if value or name in ZERO_MEANS_NONE:
             cleaned[name] = value
     return cleaned
 
