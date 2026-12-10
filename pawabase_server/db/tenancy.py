@@ -225,16 +225,21 @@ def leave(tokens: tuple[Any, Any]) -> None:
 # ── finding a project from what a request carries ──────────────────────
 
 async def project_of_env(name: str) -> str | None:
-    """The project an environment belongs to, by its full name (the registry's index, cached for :data:`REGISTRY_TTL`)."""
+    """The project an environment belongs to: by its full name (the registry's index), or by how a keyless address names it,
+    ``<project id>.<environment>`` or the project id alone (the API reference page, file URLs). Cached for :data:`REGISTRY_TTL`."""
     cached = _env_projects.get(name)
     if cached is not None and cached[0] > time.monotonic():
         return cached[1]
     try:
         async with use_core():
             row = await EnvironmentIndex.get_or_none(name=name)
+            project_id = row.project_id if row else None
+            if project_id is None:
+                candidate = name.rpartition(".")[0] if "." in name else name
+                if candidate and await Project.filter(id=candidate).exists():
+                    project_id = candidate
     except ConfigurationError:
         return None
-    project_id = row.project_id if row else None
     _env_projects[name] = (time.monotonic() + REGISTRY_TTL, project_id)
     return project_id
 

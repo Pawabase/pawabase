@@ -1,5 +1,7 @@
 """A project's platform data in its own database: moved in, served from there, and moved back (db.tenancy, db.platform_move)."""
 
+import pytest
+
 from pawabase_server.db import platform_move, tenancy
 from pawabase_server.db.models import AuthUser, Environment, EnvironmentIndex, KeyIndex, Project, ProjectPlatform
 from pawabase_server.projects.manager import ProjectManager
@@ -70,3 +72,15 @@ async def test_moving_twice_changes_nothing(api, tmp_path):
     await platform_move.move_in(project_id)
     again = await platform_move.move_in(project_id)
     assert again == {"moved": False, "already": True}
+
+
+@pytest.mark.parametrize("moved_in", [False, True])
+async def test_the_published_reference_opens_by_project_and_environment_name(api, tmp_path, moved_in):
+    env, base, project_id = await make_shop(api, tmp_path)
+    await api.studio.patch(base, json={"settings": {"public_docs": True}})
+    if moved_in:
+        await platform_move.move_in(project_id)
+    for named in (env["key"], f"{project_id}.production", project_id):
+        found = await api.http.get(f"/docs/v1/{named}/reference")
+        assert found.status_code == 200, f"{named}: {found.text}"
+        assert found.json()["document"]

@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from sillo.auth.apikey import generate_api_key
 from sillo.exceptions import HTTPException
 
+from pawabase_server.db import tenancy
 from pawabase_server.db.models import ApiKey, Environment, Project
 from pawabase_server.projects import quotas
 
@@ -242,14 +243,16 @@ async def full_name(segment: str) -> str | None:
     held = _NAMES.get(segment)
     if held is not None and held[1] > now:
         return held[0]
-    found: Environment | None = await Environment.get_or_none(name=segment)
-    if found is None:
-        project, _, slug = segment.rpartition(".") if "." in segment else (segment, "", "")
-        if slug:
-            found = await Environment.get_or_none(project_id=project, slug=slug)
-            found = found or await Environment.get_or_none(project_id=project, name=slug)
-        else:
-            found = await Environment.filter(project_id=project, is_default=True).first()
+    # Looked up where the project keeps its environments, which is its own database for a project that has one.
+    async with tenancy.use_env(segment):
+        found: Environment | None = await Environment.get_or_none(name=segment)
+        if found is None:
+            project, _, slug = segment.rpartition(".") if "." in segment else (segment, "", "")
+            if slug:
+                found = await Environment.get_or_none(project_id=project, slug=slug)
+                found = found or await Environment.get_or_none(project_id=project, name=slug)
+            else:
+                found = await Environment.filter(project_id=project, is_default=True).first()
     name = found.name if found is not None else None
     if len(_NAMES) > 10_000:
         _NAMES.clear()
