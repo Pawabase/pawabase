@@ -215,10 +215,13 @@ NOT_INCLUDED = "Database backups come with a paid plan. Upgrade to turn them on.
 
 def allowance(project: Project) -> dict[str, Any]:
     """What the project's plan allows for database backups. A project with no plan limits (a self-hosted installation) may have any;
-    one whose plan names the shortest time between backups may have them no more often than that, and none when it is 0 (Free)."""
+    one whose plan names the shortest time between backups may have them no more often than that, and none when it is 0 (Free).
+    A project with limits that do not name it (not yet updated by the control plane, e.g. a stopped one) has none until they do."""
     limits = project.limits or {}
-    if "database_backup_every_hours" not in limits:
+    if not limits:  # no plan at all: a self-hosted installation, which may back up as it likes
         return {"allowed": True, "every_hours": 1, "keep_days": 0, "frequencies": list(FREQUENCY_HOURS)}
+    if "database_backup_every_hours" not in limits:  # a plan that has not said yet (limits not pushed to it): none until it does
+        return {"allowed": False, "every_hours": 0, "keep_days": 0, "frequencies": []}
     hours = int(limits["database_backup_every_hours"] or 0)
     return {
         "allowed": hours > 0,

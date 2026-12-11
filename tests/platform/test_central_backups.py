@@ -658,6 +658,11 @@ async def test_a_project_with_no_plan_limits_may_back_up_as_often_as_it_likes(ap
     }
 
 
+async def test_a_project_with_limits_that_do_not_mention_backups_has_none_yet(api):
+    project = await _planned("stopped", {"max_environments": 3, "rate_limit": 60})
+    assert central.allowance(project)["allowed"] is False
+
+
 @pytest.mark.parametrize(
     ("plan", "allowed", "frequencies"),
     [
