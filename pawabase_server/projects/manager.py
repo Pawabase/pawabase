@@ -107,6 +107,7 @@ def view(project: Project, binding: ProjectDatabaseBinding | None = None) -> dic
         "is_default": project.is_default,
         "limits": stored_limits(project.limits),
         "limits_version": project.limits_version,
+        "owner": (project.details or {}).get("owner") or None,
         "created_at": project.created_at.isoformat() if project.created_at else None,
     }
     if binding is not None:
@@ -133,6 +134,17 @@ def schema_for(project_is_default: bool, name: str, slug: str, provider: str) ->
     if project_is_default:
         return data_schema_name(name) if provider == "postgres" else name
     return slug.replace("-", "_")
+
+
+def clean_owner(owner: dict[str, Any]) -> dict[str, str]:
+    """Who the control plane says a project belongs to: its organisation's id, slug and name (the backups are filed by it)."""
+    cleaned = {
+        key: str(owner.get(key) or "").strip()[:limit]
+        for key, limit in (("ref", 64), ("slug", 63), ("name", 120))
+    }
+    if not (cleaned["ref"] or cleaned["slug"]):
+        raise ProjectError("an owner needs an id or a slug")
+    return cleaned
 
 
 class ProjectManager:
@@ -261,10 +273,18 @@ class ProjectManager:
         await project.save()
 
     async def update(
-        self, ref: str, *, name: str | None = None, limits: dict[str, Any] | None = None
+        self,
+        ref: str,
+        *,
+        name: str | None = None,
+        limits: dict[str, Any] | None = None,
+        owner: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         project = await self.find(ref)
         changed: list[str] = []
+        if owner is not None:
+            project.details = {**(project.details or {}), "owner": clean_owner(owner)}
+            changed.append("details")
         if name is not None:
             if not name.strip() or len(name) > 120:
                 raise ProjectError("a project needs a name of up to 120 characters")

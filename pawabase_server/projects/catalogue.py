@@ -41,6 +41,8 @@ LIMITS: tuple[Limit, ...] = (
     Limit("max_buckets", "Storage buckets", "Data"),
     Limit("max_upload_bytes", "Largest upload", "Data", "bytes", "item"),
     Limit("max_backups", "Backups", "Data"),
+    Limit("database_backup_every_hours", "Database backup: shortest time between backups", "Data", reported=False),
+    Limit("database_backup_keep_days", "Database backup: days kept", "Data", "days", "retention", reported=False),
     Limit("max_users_per_month", "Monthly active users", "People", kind="month"),
     Limit("max_active_users", "Users", "People"),
     Limit("max_api_keys", "Environment API keys", "People"),
@@ -108,7 +110,7 @@ LIMITS: tuple[Limit, ...] = (
 
 KEYS = frozenset(limit.key for limit in LIMITS)
 #: Limits where 0 means "none" rather than "unlimited", so a 0 is kept (absent is still unlimited): a plan without the AI builder.
-ZERO_MEANS_NONE = frozenset({"builder_messages_per_month"})
+ZERO_MEANS_NONE = frozenset({"builder_messages_per_month", "database_backup_every_hours"})
 BY_KEY = {limit.key: limit for limit in LIMITS}
 
 

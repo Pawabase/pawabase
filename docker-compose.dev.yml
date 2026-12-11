@@ -53,6 +53,12 @@ x-pawabase: &pawabase
     PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:-pawabase}
     PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:-pawabase-dev-minio}
     PAWABASE_STORAGE_PATH_STYLE: ${PAWABASE_STORAGE_PATH_STYLE:-true}
+    # Central database backups (backup.central): the same MinIO as file storage, in a bucket of their own.
+    PAWABASE_BACKUP_ENDPOINT: ${PAWABASE_BACKUP_ENDPOINT:-${PAWABASE_STORAGE_ENDPOINT:-http://minio:9000}}
+    PAWABASE_BACKUP_BUCKET: ${PAWABASE_BACKUP_BUCKET:-pawabase-backups}
+    PAWABASE_BACKUP_ACCESS_KEY: ${PAWABASE_BACKUP_ACCESS_KEY:-${PAWABASE_STORAGE_ACCESS_KEY:-pawabase}}
+    PAWABASE_BACKUP_SECRET_KEY: ${PAWABASE_BACKUP_SECRET_KEY:-${PAWABASE_STORAGE_SECRET_KEY:-pawabase-dev-minio}}
+    PAWABASE_BACKUP_PATH_STYLE: "true"
   volumes:
     - .:/app
     - data:/data
@@ -117,6 +123,11 @@ services:
       PAWABASE_STORAGE_ACCESS_KEY: ${PAWABASE_STORAGE_ACCESS_KEY:-pawabase}
       PAWABASE_STORAGE_SECRET_KEY: ${PAWABASE_STORAGE_SECRET_KEY:-pawabase-dev-minio}
       PAWABASE_STORAGE_PATH_STYLE: "true"
+      PAWABASE_BACKUP_ENDPOINT: ${PAWABASE_BACKUP_ENDPOINT:-${PAWABASE_STORAGE_ENDPOINT:-http://minio:9000}}
+      PAWABASE_BACKUP_BUCKET: ${PAWABASE_BACKUP_BUCKET:-pawabase-backups}
+      PAWABASE_BACKUP_ACCESS_KEY: ${PAWABASE_BACKUP_ACCESS_KEY:-${PAWABASE_STORAGE_ACCESS_KEY:-pawabase}}
+      PAWABASE_BACKUP_SECRET_KEY: ${PAWABASE_BACKUP_SECRET_KEY:-${PAWABASE_STORAGE_SECRET_KEY:-pawabase-dev-minio}}
+      PAWABASE_BACKUP_PATH_STYLE: "true"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
       interval: 5s

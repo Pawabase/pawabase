@@ -199,3 +199,78 @@ class KeyIndex(Model):
 
     class Meta:
         table = "pb_key_index"
+
+
+class DatabaseBackup(Model):
+    """One backup of a project's whole database, kept in the central backup bucket (``backup.central``).
+
+    A registry model: it lives in the installation's own database, never inside the project's, so losing a project's database does not
+    lose the list of its backups. The owner (the organisation the control plane says the project belongs to) is copied in when the
+    backup is made, so the list still names the owner after the project is gone.
+    """
+
+    id = ulid_pk()
+    project_id = fields.CharField(max_length=64, db_index=True)
+    project_slug = fields.CharField(max_length=63, default="")
+    project_name = fields.CharField(max_length=120, default="")
+    #: The control plane's id, slug and name for the owning organisation (empty when it never said).
+    owner_ref = fields.CharField(max_length=64, default="")
+    owner_slug = fields.CharField(max_length=63, default="")
+    owner_name = fields.CharField(max_length=120, default="")
+    #: ``scheduled``, ``manual`` or ``before-restore``.
+    trigger = fields.CharField(max_length=16, default="scheduled")
+    note = fields.CharField(max_length=300, default="")
+    #: ``running``, ``complete``, ``failed`` or ``deleted``.
+    status = fields.CharField(max_length=12, default="running")
+    storage_key = fields.CharField(max_length=400, default="")
+    manifest_key = fields.CharField(max_length=400, default="")
+    #: The dump's size, and the size of the (sealed) object in the bucket.
+    dump_bytes = fields.BigIntField(default=0)
+    stored_bytes = fields.BigIntField(default=0)
+    #: SHA-256 of the stored object, so damage in the bucket is found.
+    sha256 = fields.CharField(max_length=64, default="")
+    encrypted = fields.BooleanField(default=True)
+    schemas = AnyJSONField(default=list)
+    #: Rows per ``schema.table`` when the dump was taken.
+    counts = AnyJSONField(default=dict)
+    pg_version = fields.CharField(max_length=40, default="")
+    pawabase_version = fields.CharField(max_length=24, default="")
+    error = fields.TextField(default="")
+    started_at = fields.DatetimeField(null=True)
+    finished_at = fields.DatetimeField(null=True)
+    #: When it was last read back and test-restored, and ``ok`` or ``failed``.
+    verified_at = fields.DatetimeField(null=True)
+    verify_status = fields.CharField(max_length=12, default="")
+    verify_detail = fields.TextField(default="")
+    #: A pinned backup is never removed by retention.
+    pinned = fields.BooleanField(default=False)
+
+    class Meta:
+        table = "pb_database_backups"
+        ordering = ["-id"]
+
+
+class DatabaseBackupLog(Model):
+    """What happened to a project's database backups, one line each: taken, failed, checked, restored, removed, rescheduled.
+
+    A registry model beside ``DatabaseBackup``. Kept apart from the backups themselves so a failed run, a restore or a change of
+    schedule is still on record after the backup it concerned has been removed.
+    """
+
+    id = ulid_pk()
+    project_id = fields.CharField(max_length=64, db_index=True)
+    project_slug = fields.CharField(max_length=63, default="")
+    owner_slug = fields.CharField(max_length=63, default="")
+    backup_id = fields.CharField(max_length=26, default="")
+    #: ``backup``, ``restore``, ``check``, ``cleanup`` or ``schedule``.
+    kind = fields.CharField(max_length=12, default="backup")
+    #: ``info``, ``ok``, ``warn`` or ``error``.
+    level = fields.CharField(max_length=8, default="info")
+    message = fields.CharField(max_length=400, default="")
+    #: Who or what started it: ``schedule``, a person's email, or ``system``.
+    actor = fields.CharField(max_length=120, default="system")
+    detail = AnyJSONField(default=dict)
+
+    class Meta:
+        table = "pb_database_backup_logs"
+        ordering = ["-id"]

@@ -16,7 +16,8 @@ from sillo import HttpContext, Router, SilloApp, json
 from pawabase_server import __version__
 from pawabase_server.agent.service import keys, metrics
 from pawabase_server.agent.service.errors import AgentError
-from pawabase_server.agent.service.provision import Provisioner
+from pawabase_server.agent.service.provision import Provisioner, translate
+from pawabase_server.backup import central
 from pawabase_server.core.service import DatabaseContext
 from pawabase_server.db import platform_move, tenancy
 from pawabase_server.db.database import (
@@ -27,6 +28,7 @@ from pawabase_server.db.database import (
 )
 from pawabase_server.db.models import Project
 from pawabase_server.observability import traces
+from pawabase_server.projects.manager import ProjectError
 from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.agent.service")
@@ -71,15 +73,33 @@ class ProjectCreate(BaseModel):
     return_keys: bool = Field(
         default=False, description="Put the new environment's API keys in the answer (shown once)"
     )
+    owner: ProjectOwner | None = Field(default=None, description="The organisation that owns it (central backups are filed by it)")
     data: ExternalData | None = Field(
         default=None,
         description="The project's own database and storage, when they are not this plane's (a dedicated project)",
     )
 
 
+class ProjectOwner(BaseModel):
+    """Who the project belongs to, as the control plane knows it: central backups are filed by it."""
+
+    ref: str = Field("", description="The control plane's id for the organisation")
+    slug: str = Field("", description="Its short name (a folder name in the backup bucket)")
+    name: str = Field("", description="What people call it")
+
+
 class ProjectUpdate(BaseModel):
     name: str | None = None
     limits: dict[str, Any] | None = None
+    owner: ProjectOwner | None = None
+
+
+class BackupRequest(BaseModel):
+    note: str = Field("", max_length=300)
+
+
+#: Backups started by a request, kept so they are not collected while they run.
+_backup_tasks: set[asyncio.Task] = set()
 
 
 class EnvironmentCreate(BaseModel):
@@ -131,7 +151,9 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         summary="Create a project (safe to repeat)",
     )
     async def create_project(ctx: HttpContext, body: ProjectCreate):
-        made = await provisioner.create(**body.model_dump())
+        made = await provisioner.create(**body.model_dump(exclude={"owner"}))
+        if body.owner and (body.owner.ref or body.owner.slug):
+            await provisioner.update(body.id, owner=body.owner.model_dump())
         return json(made, status_code=201 if made["created"] else 200)
 
     @r.get("/projects/{ref}", tags=["projects"], summary="One project, with its environments")
@@ -149,7 +171,9 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         summary="Rename or change limits",
     )
     async def update_project(ctx: HttpContext, ref: str, body: ProjectUpdate):
-        return await provisioner.update(ref, name=body.name, limits=body.limits)
+        return await provisioner.update(
+            ref, name=body.name, limits=body.limits, owner=body.owner.model_dump() if body.owner else None
+        )
 
     @r.delete("/projects/{ref}", tags=["projects"], summary="Remove a project and all its data")
     async def delete_project(ctx: HttpContext, ref: str):
@@ -219,6 +243,61 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
             return await move(project.id)
         except platform_move.MoveError as error:
             raise AgentError(str(error), status=409, code="move_failed") from error
+
+    # ── central database backups ─────────────────────────────────────────
+
+    @r.get("/backups", tags=["backups"], summary="Every project's database backups: who owns what, newest first")
+    async def list_backups(ctx: HttpContext):
+        query = ctx.query_params
+        return {
+            "enabled": central.enabled(settings),
+            "data": await central.listing(
+                owner=str(query.get("owner") or ""),
+                project=str(query.get("project") or ""),
+                status=str(query.get("status") or ""),
+                limit=min(int(query.get("limit") or 200), 1000),
+            ),
+        }
+
+    @r.post(
+        "/projects/{ref}/backups",
+        tags=["backups"],
+        request_model=BackupRequest,
+        summary="Back the project's database up now (it runs in the background; the list shows it)",
+    )
+    async def take_backup(ctx: HttpContext, ref: str, body: BackupRequest):
+        if not central.enabled(settings):
+            raise AgentError("central backups are off on this plane", status=409, code="backups_off")
+        try:
+            project = await provisioner.manager.find(ref)
+        except ProjectError as error:
+            raise translate(error) from error
+        task = asyncio.create_task(central.take(settings, project, trigger="manual", note=body.note, manager=provisioner.manager))
+        _backup_tasks.add(task)
+        task.add_done_callback(_backup_tasks.discard)
+        return json({"started": True, "project": project.slug}, status_code=202)
+
+    @r.get("/projects/{ref}/backups", tags=["backups"], summary="One project's database backups")
+    async def project_backups(ctx: HttpContext, ref: str):
+        try:
+            project = await provisioner.manager.find(ref)
+        except ProjectError as error:
+            raise translate(error) from error
+        return {"data": await central.listing(project=project.slug)}
+
+    @r.get("/backups/{backup_id}", tags=["backups"], summary="One backup")
+    async def one_backup(ctx: HttpContext, backup_id: str):
+        try:
+            return central.view(await central.find(backup_id))
+        except central.BackupError as error:
+            raise AgentError(str(error), status=404, code="not_found") from error
+
+    @r.post("/backups/{backup_id}/verify", tags=["backups"], summary="Read a backup back, open it and read its contents")
+    async def verify_backup(ctx: HttpContext, backup_id: str):
+        try:
+            return await central.verify(settings, await central.find(backup_id))
+        except central.BackupError as error:
+            raise AgentError(str(error), status=404, code="not_found") from error
 
     @r.post(
         "/projects/{ref}/database/release",

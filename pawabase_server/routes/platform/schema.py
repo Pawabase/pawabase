@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
-from pawabase_server.data import cdc, schema
+from pawabase_server.data import cdc, drift, schema
 from pawabase_server.db.models import Resource, SchemaMigration
 from pawabase_server.platform import Platform
 from pawabase_server.routes.common import MANAGE, actor, audit, changed, get_environment
@@ -77,7 +77,18 @@ def register(r: Router, platform: Platform) -> None:
             "pending": sum(
                 1 for item in resources if item["state"] in ("pending", "no_table", "review")
             ),
+            "external": sum(1 for item in resources if item["state"] == "external"),
+            "total": len(resources),
         }
+
+    @r.get(
+        f"{base}/schema/drift",
+        auth=MANAGE,
+        tags=["schema"],
+        summary="Which tables no longer match their definitions",
+    )
+    async def drifted(ctx: HttpContext, env: str):
+        return await drift.scan(platform, env, fresh=ctx.query_params.get("fresh") == "1")
 
     @r.get(
         f"{base}/schema/migrations",

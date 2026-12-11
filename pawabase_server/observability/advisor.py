@@ -12,6 +12,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pawabase_server.backup import central
+from pawabase_server.data import drift
 from pawabase_server.db.models import (
     AuthUser,
     Environment,
@@ -265,6 +267,67 @@ async def _skipped_schedules(environment: Environment) -> list[dict[str, str]]:
     ]
 
 
+def _names(names: list[str]) -> str:
+    shown = ", ".join(names[:3])
+    return shown + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+async def _schema_drift(platform: Any, env: str) -> list[dict[str, str]]:
+    """Tables that no longer match their definition: a migration is waiting, or the table was changed behind Pawabase's back."""
+    seen = await drift.scan(platform, env)
+    found: list[dict[str, str]] = []
+    waiting = seen["pending"] + seen["missing"]
+    if waiting:
+        found.append(
+            _finding(
+                "warning",
+                "schema",
+                f"{len(waiting)} table{'s need' if len(waiting) != 1 else ' needs'} a migration",
+                f"{_names(waiting)}: the definition and the database differ. Review and apply the change in Migrations.",
+                "history",
+            )
+        )
+    if seen["external"]:
+        found.append(
+            _finding(
+                "warning",
+                "schema",
+                f"{len(seen['external'])} table{'s were' if len(seen['external']) != 1 else ' was'} changed outside Pawabase",
+                f"{_names(seen['external'])}: the columns changed in the database itself. Accept the change, or undo it, in Migrations.",
+                "history",
+            )
+        )
+    if seen["review"]:
+        found.append(
+            _finding(
+                "warning",
+                "schema",
+                f"{len(seen['review'])} migration{'s need' if len(seen['review']) != 1 else ' needs'} a careful look",
+                f"{_names(seen['review'])}: the change would remove or rewrite something, so it waits for you.",
+                "history",
+            )
+        )
+    return found
+
+
+async def _database_backups(platform: Any, environment: Environment) -> list[dict[str, str]]:
+    """The project's database backups: failing, damaged or overdue ones are worth knowing about."""
+    if not central.enabled(platform.settings) or not environment.project_id:
+        return []
+    project = await Project.get_or_none(id=environment.project_id)
+    if project is None:
+        return []
+    health = await central.health(platform.settings, project)
+    titles = {
+        "failing": "The last database backup failed",
+        "damaged": "A database backup needs attention",
+        "overdue": "A database backup is overdue",
+    }
+    if health["status"] not in titles:  # includes "locked": a plan without backups is not a fault
+        return []
+    return [_finding("warning", "backups", titles[health["status"]], health["message"], "backups")]
+
+
 async def advise(platform: Any, env: str, minutes: int = 60) -> dict[str, Any]:
     """Findings for one environment over the last *minutes*, most urgent first, and its usage against its limits.
 
@@ -281,6 +344,8 @@ async def advise(platform: Any, env: str, minutes: int = 60) -> dict[str, Any]:
         ("requests", _requests(env, since, window)),
         ("system", _system(platform, env, minutes, window)),
         ("schedules", _skipped_schedules(environment)),
+        ("schema", _schema_drift(platform, env)),
+        ("backups", _database_backups(platform, environment)),
     ):
         try:
             found.extend(await section)

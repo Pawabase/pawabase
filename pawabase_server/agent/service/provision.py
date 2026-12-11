@@ -231,10 +231,15 @@ class Provisioner:
     # ── change ───────────────────────────────────────────────────────────
 
     async def update(
-        self, ref: str, *, name: str | None = None, limits: dict[str, Any] | None = None
+        self,
+        ref: str,
+        *,
+        name: str | None = None,
+        limits: dict[str, Any] | None = None,
+        owner: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            return await self.manager.update(ref, name=name, limits=limits)
+            return await self.manager.update(ref, name=name, limits=limits, owner=owner)
         except ProjectError as error:
             raise translate(error) from error
 

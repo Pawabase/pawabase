@@ -172,7 +172,7 @@ FAMILIES: tuple[Family, ...] = (
         "Data",
         "Backups",
         "Snapshots and restores.",
-        _env("snapshots", "backup", "backup-schedule", "restore"),
+        _env("snapshots", "backup", "backup-schedule", "restore", "database-backups"),
         True,
         "List backups",
         "Take backups and restore",

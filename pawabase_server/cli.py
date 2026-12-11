@@ -9,6 +9,7 @@ migrate    apply pending database migrations; ``migrate make NAME`` writes a new
 check      validate the configuration and exit non-zero when something is wrong
 agent      ``agent serve|key|credentials|check``: the agent service (projects and metrics behind an API key). Alone, the poll-based runtime agent: it applies provisioning instructions and is not in the request path (``agent once`` takes one round)
 project    manage projects and their databases from this machine (``project --help``); ``env`` manages a project's environments
+backups    the central database backups: list who owns what, take, verify, export, restore-test, prune (``backups --help``)
 copy-data  copy every environment's resource data from another database (e.g. SQLite files) into the configured one
 plane      move the plane's data without stopping it: its databases, its files, or one project's database (``plane --help``)
 mcp        serve the Model Context Protocol on stdin/stdout for local AI clients (Claude Desktop, Codex)
@@ -79,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
         from pawabase_server.projects.cli import run as manage_projects
 
         return asyncio.run(manage_projects([command, *args], Settings()))
+
+    if command == "backups":
+        from pawabase_server.backup.cli import run as manage_backups
+
+        return asyncio.run(manage_backups(args, Settings()))
 
     if command == "plane":
         from pawabase_server.plane.cli import run as move_plane

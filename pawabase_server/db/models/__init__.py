@@ -84,6 +84,8 @@ from pawabase_server.db.models.platform_ops import (
 from pawabase_server.db.models.projects import (
     AgentKey,
     AgentOperation,
+    DatabaseBackup,
+    DatabaseBackupLog,
     DatabaseConnector,
     EnvironmentIndex,
     KeyIndex,
@@ -133,6 +135,8 @@ __all__ = [
     "BuilderSession",
     "AgentKey",
     "AgentOperation",
+    "DatabaseBackup",
+    "DatabaseBackupLog",
     "DatabaseConnector",
     "Project",
     "ProjectDatabaseBinding",

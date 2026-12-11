@@ -49,7 +49,7 @@ CORE = "core"
 #: Models that always live in the installation's database: the registry, and what is shared by every process of the installation.
 REGISTRY_MODELS = frozenset({
     "Project", "ProjectDatabaseBinding", "ProjectPlatform", "EnvironmentIndex", "KeyIndex", "AgentOperation", "UsageCounter",
-    "AgentKey", "DatabaseConnector", "GatewayInstance", "WorkerHeartbeat", "Lease",
+    "AgentKey", "DatabaseConnector", "DatabaseBackup", "DatabaseBackupLog", "GatewayInstance", "WorkerHeartbeat", "Lease",
 })
 #: How long a project's answer (its client, or that it has none) is kept before the registry is asked again.
 REGISTRY_TTL = 30.0

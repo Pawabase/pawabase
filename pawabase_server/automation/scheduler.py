@@ -29,7 +29,7 @@ from typing import Any
 
 from sillo.work.scheduler import CronTrigger, IntervalTrigger, SchedulerManager
 
-from pawabase_server.backup import snapshots
+from pawabase_server.backup import central, snapshots
 from pawabase_server.core import leases
 from pawabase_server.db import tenancy
 from pawabase_server.db.models import Environment, JobRun, Schedule, ScheduleRun
@@ -365,7 +365,7 @@ class PlatformScheduler:
     # ── lifecycle ────────────────────────────────────────────────────────
 
     #: Platform housekeeping that runs on a timer: name, seconds between runs.
-    TASKS = (("alarms", 60), ("status", 300), ("backups", 120), ("retention", 86400))
+    TASKS = (("alarms", 60), ("status", 300), ("backups", 120), ("dbbackups", 600), ("retention", 86400))
 
     async def tick(self) -> None:
         """Run whichever platform tasks are due. A failing task is logged and tried again next time. Only the leader runs them."""
@@ -376,6 +376,8 @@ class PlatformScheduler:
             "alarms": lambda: tenancy.for_each_platform(lambda: alarms.evaluate_all(self.platform)),
             "status": lambda: tenancy.for_each_platform(lambda: status_page.sample_local(self.platform)),
             "backups": lambda: tenancy.for_each_platform(lambda: snapshots.run_due(self.platform)),
+            # One pass over the installation: the list of backups lives in its database, and each dump reaches into a project's own.
+            "dbbackups": lambda: central.run_due(self.platform.settings),
             "retention": lambda: tenancy.for_each_platform(self._retention),
         }
         for name, every in self.TASKS:

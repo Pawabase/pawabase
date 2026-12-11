@@ -178,6 +178,26 @@ class Settings(Config):
     storage_secret_key: str = ""
     storage_prefix: str = ""
     storage_path_style: bool = True
+
+    # ── central database backups (backup/central.py) ─────────────────────
+    #: One S3-compatible bucket that holds every project's database backups, apart from any project's own storage (in production, the
+    #: Nobus object storage). Empty endpoint: central backups are off.
+    backup_endpoint: str = ""
+    backup_bucket: str = "pawabase-backups"
+    backup_region: str = "us-east-1"
+    backup_access_key: str = ""
+    backup_secret_key: str = ""
+    #: A folder inside the bucket, to share it with something else.
+    backup_prefix: str = ""
+    backup_path_style: bool = True
+    #: Seal every backup (AES-256-GCM, a key per project derived from the master key) before it leaves the server.
+    backup_encrypt: bool = True
+    #: How often each project is backed up, how long backups are kept, and the fewest kept whatever their age.
+    backup_interval_hours: int = 24
+    backup_keep_days: int = 14
+    backup_keep_last: int = 3
+    #: The largest dump one upload carries (the upload is one request; multipart is not built yet).
+    backup_max_bytes: int = 512 * 1024 * 1024
     deployment_mirror: bool = True
     max_upload_bytes: int = 50 * 1024 * 1024
 

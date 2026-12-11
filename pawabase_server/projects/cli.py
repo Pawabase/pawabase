@@ -4,7 +4,7 @@ There is no sign-in: reaching this command line means having the installation's 
 authority as running the server. It calls the project manager directly; nothing is exposed over HTTP.
 
     project create NAME [--slug S] [--id ID]
-    project list | show REF | update REF --name N | delete REF
+    project list | show REF | update REF [--name N] [--owner-slug S --owner-name N --owner-ref ID] | delete REF
     project limits show REF | set REF [--daily-requests N] [--monthly-requests N] [--rate-limit N] [--rate-window N] [--max-active-connections N]
                                       [--reset]
     project db bind REF (--database-url-env VAR | --database-url URL) [--mode M] [--rebind] [--no-test]
@@ -41,7 +41,10 @@ def parser() -> argparse.ArgumentParser:
         pcmd.add_parser(name).add_argument("ref")
     update = pcmd.add_parser("update")
     update.add_argument("ref")
-    update.add_argument("--name", required=True)
+    update.add_argument("--name")
+    update.add_argument("--owner-slug", help="the owning organisation's short name: central database backups are filed by it")
+    update.add_argument("--owner-name", default="")
+    update.add_argument("--owner-ref", default="", help="the control plane's id for the organisation")
     limits = pcmd.add_parser("limits")
     lcmd = limits.add_subparsers(dest="limits_cmd", required=True)
     lcmd.add_parser("show").add_argument("ref")
@@ -89,7 +92,12 @@ async def execute(args: argparse.Namespace, manager: ProjectManager, settings: S
         if args.cmd == "show":
             return await manager.show(args.ref)
         if args.cmd == "update":
-            return await manager.update(args.ref, name=args.name)
+            owner = (
+                {"ref": args.owner_ref, "slug": args.owner_slug, "name": args.owner_name} if args.owner_slug or args.owner_ref else None
+            )
+            if args.name is None and owner is None:
+                raise ProjectError("give --name or an owner (--owner-slug)")
+            return await manager.update(args.ref, name=args.name, owner=owner)
         if args.cmd == "limits":
             if args.limits_cmd == "show":
                 shown = await manager.show(args.ref)
