@@ -297,7 +297,13 @@ def test_the_backup_key_names_do_not_collide_with_a_reserved_word():
 
 
 async def _project(slug: str, *, status: str = "ready", bound: bool = True) -> Project:
-    project = await Project.create(id=f"sch-{slug}", name=slug, slug=slug, status=status)
+    project = await Project.create(
+        id=f"sch-{slug}",
+        name=slug,
+        slug=slug,
+        status=status,
+        details={"backup_schedule": {"enabled": True, "frequency": "daily"}},
+    )
     if bound:
         await ProjectDatabaseBinding.create(
             project=project,
@@ -482,7 +488,8 @@ def test_the_latest_slot_of_each_kind_of_schedule():
 def test_a_schedule_is_made_safe_and_described_in_words(api):
     settings = api.settings
     clean = central.clean_schedule(
-        settings, {"frequency": "weekly", "hour": 99, "weekday": 9, "keep_last": 4, "keep_days": 30}
+        settings,
+        {"enabled": True, "frequency": "weekly", "hour": 99, "weekday": 9, "keep_last": 4, "keep_days": 30},
     )
     assert clean["hour"] == 23 and clean["weekday"] == 6 and clean["keep_last"] == 4
     assert central.schedule_line(clean) == "Every Sunday at 23:00 UTC"
@@ -504,7 +511,7 @@ async def test_a_project_off_the_schedule_is_left_alone_by_the_scheduler(api, mo
 
     monkeypatch.setattr(central, "take", never_called)
     await central.run_due(settings)
-    assert (await central.health(settings, project))["status"] == "none"
+    assert (await central.health(settings, project))["status"] == "off"
 
 
 async def test_the_log_keeps_what_happened_even_after_a_backup_is_gone(api):
@@ -709,3 +716,20 @@ async def test_a_schedule_cannot_be_more_frequent_than_the_plan_and_follows_a_pl
     assert central.schedule_of(settings, downgraded)["frequency"] == "daily"
     business = await _planned("upgraded", PLANS["business"], {"frequency": "hourly", "enabled": True})
     assert central.schedule_of(settings, business)["frequency"] == "hourly"
+
+
+async def test_automatic_backups_are_off_until_the_owner_turns_them_on(api, monkeypatch):
+    settings = api.settings.model_copy(
+        update={"backup_endpoint": "http://x", "backup_access_key": "a", "backup_secret_key": "s"}
+    )
+    project = await _planned("optin", PLANS["pro"])
+    assert central.schedule_of(settings, project)["enabled"] is False
+    assert (await central.health(settings, project))["status"] == "off"
+
+    async def never(*args, **kwargs):
+        raise AssertionError("a project that never turned backups on was backed up")
+
+    monkeypatch.setattr(central, "take", never)
+    await central.run_due(settings)
+    project.details = {"backup_schedule": {"enabled": True, "frequency": "daily"}}
+    assert central.schedule_of(settings, project)["enabled"] is True

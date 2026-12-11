@@ -238,7 +238,8 @@ def need_plan(project: Project) -> None:
 
 
 def schedule_of(settings: Settings, project: Project) -> dict[str, Any]:
-    """The project's backup schedule: what it saved, or daily at 03:00 UTC with the installation's retention."""
+    """The project's backup schedule: what its owner saved, or (until they turn it on) off, daily at 03:00 UTC with the installation's
+    retention. Automatic backups are opt-in: nothing is scheduled until the owner switches it on."""
     plan = allowance(project)
     schedule = schedule_from(settings, (project.details or {}).get("backup_schedule") or {})
     if plan["allowed"] and schedule["frequency"] not in plan["frequencies"]:
@@ -252,7 +253,7 @@ def schedule_of(settings: Settings, project: Project) -> dict[str, Any]:
 def schedule_from(settings: Settings, saved: dict[str, Any]) -> dict[str, Any]:
     frequency = saved.get("frequency") if saved.get("frequency") in ("hourly", "daily", "weekly") else "daily"
     return {
-        "enabled": bool(saved.get("enabled", True)),
+        "enabled": bool(saved.get("enabled", False)),
         "frequency": frequency,
         "hour": min(23, max(0, int(saved.get("hour", 3)))),
         "weekday": min(6, max(0, int(saved.get("weekday", 0)))),
@@ -326,14 +327,14 @@ async def health(settings: Settings, project: Project) -> dict[str, Any]:
         state, message = "running", "A backup is being taken now."
     elif last is not None and last.status == "failed":
         state, message = "failing", f"The last backup failed: {last.error[:140] or 'no reason was recorded'}"
-    elif good is None:
-        state, message = "none", "No backup yet. The first one is taken in the next few minutes." if schedule["enabled"] else "No backup yet."
-    elif good.verify_status == "failed":
+    elif good is not None and good.verify_status == "failed":
         state, message = "damaged", "The newest backup did not read back whole. Take another before you rely on it."
-    elif schedule["enabled"] and good.started_at and good.started_at < latest_slot(schedule, now) - timedelta(hours=2):
-        state, message = "overdue", "A scheduled backup is overdue."
     elif not schedule["enabled"]:
-        state, message = "off", "Automatic backups are off. Backups you take by hand are kept."
+        state, message = "off", "Automatic backups are off. Turn them on in Schedule, or back up now."
+    elif good is None:
+        state, message = "none", "No backup yet. The first one is taken in the next few minutes."
+    elif good.started_at and good.started_at < latest_slot(schedule, now) - timedelta(hours=2):
+        state, message = "overdue", "A scheduled backup is overdue."
     else:
         state, message = "ok", "Backed up on schedule."
     return {

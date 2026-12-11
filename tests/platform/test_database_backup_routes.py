@@ -41,8 +41,9 @@ async def test_the_list_says_whether_the_project_can_be_restored(api, shop):
     # ``settings`` is read when the routes are registered, so the list answers from what the app was started with.
     body = await api.studio.get(f"{ENV}/database-backups")
     assert [item["id"] for item in body["data"]] == [row.id]
-    assert body["health"]["status"] in {"ok", "unavailable", "overdue"}
-    assert body["schedule"]["frequency"] == "daily" and "history_kept" in body
+    assert body["health"]["status"] in {"ok", "unavailable", "overdue", "off"}
+    assert body["schedule"]["frequency"] == "daily" and body["schedule"]["enabled"] is False
+    assert "history_kept" in body
 
 
 async def test_the_schedule_is_saved_and_described_and_logged(api, shop):
