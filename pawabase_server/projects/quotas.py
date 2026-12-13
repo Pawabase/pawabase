@@ -681,7 +681,8 @@ async def usage_report(platform: Any, state: Any) -> list[dict[str, Any]]:
 # ── the AI builder ──────────────────────────────────────────────────────
 
 #: Messages to the builder a project may send in a month. Unlike the other limits, 0 is meaningful: the plan doesn't include the
-#: builder. Absent (a self-hosted installation, or a project without limits) means no limit.
+#: builder. A project with no limits at all (a self-hosted installation) has no limit; a project whose limits don't name the
+#: builder (synced before the builder existed, say) does not get it, so stale limits can never hand out free AI.
 BUILDER = "builder_messages_per_month"
 BUILDER_METRIC = "builder_messages"
 #: Messages past the plan's, paid from the organization's balance: the most this month (set by Cloud from what the balance covers).
@@ -704,9 +705,14 @@ class BuilderNotIncluded(PawabaseError):
 
 
 def builder_allowance(limits: dict[str, Any] | None) -> int | None:
-    """Messages a month the plan allows: None for no limit, 0 when the plan doesn't include the builder."""
-    if not limits or BUILDER not in limits:
+    """Messages a month the plan allows: None for no limit (no limits at all), 0 when the plan doesn't include the builder.
+
+    Limits that exist but don't name the builder count as 0: only a plan that says how many messages it includes gets any.
+    """
+    if not limits:
         return None
+    if BUILDER not in limits:
+        return 0
     value = limits[BUILDER]
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         logger.error("ignoring invalid project limit %s=%r", BUILDER, value)

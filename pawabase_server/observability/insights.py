@@ -11,6 +11,8 @@ import shlex
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from tortoise.expressions import Q
+
 from pawabase_server.db.models import (
     EventLog,
     FlowRun,
@@ -22,6 +24,7 @@ from pawabase_server.db.models import (
     WebhookDelivery,
     WorkerHeartbeat,
 )
+from pawabase_server.observability import areas
 from pawabase_server.observability.request_metrics import REQUESTS_METRIC
 from pawabase_server.observability.system_health import aware, percentile
 
@@ -282,7 +285,9 @@ async def value(env: str, metric: str, minutes: int) -> float | None:
 
 # ── logs ─────────────────────────────────────────────────────────────────
 
-FIELDS = ("level", "source", "status", "route", "user", "ip", "method", "request")
+FIELDS = ("level", "source", "status", "route", "user", "ip", "method", "request", "area")
+#: Other names a field can be typed as. ``service:auth`` reads as ``area:auth``.
+ALIASES = {"service": "area"}
 
 
 def parse_query(text: str) -> dict[str, Any]:
@@ -298,8 +303,9 @@ def parse_query(text: str) -> dict[str, Any]:
         negative = token.startswith("-") and len(token) > 1
         body = token[1:] if negative else token
         name, sep, rest = body.partition(":")
-        if sep and name.lower() in FIELDS and rest and not negative:
-            filters[name.lower()] = rest.lower()
+        name = ALIASES.get(name.lower(), name.lower())
+        if sep and name in FIELDS and rest and not negative:
+            filters[name] = rest.lower()
         elif negative:
             excluded.append(body.lower())
         else:
@@ -340,10 +346,15 @@ async def search_logs(
     """Application logs and access logs from the last ``minutes`` that match a query, newest first."""
     query = parse_query(text)
     start = after or (aware_now() - timedelta(minutes=minutes))
+    area = query["filters"].get("area")
     entries: list[dict[str, Any]] = []
-    for run in (
+    # Flow runs write their own logs; they belong to ``flows``, so another area skips reading them at all.
+    runs = (
         await FlowRun.filter(env=env, created_at__gte=start).order_by("-created_at").limit(2000)
-    ):
+        if area in (None, "flows")
+        else []
+    )
+    for run in runs:
         for item in run.logs or []:
             entry = dict(item) if isinstance(item, dict) else {"message": str(item)}
             entries.append(
@@ -354,14 +365,20 @@ async def search_logs(
                     "level": str(entry.get("level") or "info").lower(),
                     "message": str(entry.get("message", "")),
                     "source": f"flow:{run.flow}",
+                    "area": "flows",
                     "request": run.request_id or "",
                 }
             )
-    for row in (
-        await RequestLog.filter(env=env, started_at__gte=start.isoformat())
-        .order_by("-id")
-        .limit(5000)
-    ):
+    requests = RequestLog.filter(env=env, started_at__gte=start.isoformat())
+    if area:
+        # Narrowed in the database by path prefix, so the 5,000-row window is spent on this area's requests.
+        starts = areas.prefixes(area) or ["\x00"]  # an unknown area matches nothing
+        within = Q(path__startswith=starts[0]) | Q(path=starts[0].rstrip("/"))
+        for prefix in starts[1:]:
+            within |= Q(path__startswith=prefix) | Q(path=prefix.rstrip("/"))
+        requests = requests.filter(within)
+    for row in await requests.order_by("-id").limit(5000):
+        row_area = areas.area_of(row.path)
         entries.append(
             {
                 "at": row.started_at,
@@ -369,6 +386,7 @@ async def search_logs(
                 "message": f"{row.method} {row.path} {row.status} {round(row.duration_ms)}ms"
                 + (f" {row.error}" if row.error else ""),
                 "source": "access",
+                "area": row_area,
                 "status": row.status,
                 "method": row.method,
                 "route": row.route or "",
@@ -386,6 +404,7 @@ async def search_logs(
                     "level": str(entry.get("level") or "info").lower(),
                     "message": str(entry.get("message", "")),
                     "source": "request",
+                    "area": row_area,
                     "route": row.route or "",
                     "request": row.request_id,
                 }

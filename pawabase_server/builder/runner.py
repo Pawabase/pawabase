@@ -29,7 +29,9 @@ from pydantic_ai.usage import UsageLimits
 from pawabase_server.ai import providers
 from pawabase_server.ai.providers import ProviderError
 from pawabase_server.builder import agent as builder
+from pawabase_server.builder import operate
 from pawabase_server.db.models import BuilderSession
+from pawabase_server.projects import quotas
 
 logger = logging.getLogger("pawabase.builder")
 
@@ -41,7 +43,23 @@ MAX_SECONDS = 600
 #: Waits for Groq's per-minute limit before giving up, and the longest one.
 BUSY_RETRIES = 8
 LONGEST_WAIT = 60.0
-WORDS = {"look": "Looking at the environment", "read": "Reading", "guide": "Checking how to write"}
+WORDS = {
+    "look": "Looking at the environment",
+    "read": "Reading",
+    "guide": "Checking how to write",
+    "logs": "Reading the logs",
+    "errors": "Checking errors",
+    "requests": "Looking at requests",
+    "trace": "Opening request",
+    "rows": "Reading rows of",
+    "query": "Querying the database",
+    "flow_runs": "Checking flow runs",
+    "events": "Checking events",
+    "jobs": "Checking background jobs",
+    "write_rows": "Writing to",
+    "run_flow": "Running flow",
+    "publish_event": "Publishing event",
+}
 
 #: Runs going on in this process, held so they aren't collected before they finish.
 _running: set[asyncio.Task] = set()
@@ -261,7 +279,11 @@ async def _run(
                 detail = (
                     ", ".join(args["topics"])
                     if isinstance(args.get("topics"), list)
-                    else " ".join(str(args[k]) for k in ("kind", "name") if args.get(k))
+                    else " ".join(
+                        str(args[k])
+                        for k in ("kind", "name", "table", "flow", "request_id")
+                        if args.get(k)
+                    )
                 )
                 await _say(
                     session,
@@ -340,6 +362,10 @@ async def _run(
     if result is None:
         session.status, session.error, session.pending = "failed", outcome or "", []
         fields = ["status", "error", "pending", "updated_at"]
+        if session.charged:
+            # A run that failed doesn't count against the project's messages: give this one back.
+            await _give_back(platform, session)
+            fields.append("charged")
         if len(progress) > start:
             # Keep what the run got through, so "carry on" picks up from there instead of starting over.
             session.messages = _dump(repair_messages(progress))
@@ -355,11 +381,21 @@ async def _run(
         session.pending = [
             {
                 "id": call.tool_call_id,
-                "summary": (call.args_as_dict() or {}).get("summary", ""),
+                # A change to definitions lists what it adds; an action on data says in one line what it will do.
+                "summary": (call.args_as_dict() or {}).get("summary", "")
+                if call.tool_name == "change"
+                else operate.describe(call.tool_name, call.args_as_dict() or {}),
                 "changes": [
                     {**item, "lines": _proposal_lines(item)}
                     for item in (call.args_as_dict() or {}).get("changes") or []
-                ],
+                ]
+                if call.tool_name == "change"
+                else [],
+                **(
+                    {}
+                    if call.tool_name == "change"
+                    else {"action": {"tool": call.tool_name, "args": call.args_as_dict() or {}}}
+                ),
             }
             for call in result.output.approvals
         ]
@@ -368,8 +404,18 @@ async def _run(
         await _say(session, {"type": "proposal", "batches": [p["id"] for p in session.pending]})
         return
     session.status = "idle"
+    session.charged = None  # answered: the message is spent for good
     await session.save()
     await _say(session, {"type": "assistant", "text": str(result.output)})
+
+
+async def _give_back(platform: Any, session: BuilderSession) -> None:
+    """Return the message this conversation was charged for, and mark it settled. Never fails the run over it."""
+    try:
+        await quotas.return_builder_message(await platform.state(session.env), session.charged)
+    except Exception:  # noqa: BLE001 - the refund is a courtesy; the run's own failure is what the person sees
+        logger.warning("could not give back the builder message of %s", session.id, exc_info=True)
+    session.charged = None
 
 
 async def _keep(session: BuilderSession, made: list[dict[str, Any]]) -> None:

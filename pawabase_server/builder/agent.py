@@ -28,7 +28,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.settings import ModelSettings
 
 from pawabase_server.ai import providers
-from pawabase_server.builder import guide
+from pawabase_server.builder import guide, operate
 from pawabase_server.core.clients import ServiceClient, ServiceError
 from pawabase_server.core.ids import new_ulid
 
@@ -62,11 +62,38 @@ class Change(BaseModel):
         description="For create: the whole definition. For update: only the keys that change (lists such as fields are replaced whole).",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _gather_definition(cls, value: Any) -> Any:
+        """Accept the shapes models send by mistake: the definition as JSON text, or spread over ``definition_<key>`` keys.
+
+        Some models flatten ``{"definition": {"fields": [...]}}`` into ``{"definition_fields": [...]}``. Both say the same
+        thing, so they are read as the one the schema asks for rather than refused.
+        """
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        definition = value.get("definition")
+        if isinstance(definition, str) and definition.strip().startswith("{"):
+            try:
+                definition = json.loads(definition)
+            except ValueError:
+                pass
+        spread = {k.removeprefix("definition_"): value.pop(k) for k in list(value) if k.startswith("definition_")}
+        if spread:
+            definition = {**spread, **(definition if isinstance(definition, dict) else {})}
+        if definition is not None:
+            value["definition"] = definition
+        return value
+
     @model_validator(mode="after")
     def _needs_a_definition(self) -> Change:
         # Refused here, before anyone is asked to approve it: an empty create can only fail.
         if self.action != "delete" and not self.definition:
-            raise ValueError(f"{self.action} {self.kind} {self.name!r} needs its definition")
+            raise ValueError(
+                f"{self.action} {self.kind} {self.name!r} needs its whole definition in `definition`. "
+                "If the batch is large, send fewer changes per `change` call (two or three), each with its full definition."
+            )
         return self
 
 
@@ -91,8 +118,11 @@ class Management:
     def __init__(self, service: ServiceClient) -> None:
         self.service = service
 
-    async def get(self, path: str) -> Any:
-        return await self.service.get(self.PREFIX + path)
+    async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        return await self.service.get(self.PREFIX + path, params=params)
+
+    async def patch(self, path: str, json: Any = None) -> Any:
+        return await self.service.patch(self.PREFIX + path, json=json)
 
     async def post(self, path: str, json: Any = None) -> Any:
         return await self.service.post(self.PREFIX + path, json=json)
@@ -600,9 +630,12 @@ def unresolved(made: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def build(platform: Any, mode: str) -> Agent[Deps, Any]:
-    tools = [Tool(look), Tool(read), Tool(read_guide, name="guide")]
+    tools = [Tool(look), Tool(read), Tool(read_guide, name="guide"), *(Tool(fn) for fn in operate.READ)]
     if mode != "plan":
-        tools.append(Tool(change, requires_approval=mode == "ask"))
+        # Acting on data and flows: each one waits for the person's yes in Ask mode, as changes do.
+        tools += [Tool(fn, requires_approval=mode == "ask") for fn in operate.ACT]
+        # More tries than the other tools: a large batch is where a model most often gets the shape wrong once or twice.
+        tools.append(Tool(change, requires_approval=mode == "ask", max_retries=4))
     built = Agent(
         model(platform),
         deps_type=Deps,

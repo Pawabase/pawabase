@@ -28,6 +28,9 @@ class BuilderSession(Model):
     #: Batches of changes waiting for a decision: ``[{id, summary, changes}]``.
     pending = AnyJSONField(default=list)
     error = fields.TextField(default="")
+    #: The allowance the latest message was counted against (``plan`` or ``extra``) until its run ends well; a run that fails
+    #: gives it back. ``None`` when nothing is owed (no limit, already settled, or given back).
+    charged = fields.CharField(max_length=8, null=True)
     actor = fields.CharField(max_length=200, default="")
     input_tokens = fields.IntField(default=0)
     output_tokens = fields.IntField(default=0)

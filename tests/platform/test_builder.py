@@ -398,6 +398,10 @@ async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, bu
     overview = await api.studio.get(f"{ENV}/builder")
     assert overview["plan"]["allowed"] is None and overview["plan"]["included"] is True
 
+    # Limits that don't name the builder at all (synced before it existed) do not include it either.
+    await plan(api, max_active_connections=1000)
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"]["included"] is False
+
     await plan(api, builder_messages_per_month=0)
     assert (await api.studio.get(f"{ENV}/builder"))["plan"]["included"] is False
     with pytest.raises(ServiceError) as refused:
@@ -433,3 +437,73 @@ async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, bu
     with pytest.raises(ServiceError):
         await api.studio.post(f"{ENV}/builder/sessions/{session['id']}/messages", json={"message": "wait"})
     assert (await api.studio.get(f"{ENV}/builder"))["plan"]["used"] == 2
+
+
+async def test_a_failed_run_gives_its_message_back_and_an_answered_one_keeps_it(api, builder_on):
+    from pawabase_server.projects import quotas
+
+    await plan(api, builder_messages_per_month=3)
+    state = await api.platform.state("development")
+    builder_on.setattr(runner, "BUSY_RETRIES", 0)
+
+    # Counted as the route counts it, then the AI refuses every request: the run fails and the message comes back.
+    model, _ = scripted([("look", {})])
+    busy(model, 1)
+    use(builder_on, model)
+    row = await new_session(api)
+    row.charged = await quotas.use_builder_message(state)
+    await row.save()
+    failed = await runner.send(api.platform, row, "a todo app", "auto", background=False)
+    assert failed.status == "failed" and failed.charged is None
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"]["used"] == 0
+
+    # Answered: the message stays spent.
+    model, _ = scripted([])
+    use(builder_on, model)
+    row = await new_session(api)
+    row.charged = await quotas.use_builder_message(state)
+    await row.save()
+    answered = await runner.send(api.platform, row, "hello", "auto", background=False)
+    assert answered.status == "idle" and answered.charged is None
+    assert (await api.studio.get(f"{ENV}/builder"))["plan"]["used"] == 1
+
+
+async def test_it_reads_logs_errors_and_rows_and_writes_a_row_in_auto_mode(api, builder_on):
+    model, _ = scripted(
+        [
+            ("change", {"summary": "tasks", "changes": [TASKS]}),
+            ("write_rows", {"table": "tasks", "action": "create", "data": {"title": "Buy milk"}}),
+            ("rows", {"table": "tasks", "filters": {"title": "eq.Buy milk"}}),
+            ("logs", {"query": "level:error", "minutes": 30}),
+            ("errors", {"days": 1}),
+            ("requests", {"service": "data"}),
+        ]
+    )
+    use(builder_on, model)
+    session = await runner.send(api.platform, await new_session(api, "auto"), "a todo app with one task", "auto", background=False)
+    assert session.status == "idle", session.error
+    answers = {
+        p.tool_name: str(p.content)
+        for m in runner._load(session.messages)
+        for p in getattr(m, "parts", [])
+        if isinstance(p, ToolReturnPart)
+    }
+    assert "Buy milk" in answers["write_rows"] and "Buy milk" in answers["rows"]
+    assert not any(text.startswith("FAILED") for text in answers.values()), answers
+    steps = [e["text"] for e in session.events if e["type"] == "step"]
+    assert any(s.startswith("Reading the logs") for s in steps) and any(s.startswith("Reading rows of tasks") for s in steps)
+
+
+async def test_in_ask_mode_an_action_waits_for_a_yes_and_plan_mode_cannot_act(api, builder_on):
+    model, seen = scripted([("publish_event", {"name": "order.placed", "payload": {"id": 1}})])
+    use(builder_on, model)
+    session = await runner.send(api.platform, await new_session(api), "fire a test order event", "ask", background=False)
+    assert session.status == "waiting"
+    assert session.pending[0]["summary"] == "Publish the event order.placed" and session.pending[0]["changes"] == []
+
+    model, seen = scripted([])
+    use(builder_on, model)
+    await runner.send(api.platform, await new_session(api, "plan"), "what is failing?", "plan", background=False)
+    offered = set(seen[0])
+    assert {"logs", "errors", "rows", "query", "trace"} <= offered
+    assert not offered & {"write_rows", "run_flow", "publish_event", "change"}

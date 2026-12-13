@@ -82,7 +82,9 @@ def register(r: Router, platform: Platform) -> None:
             raise HTTPException(status_code=503, detail=builder.unavailable_reason(platform))
         state = await platform.state(env)
         counted = await quotas.use_builder_message(state)
-        row = await BuilderSession.create(env=env, mode=body.mode, actor=str(actor(ctx) or ""))
+        row = await BuilderSession.create(
+            env=env, mode=body.mode, actor=str(actor(ctx) or ""), charged=counted
+        )
         try:
             row = await runner.send(platform, row, body.message, body.mode)
         except runner.BuilderError as error:
@@ -119,6 +121,9 @@ def register(r: Router, platform: Platform) -> None:
         row = await session_or_404(env, session_id)
         state = await platform.state(env)
         counted = await quotas.use_builder_message(state)
+        # Remembered on the conversation, so the run can give it back if it fails.
+        row.charged = counted
+        await row.save(update_fields=["charged", "updated_at"])
         try:
             return runner.view(await runner.send(platform, row, body.message, body.mode))
         except runner.BuilderError as error:

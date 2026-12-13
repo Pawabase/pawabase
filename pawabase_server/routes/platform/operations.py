@@ -12,6 +12,7 @@ from sillo.exceptions import HTTPException
 from sillo.responses import PlainTextResponse
 from sillo.storage import FileNotFound, PolicyRefused, StorageError, UnsafeKey, stream_upload
 from sillo.storage.paths import normalise as held_normalise
+from tortoise.expressions import Q
 from tortoise.functions import Count
 
 from pawabase_server.core import cluster
@@ -33,10 +34,10 @@ from pawabase_server.environments.configuration import report as configuration_r
 from pawabase_server.infra.storage import folders, transform
 from pawabase_server.infra.storage import shares as object_shares
 from pawabase_server.infra.storage.s3 import StorageUnreachable
+from pawabase_server.observability import areas, route_stats
 from pawabase_server.observability import audit_log as audit_log_store
 from pawabase_server.observability import bandwidth as bandwidth_report
 from pawabase_server.observability import countries as country_report
-from pawabase_server.observability import route_stats
 from pawabase_server.observability.advisor import advise
 from pawabase_server.observability.analytics import DEFAULT_RANGE, environment_analytics
 from pawabase_server.observability.capacity import report as capacity_report
@@ -739,6 +740,19 @@ def register(r: Router, platform: Platform) -> None:
             query = query.filter(path__icontains=ctx.query_params["search"])
         if ctx.query_params.get("country"):
             query = query.filter(country=ctx.query_params["country"].upper()[:2])
+        area = ctx.query_params.get("area") or ctx.query_params.get("service")
+        if area:
+            starts = areas.prefixes(area.lower())
+            if not starts:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"unknown area {area!r}; one of {', '.join(areas.names())}",
+                )
+            # Matched by path prefix in the database (``/auth/v1`` itself counts as well as ``/auth/v1/...``).
+            within = Q(path__startswith=starts[0]) | Q(path=starts[0].rstrip("/"))
+            for prefix in starts[1:]:
+                within |= Q(path__startswith=prefix) | Q(path=prefix.rstrip("/"))
+            query = query.filter(within)
         if ctx.query_params.get("minutes"):
             try:
                 minutes = max(1, min(int(ctx.query_params["minutes"]), 43200))
@@ -748,7 +762,7 @@ def register(r: Router, platform: Platform) -> None:
                 started_at__gte=(datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
             )
         rows = await query.order_by("-id").offset(offset).limit(limit)
-        return {"data": [dump(row) for row in rows]}
+        return {"data": [{**dump(row), "area": areas.area_of(row.path)} for row in rows]}
 
     @r.get(
         f"{base}/requests/{{request_id}}",
