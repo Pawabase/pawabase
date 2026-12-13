@@ -22,7 +22,7 @@ from typing import Any
 
 from tortoise import connections
 from tortoise.models import Model
-from tortoise.utils import generate_schema_for_client
+from tortoise.utils import generate_schema_for_client, get_schema_sql
 
 from pawabase_server.db import tenancy
 from pawabase_server.db.models import (
@@ -119,16 +119,82 @@ async def _failed_jobs(names: list[str]) -> list[Any]:
     return rows
 
 
-async def prepare_schema(client: Any) -> None:
-    """Every platform table in the project's ``pawabase`` schema (safe to run again: existing tables are kept)."""
+def _statements(script: str) -> list[str]:
+    """A generated schema script as its separate statements."""
+    return [part.strip() for part in script.split(";\n") if part.strip() and not part.strip().startswith("--")]
+
+
+def _column_type(field: Any, dialect: str) -> str | None:
+    """The column type a model field is stored as (a foreign key: its target's key type)."""
+    target = getattr(field, "related_model", None)
+    if target is not None and getattr(field, "source_field", None):
+        field = target._meta.pk
+    try:
+        return field.get_for_dialect(dialect, "SQL_TYPE")
+    except Exception:  # noqa: BLE001 - a field type that has no column (a relation's reverse side)
+        return None
+
+
+async def _add_missing_columns(client: Any, models: list[type[Model]]) -> list[str]:
+    """Columns the models have that the project's tables lack, added (nullable: the server fills a new field's default when it
+    writes, exactly as after an ``AddField`` migration). A project that moved before a field was added would otherwise fail on its
+    first write. Postgres only; returns ``table.column`` for each one added."""
+    added: list[str] = []
+    rows = await client.execute_query_dict(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()"
+    )
+    existing: dict[str, set[str]] = {}
+    for row in rows:
+        existing.setdefault(row["table_name"], set()).add(row["column_name"])
+    for model in models:
+        table = model._meta.db_table
+        if table not in existing:  # not made yet: the CREATE TABLE above made it whole, or it could not be made
+            continue
+        for name, field in model._meta.fields_map.items():
+            if name in model._meta.backward_fk_fields or name in model._meta.m2m_fields or name in model._meta.backward_o2o_fields:
+                continue
+            if getattr(field, "related_model", None) is not None and not getattr(field, "source_field", None):
+                continue
+            column = getattr(field, "source_field", None) or name
+            if column in existing[table]:
+                continue
+            sql_type = _column_type(field, "postgres")
+            if not sql_type:
+                continue
+            await client.execute_script(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {sql_type}')
+            existing[table].add(column)
+            added.append(f"{table}.{column}")
+    return added
+
+
+async def prepare_schema(client: Any) -> list[str]:
+    """Bring a project's ``pawabase`` schema up to the models (safe to run again): every missing table made, and on Postgres every
+    missing column added. Statements run one at a time, so one that cannot run (an index on a column made later, say) never stops
+    the rest, as it did when the whole script ran in one go. Returns what was added."""
     dialect = getattr(client.capabilities, "dialect", "")
-    if dialect == "postgres":
-        await client.execute_script(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"')
+    if dialect != "postgres":
+        token = connections.set("default", client)
+        try:
+            await generate_schema_for_client(client, safe=True)
+        finally:
+            connections.reset(token)
+        return []
+    await client.execute_script(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"')
     token = connections.set("default", client)
     try:
-        await generate_schema_for_client(client, safe=True)
+        models = _models()
+        added = await _add_missing_columns(client, models)  # first: an index the script makes may be on a column added since
+        for statement in _statements(get_schema_sql(client, safe=True)):
+            try:
+                await client.execute_script(statement)
+            except Exception as error:  # noqa: BLE001 - logged, and the next statement still runs
+                logger.warning("platform schema: skipped one statement (%s): %s", error, statement[:160])
+        added += await _add_missing_columns(client, models)
     finally:
         connections.reset(token)
+    if added:
+        logger.info("platform schema: added %s", ", ".join(added))
+    return added
 
 
 async def _copy(model: type[Model], rows: list[Model], client: Any) -> None:
