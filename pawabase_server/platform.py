@@ -10,6 +10,8 @@ which has no request, can reach it the same way a handler does.
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import logging
 from datetime import UTC, datetime
@@ -134,21 +136,41 @@ class Platform:
         await self.prepare_tenancy()
 
     async def prepare_tenancy(self) -> None:
-        """Fill the registry's environment and key indexes, and give every project that keeps its platform in its own database any
-        table added since it moved (db.tenancy). Safe to run at every start; a project whose database does not answer is skipped."""
-        from pawabase_server.db import platform_move
-
+        """Fill the registry's environment and key indexes, then, in the background, give every project that keeps its platform in its
+        own database any table or column added since it moved (db.tenancy). The schema work never holds up start-up: a server must
+        answer its health check while a slow or busy project database is still being brought up to date."""
         try:
             found = await tenancy.rebuild_indexes()
         except Exception as error:  # noqa: BLE001 - before migrations ran, the registry tables may not exist yet
             logger.warning("the tenancy indexes were not rebuilt: %s", error)
             return
         logger.info("tenancy: %(environments)s environments and %(keys)s keys indexed", found)
+        self._tenant_schemas = asyncio.create_task(self._prepare_tenant_schemas())
+
+    async def _prepare_tenant_schemas(self) -> None:
+        """Each project's platform schema up to the models, one project at a time; one that fails or is busy is logged and skipped.
+        Every process starts this, so a lease per project (in the installation's database) lets one of them do each project: two
+        racing on the same CREATE TABLE collide on Postgres' type names."""
+        import os
+        import socket
+
+        from pawabase_server.core import leases
+        from pawabase_server.db import platform_move
+
+        holder = f"{socket.gethostname()}:{os.getpid()}"
         for project_id in await tenancy.projects_with_platform():
+            name = f"tenant-schema:{project_id}"
             try:
-                client = await tenancy.client_for(project_id)
-                if client is not None:
-                    await platform_move.prepare_schema(client)
+                async with tenancy.use_core():
+                    if not await leases.acquire(name, holder, 600):
+                        continue
+                try:
+                    client = await tenancy.client_for(project_id)
+                    if client is not None:
+                        await platform_move.prepare_schema(client)
+                finally:
+                    async with tenancy.use_core():
+                        await leases.release(name, holder)
             except Exception as error:  # noqa: BLE001
                 logger.warning("tenancy: the platform schema of %s was not checked: %s", project_id, error)
 

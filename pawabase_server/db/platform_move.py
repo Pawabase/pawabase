@@ -119,6 +119,11 @@ async def _failed_jobs(names: list[str]) -> list[Any]:
     return rows
 
 
+#: Prefixed to each schema statement: give up after a few seconds instead of queueing behind a lock the running server holds (a table
+#: in use cannot be altered until its transactions end), and session-wide only for this pooled connection's next statements.
+_BRIEF = "SET lock_timeout = '5s'; SET statement_timeout = '60s';"
+
+
 def _statements(script: str) -> list[str]:
     """A generated schema script as its separate statements."""
     return [part.strip() for part in script.split(";\n") if part.strip() and not part.strip().startswith("--")]
@@ -161,7 +166,11 @@ async def _add_missing_columns(client: Any, models: list[type[Model]]) -> list[s
             sql_type = _column_type(field, "postgres")
             if not sql_type:
                 continue
-            await client.execute_script(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {sql_type}')
+            try:
+                await client.execute_script(f'{_BRIEF} ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {sql_type}')
+            except Exception as error:  # noqa: BLE001 - busy (a lock held elsewhere): the next start tries again
+                logger.warning("platform schema: could not add %s.%s yet: %s", table, column, error)
+                continue
             existing[table].add(column)
             added.append(f"{table}.{column}")
     return added
@@ -186,11 +195,15 @@ async def prepare_schema(client: Any) -> list[str]:
         added = await _add_missing_columns(client, models)  # first: an index the script makes may be on a column added since
         for statement in _statements(get_schema_sql(client, safe=True)):
             try:
-                await client.execute_script(statement)
+                await client.execute_script(f"{_BRIEF} {statement}")
             except Exception as error:  # noqa: BLE001 - logged, and the next statement still runs
                 logger.warning("platform schema: skipped one statement (%s): %s", error, statement[:160])
         added += await _add_missing_columns(client, models)
     finally:
+        try:
+            await client.execute_script("RESET lock_timeout; RESET statement_timeout")
+        except Exception:  # noqa: BLE001 - the pool's reset releases it too
+            pass
         connections.reset(token)
     if added:
         logger.info("platform schema: added %s", ", ".join(added))
