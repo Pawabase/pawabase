@@ -108,11 +108,15 @@ class ServiceClient:
         *,
         context: PlatformContext | None = None,
         extra: dict[str, str] | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, str]:
-        """Headers authenticating one call."""
+        """Headers authenticating one call. ``on_behalf_of`` names the person the call is made for (Studio's signed-in user), signed
+        into the service token as its ``email`` claim, so the server records who acted (audit entries, who resolved an issue). It
+        grants nothing: the call has the same rights with or without it."""
         headers = {
             SERVICE_HEADER: issue_service_token(
-                self.secret, issuer=self.issuer, audience=self.audience
+                self.secret, issuer=self.issuer, audience=self.audience,
+                claims={"email": on_behalf_of} if on_behalf_of else None,
             )
         }
         if context is not None:
@@ -130,10 +134,11 @@ class ServiceClient:
         params: dict[str, Any] | None = None,
         context: PlatformContext | None = None,
         headers: dict[str, str] | None = None,
+        on_behalf_of: str | None = None,
     ) -> Any:
         """Call the service and return the decoded body. Raises :class:`ServiceError`."""
         client = await self._client()
-        all_headers = self.headers(context=context, extra=headers)
+        all_headers = self.headers(context=context, extra=headers, on_behalf_of=on_behalf_of)
         kwargs: dict[str, Any] = {"headers": all_headers}
         if json is not None:
             kwargs["json"] = json

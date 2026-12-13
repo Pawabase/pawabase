@@ -76,6 +76,14 @@ async def errors(ctx: RunContext[Any], days: int = 1) -> str:
     )
 
 
+async def issues(ctx: RunContext[Any], status: str = "unresolved", service: str = "", search: str = "") -> str:
+    """The environment's issues: every failure from requests, jobs, flows, webhooks and mail grouped into problems, busiest
+    first, each with where it happens, how often, and its latest message. `service` is api, flows, jobs, webhooks or mail;
+    `status` is unresolved, resolved, ignored or all. Use this first when someone asks what is broken."""
+    params = _clean({"status": status, "service": service, "q": search, "sort": "count", "per_page": 20})
+    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/issues", params=params))
+
+
 async def requests(
     ctx: RunContext[Any], service: str = "", status: str = "", path: str = "", minutes: int = 60
 ) -> str:
@@ -156,7 +164,7 @@ async def jobs(ctx: RunContext[Any], failed: bool = False) -> str:
     return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/{path}"))
 
 
-READ = (logs, errors, requests, trace, rows, query, flow_runs, events, jobs)
+READ = (logs, issues, errors, requests, trace, rows, query, flow_runs, events, jobs)
 
 
 # ── acting ───────────────────────────────────────────────────────────────────

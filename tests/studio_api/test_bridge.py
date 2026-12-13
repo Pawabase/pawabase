@@ -15,6 +15,8 @@ async def test_the_bridge_forwards_with_a_service_token_and_no_operator(studio):
         {"status": "failed"},
     )
     assert "operator" not in studio.api.last_kwargs
+    # The person signed in to Studio rides along (signed into the service token), so the platform records who acted.
+    assert studio.api.last_kwargs.get("on_behalf_of") == "ada@example.com"
 
     created = await studio.http.post(
         "/studio/api/platform/envs/main/schemas",

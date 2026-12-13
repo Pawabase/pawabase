@@ -20,6 +20,7 @@ from pawabase_server.db.models import (
     EventLog,
     FirewallEvent,
     FlowRun,
+    IssueOccurrence,
     JobRun,
     LoginEvent,
     MailLog,
@@ -53,6 +54,8 @@ KINDS = (
     Kind("mail_log_retention_days", MailLog),
     Kind("firewall_event_retention_days", FirewallEvent),
     Kind("alarm_event_retention_days", AlarmEvent),
+    # An issue's occurrences point at requests, runs and deliveries: they go when the request log does. The issue and its count stay.
+    Kind("request_retention_days", IssueOccurrence, at="at"),
 )
 
 
@@ -91,5 +94,5 @@ async def sweep(settings: Any, *, now: datetime | None = None) -> dict[str, int]
         except Exception:
             logger.exception("could not sweep %s", kind.name)
         if count:
-            removed[kind.name] = count
+            removed[kind.name] = removed.get(kind.name, 0) + count
     return removed

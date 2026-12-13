@@ -331,6 +331,10 @@ class TelemetryRecorder:
             return
         started = time.perf_counter()
         started_at = datetime.now(UTC).isoformat()
+        # The path as it arrived. Routers with a prefix (``/auth/v1``, ``/platform/v1``, ``/storage/v1``) rewrite ``scope["path"]`` in
+        # place while they route, so read after the request it would be ``/token`` instead of ``/auth/v1/token``: the log would lose
+        # which service a request went to.
+        arrived = scope.get("path", "")
         status_holder: dict[str, Any] = {"status": 500, "headers": []}
         trace: dict[str, Any] = {}
         token = _trace.set(trace)
@@ -374,11 +378,12 @@ class TelemetryRecorder:
                     trace,
                     error,
                     traffic,
+                    arrived,
                 )
             )
 
     def _build(
-        self, scope, receive, status, response_headers, started, started_at, trace, error, traffic
+        self, scope, receive, status, response_headers, started, started_at, trace, error, traffic, arrived=None
     ) -> RequestRecord:
         ctx = HttpContext(scope, receive)
         context = scope.get(SCOPE_KEY)
@@ -415,7 +420,7 @@ class TelemetryRecorder:
             service=self.telemetry.service,
             request_id=request_id,
             method=scope.get("method", ""),
-            path=scope.get("path", ""),
+            path=arrived or scope.get("path", ""),
             route=getattr(route, "path", None) if route is not None else None,
             status=status,
             duration_ms=round((time.perf_counter() - started) * 1000, 3),

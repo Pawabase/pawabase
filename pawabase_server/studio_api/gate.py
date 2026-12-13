@@ -31,8 +31,8 @@ SESSION = "/studio/session"
 SOCKET = "/studio/ws/realtime"
 
 
-def project_of(token: str, secret: str) -> str | None:
-    """The project a valid token is for, or ``None``."""
+def claims_of(token: str, secret: str) -> dict[str, Any] | None:
+    """A valid Studio token's claims (it names a well-formed project and lives no longer than a session), or ``None``."""
     try:
         claims = jwt.decode(
             token,
@@ -48,8 +48,19 @@ def project_of(token: str, secret: str) -> str | None:
         claims["exp"] - time.time() > MAX_TOKEN_SECONDS
     ):  # a token that lives for days is a key, not a session
         return None
-    project = str(claims["project"])
-    return project if PROJECT.fullmatch(project) else None
+    return claims if PROJECT.fullmatch(str(claims["project"])) else None
+
+
+def project_of(token: str, secret: str) -> str | None:
+    """The project a valid token is for, or ``None``."""
+    claims = claims_of(token, secret)
+    return str(claims["project"]) if claims else None
+
+
+def person_of(claims: dict[str, Any]) -> str | None:
+    """Who is signed in to Studio, when the dashboard said (its token's ``sub`` is their email)."""
+    subject = str(claims.get("sub") or "").strip()
+    return subject if "@" in subject and len(subject) <= 254 else None
 
 
 def token_of(scope: dict[str, Any]) -> str:
@@ -86,7 +97,8 @@ class StudioTokenGate:
         if scope["type"] == "websocket" and path == SOCKET:
             await self.app(scope, receive, send)
             return
-        project = project_of(token_of(scope), self.secret)
+        claims = claims_of(token_of(scope), self.secret)
+        project = str(claims["project"]) if claims else None
         if project is None:
             await self._refuse(
                 scope,
@@ -96,6 +108,7 @@ class StudioTokenGate:
             )
             return
         scope["studio_project"] = project
+        scope["studio_person"] = person_of(claims)
         # Everything Studio reads and writes for this project is where the project keeps its platform (db.tenancy).
         async with tenancy.use_project(project):
             await self._gated(scope, receive, send, project, path)

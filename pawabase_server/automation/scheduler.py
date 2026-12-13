@@ -34,6 +34,7 @@ from pawabase_server.core import leases
 from pawabase_server.db import tenancy
 from pawabase_server.db.models import Environment, JobRun, Schedule, ScheduleRun
 from pawabase_server.identity import guests
+from pawabase_server.issues import collector as issue_collector
 from pawabase_server.observability import alarms, retention
 from pawabase_server.observability import status as status_page
 from pawabase_server.platform import Platform
@@ -365,7 +366,7 @@ class PlatformScheduler:
     # ── lifecycle ────────────────────────────────────────────────────────
 
     #: Platform housekeeping that runs on a timer: name, seconds between runs.
-    TASKS = (("alarms", 60), ("status", 300), ("backups", 120), ("dbbackups", 600), ("retention", 86400))
+    TASKS = (("alarms", 60), ("issues", 60), ("status", 300), ("backups", 120), ("dbbackups", 600), ("retention", 86400))
 
     async def tick(self) -> None:
         """Run whichever platform tasks are due. A failing task is logged and tried again next time. Only the leader runs them."""
@@ -374,6 +375,8 @@ class PlatformScheduler:
         # Each runs against the installation's database and every project that keeps its platform in its own (db.tenancy).
         runners = {
             "alarms": lambda: tenancy.for_each_platform(lambda: alarms.evaluate_all(self.platform)),
+            # Failures of every kind grouped into issues, and new ones and regressions emailed (pawabase_server.issues).
+            "issues": lambda: tenancy.for_each_platform(lambda: issue_collector.collect(self.platform)),
             "status": lambda: tenancy.for_each_platform(lambda: status_page.sample_local(self.platform)),
             "backups": lambda: tenancy.for_each_platform(lambda: snapshots.run_due(self.platform)),
             # One pass over the installation: the list of backups lives in its database, and each dump reaches into a project's own.

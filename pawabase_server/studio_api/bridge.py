@@ -626,6 +626,10 @@ def register(app: SilloApp, core: ServiceClient, scope: ProjectScope | None = No
                 return error_response(exc)
             return JSONResponse((scoped.get("project") or {}).get("usage") or {})
         call: dict[str, Any] = {"json": body, "params": params or None}
+        if target == "platform" and ctx.scope.get("studio_person"):
+            # Who is signed in to Studio, signed into the service token: the platform records them as the one who acted. It grants
+            # nothing (the call is still the confined Studio service, never an installation operator).
+            call["on_behalf_of"] = ctx.scope["studio_person"]
         if confined and target == "platform" and ctx.method == "POST" and clean == "envs":
             call["headers"] = {STUDIO_PROJECT_HEADER: confined}
         segments = clean.split("/")

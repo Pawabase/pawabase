@@ -204,3 +204,33 @@ async def test_a_served_request_records_what_was_sent_and_answered():
         response["content-type"] == "application/json"
         and "abcdef1234567890" not in response["set-cookie"]
     )
+
+
+async def test_the_path_recorded_is_the_one_that_arrived_not_what_a_router_left():
+    """A router with a prefix (/auth/v1, /platform/v1) rewrites scope["path"] while it routes. The log keeps the full path, so a
+    request can still be told apart by service (a sign-in is /auth/v1/token, not /token)."""
+    seen = []
+    record = telemetry.Telemetry("api")
+
+    async def sink(item):
+        seen.append(item)
+
+    record.sinks.append(sink)
+    recorder = telemetry.TelemetryRecorder(record)
+
+    async def prefixed_router(scope, receive, send):
+        scope["path"] = scope["path"].removeprefix("/auth/v1")  # what a mounted router does to the shared scope
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    recorder.app = prefixed_router
+    scope = {"type": "http", "method": "POST", "path": "/auth/v1/token", "query_string": b"", "headers": []}
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        return None
+
+    await recorder(scope, receive, send)
+    assert seen[0].path == "/auth/v1/token"

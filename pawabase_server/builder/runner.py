@@ -49,6 +49,7 @@ WORDS = {
     "guide": "Checking how to write",
     "logs": "Reading the logs",
     "errors": "Checking errors",
+    "issues": "Looking at issues",
     "requests": "Looking at requests",
     "trace": "Opening request",
     "rows": "Reading rows of",

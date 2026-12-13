@@ -21,6 +21,7 @@ from pawabase_server.db.models.agents import (
 )
 from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.builder import BuilderSession
+from pawabase_server.db.models.issues import Issue, IssueCursor, IssueOccurrence, IssueSettings
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
     Bucket,
@@ -133,6 +134,10 @@ __all__ = [
     "AiProvider",
     "AiRequest",
     "BuilderSession",
+    "Issue",
+    "IssueCursor",
+    "IssueOccurrence",
+    "IssueSettings",
     "AgentKey",
     "AgentOperation",
     "DatabaseBackup",

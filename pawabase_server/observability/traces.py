@@ -227,6 +227,16 @@ def _mail_failure(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: Each service's row (as ``.values()`` gives it) turned into the feed's shape. ``issues.sources`` reads new rows with these too.
+SHAPE = {
+    "api": _request_failure,
+    "jobs": _job_failure,
+    "flows": _flow_failure,
+    "webhooks": _webhook_failure,
+    "mail": _mail_failure,
+}
+
+
 async def failures(
     *,
     minutes: int = 60,
