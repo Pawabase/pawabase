@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sillo.record import DatabaseConfig, DatabaseManager, Record
 
@@ -24,9 +25,21 @@ MODEL_MODULES = ["pawabase_server.db.models"]
 MIGRATIONS_MODULE = "pawabase_server.db.migrations"
 
 
+def pinned_to_public(url: str) -> str:
+    """A Postgres URL that names its schema: ``public``, unless the URL already chooses one. Without it Postgres searches a schema named
+    after the database user first, so a stray schema of that name hides the installation's own tables."""
+    parts = urlsplit(url)
+    if not parts.scheme.startswith(("postgres", "asyncpg", "psycopg")):
+        return url
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if any(key == "schema" for key, _ in query):
+        return url
+    return urlunsplit(parts._replace(query=urlencode([*query, ("schema", "public")])))
+
+
 def database_config(settings: Settings) -> DatabaseConfig:
     config = DatabaseConfig(
-        url=settings.tuned(settings.database_url), generate_schemas=settings.db_generate_schemas
+        url=pinned_to_public(settings.tuned(settings.database_url)), generate_schemas=settings.db_generate_schemas
     )
     # Sillo sizes the pool from its own settings (pool_size, max_overflow) and ignores the URL's, so the bounds go there too: otherwise
     # db_pool_min/db_pool_max, and the budget several server processes share, would not reach the platform database at all.

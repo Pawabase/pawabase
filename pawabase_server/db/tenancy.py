@@ -24,6 +24,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
 from tortoise import connections
 from tortoise.backends.base.config_generator import expand_db_url
@@ -88,6 +89,20 @@ class Router:
 
 
 # ── a project's database client ─────────────────────────────────────────
+
+def _place(url: str) -> tuple[str, int, str] | None:
+    """Where a Postgres URL points: ``(host, port, database)``, or None for anything else (SQLite, an empty or odd address)."""
+    parts = urlsplit(url or "")
+    if not parts.scheme.startswith(("postgres", "asyncpg", "psycopg")) or not parts.hostname:
+        return None
+    return (parts.hostname.lower(), parts.port or 5432, parts.path.lstrip("/").split("?")[0])
+
+
+def same_database(first: str, second: str) -> bool:
+    """Whether two Postgres URLs name the same database (same host, port and database name, whatever role or options they carry)."""
+    a, b = _place(first), _place(second)
+    return a is not None and a == b
+
 
 def _search_path(schema: str) -> Any:
     """Each new connection sets its own search path: a managed database's proxy (Pxxl's) does not pass on the one asked for when

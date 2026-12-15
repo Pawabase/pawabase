@@ -371,6 +371,23 @@ async def projects(
     return out
 
 
+async def inactive(days: int, plane: DataPlane) -> list[dict[str, Any]]:
+    """Ready projects with a database and no request in the last *days* days (the default project never). Request logs are kept 14 days,
+    so *days* is at most 13; a project younger than *days* is left out, because no traffic yet is not the same as no traffic for a while."""
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    found = await projects(days * 24 * 60, plane)
+    by_id = {p.id: p for p in await Project.filter(id__in=[row["id"] for row in found])}
+    out = []
+    for row in found:
+        project = by_id.get(row["id"])
+        if project is None or project.is_default or row["status"] != "ready" or row["requests"] or row["database"]["status"] is None:
+            continue
+        if project.created_at is None or project.created_at.astimezone(UTC) > cutoff:
+            continue
+        out.append({**row, "created_at": project.created_at.isoformat(timespec="seconds"), "archived": bool((project.details or {}).get("archive"))})
+    return sorted(out, key=lambda r: r["created_at"])
+
+
 #: Monthly counters that become billed usage, by the name the usage report gives them.
 BILLED_COUNTERS = {
     "flow_runs": "flow_runs",

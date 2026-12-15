@@ -446,10 +446,13 @@ async def take(
     note: str = "",
     manager: ProjectManager | None = None,
     actor: str = "",
+    pin: bool = False,
 ) -> DatabaseBackup:
-    """Back up the project's whole database into the central bucket. Answers the record, ``complete`` or ``failed``."""
+    """Back up the project's whole database into the central bucket. Answers the record, ``complete`` or ``failed``.
+
+    ``pin`` keeps it past retention (the copy a paused project is restored from is pinned)."""
     store = driver(settings)  # raises when central backups are off
-    if trigger != "before-restore":  # a restore's own safety copy is never withheld
+    if trigger not in ("before-restore", "pause"):  # a restore's own safety copy, and the copy a pause is made from, are never withheld
         need_plan(project)
     manager = manager or ProjectManager(settings)
     if project.id in _running:
@@ -470,6 +473,7 @@ async def take(
         started_at=started,
         encrypted=settings.backup_encrypt,
         pawabase_version=__version__,
+        pinned=pin,
     )
     keys: list[str] = []
     await log(

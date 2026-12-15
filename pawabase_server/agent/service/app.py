@@ -309,6 +309,30 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         return await provisioner.release_database(ref, check=check)
 
     @r.post(
+        "/projects/{ref}/database/archive",
+        tags=["projects"],
+        summary="Back the project's data up to storage (read back and pinned), unbind its database and pause it (?check=1 only reports)",
+    )
+    async def archive_database(ctx: HttpContext, ref: str):
+        check = str(ctx.query_params.get("check") or "").lower() in ("1", "true", "yes")
+        return await provisioner.archive_database(ref, check=check)
+
+    @r.post(
+        "/projects/{ref}/database/resume",
+        tags=["projects"],
+        summary="Restore an archived project into a new empty database, bind it and lift the pause",
+    )
+    async def resume_database(ctx: HttpContext, ref: str):
+        try:
+            body = await ctx.json
+        except ValueError as exc:
+            raise AgentError("send JSON: {\"database_url\": \"postgres://…\"}", status=400, code="invalid") from exc
+        url = str((body or {}).get("database_url") or "")
+        if "://" not in url:
+            raise AgentError("database_url is a database address (postgres://…)", status=422, code="invalid")
+        return await provisioner.resume_database(ref, url, str((body or {}).get("backup_id") or "") or None)
+
+    @r.post(
         "/projects/{ref}/database/rotate",
         tags=["projects"],
         summary="Re-assert the project's role with the seed's password and rebind to it",
@@ -350,6 +374,15 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         if not found:
             raise AgentError(f"no project {ref!r}", status=404, code="not_found")
         return found[0]
+
+    @r.get(
+        "/metrics/inactive",
+        tags=["metrics"],
+        summary="Ready projects that have had no requests for the last ?days= days (default 6), oldest first",
+    )
+    async def inactive_projects(ctx: HttpContext):
+        days = max(1, min(int(ctx.query_params.get("days") or 6), 13))  # request logs are kept 14 days
+        return {"days": days, "data": await metrics.inactive(days, plane)}
 
     @r.get("/metrics/errors", tags=["metrics"], summary="Error rates and the routes that fail most")
     async def error_metrics(ctx: HttpContext):

@@ -11,7 +11,7 @@ import logging
 from typing import Any
 
 from pawabase_server.agent.executor import Executor, OperationError, derive_password
-from pawabase_server.agent.service import move
+from pawabase_server.agent.service import archive, move
 from pawabase_server.agent.service.dataplane import DataPlane, names_for
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.db.models import (
@@ -270,6 +270,23 @@ class Provisioner:
         try:
             project = await self.manager.find(ref)
             return await move.release_database(self.manager, self.plane.drop_database, names_for(project.id), ref, check=check)
+        except ProjectError as error:
+            raise translate(error) from error
+
+    async def archive_database(self, ref: str, *, check: bool = False) -> dict[str, Any]:
+        """Keep the project's data in the central bucket, unbind and pause it (archive.archive_database); the caller removes an outside database."""
+        try:
+            project = await self.manager.find(ref)
+            return await archive.archive_database(
+                self.manager, self.settings, self.plane.drop_database, names_for(project.id), ref, check=check
+            )
+        except ProjectError as error:
+            raise translate(error) from error
+
+    async def resume_database(self, ref: str, url: str, backup_id: str | None = None) -> dict[str, Any]:
+        """Restore an archived project into the new empty database at *url*, bind it and lift the pause (archive.resume_database)."""
+        try:
+            return await archive.resume_database(self.manager, self.settings, ref, url, backup_id=backup_id)
         except ProjectError as error:
             raise translate(error) from error
 

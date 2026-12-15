@@ -35,6 +35,7 @@ from pawabase_server.db.models import (
     Team,
     WebhookEndpoint,
 )
+from pawabase_server.settings import Settings
 
 logger = logging.getLogger("pawabase.platform.move")
 
@@ -237,6 +238,13 @@ async def move_in(project_id: str, *, purge: bool = True) -> dict[str, Any]:
         url = await tenancy._address(project_id)  # noqa: SLF001
         if not url:
             raise MoveError("the project has no database of its own to hold its platform")
+        if tenancy.same_database(url, Settings().database_url):
+            # A schema named like the database user inside the installation's own database is searched before ``public``: the server
+            # would read this copy of its tables instead of its real ones (seen 2026-12-13: every other project vanished from view).
+            raise MoveError(
+                "the project's database is the installation's own database: its platform data is already there, and a second copy "
+                "would hide the real one"
+            )
         client = tenancy.project_client(url, SCHEMA, name=f"move:{project_id}")
         try:
             await prepare_schema(client)
