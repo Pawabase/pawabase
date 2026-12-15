@@ -196,8 +196,8 @@ class Settings(Config):
     backup_interval_hours: int = 24
     backup_keep_days: int = 14
     backup_keep_last: int = 3
-    #: The largest dump one upload carries (the upload is one request; multipart is not built yet).
-    backup_max_bytes: int = 512 * 1024 * 1024
+    #: The largest dump a backup takes. The upload goes up in 64 MB pieces, so this only guards the disk the dump and its sealed copy sit on.
+    backup_max_bytes: int = 20 * 1024 * 1024 * 1024
     deployment_mirror: bool = True
     max_upload_bytes: int = 50 * 1024 * 1024
 

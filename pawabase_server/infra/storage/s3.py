@@ -14,11 +14,12 @@ a few dozen lines rather than by pulling in boto3.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
+import re
 import ssl
-import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterator
 from typing import Any
@@ -34,6 +35,7 @@ from pawabase_server.core.telemetry import span
 #: 2026-11-23) now and then leave a new connection unanswered; a short connect timeout and a retry hide that from uploads.
 CONNECT_TIMEOUT = 5.0
 TRIES = 3
+PART_SIZE = 64 * 1024 * 1024  # a larger object goes up in pieces this size (S3 allows 5 MB to 5 GB a piece, 10,000 pieces)
 #: Failures where the request never reached the service, so sending it again is safe.
 UNREACHED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
@@ -236,35 +238,78 @@ class S3Driver(Driver):
         content_type: str = "",
         declared_type: str = "",
     ) -> Stored:
-        # S3 needs the length and digest before the body. Spool to disk (never
-        # memory) while hashing, then send the file.
-        digest = hashlib.sha256()
+        # S3 needs the length and digest before the body, so nothing is sent until a whole piece is in hand. A small object is one PUT; a
+        # big one is a multipart upload of PART_SIZE pieces, so memory never holds more than one piece however large the object is.
+        resolved = content_type or "application/octet-stream"
+        extra = {"content-type": resolved}
+        if declared_type:
+            extra["x-amz-meta-declared-type"] = declared_type
+        pending = bytearray()
         size = 0
-        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as spool:
+        upload: str | None = None
+        etags: list[tuple[int, str]] = []
+        try:
             async for chunk in stream:
-                digest.update(chunk)
+                pending += chunk
                 size += len(chunk)
-                spool.write(chunk)
-            spool.seek(0)
-            resolved = content_type or "application/octet-stream"
-            extra = {"content-type": resolved, "content-length": str(size)}
-            if declared_type:
-                extra["x-amz-meta-declared-type"] = declared_type
-            body = spool.read()
-            response = await self._request(
-                "PUT", key, content=body, payload_hash=digest.hexdigest(), extra=extra
-            )
-            if response.status_code == 404 and "NoSuchBucket" in response.text:
-                # A first upload to a fresh service: make the bucket, once, and retry.
-                await self.ensure_bucket()
-                response = await self._request(
-                    "PUT", key, content=body, payload_hash=digest.hexdigest(), extra=extra
-                )
+                while len(pending) >= PART_SIZE:
+                    if upload is None:
+                        upload = await self._begin_multipart(key, extra)
+                    piece = bytes(pending[:PART_SIZE])
+                    del pending[:PART_SIZE]
+                    etags.append((len(etags) + 1, await self._put_part(key, upload, len(etags) + 1, piece)))
+            if upload is None:
+                body = bytes(pending)
+                digest = hashlib.sha256(body).hexdigest()
+                single = {**extra, "content-length": str(size)}
+                response = await self._request("PUT", key, content=body, payload_hash=digest, extra=single)
+                if response.status_code == 404 and "NoSuchBucket" in response.text:
+                    # A first upload to a fresh service: make the bucket, once, and retry.
+                    await self.ensure_bucket()
+                    response = await self._request("PUT", key, content=body, payload_hash=digest, extra=single)
+                if response.status_code >= 300:
+                    raise StorageError(f"s3 refused the write ({response.status_code}): {response.text[:200]}")
+                return Stored(key, size, resolved, response.headers.get("etag", "").strip('"'))
+            if pending:
+                etags.append((len(etags) + 1, await self._put_part(key, upload, len(etags) + 1, bytes(pending))))
+            return Stored(key, size, resolved, await self._finish_multipart(key, upload, etags))
+        except BaseException:
+            if upload is not None:
+                with contextlib.suppress(Exception):
+                    await self._request("DELETE", key, query={"uploadId": upload})
+            raise
+
+    async def _begin_multipart(self, key: str, extra: dict[str, str]) -> str:
+        response = await self._request("POST", key, query={"uploads": ""}, extra=extra)
+        if response.status_code == 404 and "NoSuchBucket" in response.text:
+            await self.ensure_bucket()
+            response = await self._request("POST", key, query={"uploads": ""}, extra=extra)
+        found = re.search(r"<UploadId>([^<]+)</UploadId>", response.text)
+        if response.status_code >= 300 or not found:
+            raise StorageError(f"s3 refused to start a large upload ({response.status_code}): {response.text[:200]}")
+        return found.group(1)
+
+    async def _put_part(self, key: str, upload: str, number: int, piece: bytes) -> str:
+        response = await self._request(
+            "PUT", key, query={"partNumber": str(number), "uploadId": upload}, content=piece,
+            payload_hash=hashlib.sha256(piece).hexdigest(), extra={"content-length": str(len(piece))},
+        )
         if response.status_code >= 300:
-            raise StorageError(
-                f"s3 refused the write ({response.status_code}): {response.text[:200]}"
-            )
-        return Stored(key, size, resolved, response.headers.get("etag", "").strip('"'))
+            raise StorageError(f"s3 refused part {number} of a large upload ({response.status_code}): {response.text[:200]}")
+        return response.headers.get("etag", "")
+
+    async def _finish_multipart(self, key: str, upload: str, etags: list[tuple[int, str]]) -> str:
+        parts = "".join(f"<Part><PartNumber>{n}</PartNumber><ETag>{tag}</ETag></Part>" for n, tag in etags)
+        body = f"<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>".encode()
+        response = await self._request(
+            "POST", key, query={"uploadId": upload}, content=body, payload_hash=hashlib.sha256(body).hexdigest(),
+            extra={"content-type": "application/xml", "content-length": str(len(body))},
+        )
+        # S3 can answer 200 and still carry an error in the body
+        if response.status_code >= 300 or "<Error>" in response.text:
+            raise StorageError(f"s3 could not finish a large upload ({response.status_code}): {response.text[:200]}")
+        found = re.search(r"<ETag>&quot;?([^<&]+)&quot;?</ETag>|<ETag>\"?([^<\"]+)\"?</ETag>", response.text)
+        return (found.group(1) or found.group(2)) if found else ""
 
     async def read(self, key: str) -> AsyncIterator[bytes]:
         async for chunk in self._stream_get(key):

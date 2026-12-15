@@ -507,8 +507,8 @@ async def take(
             record.dump_bytes = dump.stat().st_size
             if record.dump_bytes > settings.backup_max_bytes:
                 raise BackupError(
-                    f"the dump is {record.dump_bytes // 2**20} MB, over the {settings.backup_max_bytes // 2**20} MB one upload carries "
-                    "(raise PAWABASE_BACKUP_MAX_BYTES, or build multipart upload)"
+                    f"the dump is {record.dump_bytes // 2**20} MB, over the {settings.backup_max_bytes // 2**20} MB a backup may take "
+                    "(PAWABASE_BACKUP_MAX_BYTES)"
                 )
             code, listing, err = await _run(["pg_restore", "--list", str(dump)], {}, 120)
             if code != 0:
