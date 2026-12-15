@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, json
 
 from pawabase_server import __version__
-from pawabase_server.agent.service import keys, metrics
+from pawabase_server.agent.service import jobs, keys, metrics
 from pawabase_server.agent.service.errors import AgentError
 from pawabase_server.agent.service.provision import Provisioner, translate
 from pawabase_server.backup import central
@@ -315,6 +315,8 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
     )
     async def archive_database(ctx: HttpContext, ref: str):
         check = str(ctx.query_params.get("check") or "").lower() in ("1", "true", "yes")
+        if str(ctx.query_params.get("async") or "").lower() in ("1", "true", "yes") and not check:
+            return json(jobs.start(ref, "archive", lambda: provisioner.archive_database(ref, check=False)), status_code=202)
         return await provisioner.archive_database(ref, check=check)
 
     @r.post(
@@ -330,7 +332,18 @@ def build_router(settings: Settings, provisioner: Provisioner) -> Router:
         url = str((body or {}).get("database_url") or "")
         if "://" not in url:
             raise AgentError("database_url is a database address (postgres://…)", status=422, code="invalid")
-        return await provisioner.resume_database(ref, url, str((body or {}).get("backup_id") or "") or None)
+        backup_id = str((body or {}).get("backup_id") or "") or None
+        if str(ctx.query_params.get("async") or "").lower() in ("1", "true", "yes"):
+            return json(jobs.start(ref, "resume", lambda: provisioner.resume_database(ref, url, backup_id)), status_code=202)
+        return await provisioner.resume_database(ref, url, backup_id)
+
+    @r.get(
+        "/projects/{ref}/database/job",
+        tags=["projects"],
+        summary="How the archive or resume started with ?async=1 is going: running, done (with its result) or failed",
+    )
+    async def database_job(ctx: HttpContext, ref: str):
+        return jobs.read(ref)
 
     @r.post(
         "/projects/{ref}/database/rotate",
