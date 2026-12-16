@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import secrets as token_source
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
+from pawabase_server.automation import inbound
 from pawabase_server.automation.event_processor import flow_event_entries
 from pawabase_server.automation.jobs import (
     ProcessEventJob,
@@ -21,6 +23,7 @@ from pawabase_server.automation.jobs.webhooks import DeliverWebhookJob
 from pawabase_server.db.models import (
     EventLog,
     FlowRun,
+    InboundCall,
     InboundHook,
     JobRun,
     Schedule,
@@ -37,6 +40,7 @@ from pawabase_server.routes.common import (
     MANAGE,
     MANAGE_KEYS_OUTSIDE_ENV,
     audit,
+    changed,
     dump,
     get_environment,
     page_params,
@@ -469,6 +473,84 @@ def register(r: Router, platform: Platform) -> None:
         if not await InboundHook.filter(environment=environment, slug=slug).exists():
             raise HTTPException(status_code=404, detail="no such hook")
         return {"url": f"{platform.settings.public_url.rstrip('/')}/hooks/v1/{env}/{slug}"}
+
+    @r.post(
+        f"{base}/webhooks/{{name}}/rotate-secret",
+        auth=MANAGE,
+        tags=["webhooks"],
+        summary="Give an outbound endpoint a new signing secret (shown once)",
+    )
+    async def rotate_webhook_secret(ctx: HttpContext, env: str, name: str):
+        environment = await get_environment(env)
+        endpoint = await WebhookEndpoint.get_or_none(environment=environment, name=name)
+        if endpoint is None:
+            raise HTTPException(status_code=404, detail="no such webhook")
+        secret = f"whsec_{token_source.token_urlsafe(24)}"
+        endpoint.secret_ciphertext = platform.box.seal(secret, env)
+        await endpoint.save(update_fields=["secret_ciphertext", "updated_at"])
+        await changed(ctx, environment, "webhook.secret_rotated", name)
+        return {"secret": secret}
+
+    @r.get(
+        f"{base}/inbound-calls",
+        auth=MANAGE,
+        tags=["inbound hooks"],
+        summary="Calls to inbound hooks, newest first: accepted, rejected and failed",
+    )
+    async def inbound_calls(ctx: HttpContext, env: str):
+        await get_environment(env)
+        limit, offset = page_params(ctx)
+        query = InboundCall.filter(env=env)
+        if ctx.query_params.get("hook"):
+            query = query.filter(hook=ctx.query_params["hook"])
+        if ctx.query_params.get("status"):
+            query = query.filter(status=ctx.query_params["status"])
+        rows = await query.order_by("-id").offset(offset).limit(limit)
+        return {"data": [dump(row, exclude=("body", "headers")) for row in rows]}
+
+    @r.get(
+        f"{base}/inbound-calls/{{call_id}}",
+        auth=MANAGE,
+        tags=["inbound hooks"],
+        summary="One call to an inbound hook, with its headers and body",
+    )
+    async def inbound_call(ctx: HttpContext, env: str, call_id: str):
+        await get_environment(env)
+        call = await InboundCall.get_or_none(id=call_id.upper(), env=env)
+        if call is None:
+            raise HTTPException(status_code=404, detail="no such call")
+        return dump(call)
+
+    @r.post(
+        f"{base}/inbound-calls/{{call_id}}/replay",
+        auth=MANAGE,
+        tags=["inbound hooks"],
+        summary="Hand a call that was let in to its hook's event or flow again",
+    )
+    async def replay_inbound_call(ctx: HttpContext, env: str, call_id: str):
+        environment = await get_environment(env)
+        call = await InboundCall.get_or_none(id=call_id.upper(), env=env)
+        if call is None:
+            raise HTTPException(status_code=404, detail="no such call")
+        if call.status == "rejected":
+            raise HTTPException(status_code=409, detail="This call was refused when it arrived, so it was never verified. Only calls that were let in can be sent again.")
+        if call.truncated:
+            raise HTTPException(status_code=409, detail="Only the first 256 KB of this call was kept, so it cannot be sent again.")
+        hook = await InboundHook.get_or_none(environment=environment, slug=call.hook)
+        if hook is None:
+            raise HTTPException(status_code=404, detail="The hook this call came to no longer exists.")
+        state = await platform.state(env)
+        body = (call.body or "").encode()
+        headers = {k: v for k, v in (call.headers or {}).items() if v not in ("(present)", "(missing)")}
+        given = inbound.envelope(call.hook, headers, body, hook.signature_header)
+        try:
+            result = await inbound.start(platform, state, env, hook, given)
+        except Exception as exc:
+            await inbound.record(env, hook, status="failed", http_status=500, headers=call.headers or {}, body=body, error=str(exc), replay_of=call.id)
+            raise
+        copy_id = await inbound.record(env, hook, status="accepted", http_status=202, headers=call.headers or {}, body=body, result=result, replay_of=call.id)
+        await audit(ctx, "inbound_hook.replayed", env=env, target=call.hook, details={"call": call.id, "copy": copy_id})
+        return {"call_id": copy_id, **result}
 
     # ── schedules ────────────────────────────────────────────────────────
 

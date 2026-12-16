@@ -107,6 +107,37 @@ class WebhookDelivery(Model):
         ordering = ["-id"]
 
 
+class InboundCall(Model):
+    """One call to an inbound webhook: what arrived, whether it was let in, and what it started.
+
+    ``status`` is ``accepted`` (verified and handed to its event or flow), ``rejected`` (refused before anything ran: a bad
+    signature, a body too large) or ``failed`` (verified, but its event or flow could not be started). The signature itself is
+    never kept, only whether one came. ``body`` keeps up to :data:`BODY_KEPT` bytes; a longer one is ``truncated`` and cannot
+    be replayed.
+    """
+
+    id = ulid_pk()
+    env = fields.CharField(max_length=63, db_index=True)
+    hook = fields.CharField(max_length=128, db_index=True)
+    status = fields.CharField(max_length=16, db_index=True)
+    http_status = fields.IntField()
+    error = fields.TextField(null=True)
+    headers = AnyJSONField(default=dict)
+    body = fields.TextField(null=True)
+    body_bytes = fields.IntField(default=0)
+    truncated = fields.BooleanField(default=False)
+    target_type = fields.CharField(max_length=16, default="")
+    target = fields.CharField(max_length=255, default="")
+    result = AnyJSONField(null=True)
+    ip = fields.CharField(max_length=64, null=True)
+    #: The call this one replays, when it was sent again from Studio.
+    replay_of = fields.CharField(max_length=26, null=True)
+
+    class Meta:
+        table = "pb_inbound_calls"
+        ordering = ["-id"]
+
+
 class JobRun(Model):
     """A queued job's lifecycle, recorded by job middleware for Studio.
 

@@ -18,6 +18,7 @@ from sillo.openapi.ui import DocsContext
 from pawabase_server import integrations
 from pawabase_server.apidocs import assistant, published
 from pawabase_server.apidocs.environment import environment_document
+from pawabase_server.automation import inbound
 from pawabase_server.automation.webhooks import (
     verify_plain_hmac,
     verify_signature,
@@ -31,13 +32,13 @@ from pawabase_server.environments import keys as project_keys
 from pawabase_server.flows import FlowError
 from pawabase_server.infra import sendly_events
 from pawabase_server.platform import Platform
-from pawabase_server.projects import quotas
 
 MAX_HOOK_BYTES = 1024 * 1024
 
 
 def register(app: Any, platform: Platform) -> None:
     r = Router(prefix="/hooks/v1", tags=["webhooks"])
+    proxies = TrustedProxies(platform.settings.trusted_proxies)
 
     async def sendly_delivery(ctx: HttpContext, secret: str, env: str | None) -> Any:
         """A Sendly event: delivered, bounced, complained. Signed with the account's webhook secret; applied once to the mail it names."""
@@ -87,60 +88,46 @@ def register(app: Any, platform: Platform) -> None:
         if hook is None or not hook.enabled:
             raise HTTPException(status_code=404, detail="Not found")
         body = await ctx.body
+        headers = {k.lower(): v for k, v in ctx.headers.items()}
+        ip = proxies.client_ip(ctx.scope, headers)
+
+        async def refuse(status: int, detail: str):
+            await inbound.record(env, hook, status="rejected", http_status=status, headers=headers, body=body, error=detail, ip=ip)
+            raise HTTPException(status_code=status, detail=detail)
+
         if len(body) > MAX_HOOK_BYTES:
-            raise HTTPException(status_code=413, detail="payload too large")
+            await refuse(413, "payload too large")
         if hook.verification != "none":
             secret = platform.box.open(hook.secret_ciphertext or "", env)
-            provided = ctx.headers.get(hook.signature_header.lower(), "")
+            provided = headers.get(hook.signature_header.lower(), "")
+            if not provided:
+                await refuse(401, f"no signature: the {hook.signature_header} header was missing")
             if hook.verification == "hmac-sha256":
-                valid = bool(provided) and verify_plain_hmac(secret, body, provided)
+                valid = verify_plain_hmac(secret, body, provided)
             elif hook.verification == "hmac-sha512":
-                valid = bool(provided) and verify_plain_hmac(
-                    secret, body, provided, algorithm="sha512"
-                )
+                valid = verify_plain_hmac(secret, body, provided, algorithm="sha512")
             elif hook.verification == "hmac-sha256-ts":
                 # The timestamp header sits beside the signature header: x-bachs-signature, x-bachs-timestamp.
-                stamp = ctx.headers.get(
-                    re.sub(r"signature(-v\d+)?$", "timestamp", hook.signature_header.lower()), ""
-                )
-                valid = bool(provided) and verify_timestamped_hmac(secret, body, provided, stamp)
+                stamp = headers.get(re.sub(r"signature(-v\d+)?$", "timestamp", hook.signature_header.lower()), "")
+                valid = verify_timestamped_hmac(secret, body, provided, stamp)
             elif hook.verification == "pawabase":
-                valid = bool(provided) and verify_signature(secret, body, provided)
+                valid = verify_signature(secret, body, provided)
             else:
-                valid = bool(provided) and hmac.compare_digest(provided, secret)
+                valid = hmac.compare_digest(provided, secret)
             if not valid:
-                raise HTTPException(status_code=401, detail="invalid signature")
-        try:
-            payload: Any = json.loads(body) if body else None
-        except ValueError:
-            payload = {"raw": body.decode("utf-8", "replace")}
+                await refuse(401, "invalid signature")
         await InboundHook.filter(id=hook.id).update(
             received=hook.received + 1, last_received_at=datetime.now(UTC)
         )
-        headers = {
-            k: v
-            for k, v in ctx.headers.items()
-            if k.lower().startswith(("x-", "user-agent", "content-type"))
-            and k.lower() != hook.signature_header.lower()
-        }
-        envelope = {"hook": slug, "headers": headers, "body": payload}
-        if hook.target_type == "flow":
-            from pawabase_server.automation.jobs.flows import RunFlowJob
-
-            await quotas.check_count(state, "max_queued_jobs")
-            job_id = await platform.dispatch(
-                RunFlowJob,
-                env=env,
-                target=hook.target,
-                source="webhook",
-                flow=hook.target,
-                input=envelope,
-                trigger="webhook",
-                auth={"authenticated": False, "kind": "webhook"},
-            )
-            return accepted({"accepted": True, "job_id": job_id})
-        event_id = await platform.emit(state, hook.target, envelope, actor=f"hook:{slug}")
-        return accepted({"accepted": True, "event_id": event_id})
+        given = inbound.envelope(slug, dict(ctx.headers.items()), body, hook.signature_header)
+        try:
+            result = await inbound.start(platform, state, env, hook, given)
+        except Exception as exc:
+            status = getattr(exc, "status_code", None) or getattr(exc, "status", None) or 500
+            await inbound.record(env, hook, status="failed", http_status=int(status), headers=headers, body=body, error=getattr(exc, "detail", None) or getattr(exc, "message", None) or str(exc), ip=ip)
+            raise
+        await inbound.record(env, hook, status="accepted", http_status=202, headers=headers, body=body, result=result, ip=ip)
+        return accepted({"accepted": True, **result})
 
     app.mount_router(r)
 
@@ -171,8 +158,6 @@ def register(app: Any, platform: Platform) -> None:
         if "doc" not in held:
             held["doc"] = json.loads(app.build_openapi(""))
         return held["doc"]
-
-    proxies = TrustedProxies(platform.settings.trusted_proxies)
 
     async def public_state(env: str):
         # Named by its full name, or by its project (and its name there).

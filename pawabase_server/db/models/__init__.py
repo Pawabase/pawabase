@@ -10,6 +10,7 @@ from pawabase_server.db.models.activity import (
     RequestLog,
     ScheduleRun,
     WebhookDelivery,
+    InboundCall,
     WorkerHeartbeat,
 )
 from pawabase_server.db.models.agents import (
@@ -230,6 +231,7 @@ __all__ = [
     "UserGroup",
     "UserPermission",
     "WebhookDelivery",
+    "InboundCall",
     "WebhookEndpoint",
     "WorkerHeartbeat",
 ]

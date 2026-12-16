@@ -8,6 +8,7 @@ import textwrap
 import httpx
 import pytest
 
+from pawabase_server.core.clients import ServiceError
 from pawabase_server.infra.storage.manager import MimePatterns
 
 ENV = "/platform/v1/envs/development"
@@ -658,3 +659,55 @@ async def test_flows_carry_tags(acme):
     ]
     plain = next(f for f in listed["data"] if f["name"] == "pay-order")
     assert plain["tags"] == []
+
+
+async def test_inbound_calls_are_kept_and_an_accepted_one_can_be_replayed(acme):
+    api = acme
+    hook = await api.studio.post(f"{ENV}/inbound-hooks", json={"slug": "shop", "target": "shop.paid"})
+    secret = hook["secret"]
+    body = json.dumps({"order": 7}).encode()
+    good = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    bad = await api.http.post("/hooks/v1/development/shop", content=body, headers={"x-signature": "nope", "authorization": "Bearer keep-out"})
+    assert bad.status_code == 401
+    missing = await api.http.post("/hooks/v1/development/shop", content=body)
+    assert missing.status_code == 401
+    ok = await api.http.post("/hooks/v1/development/shop", content=body, headers={"x-signature": good, "content-type": "application/json"})
+    assert ok.status_code == 202
+    await api.drain()
+
+    calls = (await api.studio.get(f"{ENV}/inbound-calls?hook=shop"))["data"]
+    assert [c["status"] for c in calls] == ["accepted", "rejected", "rejected"]
+    assert calls[1]["error"].startswith("no signature") and calls[2]["error"] == "invalid signature"
+    assert "body" not in calls[0] and calls[0]["result"]["event_id"]
+    # A refused call keeps what came, never the credentials or the signature itself.
+    refused = await api.studio.get(f"{ENV}/inbound-calls/{calls[2]['id']}")
+    assert "authorization" not in refused["headers"] and refused["headers"]["x-signature"] == "(present)"
+    assert json.loads(refused["body"]) == {"order": 7}
+    assert (await api.studio.get(f"{ENV}/inbound-calls/{calls[1]['id']}"))["headers"]["x-signature"] == "(missing)"
+
+    # Only a call that was let in can be sent again; it fires the event once more and is kept as a replay.
+    with pytest.raises(ServiceError) as refused_replay:
+        await api.studio.post(f"{ENV}/inbound-calls/{calls[2]['id']}/replay")
+    assert refused_replay.value.status == 409
+    again = await api.studio.post(f"{ENV}/inbound-calls/{calls[0]['id']}/replay")
+    assert again["event_id"] and again["call_id"]
+    await api.drain()
+    events = (await api.studio.get(f"{ENV}/events?name=shop.paid"))["data"]
+    assert len(events) == 2 and all(e["payload"]["body"] == {"order": 7} for e in events)
+    newest = (await api.studio.get(f"{ENV}/inbound-calls?hook=shop&limit=1"))["data"][0]
+    assert newest["replay_of"] == calls[0]["id"] and newest["status"] == "accepted"
+
+
+async def test_an_outbound_endpoint_secret_can_be_rotated(acme):
+    api = acme
+    received = []
+    api.platform.outbound = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: received.append(request) or httpx.Response(200)))
+    first = await api.studio.post(f"{ENV}/webhooks", json={"name": "crm", "url": "https://crm.example.com/in", "events": ["pawabase.test"]})
+    rotated = await api.studio.post(f"{ENV}/webhooks/crm/rotate-secret")
+    assert rotated["secret"].startswith("whsec_") and rotated["secret"] != first["secret"]
+    await api.studio.post(f"{ENV}/webhooks/crm/test")
+    await api.drain(timeout=15)
+    request = received[-1]
+    signature = dict(part.split("=", 1) for part in request.headers["pawabase-signature"].split(","))
+    expected = hmac.new(rotated["secret"].encode(), f"{signature['t']}.".encode() + request.content, hashlib.sha256).hexdigest()
+    assert signature["v1"] == expected
