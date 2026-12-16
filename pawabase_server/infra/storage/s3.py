@@ -301,10 +301,16 @@ class S3Driver(Driver):
     async def _finish_multipart(self, key: str, upload: str, etags: list[tuple[int, str]]) -> str:
         parts = "".join(f"<Part><PartNumber>{n}</PartNumber><ETag>{tag}</ETag></Part>" for n, tag in etags)
         body = f"<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>".encode()
-        response = await self._request(
-            "POST", key, query={"uploadId": upload}, content=body, payload_hash=hashlib.sha256(body).hexdigest(),
-            extra={"content-type": "application/xml", "content-length": str(len(body))},
-        )
+        for attempt in range(6):
+            response = await self._request(
+                "POST", key, query={"uploadId": upload}, content=body, payload_hash=hashlib.sha256(body).hexdigest(),
+                extra={"content-type": "application/xml", "content-length": str(len(body))},
+            )
+            # a store that has just taken the last piece may not list it yet; finishing again a moment later is allowed
+            if response.status_code == 400 and "InvalidPart" in response.text and attempt < 5:
+                await asyncio.sleep(1.5 * 2**attempt)
+                continue
+            break
         # S3 can answer 200 and still carry an error in the body
         if response.status_code >= 300 or "<Error>" in response.text:
             raise StorageError(f"s3 could not finish a large upload ({response.status_code}): {response.text[:200]}")

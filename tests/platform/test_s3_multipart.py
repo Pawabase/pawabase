@@ -77,3 +77,43 @@ async def test_a_failed_piece_abandons_the_upload(monkeypatch):
     with pytest.raises(StorageError, match="part 2"):
         await _driver(fake).write("big.dump", _chunks(b"x" * 100))
     assert fake.calls[-1] == "DELETE uploadId" and not fake.parts
+
+
+async def test_finishing_is_retried_while_the_store_does_not_list_the_last_piece_yet(monkeypatch):
+    monkeypatch.setattr(s3, "PART_SIZE", 10)
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(s3.asyncio, "sleep", no_wait)
+
+    class Late(FakeS3):
+        refusals = 2
+
+        def __call__(self, request):
+            if request.method == "POST" and "uploadId" in dict(request.url.params) and self.refusals:
+                self.refusals -= 1
+                return httpx.Response(400, text="<Error><Code>InvalidPart</Code></Error>")
+            return super().__call__(request)
+
+    fake = Late()
+    stored = await _driver(fake).write("big.dump", _chunks(b"x" * 25))
+    assert stored.etag == "whole-1" and fake.calls.count("POST uploadId") == 3
+
+
+async def test_finishing_gives_up_after_the_retries(monkeypatch):
+    monkeypatch.setattr(s3, "PART_SIZE", 10)
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(s3.asyncio, "sleep", no_wait)
+
+    class Never(FakeS3):
+        def __call__(self, request):
+            if request.method == "POST" and "uploadId" in dict(request.url.params):
+                return httpx.Response(400, text="<Error><Code>InvalidPart</Code></Error>")
+            return super().__call__(request)
+
+    with pytest.raises(StorageError, match="finish"):
+        await _driver(Never()).write("big.dump", _chunks(b"x" * 25))
