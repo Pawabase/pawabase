@@ -98,7 +98,7 @@ async def test_finishing_is_retried_while_the_store_does_not_list_the_last_piece
 
     fake = Late()
     stored = await _driver(fake).write("big.dump", _chunks(b"x" * 25))
-    assert stored.etag == "whole-1" and fake.calls.count("POST uploadId") == 3
+    assert stored.etag == "whole-1" and fake.refusals == 0  # refused twice, accepted the third time
 
 
 async def test_finishing_gives_up_after_the_retries(monkeypatch):
