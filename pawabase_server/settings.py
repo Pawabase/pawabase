@@ -224,6 +224,8 @@ class Settings(Config):
     # ── the builder (Pawabase's own AI that builds in Studio; builder/) ──
     #: Off until it is ready for people: Studio shows the builder as "still in development" and nothing runs. True opens it.
     builder_enabled: bool = False
+    #: Pawa tasks an environment may keep (scheduled and looping together).
+    pawa_tasks_max: int = 10
     #: Groq key for the builder. Empty switches the builder off.
     builder_groq_key: str = ""
     #: Groq models to use, best first; the next is tried when one is out of its per-minute tokens. (gpt-oss-20b was tried and

@@ -1,6 +1,6 @@
 """Pawabase queue jobs. Imported here so a worker can resolve every payload."""
 
-from pawabase_server.automation.jobs.agents import IngestDocumentJob, RunAgentJob
+from pawabase_server.automation.jobs.agents import IngestDocumentJob, RunAgentJob, RunPawaTaskJob
 from pawabase_server.automation.jobs.environments import PurgeEnvironmentJob
 from pawabase_server.automation.jobs.events import ProcessEventJob
 from pawabase_server.automation.jobs.flows import RunFlowJob
@@ -13,6 +13,7 @@ __all__ = [
     "PurgeEnvironmentJob",
     "IngestDocumentJob",
     "RunAgentJob",
+    "RunPawaTaskJob",
     "RunFlowJob",
     "SendMailJob",
 ]

@@ -30,6 +30,7 @@ from typing import Any
 from sillo.work.scheduler import CronTrigger, IntervalTrigger, SchedulerManager
 
 from pawabase_server.backup import central, snapshots
+from pawabase_server.builder import tasks as pawa_tasks
 from pawabase_server.core import leases
 from pawabase_server.db import tenancy
 from pawabase_server.db.models import Environment, JobRun, Schedule, ScheduleRun
@@ -366,7 +367,7 @@ class PlatformScheduler:
     # ── lifecycle ────────────────────────────────────────────────────────
 
     #: Platform housekeeping that runs on a timer: name, seconds between runs.
-    TASKS = (("alarms", 60), ("issues", 60), ("status", 300), ("backups", 120), ("dbbackups", 600), ("retention", 86400))
+    TASKS = (("alarms", 60), ("issues", 60), ("pawa", 30), ("status", 300), ("backups", 120), ("dbbackups", 600), ("retention", 86400))
 
     async def tick(self) -> None:
         """Run whichever platform tasks are due. A failing task is logged and tried again next time. Only the leader runs them."""
@@ -375,6 +376,8 @@ class PlatformScheduler:
         # Each runs against the installation's database and every project that keeps its platform in its own (db.tenancy).
         runners = {
             "alarms": lambda: tenancy.for_each_platform(lambda: alarms.evaluate_all(self.platform)),
+            # Pawa's tasks whose time has come (pawabase_server.builder.tasks): each one queued once, run by a worker.
+            "pawa": lambda: tenancy.for_each_platform(lambda: pawa_tasks.dispatch_due(self.platform)),
             # Failures of every kind grouped into issues, and new ones and regressions emailed (pawabase_server.issues).
             "issues": lambda: tenancy.for_each_platform(lambda: issue_collector.collect(self.platform)),
             "status": lambda: tenancy.for_each_platform(lambda: status_page.sample_local(self.platform)),

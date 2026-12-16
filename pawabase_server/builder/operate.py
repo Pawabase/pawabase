@@ -205,7 +205,47 @@ async def publish_event(ctx: RunContext[Any], name: str, payload: Any = None) ->
     )
 
 
-ACT = (write_rows, run_flow, publish_event)
+async def schedule_task(
+    ctx: RunContext[Any],
+    name: str,
+    instructions: str,
+    how: Literal["schedule", "loop"] = "schedule",
+    cron: str = "",
+    every_minutes: int = 0,
+    until: str = "",
+    max_rounds: int = 10,
+    mode: Literal["ask", "auto"] = "ask",
+) -> str:
+    """Give yourself a task to carry out later, on your own. `how="schedule"`: run `instructions` at a `cron` time (for example
+    `0 9 * * 1` for Mondays at 9:00) or every `every_minutes` (15 or more). `how="loop"`: every `every_minutes` (5 or more), do the
+    next step towards `instructions` until `until` is true or `max_rounds` (up to 50) have run. `mode="ask"` keeps changes to the
+    project's definitions waiting for the person's yes. Prefer a flow with a schedule for a fixed job that needs no judgement
+    (copying rows every week): a task is for work that needs you each time (reading, deciding, using the project's apps)."""
+    body = _clean({"name": name, "instructions": instructions, "how": how, "cron": cron, "every_minutes": every_minutes or None,
+                   "until": until, "max_rounds": max_rounds if how == "loop" else None, "mode": mode})
+    return await _call(ctx.deps.client.post(f"/envs/{ctx.deps.env}/builder/tasks", json=body))
+
+
+async def change_task(ctx: RunContext[Any], name: str, action: Literal["pause", "resume", "remove", "run_now"]) -> str:
+    """Pause, resume, remove or run now one of your tasks, when the person asks. Resuming a finished loop starts it again from round one."""
+    base = f"/envs/{ctx.deps.env}/builder/tasks/{name}"
+    api = ctx.deps.client
+    if action == "pause":
+        return await _call(api.patch(base, json={"enabled": False}))
+    if action == "resume":
+        return await _call(api.patch(base, json={"enabled": True, "restart": True}))
+    if action == "remove":
+        return await _call(api.delete(base))
+    return await _call(api.post(f"{base}/run"))
+
+
+async def tasks(ctx: RunContext[Any]) -> str:
+    """Your tasks in this environment: each one's schedule, state and how its latest run went."""
+    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/builder/tasks"))
+
+
+ACT = (write_rows, run_flow, publish_event, schedule_task, change_task)
+READ = (*READ, tasks)
 
 
 def describe(tool: str, args: dict[str, Any]) -> str:
@@ -222,4 +262,13 @@ def describe(tool: str, args: dict[str, Any]) -> str:
         return f"Run the flow {args.get('name', '')}"
     if tool == "publish_event":
         return f"Publish the event {args.get('name', '')}"
-    return tool
+    if tool == "change_task":
+        what = {"pause": "Pause", "resume": "Resume", "remove": "Remove", "run_now": "Run now"}.get(args.get("action"), "Change")
+        return f"{what} the task {args.get('name', '')}"
+    if tool == "schedule_task":
+        when = args.get("cron") or (f"every {args.get('every_minutes')} minutes" if args.get("every_minutes") else "")
+        kind = "Loop" if args.get("how") == "loop" else "Schedule"
+        return f"{kind} the task {args.get('name', '')}" + (f" ({when})" if when else "")
+    # One of the project's apps: its tool's name, and what it is given, briefly.
+    given = ", ".join(f"{k}: {str(v)[:60]}" for k, v in list(args.items())[:3])
+    return f"Use {tool.replace('_', ' ')}" + (f" ({given})" if given else "")

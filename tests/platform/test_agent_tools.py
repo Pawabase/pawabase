@@ -237,3 +237,20 @@ async def test_the_tool_catalog_says_which_app_a_connection_is_but_never_its_key
     assert found["config"] == {"app": "github", "url": "https://api.githubcopilot.com/mcp/"}
     assert found["secret_set"] is True
     assert "github_pat_secret" not in str(catalog)
+
+
+def test_a_key_that_goes_in_the_address_is_put_there_only_when_connecting():
+    connection = SimpleNamespace(name="bd", secret="KEY", config={"url": "https://mcp.brightdata.com/mcp?token={key}", "auth": "url"})
+    assert connections.server_address(STATE, connection) == "https://mcp.brightdata.com/mcp?token=s3cret"
+    assert connections.auth_headers(STATE, connection) == {}
+    plain = SimpleNamespace(name="x", secret="KEY", config={"url": "https://x.test/mcp"})
+    assert connections.server_address(STATE, plain) == "https://x.test/mcp"
+
+
+async def test_a_key_in_the_address_needs_its_place_and_its_secret(api, script):
+    async def make(config, secret="KEY"):
+        return await api.http.post(f"{ENV}/connections", json={"name": "bd", "kind": "mcp", "secret": secret, "config": config}, headers=api.studio.headers())
+
+    assert (await make({"url": "https://mcp.brightdata.com/mcp", "auth": "url"})).status_code == 422
+    assert (await make({"url": "https://mcp.brightdata.com/mcp?token={key}", "auth": "url"}, secret=None)).status_code == 422
+    assert (await make({"url": "https://mcp.brightdata.com/mcp?token={key}", "auth": "url"})).status_code == 201

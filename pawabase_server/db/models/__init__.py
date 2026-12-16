@@ -21,7 +21,7 @@ from pawabase_server.db.models.agents import (
     KnowledgeDocument,
 )
 from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
-from pawabase_server.db.models.builder import BuilderSession
+from pawabase_server.db.models.builder import BuilderSession, PawaTask, PawaTaskRun
 from pawabase_server.db.models.issues import Issue, IssueCursor, IssueOccurrence, IssueSettings
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
@@ -135,6 +135,8 @@ __all__ = [
     "AiProvider",
     "AiRequest",
     "BuilderSession",
+    "PawaTask",
+    "PawaTaskRun",
     "Issue",
     "IssueCursor",
     "IssueOccurrence",

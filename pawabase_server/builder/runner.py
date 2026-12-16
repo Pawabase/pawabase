@@ -29,6 +29,7 @@ from pydantic_ai.usage import UsageLimits
 from pawabase_server.ai import providers
 from pawabase_server.ai.providers import ProviderError
 from pawabase_server.builder import agent as builder
+from pawabase_server.builder import apps as builder_apps
 from pawabase_server.builder import operate
 from pawabase_server.db.models import BuilderSession
 from pawabase_server.projects import quotas
@@ -60,6 +61,9 @@ WORDS = {
     "write_rows": "Writing to",
     "run_flow": "Running flow",
     "publish_event": "Publishing event",
+    "schedule_task": "Scheduling the task",
+    "tasks": "Checking its tasks",
+    "change_task": "Changing the task",
 }
 
 #: Runs going on in this process, held so they aren't collected before they finish.
@@ -290,10 +294,19 @@ async def _run(
                     session,
                     {"type": "step", "text": f"{WORDS[event.part.tool_name]} {detail}".strip()},
                 )
+            elif isinstance(event, FunctionToolCallEvent) and event.part.tool_name not in builder.OWN_TOOLS:
+                # One of the project's apps (notion_search, jira_create_issue…): say which, in plain words.
+                await _say(session, {"type": "step", "text": f"Using {event.part.tool_name.replace('_', ' ')}"})
             elif isinstance(event, FunctionToolResultEvent) and made:
                 await _keep(session, made)
 
     agent = builder.build(platform, session.mode)
+    # The project's app connections, for this run (an app that can't be reached is left out and named).
+    try:
+        apps = await builder_apps.gather(platform, session.env, session.mode)
+    except Exception as error:  # noqa: BLE001 - Pawa still works on the project without its apps
+        logger.warning("builder run %s: apps not gathered: %s", session_id, error)
+        apps = builder_apps.Apps()
     history = _load(session.messages)
     if prompt is not None and history:
         # A run that failed mid-way can leave tool calls without answers; close them so a new message is accepted.
@@ -316,6 +329,8 @@ async def _run(
                         deps=deps,
                         usage_limits=LIMITS,
                         event_stream_handler=handler,
+                        toolsets=apps.toolsets or None,
+                        instructions=apps.note() or None,
                     ),
                     MAX_SECONDS,
                 )

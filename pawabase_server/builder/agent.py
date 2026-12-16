@@ -629,6 +629,10 @@ def unresolved(made: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [c for c in last.values() if not c.get("ok")]
 
 
+#: Pawa's own tools by name; anything else it calls is one of the project's apps.
+OWN_TOOLS = frozenset({"look", "read", "guide", "change", *(fn.__name__ for fn in (*operate.READ, *operate.ACT))})
+
+
 def build(platform: Any, mode: str) -> Agent[Deps, Any]:
     tools = [Tool(look), Tool(read), Tool(read_guide, name="guide"), *(Tool(fn) for fn in operate.READ)]
     if mode != "plan":

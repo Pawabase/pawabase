@@ -36,3 +36,19 @@ class RunAgentJob(PawabaseJob):
         platform, state = await self.environment()
         run = await engine.resume(platform, state, self.params["run"])
         return {"run_id": run.id, "status": run.status}
+
+
+class RunPawaTaskJob(PawabaseJob):
+    """One run of a Pawa task, queued when its time came. A failed run is recorded on the task, not retried here: the task's own
+    schedule (or loop) decides when it goes again."""
+
+    queue = "flows"
+    tries = 1
+    timeout = 900.0
+
+    async def perform(self) -> Any:
+        from pawabase_server.builder import tasks
+
+        platform, _ = await self.environment()
+        run = await tasks.run(platform, self.params["task"])
+        return {"run_id": run.id, "status": run.status} if run else {"skipped": True}

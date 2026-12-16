@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import warnings
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from pydantic_ai._warnings import PydanticAIDeprecationWarning
@@ -106,7 +106,7 @@ async def read_page(platform: Any, url: str) -> dict[str, Any]:
 
 
 #: How a connection's key is sent. Most apps take a bearer token; some want their own header or prefix, and Atlassian an email with it.
-MCP_AUTH = ("bearer", "header", "basic")
+MCP_AUTH = ("bearer", "header", "basic", "url")
 
 
 def auth_headers(state: Any, connection: Any) -> dict[str, str]:
@@ -114,6 +114,8 @@ def auth_headers(state: Any, connection: Any) -> dict[str, str]:
     if not connection.secret:
         return {}
     config = connection.config or {}
+    if config.get("auth") == "url":
+        return {}  # the key goes in the address instead (see server_address)
     token = secret_of(state, connection)
     header = config.get("header") or "authorization"
     auth = config.get("auth") or ("bearer" if header.lower() == "authorization" else "header")
@@ -125,10 +127,19 @@ def auth_headers(state: Any, connection: Any) -> dict[str, str]:
     return {header: token}
 
 
-def mcp_toolset(platform: Any, state: Any, connection: Any) -> MCPToolset[Any]:
-    """pydantic_ai's toolset for a remote MCP server. Its address has to pass the same outbound rules as everything else."""
+def server_address(state: Any, connection: Any) -> str:
+    """An app server's address. Some services take their key in the address itself (Bright Data, Make, Browserbase): their
+    address holds ``{key}``, and the stored secret goes there only now, so the key never sits in the connection's settings."""
     config = connection.config or {}
     url = config.get("url") or ""
+    if config.get("auth") == "url" and "{key}" in url:
+        return url.replace("{key}", quote(secret_of(state, connection), safe=""))
+    return url
+
+
+def mcp_toolset(platform: Any, state: Any, connection: Any) -> MCPToolset[Any]:
+    """pydantic_ai's toolset for a remote MCP server. Its address has to pass the same outbound rules as everything else."""
+    url = server_address(state, connection)
     if not url:
         raise ToolFailure(f"{connection.name} has no server address")
     try:

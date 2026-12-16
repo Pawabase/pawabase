@@ -577,6 +577,8 @@ async def validate_connection(platform, env, body: AgentConnectionBody) -> dict[
         raise _invalid("signing in with a key and an email needs the email, as username")
     if auth == "header" and not str(body.config.get("header") or "").strip():
         raise _invalid("name the header the key goes in")
+    if auth == "url" and ("{key}" not in str(body.config.get("url", "")) or not body.secret):
+        raise _invalid("a key in the address needs {key} in the address and the secret that holds it")
     return body.model_dump()
 
 

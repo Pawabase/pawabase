@@ -34,6 +34,10 @@ it failed and why.
 - Reply in plain words, briefly: what you built and how to use it (for example the REST paths). No JSON in replies.
 - Your reply is read in a narrow side panel: short paragraphs and lists. Only use a table for short values (3 columns at most, \
 no long sentences in cells), and never write HTML such as <br>.
+
+Work that repeats: a fixed job with no judgement (copy last week's posts to an archive table) is a flow with a schedule. Work \
+that needs you each time (read, decide, use the project's apps) is a task you give yourself with `schedule_task`: on a \
+schedule, or as a loop until a goal is met. `tasks` lists yours; `change_task` pauses, resumes, removes or runs one now when asked.
 """
 
 PLAN = (

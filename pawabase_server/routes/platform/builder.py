@@ -10,7 +10,8 @@ from sillo.exceptions import HTTPException
 
 from pawabase_server.builder import agent as builder
 from pawabase_server.builder import runner
-from pawabase_server.db.models import BuilderSession
+from pawabase_server.builder import tasks as pawa_tasks
+from pawabase_server.db.models import BuilderSession, PawaTask, PawaTaskRun
 from pawabase_server.projects import quotas
 from pawabase_server.routes.common import MANAGE, actor, audit, get_environment
 
@@ -29,6 +30,23 @@ class DecideBody(BaseModel):
     note: str = Field(default="", max_length=1000)
     #: switch mode as the run carries on (``auto`` to stop asking)
     mode: Literal["ask", "auto", "plan"] | None = None
+
+
+class TaskBody(BaseModel):
+    """A Pawa task, as made or changed in Studio (or by Pawa itself). Only the keys given change on an update."""
+
+    name: str | None = Field(default=None, max_length=80)
+    instructions: str | None = Field(default=None, max_length=8000)
+    how: Literal["schedule", "loop"] | None = None
+    cron: str | None = None
+    timezone: str | None = None
+    every_minutes: int | None = None
+    until: str | None = Field(default=None, max_length=2000)
+    max_rounds: int | None = None
+    mode: Literal["ask", "auto"] | None = None
+    enabled: bool | None = None
+    #: on a loop switched back on: start again from round one
+    restart: bool = False
 
 
 def _refuse(error: runner.BuilderError) -> HTTPException:
@@ -167,3 +185,71 @@ def register(r: Router, platform: Platform) -> None:
                 status_code=409, detail=result.get("error") or "It couldn't be undone."
             )
         return runner.view(await BuilderSession.get(id=row.id))
+
+    # ── tasks: instructions Pawa carries out on its own ─────────────────────
+
+    async def task_or_404(env: str, name: str) -> PawaTask:
+        row = await PawaTask.get_or_none(env=env, name=name)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such task")
+        return row
+
+    def given(body: TaskBody) -> dict:
+        return body.model_dump(exclude_none=True)
+
+    @r.get(f"{base}/tasks", auth=MANAGE, tags=["builder"], summary="Pawa's tasks, each with its latest run")
+    async def tasks(ctx: HttpContext, env: str):
+        await get_environment(env)
+        out = []
+        for task in await PawaTask.filter(env=env).order_by("name"):
+            last = await PawaTaskRun.filter(task=task).order_by("-id").first()
+            out.append({**pawa_tasks.view(task), "last_run": pawa_tasks.view_run(last) if last else None})
+        return {"data": out, "max": platform.settings.pawa_tasks_max}
+
+    @r.post(f"{base}/tasks", auth=MANAGE, tags=["builder"], request_model=TaskBody, summary="Give Pawa a task")
+    async def create_task(ctx: HttpContext, env: str, body: TaskBody):
+        await get_environment(env)
+        try:
+            task = await pawa_tasks.create(platform, env, given(body), actor=str(actor(ctx) or ""))
+        except pawa_tasks.TaskError as error:
+            raise HTTPException(status_code=error.status, detail=error.message) from error
+        await audit(ctx, "pawa.task_created", env=env, target=task.name)
+        return pawa_tasks.view(task)
+
+    @r.get(f"{base}/tasks/{{name}}", auth=MANAGE, tags=["builder"], summary="One task and its recent runs")
+    async def task(ctx: HttpContext, env: str, name: str):
+        row = await task_or_404(env, name)
+        runs = await PawaTaskRun.filter(task=row).order_by("-id").limit(50)
+        return {**pawa_tasks.view(row), "runs": [pawa_tasks.view_run(run) for run in runs]}
+
+    @r.patch(f"{base}/tasks/{{name}}", auth=MANAGE, tags=["builder"], request_model=TaskBody, summary="Change a task, or switch it off or on")
+    async def change_task(ctx: HttpContext, env: str, name: str, body: TaskBody):
+        row = await task_or_404(env, name)
+        if row.state in ("queued", "running"):
+            raise HTTPException(status_code=409, detail="Wait for the run in progress to finish.")
+        try:
+            row = await pawa_tasks.update(row, given(body))
+        except pawa_tasks.TaskError as error:
+            raise HTTPException(status_code=error.status, detail=error.message) from error
+        await audit(ctx, "pawa.task_changed", env=env, target=row.name)
+        return pawa_tasks.view(row)
+
+    @r.delete(f"{base}/tasks/{{name}}", auth=MANAGE, tags=["builder"], summary="Remove a task (its runs' conversations stay)")
+    async def remove_task(ctx: HttpContext, env: str, name: str):
+        row = await task_or_404(env, name)
+        await row.delete()
+        await audit(ctx, "pawa.task_removed", env=env, target=name)
+        return {"deleted": True}
+
+    @r.post(f"{base}/tasks/{{name}}/run", auth=MANAGE, tags=["builder"], summary="Run a task now, out of its schedule")
+    async def run_task(ctx: HttpContext, env: str, name: str):
+        row = await task_or_404(env, name)
+        if not row.enabled:
+            raise HTTPException(status_code=409, detail="Switch the task on first.")
+        if not await PawaTask.filter(id=row.id, state="idle").update(state="queued"):
+            raise HTTPException(status_code=409, detail="It is already running.")
+        from pawabase_server.automation.jobs.agents import RunPawaTaskJob
+
+        job_id = await platform.dispatch(RunPawaTaskJob, env=env, target=row.name, source="studio", task=row.id)
+        await audit(ctx, "pawa.task_run", env=env, target=row.name)
+        return {"queued": True, "job_id": job_id}

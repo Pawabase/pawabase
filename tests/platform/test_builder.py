@@ -507,3 +507,56 @@ async def test_in_ask_mode_an_action_waits_for_a_yes_and_plan_mode_cannot_act(ap
     offered = set(seen[0])
     assert {"logs", "errors", "rows", "query", "trace"} <= offered
     assert not offered & {"write_rows", "run_flow", "publish_event", "change"}
+
+
+# ── the project's apps ─────────────────────────────────────────────────────
+
+from tests.platform.test_agents import mcp_server  # noqa: E402,F401 - the real MCP server fixture agents' tests use
+
+
+async def connect(api, name, url):
+    await api.studio.post(f"{ENV}/connections", json={"name": name, "kind": "mcp", "config": {"url": url}})
+
+
+async def test_pawa_uses_the_projects_apps_and_says_so(api, builder_on, mcp_server):
+    url, called = mcp_server
+    await connect(api, "tracker", url)
+    model, seen = scripted([("tracker_find_issue", {"q": "login"})])
+    use(builder_on, model)
+    session = await runner.send(api.platform, await new_session(api), "find the login issue", "auto", background=False)
+    assert session.status == "idle", session.error
+    assert called == ["find_issue"]
+    assert {"tracker_find_issue", "tracker_close_issue"} <= set(seen[0])
+    assert any(e["type"] == "step" and e["text"] == "Using tracker find issue" for e in session.events)
+
+
+async def test_in_ask_mode_an_app_that_writes_waits_for_a_yes(api, builder_on, mcp_server):
+    url, called = mcp_server
+    await connect(api, "tracker", url)
+    model, _ = scripted([("tracker_find_issue", {"q": "login"}), ("tracker_close_issue", {"id": "7"})])
+    use(builder_on, model)
+    session = await runner.send(api.platform, await new_session(api), "close the login issue", "ask", background=False)
+    # reading went ahead; closing waits
+    assert called == ["find_issue"] and session.status == "waiting"
+    [batch] = session.pending
+    assert "Use tracker close issue" in json.dumps(batch)
+    done = await runner.decide(api.platform, session, {batch["id"]: True}, background=False)
+    assert done.status == "idle" and called == ["find_issue", "close_issue"]
+
+
+async def test_plan_mode_only_gets_the_apps_tools_that_read(api, builder_on, mcp_server):
+    url, _ = mcp_server
+    await connect(api, "tracker", url)
+    model, seen = scripted([])
+    use(builder_on, model)
+    await runner.send(api.platform, await new_session(api, mode="plan"), "what is open?", "plan", background=False)
+    assert "tracker_find_issue" in seen[0] and "tracker_close_issue" not in seen[0]
+
+
+async def test_an_app_that_cannot_be_reached_is_left_out_and_named(api, builder_on):
+    await connect(api, "gone", "http://127.0.0.1:9/mcp")
+    model, seen = scripted([])
+    use(builder_on, model)
+    session = await runner.send(api.platform, await new_session(api), "hello", "auto", background=False)
+    assert session.status == "idle", session.error
+    assert not any(name.startswith("gone_") for name in seen[0])
