@@ -22,6 +22,7 @@ from typing import Any
 from tortoise.transactions import in_transaction
 
 from pawabase_server.core.ids import is_ulid
+from pawabase_server.core.records import upsert
 from pawabase_server.db.models import (
     AuthUser,
     Identity,
@@ -298,12 +299,15 @@ async def restore_identities(
             await _restore_user_links(user, source)
 
         for item in document.get("org_permissions", []):
-            await OrgPermission.update_or_create(
-                env=env, key=item["key"], defaults={"description": item.get("description", "")}
+            await upsert(
+                OrgPermission,
+                env=env,
+                key=item["key"],
+                defaults={"description": item.get("description", "")},
             )
         for item in document.get("org_roles", []):
-            await OrgRole.update_or_create(
-                env=env, organization_id=None, key=item["key"], defaults=_role_fields(item)
+            await upsert(
+                OrgRole, env=env, organization_id=None, key=item["key"], defaults=_role_fields(item)
             )
 
         for source in document.get("orgs", []):
@@ -329,11 +333,12 @@ async def restore_identities(
                     setattr(org, key, value)
                 await org.save()
             for item in source.get("roles", []):
-                await OrgRole.update_or_create(
-                    env=env, organization=org, key=item["key"], defaults=_role_fields(item)
+                await upsert(
+                    OrgRole, env=env, organization=org, key=item["key"], defaults=_role_fields(item)
                 )
             for item in source.get("domains", []):
-                await OrgDomain.update_or_create(
+                await upsert(
+                    OrgDomain,
                     organization=org,
                     domain=item["domain"],
                     defaults={
@@ -345,7 +350,8 @@ async def restore_identities(
                     },
                 )
             for item in source.get("sso", []):
-                await SsoConnection.update_or_create(
+                await upsert(
+                    SsoConnection,
                     env=env,
                     name=item["name"],
                     defaults={
@@ -364,13 +370,15 @@ async def restore_identities(
                 user_id = id_map.get(member["user_id"])
                 if user_id is None:
                     continue
-                await Membership.update_or_create(
+                await upsert(
+                    Membership,
                     organization=org,
                     user_id=user_id,
                     defaults={"role": member.get("role", "member")},
                 )
             for team_source in source.get("teams", []):
-                team, _ = await Team.update_or_create(
+                team, _ = await upsert(
+                    Team,
                     organization=org,
                     slug=team_source["slug"],
                     defaults={
@@ -405,7 +413,8 @@ async def _restore_user_links(user: AuthUser, source: dict[str, Any]) -> None:
         await rbac.grant(user, *wanted)
 
     for item in source.get("identities", []):
-        await Identity.update_or_create(
+        await upsert(
+            Identity,
             user=user,
             provider=item["provider"],
             subject=item["subject"],

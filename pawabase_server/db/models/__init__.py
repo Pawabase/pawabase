@@ -4,13 +4,13 @@ from pawabase_server.db.models.activity import (
     EventLog,
     FailedJobRecord,
     FlowRun,
+    InboundCall,
     JobRun,
     MailLog,
     MetricCounter,
     RequestLog,
     ScheduleRun,
     WebhookDelivery,
-    InboundCall,
     WorkerHeartbeat,
 )
 from pawabase_server.db.models.agents import (
@@ -22,7 +22,6 @@ from pawabase_server.db.models.agents import (
 )
 from pawabase_server.db.models.ai import AiModel, AiProvider, AiRequest
 from pawabase_server.db.models.builder import BuilderSession, PawaTask, PawaTaskRun
-from pawabase_server.db.models.issues import Issue, IssueCursor, IssueOccurrence, IssueSettings
 from pawabase_server.db.models.dashboards import Dashboard
 from pawabase_server.db.models.definitions import (
     Bucket,
@@ -54,7 +53,9 @@ from pawabase_server.db.models.framework import (
     UserPermission,
 )
 from pawabase_server.db.models.gateway import GatewayInstance
+from pawabase_server.db.models.importer import ImportRun
 from pawabase_server.db.models.integrations import Integration
+from pawabase_server.db.models.issues import Issue, IssueCursor, IssueOccurrence, IssueSettings
 from pawabase_server.db.models.orgs import (
     Invitation,
     Membership,
@@ -135,6 +136,7 @@ __all__ = [
     "AiProvider",
     "AiRequest",
     "BuilderSession",
+    "ImportRun",
     "PawaTask",
     "PawaTaskRun",
     "Issue",

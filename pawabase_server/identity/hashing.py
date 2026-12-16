@@ -25,6 +25,8 @@ from sillo.exceptions import HTTPException
 from sillo.users.protocol import check_password as _check
 from sillo.users.protocol import make_password as _make
 
+from pawabase_server.importer import passwords as imported
+
 
 class Busy(HTTPException):
     """Every hashing worker has been busy for longer than the caller may wait."""
@@ -132,9 +134,22 @@ def stats() -> dict[str, Any]:
 # ── what the routes call ─────────────────────────────────────────────────
 
 
+def _check_any_format(password: str, stored: str) -> bool:
+    # A hash moved in from another platform (``importer/passwords.py``) is checked there; the rest by the framework.
+    if stored and stored.startswith(imported.PREFIX):
+        return imported.verify(password, stored)
+    return _check(password, stored)
+
+
 async def check(password: str, stored: str) -> bool:
     """Whether *password* is the one *stored* is the hash of."""
-    return bool(await workers().run(_check, password, stored))
+    return bool(await workers().run(_check_any_format, password, stored))
+
+
+def needs_upgrade(stored: str) -> bool:
+    """Whether a password that just matched *stored* should be hashed again the Pawabase way (a hash from another
+    platform that the framework can't check by itself)."""
+    return imported.needs_upgrade(stored or "")
 
 
 async def make(password: str) -> str:
@@ -146,6 +161,6 @@ async def check_any(password: str, stored: list[str]) -> bool:
     """Whether *password* matches any of the *stored* hashes (a password history), in one worker so a long history takes one slot."""
 
     def search() -> bool:
-        return any(_check(password, one) for one in stored)
+        return any(_check_any_format(password, one) for one in stored)
 
     return bool(await workers().run(search))

@@ -145,6 +145,10 @@ async def authenticate_password(
             config.env, "sign_in", user=user, success=False, reason="wrong password", ctx=ctx
         )
         raise refusal
+    if hashing.needs_upgrade(user.password):
+        # The password matched a hash moved in from another platform: keep it the Pawabase way from now on.
+        user.password = await hashing.make(password)
+        await user.save(update_fields=["password"])
     if user.is_disabled:
         await log_event(config.env, "sign_in", user=user, success=False, reason="disabled", ctx=ctx)
         raise HTTPException(status_code=403, detail="this account is disabled")
