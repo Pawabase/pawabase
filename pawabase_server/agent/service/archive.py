@@ -25,7 +25,7 @@ from pawabase_server.agent.service.move import (
 from pawabase_server.backup import central
 from pawabase_server.data.source import DataSourceError
 from pawabase_server.db import platform_move
-from pawabase_server.db.models import ProjectDatabaseBinding, ProjectPlatform
+from pawabase_server.db.models import Project, ProjectDatabaseBinding, ProjectPlatform
 from pawabase_server.projects import refs
 from pawabase_server.projects.manager import ProjectError, ProjectManager
 from pawabase_server.settings import Settings
@@ -108,11 +108,18 @@ async def archive_database(
         raise ProjectError(f"the project stays as it was: {error}", getattr(error, "code", "archive_failed")) from error
     finally:
         _moving.discard(project.id)
-        if not paused:  # nothing was unbound: lift the pause it was given
+        # Nothing was unbound by this call: lift the maintenance it put on. Unless another call archived the project meanwhile
+        # (two requests at once): then the pause that one left is the right state, and putting back what this one saw would hide it.
+        if not paused and not await _archived(project.id):
             await _set_maintenance(project.id, False, kept)
         await manager._invalidate(project)  # noqa: SLF001
     logger.info("archived %s into %s (%d bytes)", project.id, record.id, record.dump_bytes)
     return {"archived": True, "backup_id": record.id, "bytes": record.dump_bytes, "tables": len(record.counts or {}), "was": binding.mode}
+
+
+async def _archived(project_id: str) -> bool:
+    fresh = await Project.get_or_none(id=project_id)
+    return bool(fresh is not None and (fresh.details or {}).get("archive"))
 
 
 async def resume_database(

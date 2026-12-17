@@ -36,6 +36,18 @@ from pawabase_server.data.sql import decode_value, quote
 
 logger = logging.getLogger("pawabase.cdc")
 
+#: Seconds between two log lines for an environment that keeps failing.
+FAILURE_LOG_EVERY = 60.0
+
+
+def paused(environment: Any) -> bool:
+    """Whether the environment has no database to read: paused (``agent/service/move._pause``), or its project archived
+    (``agent/service/archive``: the database was saved and unbound) whatever its maintenance setting says."""
+    if ((environment.settings or {}).get("maintenance") or {}).get("paused"):
+        return True
+    project = getattr(environment, "project", None)
+    return bool(project is not None and (project.details or {}).get("archive"))
+
 OUTBOX = "pb_changes"
 FUNCTION = "pb_cdc_record"
 SUPPORTED = ("postgres", "sqlite")
@@ -409,6 +421,7 @@ class ChangeCapture:
         self._envs: tuple[float, list[str]] = (0.0, [])
         self._last_prune = 0.0
         self._last_heal = 0.0
+        self._failing: dict[str, float] = {}  # env -> when its failure was last logged
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="change-capture")
@@ -441,14 +454,15 @@ class ChangeCapture:
             self._wake.clear()
 
     async def environments(self) -> list[str]:
-        """Environments that have at least one captured resource (looked up every few seconds, not every beat)."""
+        """Environments that have at least one captured resource (looked up every few seconds, not every beat). A paused
+        environment is left out: its project's database was saved and unbound, so there is nothing to read until it resumes."""
         from pawabase_server.db.models import Resource
 
         loop = asyncio.get_running_loop()
         stamp, names = self._envs
         if loop.time() - stamp > 5:
-            rows = await Resource.filter(capture=True).prefetch_related("environment")
-            names = sorted({row.environment.name for row in rows})
+            rows = await Resource.filter(capture=True).prefetch_related("environment__project")
+            names = sorted({row.environment.name for row in rows if not paused(row.environment)})
             self._envs = (loop.time(), names)
         return names
 
@@ -458,8 +472,13 @@ class ChangeCapture:
         for env in await self.environments():
             try:
                 total += await self.drain(env)
+                self._failing.pop(env, None)
             except Exception:  # noqa: BLE001
-                logger.exception("change capture: could not read %s", env)
+                # The same failure every half second says nothing new: log it once a minute per environment.
+                now = asyncio.get_running_loop().time()
+                if now - self._failing.get(env, -FAILURE_LOG_EVERY) >= FAILURE_LOG_EVERY:
+                    self._failing[env] = now
+                    logger.exception("change capture: could not read %s", env)
         loop = asyncio.get_running_loop()
         if loop.time() - self._last_heal > 30:
             self._last_heal = loop.time()

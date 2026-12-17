@@ -6,6 +6,7 @@ import pytest
 
 from pawabase_server.core.clients import ServiceError
 from pawabase_server.data import cdc
+from pawabase_server.db.models import Environment
 
 ENV = "/platform/v1/envs/development"
 
@@ -164,3 +165,32 @@ async def test_the_outbox_cannot_be_dropped_from_studio(orders):
     with pytest.raises(ServiceError) as caught:
         await orders.studio.delete(f"{ENV}/database/tables/pb_changes")
     assert caught.value.status == 403
+
+
+async def test_a_paused_or_archived_environment_is_not_read(orders):
+    assert "development" in await orders.capture.environments()
+    env = await Environment.get(name="development").prefetch_related("project")
+    env.settings = {**(env.settings or {}), "maintenance": {"enabled": True, "paused": True}}
+    await env.save(update_fields=["settings"])
+    orders.capture._envs = (0.0, [])
+    assert "development" not in await orders.capture.environments()
+
+    # An archived project's environment is skipped even when its maintenance mark was lost.
+    env.settings = {k: v for k, v in env.settings.items() if k != "maintenance"}
+    await env.save(update_fields=["settings"])
+    if env.project is not None:
+        env.project.details = {**(env.project.details or {}), "archive": {"backup_id": "b"}}
+        await env.project.save(update_fields=["details"])
+        orders.capture._envs = (0.0, [])
+        assert "development" not in await orders.capture.environments()
+
+
+async def test_a_failing_environment_is_logged_once_a_minute(orders, monkeypatch, caplog):
+    async def broken(env):
+        raise ConnectionRefusedError("no database")
+
+    monkeypatch.setattr(orders.capture, "drain", broken)
+    with caplog.at_level("ERROR", logger="pawabase.cdc"):
+        for _ in range(5):
+            await orders.capture.tick()
+    assert sum("could not read development" in r.getMessage() for r in caplog.records) == 1
