@@ -1,0 +1,15 @@
+[
+  {"name": "public lists everything", "condition": "public", "auth": {}, "filter": {"kind": "all"}},
+  {"name": "authenticated, visitor", "condition": "authenticated", "auth": {}, "filter": {"kind": "none"}},
+  {"name": "owner becomes a column filter", "condition": "owner", "auth": {"sub": "u1"}, "filter": {"kind": "sql", "sql": "\"owner_id\" = $1", "params": ["u1"]}},
+  {"name": "owner for a visitor lists nothing", "condition": "owner", "auth": {}, "filter": {"kind": "none"}},
+  {"name": "staff skips the filter", "condition": {"any": ["owner", {"role": "staff"}]}, "auth": {"sub": "u1", "roles": ["staff"]}, "filter": {"kind": "all"}},
+  {"name": "owner or same org", "condition": {"any": ["owner", {"org": "org_id"}]}, "auth": {"sub": "u1", "org": "o1"}, "filter": {"kind": "sql", "sql": "(\"owner_id\" = $1 OR \"org_id\" = $2)", "params": ["u1", "o1"]}},
+  {"name": "signed in and owner", "condition": {"all": ["authenticated", "owner"]}, "auth": {"sub": "u1"}, "filter": {"kind": "sql", "sql": "\"owner_id\" = $1", "params": ["u1"]}},
+  {"name": "compare to a constant", "condition": {"compare": {"left": "record.status", "op": "eq", "right": "published"}}, "auth": {}, "filter": {"kind": "sql", "sql": "\"status\" = $1", "params": ["published"]}},
+  {"name": "compare in list", "condition": {"compare": {"left": "record.status", "op": "in", "right": ["a", "b"]}}, "auth": {}, "filter": {"kind": "sql", "sql": "\"status\" = ANY($1)", "params": [["a", "b"]]}},
+  {"name": "compare on data can't apply to a list", "condition": {"compare": {"left": "data.x", "op": "eq", "right": 1}}, "auth": {}, "filter": {"kind": "none"}},
+  {"name": "not owner", "condition": {"not": "owner"}, "auth": {"sub": "u1"}, "filter": {"kind": "sql", "sql": "NOT \"owner_id\" = $1", "params": ["u1"]}},
+  {"name": "secret key lists everything", "condition": "owner", "auth": {"kind": "service"}, "filter": {"kind": "all"}},
+  {"name": "a quote in a column name is doubled", "condition": {"owner": "we\"ird"}, "auth": {"sub": "u1"}, "filter": {"kind": "sql", "sql": "\"we\"\"ird\" = $1", "params": ["u1"]}}
+]

@@ -1,0 +1,87 @@
+"""The instance's event stream: CloudEvents on the Redis stream ``pawabase:events``, with ``env`` and ``actor`` beside the standard fields."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from redis.asyncio import Redis
+from redis.exceptions import ResponseError
+
+from gatekit.kit import decode_event
+
+STREAM = "pawabase:events"
+logger = logging.getLogger("gatekit.events")
+
+
+class EventBus:
+    """Publishing. Never fails the request that caused the event. ``memory`` keeps the newest 500 for tests."""
+
+    def __init__(self, source: str, redis: Redis | None) -> None:
+        self.source = source
+        self.redis = redis
+        self.memory: list[dict[str, Any]] = []
+
+    async def emit(self, env: str, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str = "", id: str | None = None) -> dict[str, Any]:
+        event = {
+            "specversion": "1.0",
+            "id": id or secrets.token_hex(13),
+            "source": self.source,
+            "type": type_,
+            "subject": subject,
+            "time": datetime.now(UTC).isoformat(),
+            "datacontenttype": "application/json",
+            "env": env,
+            "actor": actor,
+            "data": data,
+        }
+        self.memory.append(event)
+        del self.memory[:-500]
+        if self.redis is not None:
+            try:
+                await self.redis.xadd(STREAM, {"event": json.dumps(event, default=str)}, maxlen=100_000, approximate=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("could not publish %s: %s", type_, exc)
+        return event
+
+
+    async def audit(self, env: str | None, action: str, *, target: str = "", actor: str | None = None, details: dict[str, Any] | None = None) -> None:
+        """Someone managed something (``buckets.created``): nesto keeps these as the audit log."""
+        await self.emit(env or "*", "audit.recorded", {"action": action, "target": target, "details": details or {}}, actor=actor, subject=target)
+
+
+async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dict[str, Any]], Awaitable[None]], *, claim_after_ms: int = 60_000) -> None:
+    """Deliver every event to *handle* at least once, as consumer group *group*, until cancelled.
+
+    An event is acknowledged only after *handle* returns. One whose consumer died is claimed by another after ``claim_after_ms``, so
+    handlers must be idempotent (dedupe on ``event["id"]``). An event that raises is logged and retried the same way.
+    """
+    try:
+        await redis.xgroup_create(STREAM, group, id="$", mkstream=True)
+    except ResponseError as exc:
+        if "BUSYGROUP" not in str(exc):
+            raise
+    while True:
+        try:
+            claimed = await redis.xautoclaim(STREAM, group, consumer, min_idle_time=claim_after_ms, count=50)
+            entries = [e for e in claimed[1] if e[1]]
+            if not entries:
+                found = await redis.xreadgroup(group, consumer, {STREAM: ">"}, count=50, block=2000)
+                entries = found[0][1] if found else []
+            for entry_id, fields in entries:
+                try:
+                    await handle(decode_event(fields))
+                except Exception:
+                    logger.exception("event %s failed in %s; it will be retried", entry_id, group)
+                    continue
+                await redis.xack(STREAM, group, entry_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Redis away: try again
+            logger.warning("event reader %s: %s", group, exc)
+            await asyncio.sleep(1)

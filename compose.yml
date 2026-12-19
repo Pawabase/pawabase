@@ -1,0 +1,193 @@
+# One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
+# Files are not kept on the instance: binx streams them to the object store named in BINX_S3_* (the `objects` profile runs a
+# local MinIO for development only).
+name: pawabase-instance
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    db: {condition: service_healthy}
+    cache: {condition: service_healthy}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=300"]
+    environment:
+      PGPORT: "24583"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      KESSI_DB_PASSWORD: ${KESSI_DB_PASSWORD:?}
+      TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
+      BINX_DB_PASSWORD: ${BINX_DB_PASSWORD:?}
+      HUSTL_DB_PASSWORD: ${HUSTL_DB_PASSWORD:?}
+      NESTO_DB_PASSWORD: ${NESTO_DB_PASSWORD:?}
+      MINDR_DB_PASSWORD: ${MINDR_DB_PASSWORD:?}
+      TENDO_DB_PASSWORD: ${TENDO_DB_PASSWORD:?}
+      PINGR_DB_PASSWORD: ${PINGR_DB_PASSWORD:?}
+    ports: ["127.0.0.1:24583:24583"]  # for local tests only; drop on a real instance
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -p 24583 -U postgres"]
+      interval: 5s
+      retries: 20
+
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--port", "22917", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes: [cache:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 22917 -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  kessi:
+    <<: *service
+    build: {context: ., dockerfile: services/kessi/Dockerfile}
+    image: pawabase/kessi:local
+    ports: ["127.0.0.1:38471:38471"]
+    environment:
+      KESSI_DATABASE_URL: postgres://kessi:${KESSI_DB_PASSWORD}@db:24583/kessi
+      KESSI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      KESSI_GENERATE_SCHEMAS: "true"
+      KESSI_SECRET: ${INSTANCE_SECRET:?}
+      KESSI_ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+      KESSI_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      KESSI_MAIL_URL: http://nesto:31748
+      KESSI_MAIL_KEY: ${KESSI_SERVICE_KEY:-}
+      KESSI_STORAGE_URL: http://binx:35219
+      KESSI_STORAGE_KEY: ${KESSI_SERVICE_KEY:-}
+      KESSI_PROJECT_REF: ${PROJECT_REF:-local}
+
+  tablo:
+    <<: *service
+    build: {context: ., dockerfile: services/tablo/Dockerfile}
+    image: pawabase/tablo:local
+    ports: ["127.0.0.1:29653:29653"]
+    env_file: [{path: .env.services, required: false}]
+    environment:
+      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
+      TABLO_GENERATE_SCHEMAS: "true"
+      TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      TABLO_KESSI_URL: http://kessi:38471
+      TABLO_ISSUER: ${PUBLIC_URL:-http://localhost}
+      TABLO_SERVICE_KEY: ${TABLO_SERVICE_KEY:-}
+
+  binx:
+    <<: *service
+    build: {context: ., dockerfile: services/binx/Dockerfile}
+    image: pawabase/binx:local
+    ports: ["127.0.0.1:35219:35219"]
+    environment:
+      BINX_DATABASE_URL: postgres://binx:${BINX_DB_PASSWORD}@db:24583/binx
+      BINX_GENERATE_SCHEMAS: "true"
+      BINX_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      BINX_KESSI_URL: http://kessi:38471
+      BINX_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      BINX_SERVICE_KEY: ${BINX_SERVICE_KEY:-}
+      BINX_SECRET: ${BINX_SECRET:?}
+      # files live outside the instance; locally the `objects` profile stands in for that store
+      BINX_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
+      BINX_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
+      BINX_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
+      BINX_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
+      BINX_S3_PREFIX: ${PROJECT_REF:-local}/
+
+  pingr:
+    <<: *service
+    build: {context: ., dockerfile: services/pingr/Dockerfile}
+    image: pawabase/pingr:local
+    ports: ["127.0.0.1:41827:41827"]
+    environment:
+      PINGR_DATABASE_URL: postgres://pingr:${PINGR_DB_PASSWORD}@db:24583/pingr
+      PINGR_GENERATE_SCHEMAS: "true"
+      PINGR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      PINGR_KESSI_URL: http://kessi:38471
+      PINGR_DATA_URL: postgres://pingr:${PINGR_DB_PASSWORD}@db:24583/tablo
+      PINGR_SERVICE_KEY: ${PINGR_SERVICE_KEY:-}
+
+  hustl:
+    <<: *service
+    build: {context: ., dockerfile: services/hustl/Dockerfile}
+    image: pawabase/hustl:local
+    ports: ["127.0.0.1:46093:46093"]
+    environment:
+      HUSTL_DATABASE_URL: postgres://hustl:${HUSTL_DB_PASSWORD}@db:24583/hustl
+      HUSTL_GENERATE_SCHEMAS: "true"
+      HUSTL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      HUSTL_KESSI_URL: http://kessi:38471
+      HUSTL_DATA_URL: postgres://hustl:${HUSTL_DB_PASSWORD}@db:24583/tablo
+      HUSTL_NESTO_URL: http://nesto:31748
+      HUSTL_ISSUER: ${PUBLIC_URL:-http://localhost}
+      HUSTL_SERVICE_KEY: ${HUSTL_SERVICE_KEY:-}
+
+  nesto:
+    <<: *service
+    build: {context: ., dockerfile: services/nesto/Dockerfile}
+    image: pawabase/nesto:local
+    ports: ["127.0.0.1:31748:31748"]
+    environment:
+      NESTO_DATABASE_URL: postgres://nesto:${NESTO_DB_PASSWORD}@db:24583/nesto
+      NESTO_GENERATE_SCHEMAS: "true"
+      NESTO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      NESTO_SERVICE_KEY: ${NESTO_SERVICE_KEY:-}
+      NESTO_DATA_URL: postgres://nesto:${NESTO_DB_PASSWORD}@db:24583/tablo
+      NESTO_SECRET: ${INSTANCE_SECRET:?}
+      NESTO_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      NESTO_PROJECT_REF: ${PROJECT_REF:-local}
+
+  mindr:
+    <<: *service
+    build: {context: ., dockerfile: services/mindr/Dockerfile}
+    image: pawabase/mindr:local
+    ports: ["127.0.0.1:52861:52861"]
+    environment:
+      MINDR_DATABASE_URL: postgres://mindr:${MINDR_DB_PASSWORD}@db:24583/mindr
+      MINDR_GENERATE_SCHEMAS: "true"
+      MINDR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      MINDR_SERVICE_KEY: ${MINDR_SERVICE_KEY:-}
+      MINDR_DATA_URL: postgres://mindr:${MINDR_DB_PASSWORD}@db:24583/tablo
+      MINDR_SECRET: ${INSTANCE_SECRET:?}
+      MINDR_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+
+  tendo:
+    <<: *service
+    build: {context: ., dockerfile: services/tendo/Dockerfile}
+    image: pawabase/tendo:local
+    ports: ["127.0.0.1:27364:27364"]
+    environment:
+      TENDO_DATABASE_URL: postgres://tendo:${TENDO_DB_PASSWORD}@db:24583/tendo
+      TENDO_GENERATE_SCHEMAS: "true"
+      TENDO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      TENDO_SERVICE_KEY: ${TENDO_SERVICE_KEY:-}
+      TENDO_SECRET: ${INSTANCE_SECRET:?}
+      TENDO_PROJECT_REF: ${PROJECT_REF:-local}
+      TENDO_ADMIN_TOKEN: ${TENDO_TOKEN:?}
+      TENDO_STATION_URL: ${STATION_URL:-}
+      TENDO_STATION_TOKEN: ${STATION_TOKEN:-}
+      TENDO_DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:24583/postgres
+      TENDO_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
+      TENDO_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
+      TENDO_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
+      TENDO_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
+
+  # development only: a local S3-compatible store (a real instance points binx at external object storage)
+  objects:
+    profiles: [objects]
+    image: minio/minio:latest
+    command: ["server", "/data", "--address", ":39062", "--console-address", ":39063"]
+    environment:
+      MINIO_ROOT_USER: ${OBJECTS_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${OBJECTS_SECRET_KEY}
+    volumes: [objects:/data]
+
+volumes:
+  db:
+  cache:
+  objects:

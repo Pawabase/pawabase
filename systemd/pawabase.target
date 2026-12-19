@@ -1,7 +1,0 @@
-[Unit]
-Description=Pawabase runtime (API, workers, scheduler and agent)
-Wants=network-online.target pawabase.service pawabase-worker@1.service pawabase-scheduler.service pawabase-agent.service
-After=network-online.target
-
-[Install]
-WantedBy=multi-user.target

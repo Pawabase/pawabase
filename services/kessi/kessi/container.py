@@ -1,0 +1,78 @@
+"""Everything identity modules share, built once per app and handed to them explicitly.
+
+Nothing here is a module-level global: tests build their own :class:`Kessi` with a fake mail transport and in-memory events.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from redis.asyncio import Redis
+from sillo import HttpContext
+
+from kessi.control.environments.config import AuthConfig, ConfigCache
+from kessi.platform.crypto.box import Keys
+from kessi.platform.crypto.passwords import Hasher
+from kessi.platform.events import Events
+from kessi.platform.mail import Mailer
+from kessi.platform.nesto import Nesto
+from kessi.platform.ratelimit import Limiter, limited
+from kessi.platform.secrets import Secrets
+from kessi.security.signing.service import ISSUER, Signer
+from kessi.settings import Settings
+
+STATE_KEY = "kessi"
+
+
+class Kessi:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        redis: Redis | None = None,
+        mail_transport: httpx.AsyncBaseTransport | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
+        self.keys = Keys(settings.secret)
+        self.signer = Signer(self.keys.signing_box, ISSUER)
+        self.events = Events(self.redis)
+        self.mail = Mailer(settings.mail_url, settings.mail_key, transport=mail_transport)
+        self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds)
+        self.configs = ConfigCache(settings.public_url, settings.config_ttl)
+        self.limiter = Limiter(self.redis)
+        #: nesto keeps environment secrets; mail_url is nesto's address.
+        self.secrets = Secrets(self.keys.box, settings.mail_url, settings.mail_key, transport=http_transport)
+        self.nesto = Nesto(settings.mail_url, settings.mail_key, transport=http_transport)
+        #: Outbound calls to identity providers, breach checks and other services. Tests swap the transport.
+        self.http_transport = http_transport
+
+    def http(self, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs.setdefault("transport", self.http_transport)
+        kwargs.setdefault("timeout", 10)
+        return httpx.AsyncClient(**kwargs)
+
+    async def config(self, env: str) -> AuthConfig:
+        return await self.configs.load(env)
+
+    def max_users(self, config: AuthConfig) -> int:
+        return config.allowance("max_users") or self.settings.max_users
+
+    async def emit(self, env: str, name: str, payload: dict[str, Any], *, actor: str | None = None) -> None:
+        await self.events.emit(env, name, payload, actor=actor)
+
+    async def close(self) -> None:
+        self.hasher.close()
+        if self.redis is not None:
+            await self.redis.aclose()
+
+
+def kessi_of(ctx: HttpContext) -> Kessi:
+    return ctx.base_app.state[STATE_KEY]
+
+
+def route_limit(namespace: str, limit: int, window: int):
+    """Route middleware: at most *limit* requests per *window* seconds from one address, counted under *namespace*."""
+    return limited(lambda ctx: kessi_of(ctx).limiter, namespace, limit, window)

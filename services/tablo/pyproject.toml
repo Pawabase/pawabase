@@ -1,0 +1,33 @@
+[project]
+name = "tablo"
+version = "1.0.0"
+description = "Tablo: the data service of a Pawabase instance: tables, the API generated from them, schema migrations, SQL, search"
+requires-python = ">=3.12"
+dependencies = [
+    "sillo-framework[record,cache]==1.3.1",
+    "asyncpg>=0.29",
+    "redis>=5.0",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.28,<1",
+    "cryptography>=43",
+    "email-validator>=2.1",
+    "sqlglot>=30,<31",
+    "gatekit",
+    "vetto",
+]
+
+[tool.uv.sources]
+gatekit = { path = "../../packages/gatekit" }
+vetto = { path = "../../packages/vetto" }
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "fakeredis[lua]>=2.26"]
+
+[tool.sillo]
+app = "tablo.app:app"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
