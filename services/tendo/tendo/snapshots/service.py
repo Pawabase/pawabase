@@ -1,6 +1,6 @@
 """Saved backups: taken on demand or on a schedule, kept in object storage, checked, pruned and restored.
 
-A snapshot is the same document ``snapshots.document`` produces, gzipped into the backup bucket under ``snapshots/<env>/``. Its own
+A snapshot is the same document ``snapshots.document`` produces, gzipped into the backup bucket under ``snapshots/``. Its own
 checksum covers the document; the digest kept beside it covers the stored bytes, so damage is found whether the storage or the document
 went wrong.
 """
@@ -38,8 +38,8 @@ class SnapshotError(Exception):
     """A snapshot that can't be taken, read or trusted, and why."""
 
 
-def _driver(t: Tendo, env: str) -> Driver:
-    return t.store(f"snapshots/{env}")
+def _driver(t: Tendo) -> Driver:
+    return t.store("snapshots")
 
 
 async def _chunks(data: bytes) -> AsyncIterator[bytes]:
@@ -79,7 +79,7 @@ async def oldest_backup_to_replace(t: Tendo) -> BackupSnapshot | None:
 # ── taking, reading, checking ───────────────────────────────────────────
 
 
-async def take(t: Tendo, env: str, *, include: list[str] | None = None, name: str = "", note: str = "", trigger: str = "manual") -> BackupSnapshot:
+async def take(t: Tendo, *, include: list[str] | None = None, name: str = "", note: str = "", trigger: str = "manual") -> BackupSnapshot:
     replaces = None
     if trigger == "manual":
         await check_backups(t)
@@ -90,12 +90,12 @@ async def take(t: Tendo, env: str, *, include: list[str] | None = None, name: st
     parts = backups.parse_parts(include)
     stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     snapshot = await BackupSnapshot.create(
-        env=env, name=name or f"{trigger.replace('-', ' ').capitalize()} · {stamp}", note=note, trigger=trigger, include=parts, status="running"
+        name=name or f"{trigger.replace('-', ' ').capitalize()} · {stamp}", note=note, trigger=trigger, include=parts, status="running"
     )
     try:
-        document = await backups.create_backup(t, env, parts)
+        document = await backups.create_backup(t, parts)
         raw = gzip.compress(json.dumps(document, separators=(",", ":"), default=str).encode(), 6)
-        await _driver(t, env).write(_key(snapshot.id), _chunks(raw), content_type="application/gzip")
+        await _driver(t).write(_key(snapshot.id), _chunks(raw), content_type="application/gzip")
         snapshot.size_bytes = len(raw)
         snapshot.checksum = hashlib.sha256(raw).hexdigest()
         snapshot.storage_key = _key(snapshot.id)
@@ -104,7 +104,7 @@ async def take(t: Tendo, env: str, *, include: list[str] | None = None, name: st
     except Exception as exc:
         snapshot.status = "failed"
         snapshot.error = str(exc)[:500]
-        log.warning("snapshot of %s failed: %s", env, exc)
+        log.warning("snapshot failed: %s", exc)
     await snapshot.save()
     if snapshot.status == "complete":
         # Read it back now, the way a restore would. A file that cannot be read is found today, not on the day it is needed.
@@ -120,20 +120,20 @@ async def take(t: Tendo, env: str, *, include: list[str] | None = None, name: st
 
 
 async def _announce(t: Tendo, snapshot: BackupSnapshot) -> None:
-    """Tell the environment's flows and webhooks, so a failed backup reaches someone (``backup.completed`` / ``backup.failed``)."""
+    """Tell the flows and webhooks, so a failed backup reaches someone (``backup.completed`` / ``backup.failed``)."""
     name = "backup.completed" if snapshot.status == "complete" else "backup.failed"
     payload = {
         "snapshot_id": snapshot.id, "name": snapshot.name, "trigger": snapshot.trigger, "parts": snapshot.include,
         "size_bytes": snapshot.size_bytes, "error": snapshot.error,
     }  # fmt: skip
-    await t.events.emit(snapshot.env, name, payload)
+    await t.events.emit(name, payload)
 
 
 async def _raw(t: Tendo, snapshot: BackupSnapshot) -> bytes:
     if snapshot.status != "complete":
         raise SnapshotError(f"this snapshot is {snapshot.status}, there is nothing stored")
     try:
-        raw = b"".join([chunk async for chunk in _driver(t, snapshot.env).read(snapshot.storage_key)])
+        raw = b"".join([chunk async for chunk in _driver(t).read(snapshot.storage_key)])
     except Exception as exc:
         raise SnapshotError(f"the stored file could not be read: {exc}") from exc
     if hashlib.sha256(raw).hexdigest() != snapshot.checksum:
@@ -173,7 +173,7 @@ async def check(t: Tendo, snapshot: BackupSnapshot) -> dict[str, Any]:
 async def remove(t: Tendo, snapshot: BackupSnapshot) -> None:
     if snapshot.storage_key:
         try:
-            await _driver(t, snapshot.env).delete(snapshot.storage_key)
+            await _driver(t).delete(snapshot.storage_key)
         except Exception as exc:
             log.warning("could not delete stored snapshot %s: %s", snapshot.id, exc)
     await snapshot.delete()
@@ -181,7 +181,7 @@ async def remove(t: Tendo, snapshot: BackupSnapshot) -> None:
 
 async def prune(t: Tendo, schedule: BackupSchedule) -> int:
     """Remove scheduled snapshots past ``keep_last`` or ``keep_days``. Pinned ones stay."""
-    rows = await BackupSnapshot.filter(env=schedule.env, trigger=PRUNED).order_by("-id")
+    rows = await BackupSnapshot.filter(trigger=PRUNED).order_by("-id")
     cutoff = datetime.now(UTC) - timedelta(days=schedule.keep_days) if schedule.keep_days else None
     removed = 0
     for position, snapshot in enumerate(rows):
@@ -227,7 +227,7 @@ async def run_due(t: Tendo) -> int:
     for schedule in await BackupSchedule.filter(enabled=True):
         if not is_due(schedule, now):
             continue
-        snapshot = await take(t, schedule.env, include=schedule.include or None, trigger="scheduled")
+        snapshot = await take(t, include=schedule.include or None, trigger="scheduled")
         schedule.last_run_at = now
         schedule.last_status = snapshot.status
         await schedule.save(update_fields=["last_run_at", "last_status"])

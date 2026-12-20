@@ -33,15 +33,15 @@ class FakePlatform:
     def __init__(self) -> None:
         self.mail = FakeMail()
 
-    async def state(self, env):
-        return env
+    async def state(self):
+        return "development"
 
 
 async def fail_request(number: int, *, route: str = "/rest/v1/orders/{id}", error: str | None = None, env: str = "development",
                        when: datetime | None = None) -> RequestLog:
     at = (when or datetime.now(UTC) - timedelta(minutes=1)).isoformat()
     return await RequestLog.create(
-        request_id=f"req{number}", service="pawabase", env=env, method="GET", path=route.replace("{id}", str(number)), route=route,
+        request_id=f"req{number}", service="pawabase", method="GET", path=route.replace("{id}", str(number)), route=route,
         status=500, duration_ms=12, started_at=at, error=error or f"pawabase_server.data.errors.OrderMissing: order {number} not found",
     )
 
@@ -97,7 +97,7 @@ async def test_failures_become_one_issue_counted_once(api):
 async def test_a_resolved_issue_that_fails_again_is_a_regression(api):
     await fail_request(1)
     await sweep(api)
-    issue = await Issue.get(env="development")
+    issue = await Issue.first()
     issue.status, issue.resolved_at = "resolved", datetime.now(UTC)
     await issue.save()
     await fail_request(2, when=datetime.now(UTC) + timedelta(seconds=5))
@@ -108,39 +108,39 @@ async def test_a_resolved_issue_that_fails_again_is_a_regression(api):
 
 
 async def test_flows_and_jobs_count_once_as_the_flow_that_broke(api):
-    job = await JobRun.create(id="job1", queue="default", env="development", job="flow", target="checkout", status="failed", error="FlowError: card declined")
+    job = await JobRun.create(id="job1", queue="default", job="flow", target="checkout", status="failed", error="FlowError: card declined")
     await FlowRun.create(
-        id="run1", env="development", flow="checkout", trigger="event", status="failed", error="FlowError: card declined", job_id=job.id,
+        id="run1", flow="checkout", trigger="event", status="failed", error="FlowError: card declined", job_id=job.id,
         trace=[{"node": "charge", "block": "http", "status": "failed", "error": "FlowError: card declined"}],
     )
     await sweep(api)
-    issues = await Issue.filter(env="development")
+    issues = await Issue.all()
     assert [(i.service, i.culprit) for i in issues] == [("flows", "flow checkout › charge")]
 
 
 # ── alerts ───────────────────────────────────────────────────────────────
 
-async def test_new_issues_are_one_email_per_environment_and_only_to_recipients(api):
+async def test_new_issues_are_one_email_and_only_to_recipients(api):
     platform = FakePlatform()
 
-    async def mail(env, to, subject, text):
+    async def mail(to, subject, text):
         platform.mail.sent.append((list(to), subject, text))
 
     api.nesto.observe.mail = mail
     await fail_request(1)
     await sweep(api)
     assert platform.mail.sent == []  # nobody set up: quiet
-    await IssueSettings.create(env="development", recipients=["ops@example.com"])
+    await IssueSettings.create(recipients=["ops@example.com"])
     for n in range(5):
         await fail_request(100 + n, route=f"/rest/v1/thing{n}/{{id}}")
     await sweep(api, later=timedelta(minutes=2))
     assert len(platform.mail.sent) == 1
     to, subject, text = platform.mail.sent[0]
-    assert to == ["ops@example.com"] and subject == "[development] 5 new issues" and "thing0" in text
+    assert to == ["ops@example.com"] and subject == "[Pawabase] 5 new issues" and "thing0" in text
 
 
 def test_a_message_names_at_most_ten_issues():
-    many = [Issue(env="e", title=f"Boom {n}", culprit="x", service="api", count=1) for n in range(12)]
+    many = [Issue(title=f"Boom {n}", culprit="x", service="api", count=1) for n in range(12)]
     subject, text = alerts.compose("e", many, [])
     assert subject == "[e] 12 new issues" and "…and 2 more." in text
 
@@ -201,14 +201,14 @@ async def test_bad_input_is_refused(api):
 
 async def test_alert_settings_round_trip(api):
     saved = await api.studio.put(f"{ENV}/issue-settings", json={"recipients": ["a@x.io", "A@x.io", "b@x.io"], "notify_regressions": False})
-    assert saved == {"env": "development", "recipients": ["a@x.io", "b@x.io"], "notify_new": True, "notify_regressions": False}
+    assert saved == {"recipients": ["a@x.io", "b@x.io"], "notify_new": True, "notify_regressions": False}
     assert await api.studio.get(f"{ENV}/issue-settings") == saved
 
 
 async def test_the_story_behind_an_occurrence_is_its_trace(api):
     await fail_request(7)
     await sweep(api)
-    issue = await Issue.get(env="development")
+    issue = await Issue.first()
     occurrence = await IssueOccurrence.get(issue_id=issue.id)
     story = await api.studio.get(f"{ENV}/issues/{issue.id}/occurrences/{occurrence.id}/trace")
     assert story["request_id"] == "req7" and story["failed"][0]["error"]["kind"] == "OrderMissing"
@@ -220,7 +220,7 @@ async def test_record_is_safe_to_repeat(api):
     first = await store.record([failure])
     again = await store.record([failure])
     assert first.recorded == 1 and len(first.new) == 1 and again.recorded == 0
-    assert (await Issue.get(env="development")).count == 1
+    assert (await Issue.first()).count == 1
 
 
 async def test_old_occurrences_go_with_the_request_log_and_the_issue_stays(api):
@@ -229,7 +229,7 @@ async def test_old_occurrences_go_with_the_request_log_and_the_issue_stays(api):
 
     await fail_request(1)
     await sweep(api)
-    issue = await Issue.get(env="development")
+    issue = await Issue.first()
     await IssueOccurrence.filter(issue_id=issue.id).update(at=datetime.now(UTC) - timedelta(days=40))
     api.nesto.settings.request_retention_days = 30
     removed = await retention.sweep(api.nesto)
@@ -242,10 +242,10 @@ async def test_who_resolved_is_the_person_named_in_the_service_token(api):
 
     await fail_request(1)
     await sweep(api)
-    issue = await Issue.get(env="development")
+    issue = await Issue.first()
     await api.studio.patch(
         f"{ENV}/issues/{issue.id}",
         json={"action": "resolve"},
-        headers=api.kessi.headers(user="ada", secret=True, env="development"),
+        headers=api.kessi.headers(user="ada", secret=True),
     )
     assert (await Issue.get(id=issue.id)).resolved_by == "ada@example.com"

@@ -17,7 +17,7 @@ class RunFlowJob(PawabaseJob):
     async def perform(self) -> Any:
         from hustl.flows.execution import run_flow
 
-        platform, state = await self.environment()
+        platform, state = await self.runtime()
         run = await run_flow(
             platform,
             state,

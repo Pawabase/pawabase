@@ -34,7 +34,7 @@ from webauthn.helpers.structs import (
 )
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.links import service as links
 from kessi.identity.sessions.service import log_event
@@ -60,8 +60,7 @@ def require() -> None:
     if not AVAILABLE:
         raise HTTPException(
             status_code=501,
-            detail="passkeys are not available: this server was built without the webauthn package",
-        )
+            detail="passkeys are not available: this server was built without the webauthn package")
 
 
 def _origin(url: str) -> str | None:
@@ -88,8 +87,7 @@ def relying_party(config: AuthConfig) -> tuple[str, list[str]]:
     if not rp_id:
         raise HTTPException(
             status_code=409,
-            detail="set a site URL (or a passkey domain) before using passkeys: a passkey belongs to one domain",
-        )
+            detail="set a site URL (or a passkey domain) before using passkeys: a passkey belongs to one domain")
     candidates = [config.site_url, config.public_url, *config.redirect_urls]
     origins = sorted(
         {origin for url in candidates if (origin := _origin(url)) and _on_domain(origin, rp_id)}
@@ -117,10 +115,8 @@ def registration_options(
         user_display_name=user.name or user.email,
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.REQUIRED,
-            user_verification=UserVerificationRequirement.REQUIRED,
-        ),
-        exclude_credentials=[_descriptor(row) for row in existing],
-    )
+            user_verification=UserVerificationRequirement.REQUIRED),
+        exclude_credentials=[_descriptor(row) for row in existing])
     return json.loads(options_to_json(options)), b64u(options.challenge)
 
 
@@ -133,15 +129,13 @@ def verify_registration(config: AuthConfig, credential: dict[str, Any], challeng
             expected_challenge=unb64u(challenge),
             expected_rp_id=rp_id,
             expected_origin=origins,
-            require_user_verification=True,
-        )
+            require_user_verification=True)
     except (
         InvalidRegistrationResponse,
         InvalidJSONStructure,
         ValueError,
         KeyError,
-        TypeError,
-    ) as exc:
+        TypeError) as exc:
         raise HTTPException(status_code=400, detail=REFUSED) from exc
 
 
@@ -154,8 +148,7 @@ def authentication_options(
     options = generate_authentication_options(
         rp_id=rp_id,
         allow_credentials=[_descriptor(row) for row in allow] if allow else None,
-        user_verification=UserVerificationRequirement.REQUIRED,
-    )
+        user_verification=UserVerificationRequirement.REQUIRED)
     return json.loads(options_to_json(options)), b64u(options.challenge)
 
 
@@ -172,15 +165,13 @@ def verify_authentication(
             expected_origin=origins,
             credential_public_key=unb64u(row.public_key),
             credential_current_sign_count=int(row.sign_count or 0),
-            require_user_verification=True,
-        )
+            require_user_verification=True)
     except (
         InvalidAuthenticationResponse,
         InvalidJSONStructure,
         ValueError,
         KeyError,
-        TypeError,
-    ) as exc:
+        TypeError) as exc:
         raise HTTPException(status_code=400, detail=REFUSED) from exc
 
 
@@ -212,17 +203,17 @@ async def sign_in(
         raise HTTPException(status_code=403, detail="passkeys are disabled")
     row = await spend_ticket(k, config, ticket, "login")
     passkey = (
-        await Passkey.filter(env=config.env, credential_id=str(credential.get("id") or ""))
+        await Passkey.filter(credential_id=str(credential.get("id") or ""))
         .prefetch_related("user")
         .first()
     )
     if passkey is None:
-        await log_event(config.env, "sign_in", success=False, reason="unknown passkey", ctx=ctx)
+        await log_event("sign_in", success=False, reason="unknown passkey", ctx=ctx)
         raise HTTPException(status_code=400, detail=REFUSED)
     user = passkey.user
     verified = verify_authentication(config, credential, row.data["challenge"], passkey)
     if user.is_disabled:
-        await log_event(config.env, "sign_in", user=user, success=False, reason="disabled", ctx=ctx)
+        await log_event("sign_in", user=user, success=False, reason="disabled", ctx=ctx)
         raise HTTPException(status_code=403, detail="this account is disabled")
     passkey.sign_count = verified.new_sign_count
     passkey.last_used_at = datetime.now(UTC)

@@ -49,7 +49,7 @@ class DeliverWebhookJob(PawabaseJob):
         )
 
     async def perform(self) -> Any:
-        platform, _state = await self.environment()
+        platform, _state = await self.runtime()
         delivery = (
             await WebhookDelivery.filter(id=self.params["delivery_id"])
             .prefetch_related("endpoint")
@@ -58,8 +58,8 @@ class DeliverWebhookJob(PawabaseJob):
         if delivery is None:
             return {"skipped": "delivery no longer exists"}
         endpoint = delivery.endpoint
-        secret = platform.box.open(endpoint.secret_ciphertext, self.env)
-        body = delivery_body(delivery.event_id, delivery.event, delivery.payload, self.env)
+        secret = platform.box.open(endpoint.secret_ciphertext)
+        body = delivery_body(delivery.event_id, delivery.event, delivery.payload)
         headers = {
             **{str(k): str(v) for k, v in (endpoint.headers or {}).items()},
             "content-type": "application/json",

@@ -30,7 +30,7 @@ from lxml import etree
 from signxml import XMLVerifier
 from signxml.exceptions import InvalidSignature
 
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 
 NS = {
     "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
@@ -51,14 +51,12 @@ EMAIL_ATTRIBUTES = (
     "mail",
     "emailaddress",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
-    "urn:oid:0.9.2342.19200300.100.1.3",
-)
+    "urn:oid:0.9.2342.19200300.100.1.3")
 NAME_ATTRIBUTES = (
     "name",
     "displayname",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
-    "urn:oid:2.16.840.1.113730.3.1.241",
-)
+    "urn:oid:2.16.840.1.113730.3.1.241")
 
 
 class FederationError(Exception):
@@ -124,8 +122,7 @@ async def discover(issuer: str) -> dict[str, Any]:
         for key, name in (
             ("authorize_endpoint", "authorization_endpoint"),
             ("token_endpoint", "token_endpoint"),
-            ("userinfo_endpoint", "userinfo_endpoint"),
-        )
+            ("userinfo_endpoint", "userinfo_endpoint"))
     }
     if not all(found.values()) or not all(_https(v) for v in found.values()):
         raise FederationError("provider_misconfigured", "the discovery document is incomplete")
@@ -158,17 +155,17 @@ def _need_saml() -> None:
         )
 
 
-def sp_entity_id(public_url: str, env: str, name: str) -> str:
-    return f"{public_url.rstrip('/')}/auth/v1/saml/{env}/{name}"
+def sp_entity_id(public_url: str, name: str) -> str:
+    return f"{public_url.rstrip('/')}/auth/v1/saml/{name}"
 
 
-def acs_url(public_url: str, env: str, name: str) -> str:
-    return f"{sp_entity_id(public_url, env, name)}/acs"
+def acs_url(public_url: str, name: str) -> str:
+    return f"{sp_entity_id(public_url, name)}/acs"
 
 
-def metadata_xml(public_url: str, env: str, name: str) -> str:
-    entity = quoteattr(sp_entity_id(public_url, env, name))
-    acs = quoteattr(acs_url(public_url, env, name))
+def metadata_xml(public_url: str, name: str) -> str:
+    entity = quoteattr(sp_entity_id(public_url, name))
+    acs = quoteattr(acs_url(public_url, name))
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         f'<md:EntityDescriptor xmlns:md="{NS["md"]}" entityID={entity}>'
@@ -253,8 +250,7 @@ def parse_response(
     entity: str,
     acs: str,
     request_id: str,
-    now: datetime | None = None,
-) -> FederatedProfile:
+    now: datetime | None = None) -> FederatedProfile:
     """Verify a SAMLResponse and read the person from it. Raises :class:`FederationError`."""
     _need_saml()
     now = now or datetime.now(UTC)
@@ -360,5 +356,4 @@ def parse_response(
         name=pick("name", NAME_ATTRIBUTES),
         username=pick("username", ()),
         raw={"issuer": issuer, "attributes": attributes, "values": every},
-        metadata=metadata,
-    )
+        metadata=metadata)

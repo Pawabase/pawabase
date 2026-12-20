@@ -455,12 +455,12 @@ def outline(
 # ── the password ─────────────────────────────────────────────────────────────
 
 
-def unlock(settings: dict[str, Any], given: str | None, *, env: str, address: str) -> None:
+def unlock(settings: dict[str, Any], given: str | None, *, address: str) -> None:
     """Let the caller in, or raise 401 (password needed or wrong) or 429 (too many wrong ones from this address)."""
     stored = settings.get("api_docs_password")
     if not stored:
         return
-    key = (env, address)
+    key = (address)
     now = time.monotonic()
     recent = [t for t in _misses.get(key, []) if now - t < MISS_WINDOW]
     if len(recent) >= MAX_MISSES:

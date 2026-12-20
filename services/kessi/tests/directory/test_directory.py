@@ -3,10 +3,10 @@ import re
 import httpx
 import pyotp
 import pytest
-
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.user_keys import service as user_keys
 from kessi.identity.accounts import service as accounts_module
+
 from tests.support.compat import verify_user_token
 
 PASSWORD = "correct-horse-1"
@@ -192,10 +192,10 @@ async def test_user_api_keys_act_as_their_owner_within_the_directory_rules(akz):
     listed = (await akz.http.get("/auth/v1/user/api-keys", headers=headers)).json()["data"]
     assert len(listed) == 1 and "key" not in listed[0] and listed[0]["prefix"] == secret[:12]
 
-    config = AuthConfig.from_api("development", {"auth": akz.api.auth})
-    minted = await user_keys.mint(akz.kessi, secret, env="development", config=config
+    config = AuthConfig.from_api({"auth": akz.api.auth})
+    minted = await user_keys.mint(akz.kessi, secret, config=config
     )
-    claims = verify_user_token(minted, akz.settings.jwt_master_secret, env="development")
+    claims = verify_user_token(minted, akz.settings.jwt_master_secret)
     assert claims["email"] == "ada@example.com" and claims["sid"].startswith("key:")
 
     # A key cannot make keys or change the password.
@@ -208,7 +208,7 @@ async def test_user_api_keys_act_as_their_owner_within_the_directory_rules(akz):
     revoked = await akz.http.delete(f"/auth/v1/user/api-keys/{made.json()['id']}", headers=headers)
     assert revoked.status_code == 204
     try:
-        await user_keys.mint(akz.kessi, secret, env="development", config=config
+        await user_keys.mint(akz.kessi, secret, config=config
         )
     except user_keys.KeyRefused:
         pass
@@ -245,7 +245,7 @@ async def test_attributes_are_validated_locked_and_listed_in_tokens(akz):
     }
     body = await akz.signup(data={"company": "Acme", "plan": "free", "seats": 3})
     token = body["access_token"]
-    claims = verify_user_token(token, akz.settings.jwt_master_secret, env="development")
+    claims = verify_user_token(token, akz.settings.jwt_master_secret)
     assert claims["meta"] == {"plan": "free"}  # only the listed attribute rides in the token
 
     headers = akz.headers(token=token)
@@ -287,7 +287,7 @@ async def test_legal_documents_are_linked_required_and_recorded(akz):
         "/auth/v1/signup", json={**body, "accepted_terms": True}, headers=akz.headers()
     )
     assert ok.status_code == 201
-    users = await akz.admin.get("/admin/v1/envs/development/users")
+    users = await akz.admin.get("/admin/v1/users")
     consent = users["data"][0]["app_metadata"]["consent"]
     assert consent["version"] == "2026-10-01"
     assert {d["key"] for d in consent["documents"]} == {"terms", "dpa"}
@@ -400,7 +400,7 @@ async def test_a_directory_can_require_a_second_factor(akz):
     assert done.status_code == 200, done.text
     session = done.json()
     claims = verify_user_token(
-        session["access_token"], akz.settings.jwt_master_secret, env="development"
+        session["access_token"], akz.settings.jwt_master_secret
     )
     assert claims["aal"] == "aal2" and len(session["recovery_codes"]) == 10
     # The setup token is spent.
@@ -455,7 +455,7 @@ async def test_who_must_enrol_follows_the_policy_and_its_grace_period(akz):
     user = await AuthUser.get(email="ada@example.com")
 
     def config(**policy):
-        return AuthConfig.from_api("development", {"auth": {"directory": {"mfa": policy}}})
+        return AuthConfig.from_api({"auth": {"directory": {"mfa": policy}}})
 
     assert not await mfa.setup_required(config(), user)
     assert await mfa.setup_required(config(require="all"), user)

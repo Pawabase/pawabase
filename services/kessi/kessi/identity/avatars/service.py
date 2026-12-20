@@ -2,7 +2,7 @@
 
 kessi checks the picture (type, size, the directory's rules); binx stores it. The bucket is the directory's ``avatars.bucket``
 (``avatars`` by default) and binx makes it on first use: public to read, images only, writable only with a secret key, so a person can
-change their own picture only through these routes. Contract with binx (secret key, ``x-pawabase-env``)::
+change their own picture only through these routes. Contract with binx (secret key)::
 
     POST   /storage/v1/admin/buckets/ensure    {name, public, write_policy, update_policy, delete_policy, accepts, max_bytes, cache_max_age}
     PUT    /storage/v1/object/{bucket}/{key}   raw body, content-type          -> {"url": public URL}
@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 
 IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
@@ -37,19 +37,19 @@ def _client(k: Kessi) -> httpx.AsyncClient:
     return k.http(base_url=k.settings.storage_url.rstrip("/"), timeout=30)
 
 
-def _headers(k: Kessi, env: str, **extra: str) -> dict[str, str]:
-    return {"apikey": k.settings.storage_key, "x-pawabase-env": env, **extra}
+def _headers(k: Kessi, **extra: str) -> dict[str, str]:
+    return {"apikey": k.settings.storage_key, **extra}
 
 
-def _own_key(k: Kessi, env: str, bucket: str, url: str | None) -> str | None:
+def _own_key(k: Kessi, bucket: str, url: str | None) -> str | None:
     """The key *url* names when it is one of our pictures, else ``None`` (a picture from elsewhere is not ours to delete)."""
-    marker = f"/storage/v1/object/public/{env}/{bucket}/"
+    marker = f"/storage/v1/object/public/{bucket}/"
     if not url or marker not in url:
         return None
     return url.split(marker, 1)[1] or None
 
 
-async def _ensure_bucket(k: Kessi, client: httpx.AsyncClient, env: str, name: str, max_bytes: int) -> None:
+async def _ensure_bucket(k: Kessi, client: httpx.AsyncClient, name: str, max_bytes: int) -> None:
     body = {
         "name": name,
         "description": "Profile pictures. Made for you; change it like any bucket.",
@@ -61,15 +61,15 @@ async def _ensure_bucket(k: Kessi, client: httpx.AsyncClient, env: str, name: st
         "max_bytes": max_bytes,
         "cache_max_age": 86400,
     }
-    reply = await client.post("/storage/v1/admin/buckets/ensure", json=body, headers=_headers(k, env))
+    reply = await client.post("/storage/v1/admin/buckets/ensure", json=body, headers=_headers(k))
     if reply.status_code >= 400:
         raise AvatarError(409, f"there is no {name!r} bucket and it could not be made: {reply.text[:200]}")
 
 
-async def _drop(k: Kessi, client: httpx.AsyncClient, env: str, bucket: str, key: str | None) -> None:
+async def _drop(k: Kessi, client: httpx.AsyncClient, bucket: str, key: str | None) -> None:
     if key:
         try:
-            await client.delete(f"/storage/v1/object/{bucket}/{key}", headers=_headers(k, env))
+            await client.delete(f"/storage/v1/object/{bucket}/{key}", headers=_headers(k))
         except httpx.HTTPError:
             return  # an old picture that cannot be removed is not worth failing the new one for
 
@@ -89,11 +89,11 @@ async def store(k: Kessi, config: AuthConfig, user: User, body: AsyncIterator[by
             raise AvatarError(413, f"a picture can be at most {rules['max_kb']} KB")
     bucket = rules["bucket"]
     key = f"{user.id}/{secrets.token_hex(8)}.{IMAGE_TYPES[kind]}"
-    previous = _own_key(k, user.env, bucket, user.avatar_url)
+    previous = _own_key(k, bucket, user.avatar_url)
     async with _client(k) as client:
-        await _ensure_bucket(k, client, user.env, bucket, limit)
+        await _ensure_bucket(k, client, bucket, limit)
         try:
-            reply = await client.put(f"/storage/v1/object/{bucket}/{key}", content=bytes(data), headers=_headers(k, user.env, **{"content-type": kind}))
+            reply = await client.put(f"/storage/v1/object/{bucket}/{key}", content=bytes(data), headers=_headers(k, **{"content-type": kind}))
         except httpx.HTTPError as error:
             raise AvatarError(503, "storage could not be reached") from error
         if reply.status_code == 403:
@@ -102,18 +102,18 @@ async def store(k: Kessi, config: AuthConfig, user: User, body: AsyncIterator[by
             raise AvatarError(422, reply.text[:200])
         user.avatar_url = str(reply.json().get("url") or "")
         await user.save(update_fields=["avatar_url", "updated_at"])
-        await _drop(k, client, user.env, bucket, previous)
+        await _drop(k, client, bucket, previous)
     return user.avatar_url
 
 
 async def remove(k: Kessi, config: AuthConfig, user: User) -> None:
     bucket = config.policy("avatars")["bucket"]
-    previous = _own_key(k, user.env, bucket, user.avatar_url)
+    previous = _own_key(k, bucket, user.avatar_url)
     user.avatar_url = None
     await user.save(update_fields=["avatar_url", "updated_at"])
     if previous and k.settings.storage_url:
         async with _client(k) as client:
-            await _drop(k, client, user.env, bucket, previous)
+            await _drop(k, client, bucket, previous)
 
 
 def describe(config: AuthConfig) -> dict[str, Any]:

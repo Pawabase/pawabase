@@ -1,6 +1,6 @@
 """MCP resources: an environment's definitions as documents a client can read and attach.
 
-``pawabase://{env}/{kind}`` lists one kind of definition, ``pawabase://{env}/{kind}/{name}`` is one of them, and
+``pawabase://{kind}`` lists one kind of definition, ``pawabase://{kind}/{name}`` is one of them, and
 ``pawabase://guide`` explains how to work with Pawabase. Every read is a management call made as the session's key, so
 it is held to the same scopes and environment as the tools.
 """
@@ -19,7 +19,7 @@ SCHEME = "pawabase://"
 JSON = "application/json"
 MARKDOWN = "text/markdown"
 
-#: Kinds a client can list, with what each list is. The path under ``/platform/v1/envs/{env}``.
+#: Kinds a client can list, with what each list is. The path under ``/platform/v1``.
 LISTS: dict[str, tuple[str, str]] = {
     "overview": (
         "Environment overview",
@@ -67,7 +67,7 @@ Pawabase is one system for an app's data, auth, storage, flows and APIs. Each en
    `list_flow_runs` and `get_flow_run` to see what happened.
 4. **Storage and mail.** Buckets hold files (`create_bucket`, `create_share_link`); templates
    send email (`send_email`).
-5. **Ship.** `promote_environment` with `dry_run` shows what would change in the target;
+5. **Ship.** `create_snapshot` first, so there is a way back;
    run it for real only after the user has read that plan.
 
 ## Ground rules
@@ -81,8 +81,8 @@ Pawabase is one system for an app's data, auth, storage, flows and APIs. Each en
 
 ## Look things up
 
-Read `pawabase://{env}/overview` first, then the kind you need, such as
-`pawabase://{env}/resources` or `pawabase://{env}/flows/{name}`.
+Read `pawabase://overview` first, then the kind you need, such as
+`pawabase://resources` or `pawabase://flows/{name}`.
 """
 
 
@@ -92,13 +92,9 @@ class Resources:
     def __init__(
         self,
         client: Any,
-        default_env: str,
-        check_env: Callable[[Any], None],
         readable: Callable[[str], bool],
     ):
         self.client = client
-        self.env = default_env
-        self.check_env = check_env
         self.readable = readable
 
     def listing(self) -> list[dict[str, Any]]:
@@ -112,12 +108,12 @@ class Resources:
             }
         ]
         for kind, (title, description) in LISTS.items():
-            if self.readable(f"/envs/{self.env}/{kind}"):
+            if self.readable(f"/{kind}"):
                 out.append(
                     {
-                        "uri": f"{SCHEME}{self.env}/{kind}",
-                        "name": f"{self.env}-{kind}",
-                        "title": f"{title} ({self.env})",
+                        "uri": f"{SCHEME}{kind}",
+                        "name": kind,
+                        "title": title,
                         "description": description,
                         "mimeType": JSON,
                     }
@@ -127,10 +123,10 @@ class Resources:
     def templates(self) -> list[dict[str, Any]]:
         out = []
         for kind, (title, description) in ITEMS.items():
-            if self.readable(f"/envs/{self.env}/{kind}/x"):
+            if self.readable(f"/{kind}/x"):
                 out.append(
                     {
-                        "uriTemplate": f"{SCHEME}{{env}}/{kind}/{{name}}",
+                        "uriTemplate": f"{SCHEME}{kind}/{{name}}",
                         "name": kind,
                         "title": title,
                         "description": description,
@@ -145,16 +141,15 @@ class Resources:
         if not uri.startswith(SCHEME):
             raise ToolError(f"not a Pawabase resource: {uri!r}")
         parts = uri[len(SCHEME) :].split("/")
-        if len(parts) == 2 and parts[1] in LISTS:
-            env, kind, name = parts[0], parts[1], None
-        elif len(parts) == 3 and parts[1] in ITEMS:
-            env, kind, name = parts
+        if len(parts) == 1 and parts[0] in LISTS:
+            kind, name = parts[0], None
+        elif len(parts) == 2 and parts[0] in ITEMS:
+            kind, name = parts
         else:
             raise ToolError(f"no such resource: {uri!r}")
         if not all(_SAFE.match(part) for part in parts):
             raise ToolError(f"no such resource: {uri!r}")
-        self.check_env(env)
-        path = f"/envs/{env}/{kind}" + (f"/{name}" if name else "")
+        path = f"/{kind}" + (f"/{name}" if name else "")
         try:
             body = await self.client.get(path)
         except ServiceError as exc:

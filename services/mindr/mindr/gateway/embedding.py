@@ -42,10 +42,10 @@ def refusal(error: GatewayError | ProviderError) -> HTTPException:
 
 
 async def embed_texts(
-    platform: Any, env: str, alias: str, texts: list[str], *, source: str = "embed"
+    platform: Any, alias: str, texts: list[str], *, source: str = "embed"
 ) -> list[list[float]]:
     try:
-        vectors, _ = await platform.ai.embed(env, alias, texts, actor=source, source=source)
+        vectors, _ = await platform.ai.embed(alias, texts, actor=source, source=source)
     except (GatewayError, ProviderError) as error:
         raise refusal(error) from error
     return vectors
@@ -64,7 +64,7 @@ def check_width(field: Mapping[str, Any], vector: list[float]) -> None:
 
 async def fill(
     platform: Any,
-    env: str,
+    
     spec: Any,
     data: MutableMapping[str, Any],
     *,
@@ -89,7 +89,7 @@ async def fill(
         texts[name] = text
         pending.setdefault(field["embed"]["model"], []).append(field)
     for alias, fields in pending.items():
-        vectors = await embed_texts(platform, env, alias, [texts[f["name"]] for f in fields])
+        vectors = await embed_texts(platform, alias, [texts[f["name"]] for f in fields])
         for field, vector in zip(fields, vectors, strict=True):
             check_width(field, vector)
             data[field["name"]] = vector

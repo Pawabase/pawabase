@@ -2,12 +2,20 @@ import json
 
 import fakeredis.aioredis as fakeredis
 import pytest
+from gatekit import (
+    GateMiddleware,
+    client_ip,
+    install_errors,
+    manage,
+    policy_context,
+    require_context,
+    require_principal,
+    wire,
+)
+from gatekit.testing import SECRET, FakeKessi
 from sillo import HttpContext, SilloApp
 from sillo.testclient import TestClient
 from sillo.websockets import WebSocketContext
-
-from gatekit import GateMiddleware, client_ip, install_errors, manage, policy_context, require_context, require_principal, wire
-from gatekit.testing import SECRET, FakeKessi
 
 
 @pytest.fixture
@@ -29,7 +37,7 @@ def client(kessi, redis):
 
     @app.get("/rest/v1/open")
     async def open_(ctx: HttpContext):
-        return {"env": require_context(ctx).env, "ip": client_ip(ctx)}
+        return {"role": require_context(ctx).role, "ip": client_ip(ctx)}
 
     @app.get("/rest/v1/me")
     async def me(ctx: HttpContext):
@@ -37,12 +45,12 @@ def client(kessi, redis):
 
     @app.get("/rest/v1/editors")
     async def editors(ctx: HttpContext):
-        decision = await (await kit.engine(require_context(ctx).env)).check("editors", policy_context(ctx))
+        decision = await (await kit.engine()).check("editors", policy_context(ctx))
         return {"allowed": bool(decision)}
 
-    @app.get("/platform/v1/envs/{env}/things")
-    async def things(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    @app.get("/auth/v1/manage/things")
+    async def things(ctx: HttpContext):
+        manage(ctx)
         return {"ok": True}
 
     @app.get("/healthz")
@@ -66,16 +74,13 @@ def test_a_key_is_needed_and_must_be_right(client, kessi):
     assert missing.status_code == 401 and missing.json()["error"] == "missing_api_key"
     wrong = client.get("/rest/v1/open", headers={"apikey": "pb_pk_wrong"})
     assert wrong.status_code == 401 and wrong.json()["error"] == "invalid_api_key"
-    assert client.get("/rest/v1/open", headers=kessi.headers()).json()["env"] == "development"
-    assert client.get("/rest/v1/open", headers=kessi.headers(env="production")).json()["env"] == "production"
-    assert client.get("/rest/v1/open", headers=kessi.headers(env="nowhere")).status_code == 401
+    assert client.get("/rest/v1/open", headers=kessi.headers()).json()["role"] == "anon"
+    assert client.get("/rest/v1/open", headers=kessi.headers(secret=True)).json()["role"] == "service"
 
 
 def test_people_and_their_keys(client, kessi):
     assert client.get("/rest/v1/me", headers=kessi.headers()).status_code == 401
     assert client.get("/rest/v1/me", headers=kessi.headers("u1")).json() == {"sub": "u1"}
-    crossed = {**kessi.headers(env="production"), "authorization": f"Bearer {kessi.token('u1', 'development')}"}
-    assert client.get("/rest/v1/me", headers=crossed).json()["error"] == "invalid_token"
     old = {**kessi.headers(), "authorization": f"Bearer {kessi.token('u1', ttl=-60)}"}
     assert client.get("/rest/v1/me", headers=old).json()["error"] == "token_expired"
     kessi.exchanges["pbu_abc"] = {"sub": "u2"}
@@ -83,12 +88,10 @@ def test_people_and_their_keys(client, kessi):
     assert client.get("/rest/v1/me", headers={**kessi.headers(), "authorization": "Bearer pbu_no"}).json()["error"] == "invalid_credentials"
 
 
-def test_management_routes_need_a_secret_key_that_reaches_the_environment(client, kessi):
-    path = "/platform/v1/envs/production/things"
+def test_management_routes_need_a_secret_key(client, kessi):
+    path = "/auth/v1/manage/things"
     assert client.get(path, headers=kessi.headers()).status_code == 401
     assert client.get(path, headers=kessi.headers(secret=True)).status_code == 200
-    kessi.keys["pb_sk_dev"] = {"role": "service", "key_id": "dev", "environments": ["development"]}
-    assert client.get(path, headers={"apikey": "pb_sk_dev"}).status_code == 403
 
 
 def test_a_keys_own_rules(client, kessi):
@@ -101,10 +104,10 @@ def test_a_keys_own_rules(client, kessi):
 
 
 def test_named_policies_follow_a_change(client, kessi, redis):
-    kessi.policies["development"]["editors"] = {"role": "editor"}
+    kessi.policies["editors"] = {"role": "editor"}
     assert client.get("/rest/v1/editors", headers=kessi.headers("u1", roles=["editor"])).json() == {"allowed": True}
     assert client.get("/rest/v1/editors", headers=kessi.headers("u1")).json() == {"allowed": False}
-    kessi.policies["development"]["editors"] = True
+    kessi.policies["editors"] = True
     client.portal.call(redis.incr, "pawabase:policy_version")
     client.app.state["kit"]._polled = 0
     assert client.get("/rest/v1/editors", headers=kessi.headers("u1")).json() == {"allowed": True}
@@ -137,11 +140,11 @@ def test_wire_records_requests_for_nesto(kessi, redis):
 
     @app.get("/rest/v1/open")
     async def open_(ctx: HttpContext):
-        return {"env": require_context(ctx).env}
+        return {"role": require_context(ctx).role}
 
     with TestClient(app) as c:
         c.get("/rest/v1/open?apikey=" + SECRET, headers=kessi.headers("u1"))
         entries = c.portal.call(redis.xrange, "pawabase:requests")
     row = json.loads(entries[0][1]["request"])
-    assert (row["service"], row["env"], row["status"], row["user"], row["path"]) == ("demo", "development", 200, "u1", "/rest/v1/open")
+    assert (row["service"], row["role"], row["status"], row["user"], row["path"]) == ("demo", "anon", 200, "u1", "/rest/v1/open")
     assert SECRET not in json.dumps(row)

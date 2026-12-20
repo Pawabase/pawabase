@@ -10,55 +10,12 @@ from typing import Any
 import httpx
 from sillo import SilloApp
 
+from nesto import manage
 from nesto.container import Nesto
-
-#: The first segment under ``/platform/v1/envs/{env}/`` -> who serves it. Anything else there is nesto's.
-MANAGEMENT = {
-    "kessi": ("", "keys", "policies", "auth"),
-    "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi", "connectors"),
-    "binx": ("buckets",),
-    "pingr": ("realtime-channels", "push"),
-    "hustl": (
-        "routes", "flows", "flow-runs", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
-        "events-graph", "jobs", "failed-jobs", "queues",
-    ),
-    "mindr": ("ai", "agents", "agent-tools", "agent-runs", "connections", "knowledge-bases", "builder"),
-    "tendo": ("backup", "restore", "snapshots", "backup-schedule", "database-backups"),
-}  # fmt: skip
-_MANAGED_BY = {segment: service for service, segments in MANAGEMENT.items() for segment in segments}
-
-#: ``/platform/v1/<segment>`` with no environment.
-_INSTANCE_WIDE = {"key-scopes": "kessi", "retry-policies": "hustl", "blocks": "hustl", "flows": "hustl", "workers": "hustl"}
-
-#: Prefix -> service, for everything outside ``/platform``. The first that fits wins.
-PREFIXES: tuple[tuple[str, str], ...] = (
-    ("/hooks/v1/sendly", "nesto"),
-    ("/auth/v1", "kessi"), ("/admin/v1", "kessi"), ("/access/v1", "kessi"), ("/internal/v1/keys", "kessi"), ("/internal/v1/tokens", "kessi"),
-    ("/rest", "tablo"), ("/schemas/v1", "tablo"), ("/internal/v1/sql", "tablo"), ("/internal/v1/search", "tablo"), ("/internal/v1/schema", "tablo"),
-    ("/storage/v1", "binx"), ("/files/v1", "binx"),
-    ("/realtime/v1", "pingr"), ("/internal/v1/publish", "pingr"), ("/internal/v1/realtime", "pingr"), ("/push/v1", "pingr"),
-    ("/flows/v1", "hustl"), ("/hooks/v1", "hustl"), ("/internal/v1/jobs", "hustl"), ("/internal/v1/hook-secrets", "hustl"),
-    ("/ai/v1", "mindr"), ("/agents", "mindr"), ("/agent-runs", "mindr"), ("/knowledge", "mindr"),
-)  # fmt: skip
+from nesto.manage import owner
 
 #: Every service with a document of its own, in the order their paths are listed.
 DOCUMENTED = ("kessi", "tablo", "binx", "pingr", "hustl", "mindr", "tendo")
-
-
-def owner(path: str) -> str:
-    """The service that serves *path*."""
-    segments = [s for s in path.split("?", 1)[0].split("/") if s]
-    if segments[:2] == ["platform", "v1"]:
-        rest = segments[2:]
-        if rest[:1] == ["envs"]:
-            if rest[2:4] == ["database", "backups"]:
-                return "tendo"
-            return _MANAGED_BY.get(rest[2] if len(rest) > 2 else "", "nesto")
-        return _INSTANCE_WIDE.get(rest[0] if rest else "", "nesto")
-    for prefix, service in PREFIXES:
-        if path == prefix or path.startswith(prefix + "/") or (prefix == "/rest" and path.startswith("/rest/")):
-            return service
-    return "nesto"
 
 
 class ServiceError(Exception):
@@ -72,7 +29,7 @@ class ServiceError(Exception):
 
 
 class Services:
-    """The instance as one API. ``env`` goes on each call; the key is nesto's own, so whoever asks must already be checked."""
+    """The instance as one API. the key is nesto's own, so whoever asks must already be checked."""
 
     def __init__(self, n: Nesto) -> None:
         self.n = n
@@ -91,7 +48,7 @@ class Services:
         return self._own_http
 
     async def send(
-        self, method: str, path: str, *, env: str, service: str | None = None, key: str | None = None, headers: dict[str, str] | None = None, **kwargs: Any
+        self, method: str, path: str, *, service: str | None = None, key: str | None = None, headers: dict[str, str] | None = None, **kwargs: Any
     ) -> httpx.Response:
         """The service's answer as it is. *key* calls with another key than nesto's own."""
         service = service or owner(path)
@@ -100,17 +57,17 @@ class Services:
         try:
             if service == "nesto":
                 return await self._self_client().request(
-                    method, path, headers={"apikey": self.n.settings.service_key, "x-environment": env, **extra}, **kwargs
+                    method, manage.real_path("nesto", path), headers={"apikey": self.n.settings.service_key, **extra}, **kwargs
                 )
-            return await self.n.call(service, method, path, env=env, headers=extra, **kwargs)
+            return await self.n.call(service, method, path, headers=extra, **kwargs)
         except httpx.TimeoutException as exc:
             raise ServiceError(504, {"detail": f"{service} did not answer in time"}, service=service) from exc
         except httpx.HTTPError as exc:
             raise ServiceError(502, {"detail": f"{service} could not be reached"}, service=service) from exc
 
-    async def call(self, method: str, path: str, *, env: str, service: str | None = None, **kwargs: Any) -> Any:
+    async def call(self, method: str, path: str, *, service: str | None = None, **kwargs: Any) -> Any:
         """The decoded answer. Raises :class:`ServiceError`."""
-        reply = await self.send(method, path, env=env, service=service, **kwargs)
+        reply = await self.send(method, path, service=service, **kwargs)
         body = decoded(reply)
         if reply.status_code >= 400:
             raise ServiceError(reply.status_code, body, service=service or owner(path))

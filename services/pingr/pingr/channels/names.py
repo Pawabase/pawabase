@@ -1,8 +1,7 @@
-"""Channel and event names, and the room a channel lives in.
+"""Channel and event names.
 
-A room is ``<environment>/<channel>``, so two environments can use the same channel name and never share traffic. That only holds if a
-channel name can never contain the separator, nor a glob character that would let a rule or a subscription reach beyond its own name,
-so names are held to a small alphabet.
+A channel name is the room it lives in. Names are held to a small alphabet so a rule or a subscription cannot
+reach beyond its own name, and so a name can never contain a glob character.
 """
 
 from __future__ import annotations
@@ -16,15 +15,6 @@ MAX_CHANNEL = 200
 
 class ChannelNameError(PermissionError):
     """A channel or event name that is not allowed. A :class:`PermissionError`, so callers treat it as a refusal."""
-
-
-def room_name(env: str, channel: str) -> str:
-    return f"{env}/{channel}"
-
-
-def split_room(room: str) -> tuple[str, str]:
-    env, channel = room.split("/", 1)
-    return env, channel
 
 
 def check_channel(channel: object) -> str:

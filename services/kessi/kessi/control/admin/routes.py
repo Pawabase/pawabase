@@ -94,13 +94,13 @@ class RestoreBody(BaseModel):
     dry_run: bool = False
 
 
-def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin", internal: bool = True) -> None:
-    """The user-administration routes, for a secret key that reaches the environment: at ``/admin/v1/envs/{env}`` and again at
-    ``/platform/v1/envs/{env}/auth``. ``internal`` adds the routes meant only for other services."""
+def register_admin(r: Router, *, prefix: str = "", tag: str = "admin", internal: bool = True) -> None:
+    """The user-administration routes, for a secret key that reaches the environment: at ``/admin/v1`` and again at
+    ``/platform/v1/auth``. ``internal`` adds the routes meant only for other services."""
     base = prefix
 
-    async def user_or_404(env: str, user_id: Any) -> User:
-        user = await get_user(env, user_id)
+    async def user_or_404(user_id: Any) -> User:
+        user = await get_user(user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="no such user")
         return user
@@ -108,12 +108,12 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     # ── users ────────────────────────────────────────────────────────────
 
     @r.get(f"{base}/users", tags=[tag], summary="Search users")
-    async def users(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def users(ctx: HttpContext):
+        await reach(ctx)
         q = ctx.query_params
         limit = max(1, min(int(q.get("limit", 50)), 200))
         offset = max(0, int(q.get("offset", 0)))
-        query = User.filter(env=env, deleted_at=None)
+        query = User.filter(deleted_at=None)
         if q.get("search"):
             term = q["search"]
             query = query.filter(
@@ -146,30 +146,14 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             "total": total,
         }
 
-    @r.delete(
-        f"{base}",
-        tags=[tag],
-        summary="Permanently purge one environment's identities",
-    )
-    async def purge_environment(ctx: HttpContext, env: str):
-        """Remove all identity data belonging to an environment.
-
-        This endpoint is intentionally service-only: Studio never calls it
-        directly; the API's environment-purge worker does after confirmation.
-        """
-        await reach(ctx, env)
-        counts = await backup.purge(env)
-        return {"purged": counts}
-
     @r.post(
         f"{base}/users",
         tags=[tag],
         request_model=AdminUserCreate,
-        summary="Create a user",
-    )
-    async def create_user(ctx: HttpContext, env: str, payload: AdminUserCreate):
-        await reach(ctx, env)
-        config = await kessi_of(ctx).config(env)
+        summary="Create a user")
+    async def create_user(ctx: HttpContext, payload: AdminUserCreate):
+        await reach(ctx)
+        config = await kessi_of(ctx).config()
         user = await create_account(
             kessi_of(ctx),
             config,
@@ -180,34 +164,29 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             user_metadata=payload.user_metadata,
             app_metadata=payload.app_metadata,
             verified=payload.email_verified,
-            enforce_restrictions=False,
-        )
+            enforce_restrictions=False)
         for role in payload.roles:
             await rbac.assign_role(user, role)
-        await kessi_of(ctx).emit(
-            env,
-            "user.created",
+        await kessi_of(ctx).emit("user.created",
             {"user_id": str(user.id), "email": user.email, "method": "admin"},
-            actor="admin",
-        )
+            actor="admin")
         return created(await user_view(user, admin=True))
 
     @r.get(f"{base}/users/{{user_id}}", tags=[tag], summary="One user")
-    async def get_one(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+    async def get_one(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         return {**await user_view(user, admin=True), "sessions": await list_sessions(user)}
 
     @r.patch(
         f"{base}/users/{{user_id}}",
         tags=[tag],
         request_model=AdminUserUpdate,
-        summary="Update, disable, verify or unlock a user",
-    )
-    async def update(ctx: HttpContext, env: str, user_id: str, payload: AdminUserUpdate):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
-        config = await kessi_of(ctx).config(env)
+        summary="Update, disable, verify or unlock a user")
+    async def update(ctx: HttpContext, user_id: str, payload: AdminUserUpdate):
+        await reach(ctx)
+        user = await user_or_404(user_id)
+        config = await kessi_of(ctx).config()
         if payload.name is not None:
             user.name = payload.name
         if payload.email_verified is not None:
@@ -232,18 +211,15 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             for role in current - set(payload.roles):
                 await rbac.revoke_role(user, role)
         if payload.disabled is not None:
-            await kessi_of(ctx).emit(
-                env,
-                "user.disabled" if payload.disabled else "user.enabled",
+            await kessi_of(ctx).emit("user.disabled" if payload.disabled else "user.enabled",
                 {"user_id": str(user.id)},
-                actor="admin",
-            )
+                actor="admin")
         return await user_view(user, admin=True)
 
-    async def set_user_avatar(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
-        config = await kessi_of(ctx).config(env)
+    async def set_user_avatar(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
+        config = await kessi_of(ctx).config()
         stream, declared = await _body_stream(ctx)
         try:
             await avatars.store(kessi_of(ctx), config, user, stream, declared)
@@ -255,30 +231,28 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/users/{{user_id}}/avatar",
         handler=set_user_avatar,
         tags=[tag],
-        summary="Upload a user's picture (raw body or multipart 'file')",
-    )
+        summary="Upload a user's picture (raw body or multipart 'file')")
     r.post(
         f"{base}/users/{{user_id}}/avatar",
         handler=set_user_avatar,
         tags=[tag],
-        exclude_from_schema=True,
-    )
+        exclude_from_schema=True)
 
     @r.delete(
         f"{base}/users/{{user_id}}/avatar", tags=[tag], summary="Remove a user's picture"
     )
-    async def delete_user_avatar(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
-        await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(env), user)
+    async def delete_user_avatar(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
+        await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(), user)
         return await user_view(user, admin=True)
 
     @r.delete(f"{base}/users/{{user_id}}", tags=[tag], summary="Delete a user")
-    async def delete(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+    async def delete(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         if user.avatar_url:
-            await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(env), user)
+            await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(), user)
         await revoke_all(user)
         await Identity.filter(user=user).delete()
         await mfa.disable(user)
@@ -288,27 +262,25 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         user.username = f"deleted-{user.id}"
         user.is_active = False
         await user.save()
-        await kessi_of(ctx).emit(env, "user.deleted", {"user_id": str(user.id)}, actor="admin")
+        await kessi_of(ctx).emit("user.deleted", {"user_id": str(user.id)}, actor="admin")
         return no_content()
 
     @r.post(
         f"{base}/users/{{user_id}}/sessions/revoke",
         tags=[tag],
-        summary="Sign a user out everywhere",
-    )
-    async def sign_out(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="Sign a user out everywhere")
+    async def sign_out(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         return {"revoked": await revoke_all(user)}
 
     @r.delete(
         f"{base}/users/{{user_id}}/sessions/{{session_id}}",
         tags=[tag],
-        summary="End one session",
-    )
-    async def end_session(ctx: HttpContext, env: str, user_id: str, session_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="End one session")
+    async def end_session(ctx: HttpContext, user_id: str, session_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         if not await revoke_session(user, session_id):
             raise HTTPException(status_code=404, detail="no such session")
         return no_content()
@@ -316,39 +288,36 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.post(
         f"{base}/users/{{user_id}}/mfa/reset",
         tags=[tag],
-        summary="Remove a user's second factors",
-    )
-    async def reset_mfa(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="Remove a user's second factors")
+    async def reset_mfa(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         await mfa.disable(user)
-        await kessi_of(ctx).emit(env, "user.mfa_reset", {"user_id": str(user.id)}, actor="admin")
+        await kessi_of(ctx).emit("user.mfa_reset", {"user_id": str(user.id)}, actor="admin")
         return {"mfa_enabled": False}
 
     @r.get(
         f"{base}/users/{{user_id}}/history",
         tags=[tag],
-        summary="A user's sign-in history",
-    )
-    async def user_history(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
-        rows = await LoginEvent.filter(env=env, user_id=user.id).order_by("-id").limit(100)
+        summary="A user's sign-in history")
+    async def user_history(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
+        rows = await LoginEvent.filter(user_id=user.id).order_by("-id").limit(100)
         return {"data": [_event(e) for e in rows]}
 
     @r.get(
         f"{base}/users/{{user_id}}/activity",
         tags=[tag],
-        summary="What a user did: sign-ins, account changes and requests",
-    )
-    async def user_activity(ctx: HttpContext, env: str, user_id: str):
+        summary="What a user did: sign-ins, account changes and requests")
+    async def user_activity(ctx: HttpContext, user_id: str):
         """Per-day counts by kind for the last ``weeks`` weeks (at most a year), and a summary, for the activity grid."""
-        user = await user_or_404(env, user_id)
+        user = await user_or_404(user_id)
         weeks = _bounded(ctx, "weeks", 53, 1, 53)
         since = (datetime.now(UTC) - timedelta(weeks=weeks)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        events = await _activity_events(kessi_of(ctx), env, user, since=since, limit=_ACTIVITY_SCAN)
+        events = await _activity_events(kessi_of(ctx), user, since=since, limit=_ACTIVITY_SCAN)
         days: dict[str, dict[str, int]] = {}
         hours = [0] * 24
         paths: dict[str, int] = {}
@@ -358,8 +327,7 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         for item in events:
             day = days.setdefault(
                 item["at"].date().isoformat(),
-                {"total": 0, "failed": 0, "signin": 0, "account": 0, "request": 0},
-            )
+                {"total": 0, "failed": 0, "signin": 0, "account": 0, "request": 0})
             day["total"] += 1
             day[item["type"]] += 1
             by_type[item["type"]] += 1
@@ -396,13 +364,12 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.get(
         f"{base}/users/{{user_id}}/timeline",
         tags=[tag],
-        summary="A user's activity, newest first",
-    )
-    async def user_timeline(ctx: HttpContext, env: str, user_id: str):
+        summary="A user's activity, newest first")
+    async def user_timeline(ctx: HttpContext, user_id: str):
         """Sign-ins, account changes and requests in one feed. ``type`` is ``signin``, ``account`` or ``request`` (default: all);
         pass ``before`` (the ``next_before`` of the last page) to go further back."""
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        await reach(ctx)
+        user = await user_or_404(user_id)
         limit = _bounded(ctx, "limit", 50, 1, 200)
         kind = ctx.query_params.get("type") or None
         before = None
@@ -413,7 +380,7 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
                 ).astimezone(UTC)  # a bare "+" in a URL arrives as a space
             except ValueError:
                 before = None
-        events = await _activity_events(kessi_of(ctx), env, user, before=before, kind=kind, limit=limit)
+        events = await _activity_events(kessi_of(ctx), user, before=before, kind=kind, limit=limit)
         page = events[:limit]
         return {
             "data": [
@@ -432,24 +399,21 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.get(
         f"{base}/privacy/requests", tags=[tag], summary="Data requests handled so far"
     )
-    async def privacy_requests(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def privacy_requests(ctx: HttpContext):
+        await reach(ctx)
         limit = _bounded(ctx, "limit", 50, 1, 200)
-        rows = await PrivacyRequest.filter(env=env).order_by("-id").limit(limit)
+        rows = await PrivacyRequest.all().order_by("-id").limit(limit)
         return {"data": [privacy.request_view(row) for row in rows]}
 
     @r.post(
         f"{base}/users/{{user_id}}/privacy/export",
         tags=[tag],
-        summary="Export everything held about a user",
-    )
-    async def privacy_export(ctx: HttpContext, env: str, user_id: str):
+        summary="Export everything held about a user")
+    async def privacy_export(ctx: HttpContext, user_id: str):
         """Returns the person's data as JSON and records that the request was handled. The export itself is not stored."""
-        user = await user_or_404(env, user_id)
-        data = await privacy.export_user(kessi_of(ctx), env, user)
-        row = await privacy.record(
-            env,
-            "export",
+        user = await user_or_404(user_id)
+        data = await privacy.export_user(kessi_of(ctx), user)
+        row = await privacy.record("export",
             user,
             requested_by="admin",
             result={
@@ -457,38 +421,31 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
                 "requests": data["requests"]["total"],
                 "sessions": len(data["sessions"]),
                 "linked_accounts": len(data["linked_accounts"]),
-            },
-        )
-        await kessi_of(ctx).emit(
-            env,
-            "user.data_exported",
+            })
+        await kessi_of(ctx).emit("user.data_exported",
             {"user_id": str(user.id), "request_id": row.id},
-            actor="admin",
-        )
+            actor="admin")
         return {"request": privacy.request_view(row), "data": data}
 
     @r.post(
         f"{base}/users/{{user_id}}/privacy/erase",
         tags=[tag],
         request_model=EraseBody,
-        summary="Erase a user and what could identify them",
-    )
-    async def privacy_erase(ctx: HttpContext, env: str, user_id: str, payload: EraseBody):
+        summary="Erase a user and what could identify them")
+    async def privacy_erase(ctx: HttpContext, user_id: str, payload: EraseBody):
         """Final. ``confirm`` must be the user's email address, so a wrong id cannot erase the wrong person."""
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        await reach(ctx)
+        user = await user_or_404(user_id)
         if payload.confirm.strip().lower() != (user.email or "").lower():
             raise HTTPException(status_code=400, detail="confirm must be this user's email address")
         email = user.email
         # An uploaded picture is a file in the avatars bucket: delete the file, not only the link.
         if user.avatar_url:
-            await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(env), user)
-        removed = await privacy.erase_user(kessi_of(ctx), env, user)
-        row = await privacy.record(
-            env, "erase", user, requested_by="admin", result=removed, email=email
+            await avatars.remove(kessi_of(ctx), await kessi_of(ctx).config(), user)
+        removed = await privacy.erase_user(kessi_of(ctx), user)
+        row = await privacy.record("erase", user, requested_by="admin", result=removed, email=email
         )
-        await kessi_of(ctx).emit(
-            env, "user.erased", {"user_id": str(user.id), "request_id": row.id}, actor="admin"
+        await kessi_of(ctx).emit("user.erased", {"user_id": str(user.id), "request_id": row.id}, actor="admin"
         )
         return {"request": privacy.request_view(row)}
 
@@ -496,11 +453,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/users/{{user_id}}/permissions",
         tags=[tag],
         request_model=GrantBody,
-        summary="Grant permissions directly",
-    )
-    async def grant(ctx: HttpContext, env: str, user_id: str, payload: GrantBody):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="Grant permissions directly")
+    async def grant(ctx: HttpContext, user_id: str, payload: GrantBody):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         await rbac.grant(user, *payload.permissions)
         return {"permissions": await rbac.permissions_of(user)}
 
@@ -508,41 +464,38 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/users/{{user_id}}/permissions",
         tags=[tag],
         request_model=GrantBody,
-        summary="Revoke direct permissions",
-    )
-    async def revoke_perms(ctx: HttpContext, env: str, user_id: str, payload: GrantBody):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="Revoke direct permissions")
+    async def revoke_perms(ctx: HttpContext, user_id: str, payload: GrantBody):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         await rbac.revoke(user, *payload.permissions)
         return {"permissions": await rbac.permissions_of(user)}
 
     # ── roles and permissions ────────────────────────────────────────────
 
     @r.get(f"{base}/roles", tags=[tag], summary="Roles with their permissions")
-    async def roles(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def roles(ctx: HttpContext):
+        await reach(ctx)
         return {
-            "data": await rbac.list_roles(env),
-            "permissions": await rbac.list_permissions(env),
+            "data": await rbac.list_roles(),
+            "permissions": await rbac.list_permissions(),
         }
 
     @r.put(
         f"{base}/roles",
         tags=[tag],
         request_model=RoleBody,
-        summary="Create or replace a role",
-    )
-    async def put_role(ctx: HttpContext, env: str, payload: RoleBody):
-        await reach(ctx, env)
-        await rbac.define_role(
-            env, payload.name, description=payload.description, permissions=payload.permissions
+        summary="Create or replace a role")
+    async def put_role(ctx: HttpContext, payload: RoleBody):
+        await reach(ctx)
+        await rbac.define_role(payload.name, description=payload.description, permissions=payload.permissions
         )
-        return next(role for role in await rbac.list_roles(env) if role["name"] == payload.name)
+        return next(role for role in await rbac.list_roles() if role["name"] == payload.name)
 
     @r.delete(f"{base}/roles/{{name}}", tags=[tag], summary="Delete a role")
-    async def delete_role(ctx: HttpContext, env: str, name: str):
-        await reach(ctx, env)
-        if not await rbac.delete_role(env, name):
+    async def delete_role(ctx: HttpContext, name: str):
+        await reach(ctx)
+        if not await rbac.delete_role(name):
             raise HTTPException(status_code=404, detail="no such role")
         return no_content()
 
@@ -551,23 +504,20 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.get(
         f"{base}/backup",
         tags=[tag],
-        summary="Every role, user (with password hashes), and organization",
-    )
-    async def export_backup(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        return await backup.export_identities(env)
+        summary="Every role, user (with password hashes), and organization")
+    async def export_backup(ctx: HttpContext):
+        await reach(ctx)
+        return await backup.export_identities()
 
     @r.post(
         f"{base}/restore",
         tags=[tag],
         request_model=RestoreBody,
-        summary="Apply the identities of a backup",
-    )
-    async def restore_backup(ctx: HttpContext, env: str, payload: RestoreBody):
-        await reach(ctx, env)
+        summary="Apply the identities of a backup")
+    async def restore_backup(ctx: HttpContext, payload: RestoreBody):
+        await reach(ctx)
         try:
-            return await backup.restore(
-                env, payload.identities, replace=payload.replace, dry_run=payload.dry_run
+            return await backup.restore(payload.identities, replace=payload.replace, dry_run=payload.dry_run
             )
         except backup.BackupFormatError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -577,13 +527,12 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.get(
         f"{base}/sessions",
         tags=[tag],
-        summary="Active sessions of every user in the environment",
-    )
-    async def all_sessions(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+        summary="Active sessions of every user in the environment")
+    async def all_sessions(ctx: HttpContext):
+        await reach(ctx)
         limit = max(1, min(int(ctx.query_params.get("limit", 200)), 500))
         rows = (
-            await SessionInfo.filter(env=env, revoked_at=None)
+            await SessionInfo.filter(revoked_at=None)
             .order_by("-created_at")
             .limit(limit)
             .prefetch_related("user")
@@ -594,8 +543,7 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
                 kind="refresh",
                 revoked=False,
                 consumed_at=None,
-                expires_at__gt=datetime.now(UTC),
-            ).values_list("family", flat=True)
+                expires_at__gt=datetime.now(UTC)).values_list("family", flat=True)
         )
         return {
             "data": [
@@ -621,11 +569,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.delete(
         f"{base}/sessions/{{family}}",
         tags=[tag],
-        summary="End one session of any user",
-    )
-    async def end_any_session(ctx: HttpContext, env: str, family: str):
-        await reach(ctx, env)
-        row = await SessionInfo.filter(env=env, family=family).prefetch_related("user").first()
+        summary="End one session of any user")
+    async def end_any_session(ctx: HttpContext, family: str):
+        await reach(ctx)
+        row = await SessionInfo.filter(family=family).prefetch_related("user").first()
         if row is None or not await revoke_session(row.user, family):
             raise HTTPException(status_code=404, detail="no such session")
         return no_content()
@@ -633,17 +580,14 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.get(
         f"{base}/invitations",
         tags=[tag],
-        summary="Pending invitations across every organization",
-    )
-    async def pending_invitations(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+        summary="Pending invitations across every organization")
+    async def pending_invitations(ctx: HttpContext):
+        await reach(ctx)
         rows = (
             await Invitation.filter(
-                organization__env=env,
                 accepted_at=None,
                 revoked_at=None,
-                expires_at__gt=datetime.now(UTC),
-            )
+                expires_at__gt=datetime.now(UTC))
             .order_by("-id")
             .prefetch_related("organization")
         )
@@ -666,14 +610,13 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/orgs/{{slug}}/invitations",
         tags=[tag],
         request_model=AdminInvite,
-        summary="Invite someone to an organization by email",
-    )
-    async def invite_member(ctx: HttpContext, env: str, slug: str, payload: AdminInvite):
-        await reach(ctx, env)
-        org = await Organization.get_or_none(env=env, slug=slug)
+        summary="Invite someone to an organization by email")
+    async def invite_member(ctx: HttpContext, slug: str, payload: AdminInvite):
+        await reach(ctx)
+        org = await Organization.get_or_none(slug=slug)
         if org is None:
             raise HTTPException(status_code=404, detail="no such organization")
-        config = await kessi_of(ctx).config(env)
+        config = await kessi_of(ctx).config()
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         invitation = await invites.invite(
@@ -684,8 +627,7 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             role=payload.role,
             invited_by=None,
             redirect_to=payload.redirect_to,
-            actor="admin",
-        )
+            actor="admin")
         return created(
             {
                 "id": invitation.id,
@@ -699,18 +641,17 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/invitations/{{invitation_id}}/resend",
         tags=[tag],
         request_model=AdminResend,
-        summary="Email a pending invitation again with a fresh link",
-    )
-    async def resend_invitation(ctx: HttpContext, env: str, invitation_id: str, payload: AdminResend):
-        await reach(ctx, env)
+        summary="Email a pending invitation again with a fresh link")
+    async def resend_invitation(ctx: HttpContext, invitation_id: str, payload: AdminResend):
+        await reach(ctx)
         row = (
-            await Invitation.filter(id=invitation_id, organization__env=env)
+            await Invitation.filter(id=invitation_id)
             .prefetch_related("organization")
             .first()
         )
         if row is None or row.accepted_at is not None or row.revoked_at is not None:
             raise HTTPException(status_code=404, detail="no such pending invitation")
-        config = await kessi_of(ctx).config(env)
+        config = await kessi_of(ctx).config()
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         row = await invites.resend(
@@ -721,11 +662,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     @r.delete(
         f"{base}/invitations/{{invitation_id}}",
         tags=[tag],
-        summary="Revoke a pending invitation",
-    )
-    async def revoke_invitation(ctx: HttpContext, env: str, invitation_id: str):
-        await reach(ctx, env)
-        row = await Invitation.get_or_none(id=invitation_id, organization__env=env)
+        summary="Revoke a pending invitation")
+    async def revoke_invitation(ctx: HttpContext, invitation_id: str):
+        await reach(ctx)
+        row = await Invitation.get_or_none(id=invitation_id)
         if row is None or row.accepted_at is not None or row.revoked_at is not None:
             raise HTTPException(status_code=404, detail="no such pending invitation")
         row.revoked_at = datetime.now(UTC)
@@ -735,10 +675,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     # ── activity ─────────────────────────────────────────────────────────
 
     @r.get(f"{base}/events", tags=[tag], summary="Authentication events")
-    async def events(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def events(ctx: HttpContext):
+        await reach(ctx)
         q = ctx.query_params
-        query = LoginEvent.filter(env=env)
+        query = LoginEvent.all()
         if q.get("kind"):
             query = query.filter(kind=q["kind"])
         if q.get("failed") == "true":
@@ -747,10 +687,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         return {"data": [_event(e) for e in rows]}
 
     @r.get(f"{base}/stats", tags=[tag], summary="Identity statistics")
-    async def stats(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def stats(ctx: HttpContext):
+        await reach(ctx)
         day = datetime.now(UTC) - timedelta(days=1)
-        users = User.filter(env=env, deleted_at=None)
+        users = User.filter(deleted_at=None)
         return {
             "users": await users.count(),
             "verified": await users.filter(email_verified_at__not_isnull=True).count(),
@@ -758,13 +698,13 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             "disabled": await users.filter(disabled_at__not_isnull=True).count(),
             "signups_24h": await users.filter(created_at__gte=day).count(),
             "sign_ins_24h": await LoginEvent.filter(
-                env=env, kind="sign_in", success=True, created_at__gte=day
+                kind="sign_in", success=True, created_at__gte=day
             ).count(),
             "failures_24h": await LoginEvent.filter(
-                env=env, success=False, created_at__gte=day
+                success=False, created_at__gte=day
             ).count(),
-            "organizations": await Organization.filter(env=env).count(),
-            "providers": await Identity.filter(env=env)
+            "organizations": await Organization.all().count(),
+            "providers": await Identity.all()
             .group_by("provider")
             .annotate(n=Count("id"))
             .values("provider", "n"),
@@ -773,15 +713,15 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
     # ── bot protection ───────────────────────────────────────────────────
 
     @r.get(f"{base}/captcha", tags=[tag], summary="What bot protection has been doing")
-    async def captcha_overview(ctx: HttpContext, env: str):
+    async def captcha_overview(ctx: HttpContext):
         """The settings in force (never the secret key), hourly counts of checks asked, passed, failed and blocked, the provider's
         health, the addresses blocked right now, and the latest refusals."""
-        await reach(ctx, env)
-        config = await kessi_of(ctx).config(env)
+        await reach(ctx)
+        config = await kessi_of(ctx).config()
         conf = captcha.resolved(config.captcha)
         store = captcha.store_of(kessi_of(ctx))
         hours = max(1, min(int(ctx.query_params.get("hours", 24)), 168))
-        recent = await LoginEvent.filter(env=env, kind="captcha").order_by("-id").limit(50)
+        recent = await LoginEvent.filter(kind="captcha").order_by("-id").limit(50)
         return {
             "settings": {
                 **{key: value for key, value in conf.items() if key != "secret_key"},
@@ -790,33 +730,32 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
             "actions": {action: captcha.action_mode(conf, action) for action in captcha.ACTIONS},
             "health": {
                 "provider": conf["provider"],
-                "reachable": not await captcha.provider_down(store, env),
-                "keys_rejected": await store.read(f"{env}:misconfigured") is not None,
+                "reachable": not await captcha.provider_down(store),
+                "keys_rejected": await store.read(f"misconfigured") is not None,
                 "counting": "shared" if kessi_of(ctx).settings.redis_url else "this process",
             },
-            "stats": await captcha.statistics(store, env, hours),
-            "blocked": await captcha.blocked_addresses(store, env),
+            "stats": await captcha.statistics(store, hours),
+            "blocked": await captcha.blocked_addresses(store),
             "recent": [_event(e) for e in recent],
         }
 
     @r.get(f"{base}/captcha/keys", tags=[tag], summary="Check the captcha keys")
-    async def captcha_test(ctx: HttpContext, env: str):
+    async def captcha_test(ctx: HttpContext):
         """Ask the provider whether it accepts the stored secret key."""
-        config = await kessi_of(ctx).config(env)
+        config = await kessi_of(ctx).config()
         result = await captcha.test_keys(captcha.resolved(config.captcha))
         if result["ok"]:
-            await captcha.store_of(kessi_of(ctx)).drop(f"{env}:misconfigured")
+            await captcha.store_of(kessi_of(ctx)).drop(f"misconfigured")
         return result
 
     @r.delete(
         f"{base}/captcha/blocks/{{address:path}}",
         tags=[tag],
-        summary="Unblock an address",
-    )
-    async def captcha_unblock(ctx: HttpContext, env: str, address: str):
+        summary="Unblock an address")
+    async def captcha_unblock(ctx: HttpContext, address: str):
         """Lift a block early and forget what the address did."""
-        await reach(ctx, env)
-        await captcha.unblock(captcha.store_of(kessi_of(ctx)), env, address)
+        await reach(ctx)
+        await captcha.unblock(captcha.store_of(kessi_of(ctx)), address)
         return no_content()
 
     # ── for other services: the environment comes from the context header ──
@@ -825,11 +764,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         @r.get(
             "/users/{user_id}",
             tags=[tag],
-            summary="One user of the calling context's environment",
-        )
+            summary="One user of the calling context's environment")
         async def context_user(ctx: HttpContext, user_id: str):
-            context = require_service(ctx)
-            return await user_view(await user_or_404(context.env, user_id), admin=True)
+            require_service(ctx)
+            return await user_view(await user_or_404(user_id), admin=True)
 
 
 # ── user activity ────────────────────────────────────────────────────────
@@ -908,18 +846,16 @@ def _request_item(row: dict[str, Any]) -> dict[str, Any] | None:
 
 async def _activity_events(
     k: Kessi,
-    env: str,
     user: User,
     *,
     since: datetime | None = None,
     before: datetime | None = None,
     kind: str | None = None,
-    limit: int = 50,
-) -> list[dict[str, Any]]:
+    limit: int = 50) -> list[dict[str, Any]]:
     """What a user did, newest first: identity events (sign-ins, account changes) and the requests they made with their token."""
     items: list[dict[str, Any]] = []
     if kind in (None, "signin", "account"):
-        query = LoginEvent.filter(env=env, user_id=user.id).exclude(kind__in=_QUIET_KINDS)
+        query = LoginEvent.filter(user_id=user.id).exclude(kind__in=_QUIET_KINDS)
         if since:
             query = query.filter(created_at__gte=since)
         if before:
@@ -929,8 +865,7 @@ async def _activity_events(
             if kind in (None, item["type"]):
                 items.append(item)
     if kind in (None, "request"):
-        logged = await k.nesto.requests(
-            env, str(user.id), limit=limit, since=since.isoformat() if since else None, before=before.isoformat() if before else None
+        logged = await k.nesto.requests(str(user.id), limit=limit, since=since.isoformat() if since else None, before=before.isoformat() if before else None
         )
         for row in logged.get("data") or []:
             item = _request_item(row)

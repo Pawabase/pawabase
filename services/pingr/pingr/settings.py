@@ -12,11 +12,11 @@ class Settings(Config):
     #: The instance's Redis: the event stream, and the fan-out between pingr's processes. Empty keeps one process to itself.
     redis_url: str = ""
     kessi_url: str = "http://kessi:38471"
-    #: Tablo's database: definitions and each environment's tables. Empty keeps the store tests inject.
+    #: Tablo's database: definitions and resource tables. Empty keeps the store tests inject.
     data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
     tablo_url: str = "http://tablo:29653"
     service_key: str = ""
-    #: Read the instance's event stream (record changes, definitions, environments). Off in tests, which call the handler directly.
+    #: Read the instance's event stream (record changes, definitions). Off in tests, which call the handler directly.
     run_workers: bool = True
     debug: bool = False
 
@@ -36,8 +36,8 @@ class Settings(Config):
     rate_burst: int = 40
     abuse_strikes: int = 5
     idle_timeout: float = 300.0
-    #: Connections an environment, and a person, may hold across every process. 0 is no limit.
-    max_connections_per_env: int = 0
+    #: Connections the instance, and a person, may hold across every process. 0 is no limit.
+    max_connections: int = 0
     max_connections_per_identity: int = 20
 
     # ── history ──────────────────────────────────────────────────────────

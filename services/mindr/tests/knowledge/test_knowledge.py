@@ -9,7 +9,7 @@ import uuid
 import httpx
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/ai/v1/manage"
 
 
 def embed_of(text):
@@ -214,8 +214,8 @@ async def test_a_model_failure_is_recorded_on_the_document_and_a_retry_recovers(
 
 
 async def test_a_private_document_only_turns_up_for_its_owner(api, base):
-    alice = api.user_headers("development", user_id="alice")
-    bob = api.user_headers("development", user_id="bob")
+    alice = api.user_headers(user_id="alice")
+    bob = api.user_headers(user_id="bob")
     await add(api, base, title="Shared", text="A shared note about a cat.")
     made = await api.http.post(
         f"/ai/v1/knowledge/{base}/documents",
@@ -263,7 +263,7 @@ async def test_someone_elses_private_documents_cant_crowd_out_your_results(api, 
     found = await api.http.post(
         f"/ai/v1/knowledge/{base}/search",
         json={"query": "cat", "limit": 3},
-        headers=api.user_headers("development", user_id="me"),
+        headers=api.user_headers(user_id="me"),
     )
     assert [r["title"] for r in found.json()["data"]] == ["Shared"]
 
@@ -272,13 +272,13 @@ async def test_its_policy_decides_who_may_search(api, base):
     anon = await api.http.post(
         f"/ai/v1/knowledge/{base}/search",
         json={"query": "cat"},
-        headers=api.context_headers("development"),
+        headers=api.context_headers(),
     )
     assert anon.status_code == 401
     missing = await api.http.post(
         "/ai/v1/knowledge/nothing_here/search",
         json={"query": "cat"},
-        headers=api.user_headers("development", user_id="1"),
+        headers=api.user_headers(user_id="1"),
     )
     assert missing.status_code == 404
 
@@ -287,7 +287,7 @@ async def test_its_table_isnt_part_of_the_public_data_api(api, base):
     await add(api, base, text="A note about a cat.")
     table = f"kb_{base}"
     public = await api.http.get(
-        f"/rest/v1/{table}", headers=api.context_headers("development", role="service")
+        f"/rest/v1/{table}", headers=api.context_headers(role="service")
     )
     assert public.status_code in (403, 404), public.text
     vectors = await api.studio.get(f"{ENV}/ai/vectors")
@@ -311,41 +311,6 @@ async def test_deleting_a_base_takes_its_table_and_documents_with_it(api, fake):
     assert (await api.studio.get(f"{ENV}/knowledge-bases/{name}/documents"))["data"] == []
     assert await search(api, name, "cat") == []
     await api.studio.delete(f"{ENV}/knowledge-bases/{name}")
-
-
-async def test_a_second_environment_on_the_same_database_can_have_knowledge_too(api, base):
-    """pgvector is one extension per database, however many environments share it."""
-    await add(api, base, text="A note about a cat in the first environment.")
-    other = f"env{uuid.uuid4().hex[:8]}"
-    await api.studio.post("/platform/v1/envs", json={"name": other})
-    there = f"/platform/v1/envs/{other}"
-    await api.studio.post(
-        f"{there}/ai/providers", json={"name": "fake", "kind": "openai", "key": "k"}
-    )
-    await api.studio.post(
-        f"{there}/ai/models",
-        json={
-            "alias": "embed",
-            "provider": "fake",
-            "upstream": "toy-embed",
-            "kind": "embedding",
-            "dimensions": 3,
-        },
-    )
-    await api.studio.post(
-        f"{there}/knowledge-bases", json={"name": "notes", "embedding_model": "embed"}
-    )
-    await api.studio.post(
-        f"{there}/knowledge-bases/notes/documents", json={"text": "Another note about a cat."}
-    )
-    for _ in range(200):
-        listed = (await api.studio.get(f"{there}/knowledge-bases/notes/documents"))["data"]
-        if listed[0]["status"] not in ("pending", "processing"):
-            break
-        await asyncio.sleep(0.05)
-    assert listed[0]["status"] == "ready", listed[0]
-    found = await api.studio.post(f"{there}/knowledge-bases/notes/search", json={"query": "cat"})
-    assert [r["text"] for r in found["data"]] == ["Another note about a cat."]
 
 
 def node(node_id, block, **config):
@@ -434,7 +399,7 @@ async def test_an_agent_searching_for_a_user_doesnt_see_someone_elses_documents(
     response = await api.http.post(
         f"/ai/v1/agents/{name}/runs",
         json={"input": "What's there?"},
-        headers=api.user_headers("development", user_id="someone"),
+        headers=api.user_headers(user_id="someone"),
     )
     assert response.status_code == 201, response.text
     tool_message = next(m for m in fake.chats[-1]["messages"] if m["role"] == "tool")

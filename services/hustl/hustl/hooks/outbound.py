@@ -13,8 +13,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hustl.container import EnvState as EnvironmentState
     from hustl.container import Hustl as Platform
+    from hustl.container import State
 
 import fnmatch
 import hashlib
@@ -106,7 +106,7 @@ def endpoint_matches(events: list[str], name: str) -> bool:
 
 
 async def queue_deliveries(
-    platform: Platform, state: EnvironmentState, *, event_id: str, event: str, payload: Any
+    platform: Platform, state: State, *, event_id: str, event: str, payload: Any
 ) -> int:
     """Queue a delivery to every enabled endpoint subscribed to *event*."""
     from hustl.jobs.webhooks import (
@@ -124,7 +124,6 @@ async def queue_deliveries(
         )
         await platform.dispatch(
             DeliverWebhookJob,
-            env=state.env_name,
             target=endpoint.name,
             source="webhook",
             delivery_id=delivery.id,
@@ -134,12 +133,11 @@ async def queue_deliveries(
     return queued
 
 
-def delivery_body(event_id: str, event: str, payload: Any, env: str) -> bytes:
+def delivery_body(event_id: str, event: str, payload: Any) -> bytes:
     return json.dumps(
         {
             "id": event_id,
             "event": event,
-            "env": env,
             "data": payload,
             "sent_at": int(time.time()),
         },

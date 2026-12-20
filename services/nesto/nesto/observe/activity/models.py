@@ -10,7 +10,6 @@ from nesto.platform.fields import AnyJSONField, Stamped
 class AuditEntry(Stamped):
     """What changed on the management plane."""
 
-    env = fields.CharField(max_length=63, null=True, db_index=True)
     actor = fields.CharField(max_length=255, null=True)
     action = fields.CharField(max_length=100)
     target = fields.CharField(max_length=255, default="")
@@ -27,7 +26,6 @@ class ActivityEvent(Stamped):
     """That an event was published, without its payload: what the event counts are made from. hustl keeps the events themselves."""
 
     event_id = fields.CharField(max_length=64, unique=True)
-    env = fields.CharField(max_length=63, db_index=True)
     name = fields.CharField(max_length=200)
     source = fields.CharField(max_length=32)
     actor = fields.CharField(max_length=255, null=True)

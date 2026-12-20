@@ -13,10 +13,10 @@ KINDS = ("supabase", "appwrite")
 __all__ = ["KINDS", "SourceError", "open_source"]
 
 
-def open_source(kind: str, credentials: dict[str, Any], *, env: str) -> Source:
+def open_source(kind: str, credentials: dict[str, Any]) -> Source:
     """A reader for *kind*, not yet connected (connecting happens on first use)."""
     if kind == "supabase":
-        return SupabaseSource(credentials, env=env)
+        return SupabaseSource(credentials)
     if kind == "appwrite":
-        return AppwriteSource(credentials, env=env)
+        return AppwriteSource(credentials)
     raise SourceError(f"unknown source {kind!r}: use one of {', '.join(KINDS)}")

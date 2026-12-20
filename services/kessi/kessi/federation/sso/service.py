@@ -25,7 +25,7 @@ from sillo.exceptions import HTTPException
 from kessi.access.orgs import access as org_access
 from kessi.access.orgs.models import Membership, Organization, OrgDomain
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.federation.sso.models import SsoConnection
 from kessi.identity.accounts.models import User
 
@@ -63,8 +63,8 @@ def usable(connection: SsoConnection) -> bool:
     )
 
 
-async def by_name(env: str, name: str) -> SsoConnection | None:
-    return await SsoConnection.filter(env=env, name=name).prefetch_related("organization").first()
+async def by_name(name: str) -> SsoConnection | None:
+    return await SsoConnection.filter(name=name).prefetch_related("organization").first()
 
 
 async def verified_domains(organization_id: str | None) -> list[str]:
@@ -77,16 +77,16 @@ async def verified_domains(organization_id: str | None) -> list[str]:
     )
 
 
-async def for_email(env: str, email: str | None) -> SsoConnection | None:
+async def for_email(email: str | None) -> SsoConnection | None:
     """The usable connection of the organization that verified this address's domain, if there is one."""
     domain = org_access.email_domain(email)
     if not domain:
         return None
-    owner = await OrgDomain.filter(env=env, domain=domain, verified_at__not_isnull=True).first()
+    owner = await OrgDomain.filter(domain=domain, verified_at__not_isnull=True).first()
     if owner is None:
         return None
     connection = (
-        await SsoConnection.filter(env=env, organization_id=owner.organization_id)
+        await SsoConnection.filter(organization_id=owner.organization_id)
         .prefetch_related("organization")
         .first()
     )
@@ -95,18 +95,18 @@ async def for_email(env: str, email: str | None) -> SsoConnection | None:
     return connection
 
 
-async def for_organization(env: str, slug: str) -> SsoConnection | None:
+async def for_organization(slug: str) -> SsoConnection | None:
     connection = (
-        await SsoConnection.filter(env=env, organization__slug=slug)
+        await SsoConnection.filter(organization__slug=slug)
         .prefetch_related("organization")
         .first()
     )
     return connection if connection is not None and usable(connection) else None
 
 
-async def required_for(env: str, email: str | None) -> SsoConnection | None:
+async def required_for(email: str | None) -> SsoConnection | None:
     """The connection everyone at this address's domain must use, when its organization requires it."""
-    connection = await for_email(env, email)
+    connection = await for_email(email)
     return connection if connection is not None and connection.required else None
 
 
@@ -118,27 +118,26 @@ def refusal(connection: SsoConnection) -> HTTPException:
             "message": f"{connection.organization.name} signs its people in with its company login",
             "connection": connection.name,
             "organization": connection.organization.slug,
-        },
-    )
+        })
 
 
-async def refuse_unless_sso(env: str, email: str | None, used: str) -> None:
+async def refuse_unless_sso(email: str | None, used: str) -> None:
     """403 ``sso_required`` when *email*'s organization requires its connection and *used* is any other sign-in method."""
     if used.startswith(SSO_METHOD):
         return
-    connection = await required_for(env, email)
+    connection = await required_for(email)
     if connection is not None:
         raise refusal(connection)
 
 
-async def resolve_secrets(k: Kessi, env: str, settings: dict[str, Any]) -> dict[str, Any]:
+async def resolve_secrets(k: Kessi, settings: dict[str, Any]) -> dict[str, Any]:
     """The settings with ``secret://NAME`` references read from the environment's secrets, and sealed values opened."""
-    return {key: (await k.secrets.resolve(env, value) if isinstance(value, str) else value) for key, value in settings.items()}
+    return {key: (await k.secrets.resolve(value) if isinstance(value, str) else value) for key, value in settings.items()}
 
 
 async def with_connection(k: Kessi, config: AuthConfig, connection: SsoConnection) -> AuthConfig:
     """A copy of *config* that knows *connection* as a provider, in the shape the OIDC and SAML code read."""
-    settings = await resolve_secrets(k, config.env, connection.settings or {})
+    settings = await resolve_secrets(k, connection.settings or {})
     provider = {
         **settings,
         "type": connection.type,
@@ -195,8 +194,7 @@ async def provision(
             actor=str(user.id),
             actor_email=user.email,
             target=str(user.id),
-            data={"via": "sso", "connection": connection.name, "role": role},
-        )
+            data={"via": "sso", "connection": connection.name, "role": role})
         return org.slug, True
     if mapped in roles and member.role != mapped and member.role != org_access.OWNER:
         before = member.role
@@ -208,8 +206,7 @@ async def provision(
             actor=str(user.id),
             actor_email=user.email,
             target=str(user.id),
-            data={"via": "sso", "connection": connection.name, "before": before, "after": mapped},
-        )
+            data={"via": "sso", "connection": connection.name, "before": before, "after": mapped})
     return org.slug, False
 
 
@@ -227,17 +224,17 @@ def certificate_expiry(pem: str | None) -> str | None:
     return cert.not_valid_after_utc.astimezone(UTC).isoformat()
 
 
-def addresses(public_url: str, env: str, connection: SsoConnection) -> dict[str, str]:
+def addresses(public_url: str, connection: SsoConnection) -> dict[str, str]:
     """What the company's administrator enters in their identity provider."""
     base = public_url.rstrip("/")
     if connection.type == "saml":
-        entity = f"{base}/auth/v1/saml/{env}/{connection.name}"
+        entity = f"{base}/auth/v1/saml/{connection.name}"
         return {
             "entity_id": entity,
             "acs_url": f"{entity}/acs",
             "metadata_url": f"{entity}/metadata",
         }
-    return {"redirect_uri": f"{base}/auth/v1/callback/{env}/{connection.name}"}
+    return {"redirect_uri": f"{base}/auth/v1/callback/{connection.name}"}
 
 
 SECRET_SETTINGS = ("client_secret",)
@@ -274,7 +271,7 @@ def view(connection: SsoConnection, *, public_url: str, domains: list[str]) -> d
         "required": connection.required,
         "domains": domains,
         "state": state,
-        "addresses": addresses(public_url, connection.env, connection),
+        "addresses": addresses(public_url, connection),
         "certificate_expires_at": certificate_expiry(settings.get("idp_cert"))
         if connection.type == "saml"
         else None,

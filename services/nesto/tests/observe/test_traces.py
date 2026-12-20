@@ -1,6 +1,5 @@
 """Following failures across the platform: the failure feed and traces."""
 
-import json
 from datetime import UTC, datetime, timedelta
 
 from nesto.delivery.mail.models import MailLog
@@ -22,20 +21,9 @@ async def a_failing_checkout(api):
     bounced on its own."""
     now = datetime.now(UTC)
     api.nesto.settings.project_ref = "acme-shop"
-    api.kessi.envs = list({*api.kessi.envs, ENV, "zed-blog-development"})
-    await api.nesto.redis.hset(
-        "pawabase:environments",
-        mapping={
-            ENV: json.dumps({"default": True, "settings": {}}),
-            "zed-blog-development": json.dumps({"default": False, "settings": {}}),
-            "development": json.dumps({"default": False, "settings": {}}),
-            "production": json.dumps({"default": False, "settings": {}}),
-        },
-    )
     await RequestLog.create(
         request_id="req-1",
         service="api",
-        env=ENV,
         method="POST",
         path="/rest/v1/orders",
         route="/rest/v1/orders",
@@ -71,7 +59,6 @@ async def a_failing_checkout(api):
     )
     await JobRun.create(
         id="job-1",
-        env=ENV,
         queue="flows",
         job="RunFlowJob",
         target="send_receipt",
@@ -87,7 +74,6 @@ async def a_failing_checkout(api):
     )
     await FlowRun.create(
         id="flow-1",
-        env=ENV,
         flow="send_receipt",
         trigger="event",
         status="failed",
@@ -119,7 +105,6 @@ async def a_failing_checkout(api):
     )
     await JobRun.create(
         id="job-2",
-        env=ENV,
         queue="default",
         job="ExportJob",
         target="orders.csv",
@@ -134,17 +119,15 @@ async def a_failing_checkout(api):
     await EventLog.create(
         id="evt-1",
         event_id="evt-1",
-        env=ENV,
         name="orders.failed",
         source="api",
         request_id="req-1",
         occurred_at=(now - timedelta(seconds=29)).isoformat(),
         created_at=now - timedelta(seconds=29),
     )
-    await WebhookEndpoint.create(id="hook-1", env=ENV, name="crm", url="https://crm.test/hook")
+    await WebhookEndpoint.create(id="hook-1", name="crm", url="https://crm.test/hook")
     await WebhookDelivery.create(
         id="del-1",
-        env=ENV,
         endpoint="crm",
         event_id="evt-1",
         event="orders.failed",
@@ -155,33 +138,15 @@ async def a_failing_checkout(api):
         updated_at=now,
     )
     await MailLog.create(
-        env=ENV,
         to=["ada@acme.test"],
         subject="Your receipt",
         status="failed",
         error="SMTPRecipientsRefused: mailbox full",
     )
-    await JobRun.create(
-        id="job-3",
-        env="zed-blog-development",
-        queue="default",
-        job="ExportJob",
-        target="x",
-        status="failed",
-        error="ValueError: elsewhere",
-        created_at=now,
-        updated_at=now,
-    )
 
 
 def headers(api):
-    from gatekit.testing import SECRET
-
-    api.kessi.keys[SECRET] = {
-        **api.kessi.keys[SECRET],
-        "environments": list({*api.kessi.envs, ENV, "zed-blog-development"}),
-    }
-    return api.kessi.headers(secret=True, env=ENV)
+    return api.kessi.headers(secret=True)
 
 
 def test_errors_are_split_into_their_kind_and_message():
@@ -224,22 +189,20 @@ async def test_the_feed_has_every_kind_of_failure_with_its_step_and_project(api)
     assert (
         next(f for f in answer["data"] if f["service"] == "mail")["kind"] == "SMTPRecipientsRefused"
     )
-    assert answer["counts"] == {"api": 1, "jobs": 2, "flows": 1, "webhooks": 1, "mail": 1}
+    assert answer["counts"] == {"api": 1, "jobs": 1, "flows": 1, "webhooks": 1, "mail": 1}
     times = [f["at"] for f in answer["data"]]
     assert times == sorted(times, reverse=True)
 
 
-async def test_the_feed_filters_by_project_service_and_words(api):
+async def test_the_feed_filters_by_service_and_words(api):
     await a_failing_checkout(api)
     get = lambda **params: api.http.get("/ops/v1/traces/failures", params=params, headers=headers(api))  # noqa: E731
     assert {f["id"] for f in (await get(project="acme-shop")).json()["data"]} >= {"flow:flow-1"}
-    assert "job:job-3" not in {f["id"] for f in (await get(project="acme-shop")).json()["data"]}
     assert {f["service"] for f in (await get(service="jobs,mail")).json()["data"]} == {
         "jobs",
         "mail",
     }
     assert [f["id"] for f in (await get(q="disk full")).json()["data"]] == ["job:job-2"]
-    assert (await get(project="nobody")).json()["data"] == []
     later = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
     assert (await get(after=later)).json()[
         "data"

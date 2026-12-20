@@ -10,7 +10,6 @@ from nesto.platform.fields import AnyJSONField, Stamped
 class StatusPage(Stamped):
     """What an environment shows the public at /status."""
 
-    env = fields.CharField(max_length=63, unique=True)
     enabled = fields.BooleanField(default=False)
     title = fields.CharField(max_length=120, default="Status")
     description = fields.TextField(default="")
@@ -24,7 +23,6 @@ class StatusPage(Stamped):
 
 
 class StatusIncident(Stamped):
-    env = fields.CharField(max_length=63, db_index=True)
     title = fields.CharField(max_length=200)
     #: ``investigating``, ``identified``, ``monitoring`` or ``resolved``.
     status = fields.CharField(max_length=16, default="investigating")
@@ -43,7 +41,6 @@ class StatusIncident(Stamped):
 class StatusSample(Stamped):
     """One look at one component, for the uptime history."""
 
-    env = fields.CharField(max_length=63)
     component = fields.CharField(max_length=64)
     at = fields.DatetimeField(db_index=True)
     ok = fields.BooleanField(default=True)

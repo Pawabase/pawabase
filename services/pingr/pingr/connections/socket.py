@@ -31,7 +31,7 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             await ws.close(code=codes.CLOSE_GOING_AWAY, reason="this instance is shutting down")
             return
         try:
-            who = await realtime.identify(ws.query_params.get("token"), context.env)
+            who = await realtime.identify(ws.query_params.get("token"), client_ip(ws))
         except TokenInvalid:
             await ws.close(code=codes.CLOSE_BAD_TOKEN, reason="invalid access token")
             return
@@ -44,7 +44,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         connection = realtime.new_connection(
             Connection(
                 peer=peer,
-                env=context.env,
                 user_id=who.user_id,
                 role=context.role,
                 auth=who.auth,

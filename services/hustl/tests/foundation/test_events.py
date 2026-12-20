@@ -23,7 +23,7 @@ async def test_publish_only_buses_do_not_consume():
     try:
         await asyncio.sleep(0.05)
         for i in range(12):
-            await publishers[i % 3].emit("e", f"e.{i}", {})
+            await publishers[i % 3].emit(f"e.{i}", {})
         for _ in range(100):
             if len(received) == 12:
                 break
@@ -47,7 +47,7 @@ async def test_handlers_added_after_start_still_consume():
     task = asyncio.create_task(consume(redis, "api", "api-1", handle))
     try:
         await asyncio.sleep(0.05)
-        await bus.emit("e", "late.subscriber", {})
+        await bus.emit("late.subscriber", {})
         for _ in range(100):
             if received:
                 break

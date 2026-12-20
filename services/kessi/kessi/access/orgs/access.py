@@ -147,19 +147,19 @@ class Role:
         return out
 
 
-async def catalog(env: str) -> dict[str, str]:
-    """Every permission a role in *env* may grant, with what it means."""
-    rows = await OrgPermission.filter(env=env).order_by("key")
+async def catalog() -> dict[str, str]:
+    """Every permission a role may grant, with what it means."""
+    rows = await OrgPermission.all().order_by("key")
     return {**SYSTEM_PERMISSIONS, **{row.key: row.description for row in rows}}
 
 
-async def environment_roles(env: str) -> dict[str, Role]:
-    """The roles every organization in *env* has: the built-ins (as the environment set them) and its own."""
+async def environment_roles() -> dict[str, Role]:
+    """The roles every organization has: the built-ins (as the instance set them) and its own."""
     roles: dict[str, Role] = {
         key: Role(key, spec["name"], spec["description"], tuple(spec["permissions"]), "built-in")
         for key, spec in BUILTIN_ROLES.items()
     }
-    for row in await OrgRole.filter(env=env, organization_id=None).order_by("key"):
+    for row in await OrgRole.filter(organization_id=None).order_by("key"):
         if row.key == OWNER:
             continue
         builtin = row.key in BUILTIN_ROLES
@@ -169,14 +169,13 @@ async def environment_roles(env: str) -> dict[str, Role]:
             row.description,
             tuple(row.permissions or []),
             "built-in" if builtin else "environment",
-            customized=builtin,
-        )
+            customized=builtin)
     return roles
 
 
 async def roles_of(org: Organization) -> dict[str, Role]:
     """Every role *org* can give a member."""
-    roles = await environment_roles(org.env)
+    roles = await environment_roles()
     for row in await OrgRole.filter(organization=org).order_by("key"):
         if row.key not in roles:
             roles[row.key] = Role(
@@ -190,8 +189,7 @@ async def role_or_422(org: Organization, key: str) -> Role:
     if key not in roles:
         raise HTTPException(
             status_code=422,
-            detail=f"{key!r} is not a role of this organization; it has {', '.join(roles)}",
-        )
+            detail=f"{key!r} is not a role of this organization; it has {', '.join(roles)}")
     return roles[key]
 
 
@@ -291,7 +289,7 @@ class Access:
 
 async def access_for(org: Organization, member: Membership) -> Access:
     roles = await roles_of(org)
-    known = await catalog(org.env)
+    known = await catalog()
     role = roles.get(member.role)
     granted = set(expand(role.permissions, known)) if role else set()
     teams = await Team.filter(
@@ -305,20 +303,20 @@ async def access_for(org: Organization, member: Membership) -> Access:
     return Access(org, member, member.role, permissions, [t.slug for t in teams])
 
 
-async def access_in(env: str, user: User, slug: str | None) -> Access | None:
+async def access_in(user: User, slug: str | None) -> Access | None:
     """*user*'s access to organization *slug*, or None when they are not a member or it is suspended."""
     if not slug:
         return None
-    org = await Organization.get_or_none(env=env, slug=slug)
+    org = await Organization.get_or_none(slug=slug)
     if org is None or org.suspended_at is not None:
         return None
     member = await Membership.get_or_none(organization=org, user=user)
     return await access_for(org, member) if member else None
 
 
-async def machine_claims(env: str, slug: str | None) -> dict[str, Any]:
+async def machine_claims(slug: str | None) -> dict[str, Any]:
     """What a machine attached to organization *slug* carries: the ``member`` role's permissions, as the organization sees them."""
-    org = await Organization.get_or_none(env=env, slug=slug) if slug else None
+    org = await Organization.get_or_none(slug=slug) if slug else None
     if org is None or org.suspended_at is not None:
         return {}
     roles = await roles_of(org)
@@ -326,7 +324,7 @@ async def machine_claims(env: str, slug: str | None) -> dict[str, Any]:
         "org": org.slug,
         "org_id": str(org.id),
         "org_role": "member",
-        "org_permissions": sorted(expand(roles["member"].permissions, await catalog(env))),
+        "org_permissions": sorted(expand(roles["member"].permissions, await catalog())),
         "org_teams": [],
         "org_app": org.app_metadata or None,
     }
@@ -338,11 +336,10 @@ async def require(
     permission: str | None = None,
     *,
     read_only: bool = False,
-    aal: str | None = None,
-) -> Access:
+    aal: str | None = None) -> Access:
     """The signed-in user's access to *slug*, or 404 (not a member), 423 (suspended), or 403 (the organization requires a second
     factor the caller, at *aal*, lacks; or they lack *permission*)."""
-    org = await Organization.get_or_none(env=user.env, slug=slug)
+    org = await Organization.get_or_none(slug=slug)
     member = await Membership.get_or_none(organization=org, user=user) if org else None
     if org is None or member is None:
         raise HTTPException(status_code=404, detail="no such organization")
@@ -355,8 +352,7 @@ async def require(
                 "code": "org_mfa_required",
                 "message": "this organization requires signing in with a second factor",
                 "organization": org.slug,
-            },
-        )
+            })
     access = await access_for(org, member)
     if permission and not access.can(permission):
         raise HTTPException(
@@ -365,14 +361,13 @@ async def require(
                 "code": "org_permission_required",
                 "message": f"you need the {permission} permission in this organization",
                 "permission": permission,
-            },
-        )
+            })
     return access
 
 
 async def role_permissions(org: Organization, key: str) -> set[str]:
     roles = await roles_of(org)
-    return expand(roles[key].permissions, await catalog(org.env)) if key in roles else set()
+    return expand(roles[key].permissions, await catalog()) if key in roles else set()
 
 
 async def check_grant(access: Access, org: Organization, key: str) -> None:
@@ -385,9 +380,9 @@ async def check_grant(access: Access, org: Organization, key: str) -> None:
         )
 
 
-async def in_use(org: Organization | None, env: str, key: str) -> int:
-    """How many memberships, teams, invitations and domains use role *key*: in *org*, or across *env* when *org* is None."""
-    scope: dict[str, Any] = {"organization": org} if org else {"organization__env": env}
+async def in_use(org: Organization | None, key: str) -> int:
+    """How many memberships, teams, invitations and domains use role *key*: in *org*, or across the instance when *org* is None."""
+    scope: dict[str, Any] = {"organization": org} if org else {}
     return (
         await Membership.filter(role=key, **scope).count()
         + await Team.filter(role=key, **scope).count()
@@ -419,8 +414,7 @@ async def require_seat(org: Organization, *, invitations: bool = False) -> None:
                 "code": "seat_limit",
                 "message": f"this organization has all {org.max_members} of its seats taken",
                 "max_members": org.max_members,
-            },
-        )
+            })
 
 
 # ── domains ─────────────────────────────────────────────────────────────
@@ -476,7 +470,7 @@ async def lookup_txt(name: str) -> list[str]:
 async def verify_domain(row: OrgDomain) -> bool:
     """Look the TXT record up and mark the domain verified when it matches. Refuses a domain another organization verified."""
     taken = (
-        await OrgDomain.filter(env=row.env, domain=row.domain, verified_at__not_isnull=True)
+        await OrgDomain.filter(domain=row.domain, verified_at__not_isnull=True)
         .exclude(id=row.id)
         .exists()
     )
@@ -510,12 +504,10 @@ async def joinable(user: User) -> list[OrgDomain]:
     if not domain or user.email_verified_at is None:
         return []
     rows = await OrgDomain.filter(
-        env=user.env,
         domain=domain,
         verified_at__not_isnull=True,
         join__in=["suggest", "join"],
-        organization__suspended_at=None,
-    ).prefetch_related("organization")
+        organization__suspended_at=None).prefetch_related("organization")
     mine = set(await Membership.filter(user=user).values_list("organization_id", flat=True))
     return [row for row in rows if row.organization_id not in mine]
 
@@ -533,8 +525,7 @@ async def join_through_domain(user: User, row: OrgDomain, *, actor: str) -> Memb
         actor=actor,
         actor_email=user.email,
         target=str(user.id),
-        data={"domain": row.domain, "role": member.role},
-    )
+        data={"domain": row.domain, "role": member.role})
     return member
 
 
@@ -562,16 +553,14 @@ async def audit(
     actor: str,
     actor_email: str | None = None,
     target: str | None = None,
-    data: dict[str, Any] | None = None,
-) -> None:
+    data: dict[str, Any] | None = None) -> None:
     await OrgAuditEvent.create(
         organization=org,
         actor=actor,
         actor_email=actor_email,
         action=action,
         target=target,
-        data=data or {},
-    )
+        data=data or {})
 
 
 async def audit_page(

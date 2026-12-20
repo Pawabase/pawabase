@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.emails import service as emails
 from kessi.identity.emails.branding import clean_branding
 
@@ -14,17 +14,16 @@ class Sent:
         self.nesto = SimpleNamespace(template_ready=self.template_ready)
         self.mail = SimpleNamespace(send=self.send)
 
-    async def template_ready(self, env, name):
+    async def template_ready(self, name):
         stored = self._templates.get(name)
         return stored is not None and not (stored.status == "draft" and not (stored.html or stored.text))
 
-    async def send(self, env, **message):
+    async def send(self, **message):
         self.messages.append(message)
 
 
 def config(**emails_config):
     return AuthConfig(
-        env="development",
         project_name="Acme",
         emails=emails_config,
         branding={"primary": "#ff7049", "background": "#08090a"},

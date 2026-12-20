@@ -15,9 +15,8 @@ from sillo_oauth import OAuthError, authorize_url, complete, state_cookie_name
 
 from kessi.access.orgs import access as org_access
 from kessi.container import Kessi, kessi_of, route_limit
-from kessi.control.environments.config import AuthConfig
-from kessi.control.environments.service import short_name
 from kessi.control.gate.deps import config_for, signed_in_user
+from kessi.control.settings.config import AuthConfig
 from kessi.federation.oauth import federation
 from kessi.federation.oauth import service as oauth
 from kessi.federation.sso import service as sso
@@ -46,7 +45,7 @@ def register(r: Router) -> None:
 
     async def provider_config(k: Kessi, config: AuthConfig, provider: str) -> tuple[AuthConfig, SsoConnection | None]:
         """This request's configuration, knowing *provider* as an enterprise connection when it is one."""
-        connection = await sso.by_name(config.env, provider)
+        connection = await sso.by_name(provider)
         if connection is None:
             return config, None
         return await sso.with_connection(k, config, connection), connection
@@ -56,14 +55,13 @@ def register(r: Router) -> None:
         request_model=SsoLookup,
         summary="Which enterprise sign-in serves this email or organization",
         tags=["oauth"],
-        middleware=lookup_limits,
-    )
+        middleware=lookup_limits)
     async def sso_lookup(ctx: HttpContext, payload: SsoLookup):
         config = await config_for(ctx)
         if payload.email:
-            connection = await sso.for_email(config.env, payload.email)
+            connection = await sso.for_email(payload.email)
         elif payload.organization:
-            connection = await sso.for_organization(config.env, payload.organization)
+            connection = await sso.for_organization(payload.organization)
         else:
             raise HTTPException(status_code=422, detail="send an email or an organization")
         if connection is None:
@@ -76,16 +74,14 @@ def register(r: Router) -> None:
                 "name": connection.organization.name,
             },
             "required": connection.required,
-            "url": f"{public_base(config)}/auth/v1/authorize/{config.env}/{connection.name}",
+            "url": f"{public_base(config)}/auth/v1/authorize/{connection.name}",
         }
 
     # ── OAuth (browser navigations: the environment is in the path) ──────
 
-    @r.get("/authorize/{env}/{provider}", summary="Start a social sign-in", tags=["oauth"])
-    async def start(ctx: HttpContext, env: str, provider: str):
-        # The environment may be named by its project (and its name there), as clients built on project keys do.
-        env = short_name(kessi_of(ctx).settings.project_ref, env)
-        config = await kessi_of(ctx).config(env)
+    @r.get("/authorize/{provider}", summary="Start a social sign-in", tags=["oauth"])
+    async def start(ctx: HttpContext, provider: str):
+        config = await kessi_of(ctx).config()
         redirect_to = ctx.query_params.get("redirect_to") or config.site_url or None
         if redirect_to and not config.redirect_allowed(redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
@@ -121,13 +117,11 @@ def register(r: Router) -> None:
         provider: str,
         profile: Any,
         state: dict[str, Any],
-        connection: SsoConnection | None = None,
-    ):
+        connection: SsoConnection | None = None):
         """A provider vouched for a person: find or create them, link the identity, and start a session or an MFA challenge.
 
         Through an enterprise connection the address must be at one of the organization's verified domains, the person is made
         a member of it (just in time), and the session is scoped to it."""
-        env = config.env
         target = state.get("redirect_to")
         if target and not config.redirect_allowed(target):
             target = None
@@ -140,7 +134,7 @@ def register(r: Router) -> None:
                 )
 
         identity = (
-            await Identity.filter(env=env, provider=provider, subject=profile.subject)
+            await Identity.filter(provider=provider, subject=profile.subject)
             .prefetch_related("user")
             .first()
         )
@@ -152,7 +146,7 @@ def register(r: Router) -> None:
             user = row.user
         if user is None and profile.email and trusted:
             # Only a verified address may attach a new identity to an existing account.
-            user = await find_by_email(env, profile.email)
+            user = await find_by_email(profile.email)
         created = False
         if user is None:
             # An organization's own login creates its people even when public sign-up is off.
@@ -160,7 +154,7 @@ def register(r: Router) -> None:
                 return _error_redirect(target, "signup_disabled")
             if not profile.email:
                 return _error_redirect(target, "email_required")
-            if await find_by_email(env, profile.email):
+            if await find_by_email(profile.email):
                 return _error_redirect(target, "email_unverified_conflict")
             try:
                 user = await create_account(
@@ -170,8 +164,7 @@ def register(r: Router) -> None:
                     password=None,
                     username=profile.username,
                     name=profile.name or "",
-                    verified=trusted,
-                )
+                    verified=trusted)
             except HTTPException as refused:
                 if refused.status_code != 403:
                     raise
@@ -189,32 +182,24 @@ def register(r: Router) -> None:
         if identity is None:
             await Identity.create(
                 user=user,
-                env=env,
                 provider=provider,
                 subject=profile.subject,
                 email=profile.email,
                 email_verified=bool(profile.email_verified),
                 data=profile.raw or {},
-                last_sign_in_at=now,
-            )
-            await kessi_of(ctx).emit(
-                env,
-                "identity.linked",
+                last_sign_in_at=now)
+            await kessi_of(ctx).emit("identity.linked",
                 {"user_id": str(user.id), "provider": provider},
-                actor=str(user.id),
-            )
+                actor=str(user.id))
         else:
             identity.last_sign_in_at = now
             identity.data = profile.raw or identity.data
             await identity.save(update_fields=["last_sign_in_at", "data"])
         used = sso.method(provider) if connection is not None else f"oauth:{provider}"
         if created:
-            await kessi_of(ctx).emit(
-                env,
-                "user.created",
+            await kessi_of(ctx).emit("user.created",
                 {"user_id": str(user.id), "email": user.email, "method": used},
-                actor=str(user.id),
-            )
+                actor=str(user.id))
         if state.get("link"):
             return (
                 redirect(f"{target}#{urlencode({'linked': provider})}")
@@ -230,12 +215,9 @@ def register(r: Router) -> None:
                     raise
                 return _error_redirect(target, "organization_full")
             if joined:
-                await kessi_of(ctx).emit(
-                    env,
-                    "organization.member_joined",
+                await kessi_of(ctx).emit("organization.member_joined",
                     {"organization": org, "user_id": str(user.id), "via": "sso"},
-                    actor=str(user.id),
-                )
+                    actor=str(user.id))
         if user.mfa_enabled and config.mfa_enabled:
             challenge = await mfa.challenge_payload(
                 kessi_of(ctx), config, user, data={"method": used, "org": org}
@@ -260,13 +242,11 @@ def register(r: Router) -> None:
 
     async def finish_oauth(
         ctx: HttpContext,
-        env: str,
         provider: str,
         values: dict[str, Any],
-        who: dict[str, Any] | None = None,
-    ):
+        who: dict[str, Any] | None = None):
         """Finish a social sign-in from the callback's values (its query, or the form a provider posts)."""
-        config, connection = await provider_config(kessi_of(ctx), await kessi_of(ctx).config(env), provider)
+        config, connection = await provider_config(kessi_of(ctx), await kessi_of(ctx).config(), provider)
         if connection is not None and not sso.usable(connection):
             return _error_redirect(config.site_url or None, "connection_unavailable")
         try:
@@ -281,17 +261,13 @@ def register(r: Router) -> None:
                 state=values.get("state"),
                 cookie_value=ctx.cookies.get(state_cookie_name(provider_obj)),
                 error=values.get("error"),
-                error_description=values.get("error_description"),
-            )
+                error_description=values.get("error_description"))
         except OAuthError as exc:
-            await log_event(
-                env,
-                "sign_in",
+            await log_event("sign_in",
                 method=sso.method(provider) if connection is not None else f"oauth:{provider}",
                 success=False,
                 reason=exc.code,
-                ctx=ctx,
-            )
+                ctx=ctx)
             return _error_redirect(config.site_url or None, exc.code)
         if who and not profile.name:
             # Apple names a person only the first time, in the form it posts.
@@ -306,21 +282,19 @@ def register(r: Router) -> None:
         return await finish_federated(ctx, config, provider, profile, state, connection)
 
     @r.get(
-        "/callback/{env}/{provider}",
+        "/callback/{provider}",
         summary="Finish a social sign-in",
         tags=["oauth"],
-        exclude_from_schema=True,
-    )
-    async def callback(ctx: HttpContext, env: str, provider: str):
-        return await finish_oauth(ctx, env, provider, dict(ctx.query_params))
+        exclude_from_schema=True)
+    async def callback(ctx: HttpContext, provider: str):
+        return await finish_oauth(ctx, provider, dict(ctx.query_params))
 
     @r.post(
-        "/callback/{env}/{provider}",
+        "/callback/{provider}",
         summary="Finish a social sign-in that answers with a posted form (Apple)",
         tags=["oauth"],
-        exclude_from_schema=True,
-    )
-    async def callback_form(ctx: HttpContext, env: str, provider: str):
+        exclude_from_schema=True)
+    async def callback_form(ctx: HttpContext, provider: str):
         form = await ctx.form
         values = {
             key: str(form.get(key))
@@ -333,7 +307,7 @@ def register(r: Router) -> None:
                 who = json.loads(str(form.get("user")))
             except ValueError:
                 who = None
-        return await finish_oauth(ctx, env, provider, values, who)
+        return await finish_oauth(ctx, provider, values, who)
 
     # ── SAML 2.0 ─────────────────────────────────────────────────────────
 
@@ -345,11 +319,10 @@ def register(r: Router) -> None:
         config: AuthConfig,
         provider: str,
         redirect_to: str | None,
-        link_token: str | None,
-    ):
+        link_token: str | None):
         settings = config.providers[provider]
-        entity = federation.sp_entity_id(public_base(config), config.env, provider)
-        acs = federation.acs_url(public_base(config), config.env, provider)
+        entity = federation.sp_entity_id(public_base(config), provider)
+        acs = federation.acs_url(public_base(config), provider)
         try:
             xml, request_id = federation.authn_request(settings, entity=entity, acs=acs)
         except KeyError:
@@ -358,33 +331,29 @@ def register(r: Router) -> None:
             kessi_of(ctx),
             config,
             "saml",
-            data={"request_id": request_id, "redirect_to": redirect_to, "link": link_token},
-        )
+            data={"request_id": request_id, "redirect_to": redirect_to, "link": link_token})
         return redirect(federation.redirect_url(settings["idp_sso_url"], xml, ticket))
 
     @r.get(
-        "/saml/{env}/{provider}/metadata",
+        "/saml/{provider}/metadata",
         summary="SAML service provider metadata",
-        tags=["saml"],
-    )
-    async def saml_metadata(ctx: HttpContext, env: str, provider: str):
-        config = await kessi_of(ctx).config(env)
-        connection = await sso.by_name(env, provider)
+        tags=["saml"])
+    async def saml_metadata(ctx: HttpContext, provider: str):
+        config = await kessi_of(ctx).config()
+        connection = await sso.by_name(provider)
         if connection is None or connection.type != "saml":
             raise HTTPException(status_code=404, detail="no such SAML connection")
         return html(
-            federation.metadata_xml(public_base(config), env, provider),
-            headers={"content-type": "application/samlmetadata+xml"},
-        )
+            federation.metadata_xml(public_base(config), provider),
+            headers={"content-type": "application/samlmetadata+xml"})
 
     @r.post(
-        "/saml/{env}/{provider}/acs",
+        "/saml/{provider}/acs",
         summary="SAML assertion consumer service",
         tags=["saml"],
-        exclude_from_schema=True,
-    )
-    async def saml_acs(ctx: HttpContext, env: str, provider: str):
-        config, connection = await provider_config(kessi_of(ctx), await kessi_of(ctx).config(env), provider)
+        exclude_from_schema=True)
+    async def saml_acs(ctx: HttpContext, provider: str):
+        config, connection = await provider_config(kessi_of(ctx), await kessi_of(ctx).config(), provider)
         if connection is None or connection.type != "saml" or not sso.usable(connection):
             raise HTTPException(status_code=404, detail="no such SAML connection")
         settings = config.providers[provider]
@@ -400,13 +369,11 @@ def register(r: Router) -> None:
             profile = federation.parse_response(
                 encoded,
                 settings,
-                entity=federation.sp_entity_id(public_base(config), env, provider),
-                acs=federation.acs_url(public_base(config), env, provider),
-                request_id=data.get("request_id", ""),
-            )
+                entity=federation.sp_entity_id(public_base(config), provider),
+                acs=federation.acs_url(public_base(config), provider),
+                request_id=data.get("request_id", ""))
         except federation.FederationError as exc:
-            await log_event(
-                env, "sign_in", method=sso.method(provider), success=False, reason=exc.code, ctx=ctx
+            await log_event("sign_in", method=sso.method(provider), success=False, reason=exc.code, ctx=ctx
             )
             return _error_redirect(target or config.site_url or None, exc.code)
         return await finish_federated(
@@ -415,17 +382,15 @@ def register(r: Router) -> None:
             provider,
             profile,
             {"redirect_to": target, "link": data.get("link")},
-            connection,
-        )
+            connection)
 
     @r.post(
         "/identities/link",
         summary="Get a URL that links a provider to this account",
-        tags=["oauth"],
-    )
+        tags=["oauth"])
     async def link_identity(ctx: HttpContext):
         user, _ = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         provider = ctx.query_params.get("provider", "")
         oauth.build_provider(kessi_of(ctx), config, provider)
         ticket = await links.issue(kessi_of(ctx), config, "link", user=user, data={"linking": provider})
@@ -438,7 +403,7 @@ def register(r: Router) -> None:
                 else {}
             ),
         }
-        return {"url": f"{base}/auth/v1/authorize/{user.env}/{provider}?{urlencode(query)}"}
+        return {"url": f"{base}/auth/v1/authorize/{provider}?{urlencode(query)}"}
 
     @r.delete("/identities/{identity_id}", summary="Unlink an identity", tags=["oauth"])
     async def unlink_identity(ctx: HttpContext, identity_id: str):
@@ -452,10 +417,7 @@ def register(r: Router) -> None:
                 status_code=409, detail="set a password before removing your only sign-in method"
             )
         await identity.delete()
-        await kessi_of(ctx).emit(
-            user.env,
-            "identity.unlinked",
+        await kessi_of(ctx).emit("identity.unlinked",
             {"user_id": str(user.id), "provider": identity.provider},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return no_content()

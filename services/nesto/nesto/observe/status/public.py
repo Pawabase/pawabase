@@ -17,22 +17,19 @@ from nesto.observe.status.service import page, render
 def mount(app: SilloApp) -> None:
     n: Nesto = app.state[STATE_KEY]
 
-    async def page_data(env: str | None) -> dict[str, Any]:
-        data = await page(env)
+    async def page_data() -> dict[str, Any]:
+        data = await page()
         if data is None:
             raise HTTPException(status_code=404, detail="no public status page")
         return data
 
     @app.get("/status", exclude_from_schema=True)
     async def default_page(ctx: HttpContext):
-        return html(render(await page_data(None)))
+        return html(render(await page_data()))
 
-    @app.get("/status/{env}", exclude_from_schema=True)
-    async def environment_page(ctx: HttpContext, env: str):
-        """The page, or its data as JSON when the name ends in ``.json``."""
-        if env.endswith(".json"):
-            return await page_data(env.removesuffix(".json"))
-        return html(render(await page_data(env)))
+    @app.get("/status.json", exclude_from_schema=True)
+    async def page_json(ctx: HttpContext):
+        return await page_data()
 
     async def run(name: str, check: Any) -> tuple[str, dict[str, Any]]:
         try:
@@ -55,8 +52,7 @@ def mount(app: SilloApp) -> None:
         return {"status": "ok", "service": "nesto"}
 
     @app.get("/health/v1", tags=["health"])
-    async def env_health(ctx: HttpContext, environment: str | None = None):
-        context = current_context(ctx)
-        if context is None or (environment and context.env != environment):
+    async def project_health(ctx: HttpContext):
+        if current_context(ctx) is None:
             raise HTTPException(status_code=401, detail="Authentication required")
-        return {"status": "ok", "env": context.env}
+        return {"status": "ok"}

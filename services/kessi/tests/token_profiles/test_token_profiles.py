@@ -4,9 +4,9 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
-
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.token_profiles import service as profiles
+
 from tests.support.compat import TokenInvalid, verify_user_token
 
 
@@ -51,7 +51,7 @@ def test_unique_names_and_limits():
         profiles.clean([profile(name=f"p{i}") for i in range(51)])
     with pytest.raises(ValueError):
         profiles.clean(None)
-    assert AuthConfig.from_api("dev", {"auth": {"token_profiles": [profile()]}}).token_profiles
+    assert AuthConfig.from_api({"auth": {"token_profiles": [profile()]}}).token_profiles
 
 
 def test_render_preserves_types_and_required_values():
@@ -85,7 +85,7 @@ async def test_issue_and_verify_with_public_jwks(akz):
     )
     assert response.status_code == 200, response.text
     result = response.json()
-    keys = await akz.http.get("/auth/v1/token-keys/development/jwks")
+    keys = await akz.http.get("/auth/v1/token-keys/jwks")
     assert keys.status_code == 200, keys.text
     key = jwt.PyJWK.from_dict(keys.json()["keys"][0])
     claims = jwt.decode(
@@ -93,7 +93,7 @@ async def test_issue_and_verify_with_public_jwks(akz):
         key.key,
         algorithms=["EdDSA"],
         audience="analytics-api",
-        issuer="http://gateway.test/auth/v1/token-profiles/development",
+        issuer="http://gateway.test/auth/v1/token-profiles"
     )
     assert claims["sub"] == session["user"]["id"] == claims["user_id"]
     assert claims["sid"] == session["session_id"]
@@ -105,8 +105,7 @@ async def test_issue_and_verify_with_public_jwks(akz):
     with pytest.raises(jwt.InvalidAudienceError):
         jwt.decode(result["token"], key.key, algorithms=["EdDSA"], audience="another-api")
     with pytest.raises(TokenInvalid):
-        verify_user_token(result["token"], akz.settings.jwt_master_secret, env="development")
-    assert profiles.jwks(akz.settings.jwt_master_secret, "production") != keys.json()
+        verify_user_token(result["token"], akz.settings.jwt_master_secret)
 
 
 @pytest.mark.parametrize(
@@ -163,7 +162,7 @@ async def test_logout_blocks_new_integration_tokens(akz):
 
 async def test_admin_preview_is_unsigned_and_requires_admin(akz):
     session = await akz.signup()
-    path = "/admin/v1/envs/development/token-profiles/preview"
+    path = "/admin/v1/token-profiles/preview"
     body = {"profile": profile(), "user_id": session["user"]["id"]}
     denied = await akz.http.post(
         path, json=body, headers=akz.headers(token=session["access_token"])
@@ -191,7 +190,7 @@ async def test_org_claims_are_verified_against_current_membership(akz):
     }
     session = await akz.signup()
     user = await AuthUser.get(id=session["user"]["id"])
-    org = await Organization.create(env="development", slug="acme", name="Acme")
+    org = await Organization.create(slug="acme", name="Acme")
     member = await Membership.create(organization=org, user=user, role="admin")
     await SessionInfo.filter(family=session["session_id"]).update(org="acme")
     headers = akz.headers(token=session["access_token"])
@@ -209,7 +208,7 @@ async def test_org_claims_are_verified_against_current_membership(akz):
 
 
 def test_mfa_profile_accepts_a_second_factor_session():
-    config = AuthConfig(env="development", public_url="https://api.example.com")
+    config = AuthConfig(public_url="https://api.example.com")
     p = profiles.Profile.model_validate(profile(require_mfa=True, claims=[]))
     context = {"organization": {"slug": None}, "session": {"aal": "aal2"}}
     result = profiles.issue("secret", config, p, context, user_id="one", session_id="session")

@@ -1,4 +1,4 @@
-"""Which environment a request belongs to, with what credential, and who is calling. Set by :class:`gatekit.middleware.GateMiddleware`."""
+"""The credential a request carries, and who is calling. Set by :class:`gatekit.middleware.GateMiddleware`."""
 
 from __future__ import annotations
 
@@ -18,16 +18,11 @@ IP_KEY = "pawabase.client_ip"
 
 @dataclass(frozen=True, slots=True)
 class PlatformContext:
-    """The resolved API key: its environment, its role (``anon`` or ``service``; service bypasses policies), scopes and reach."""
+    """The resolved API key: its role (``anon`` or ``service``; service bypasses policies) and scopes."""
 
-    env: str
     role: str = "anon"
     key_id: str | None = None
     scopes: tuple[str, ...] = field(default_factory=tuple)
-    environments: tuple[str, ...] = field(default_factory=tuple)
-
-    def reaches(self, env: str) -> bool:
-        return env == self.env or env in self.environments
 
     @property
     def is_service(self) -> bool:
@@ -75,12 +70,9 @@ def require_service(ctx: Any) -> PlatformContext:
     return context
 
 
-def manage(ctx: Any, env: str) -> PlatformContext:
-    """The first line of every ``/platform/v1/envs/{env}/…`` handler: a secret key that reaches *env*."""
-    context = require_service(ctx)
-    if not context.reaches(env):
-        raise HTTPException(status_code=403, detail="This API key does not reach this environment")
-    return context
+def manage(ctx: Any) -> PlatformContext:
+    """The first line of every management handler: a secret key."""
+    return require_service(ctx)
 
 
 def actor(ctx: Any) -> str | None:
@@ -109,7 +101,6 @@ def _plain(mapping: Any) -> dict[str, Any]:
 
 def policy_context(ctx: Any, *, record: Mapping[str, Any] | None = None, input: Any = None, extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The evaluation context for ``vetto.engine.PolicyEngine.check`` and ``.plan``: the old server's, key for key."""
-    context = current_context(ctx)
     out: dict[str, Any] = {
         "auth": policy_auth(principal_of(ctx)),
         "credential": credential_context(ctx),
@@ -120,7 +111,6 @@ def policy_context(ctx: Any, *, record: Mapping[str, Any] | None = None, input: 
             "params": _plain(getattr(ctx, "path_params", None)),
             "query": dict(ctx.query_params) if hasattr(ctx, "query_params") else {},
         },
-        "env": context.env if context else None,
         "record": dict(record) if record is not None else None,
         "input": input,
     }

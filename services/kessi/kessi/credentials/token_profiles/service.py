@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from kessi.access.orgs import access as org_access
 from kessi.access.rbac import service as rbac
 
-RESERVED = {"sub", "iss", "aud", "iat", "exp", "nbf", "jti", "sid", "env", "typ", "profile", "aal"}
+RESERVED = {"sub", "iss", "aud", "iat", "exp", "nbf", "jti", "sid", "typ", "profile", "aal"}
 SOURCES = {
     "user.id",
     "user.email",
@@ -97,16 +97,16 @@ def clean(value: Any) -> list[dict[str, Any]]:
     return [p.model_dump() for p in profiles]
 
 
-def signing_key(master: str, env: str) -> Ed25519PrivateKey:
+def signing_key(master: str) -> Ed25519PrivateKey:
     seed = hmac.new(
-        master.encode(), f"pawabase:integration:v1:{env}".encode(), hashlib.sha256
+        master.encode(), b"pawabase:integration:v1", hashlib.sha256
     ).digest()
     return Ed25519PrivateKey.from_private_bytes(seed)
 
 
-def jwks(master: str, env: str) -> dict[str, Any]:
+def jwks(master: str) -> dict[str, Any]:
     raw = (
-        signing_key(master, env)
+        signing_key(master)
         .public_key()
         .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     )
@@ -125,7 +125,7 @@ def jwks(master: str, env: str) -> dict[str, Any]:
 
 
 def issuer(config) -> str:
-    return f"{config.public_url.rstrip('/')}/auth/v1/token-profiles/{config.env}"
+    return f"{config.public_url.rstrip('/')}/auth/v1/token-profiles"
 
 
 def render(profile: Profile, context: dict[str, Any]) -> dict[str, Any]:
@@ -147,7 +147,7 @@ def render(profile: Profile, context: dict[str, Any]) -> dict[str, Any]:
 
 
 async def context_for(config, user, *, org=None, aal="aal1"):
-    access = await org_access.access_in(config.env, user, org)
+    access = await org_access.access_in(user, org)
     if org and access is None:
         raise ValueError("the user is no longer a member of this organization")
     return {
@@ -193,17 +193,15 @@ def issue(master, config, profile, context, *, user_id, session_id):
         "exp": now + profile.ttl,
         "jti": secrets.token_urlsafe(16),
         "sid": session_id,
-        "env": config.env,
         "typ": "integration",
         "profile": profile.name,
         "aal": context["session"]["aal"],
     }
     token = jwt.encode(
         payload,
-        signing_key(master, config.env),
+        signing_key(master),
         algorithm="EdDSA",
-        headers={"kid": jwks(master, config.env)["keys"][0]["kid"]},
-    )
+        headers={"kid": jwks(master)["keys"][0]["kid"]})
     return {
         "token": token,
         "token_type": "bearer",

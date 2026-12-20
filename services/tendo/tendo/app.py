@@ -1,6 +1,6 @@
 """Tendo, the instance's agent: ``uvicorn tendo.app:app --port 27364``.
 
-``/agent/v1`` is the control plane's door (agent keys and ``x-tendo-token``). ``/platform/v1/envs/{env}/…`` is Studio's management of
+``/agent/v1`` is the control plane's door (agent keys and ``x-tendo-token``). ``/agent/manage`` is Studio's management of
 definition backups, snapshots and database backups. The pull loop asks the control plane for signed instructions.
 """
 
@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import socket
 
-from gatekit import consume, wire
+from gatekit import wire
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -21,7 +20,6 @@ from tendo.agent import routes as agent_routes
 from tendo.container import STATE_KEY, Tendo
 from tendo.databases import routes as database_routes
 from tendo.databases import service as database_backups
-from tendo.environments import lifecycle
 from tendo.platform.errors import AgentError
 from tendo.settings import Settings
 from tendo.snapshots import routes as snapshot_routes
@@ -56,7 +54,7 @@ def create_app(settings: Settings | None = None, *, tendo: Tendo | None = None) 
 
     app.add_exception_handler(AgentError, refused)
 
-    platform = Router(prefix="/platform/v1", tags=["platform"])
+    platform = Router(prefix="/agent/manage", tags=["manage"])
     snapshot_routes.register(platform)
     database_routes.register(platform)
     station_routes.register(platform)
@@ -72,9 +70,6 @@ def create_app(settings: Settings | None = None, *, tendo: Tendo | None = None) 
     async def start():
         if not settings.run_workers:
             return
-        if t.redis is not None:
-            consumer = f"{socket.gethostname()}-{id(t)}"
-            tasks.append(asyncio.create_task(consume(t.redis, lifecycle.GROUP, consumer, lambda event: lifecycle.handle(t, event))))
         tasks.append(asyncio.create_task(_schedules(t, stop)))
         if settings.station_url and settings.station_token:
             tasks.append(asyncio.create_task(Agent(t).run(stop)))

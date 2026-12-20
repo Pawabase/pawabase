@@ -17,7 +17,6 @@ class UserApiKey(Stamped):
     user = fields.ForeignKeyField(
         "models.User", related_name="api_keys", on_delete=fields.CASCADE
     )
-    env = fields.CharField(max_length=63, db_index=True)
     name = fields.CharField(max_length=120)
     prefix = fields.CharField(max_length=24)
     key_hash = fields.CharField(max_length=128, unique=True, db_index=True)

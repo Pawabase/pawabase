@@ -3,12 +3,12 @@ and one still backing a resource must have its definition removed first."""
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 async def create_plain_table(api, name):
     # Straight on the database: the SQL editor no longer creates tables (a leftover table is what this tests).
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     await source.execute(f'CREATE TABLE "{name}" ("id" INTEGER PRIMARY KEY)')
 
 
@@ -72,7 +72,7 @@ async def make_widgets(api, rows=2):
         json={"name": "widgets", "fields": [{"name": "label", "type": "string", "indexed": True}]},
     )
     await api.studio.post(f"{ENV}/resources/widgets/migrate")
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     for n in range(rows):
         await source.execute(
             f'INSERT INTO "widgets" ("id", "label") VALUES (\'{n:026d}\', \'w{n}\')'

@@ -4,7 +4,6 @@ import asyncio
 
 import fakeredis
 import pytest
-
 from pingr.inspection.routes import _merge_channels
 from pingr.platform.cluster import Cluster, merge_sum
 
@@ -51,9 +50,9 @@ async def test_an_announcement_reaches_the_other_processes_but_not_the_sender(pr
     a, b, c = await processes(3)
     heard = {"a": [], "b": [], "c": []}
     for name, member in (("a", a), ("b", b), ("c", c)):
-        member.on("envs.forget", lambda payload, name=name: heard[name].append(payload["env"]))
-    a.announce("envs.forget", {"env": "production"})
-    assert await until(lambda: heard["b"] == ["production"] and heard["c"] == ["production"])
+        member.on("rules.forget", lambda payload, name=name: heard[name].append(payload.get("reason")))
+    a.announce("rules.forget", {"reason": "changed"})
+    assert await until(lambda: heard["b"] == ["changed"] and heard["c"] == ["changed"])
     assert heard["a"] == []
 
 
@@ -86,14 +85,14 @@ async def test_gather_does_not_wait_forever_for_a_process_that_stays_silent(proc
 
 async def test_a_limit_is_counted_across_processes(processes):
     a, b = await processes(2)
-    assert await a.acquire("realtime:env:production", 3)
-    assert await b.acquire("realtime:env:production", 3)
-    assert await a.acquire("realtime:env:production", 3)
+    assert await a.acquire("realtime:connections:instance", 3)
+    assert await b.acquire("realtime:connections:instance", 3)
+    assert await a.acquire("realtime:connections:instance", 3)
     # The third slot is taken: no process may go over, whichever asks.
-    assert not await b.acquire("realtime:env:production", 3)
-    assert await a.held("realtime:env:production") == 3
-    await b.release("realtime:env:production")
-    assert await b.acquire("realtime:env:production", 3)
+    assert not await b.acquire("realtime:connections:instance", 3)
+    assert await a.held("realtime:connections:instance") == 3
+    await b.release("realtime:connections:instance")
+    assert await b.acquire("realtime:connections:instance", 3)
 
 
 async def test_a_dead_process_gives_its_slots_back(processes):
@@ -124,7 +123,6 @@ def test_reports_merge_the_way_studio_reads_them():
         [
             [
                 {
-                    "env": "e",
                     "channel": "orders",
                     "subscribers": 2,
                     "presence": 3,
@@ -135,7 +133,6 @@ def test_reports_merge_the_way_studio_reads_them():
             ],
             [
                 {
-                    "env": "e",
                     "channel": "orders",
                     "subscribers": 1,
                     "presence": 3,
@@ -143,15 +140,14 @@ def test_reports_merge_the_way_studio_reads_them():
                     "delivered": 5,
                     "last_at": 120.0,
                 },
-                {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0, **traffic},
+                {"channel": "chat", "subscribers": 4, "presence": 0, **traffic},
             ],
         ]
     )
     # Subscribers and traffic add up across processes; presence is replicated; the last activity is the latest seen.
     assert channels == [
-        {"env": "e", "channel": "chat", "subscribers": 4, "presence": 0, **traffic},
+        {"channel": "chat", "subscribers": 4, "presence": 0, **traffic},
         {
-            "env": "e",
             "channel": "orders",
             "subscribers": 3,
             "presence": 3,

@@ -6,12 +6,13 @@ import json
 import re
 from typing import Any
 
+from gatekit import manage
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 from sillo.responses import BaseResponse
 
 from nesto.container import nesto_of
-from nesto.control.access import get_environment, open_environment
+from nesto.control.access import project_row
 from nesto.control.apidocs import assistant, contracts, published
 from nesto.control.apidocs.assemble import (
     assembled,
@@ -27,23 +28,22 @@ def _headers(ctx: HttpContext) -> dict[str, str]:
     return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in ctx.scope["headers"]}
 
 
-async def _public(n, env: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    found = await get_environment(n, env)
-    settings = found.get("settings") or {}
+async def _public(n) -> dict[str, Any]:
+    settings = (await project_row(n)).get("settings") or {}
     if not settings.get("public_docs"):
         raise HTTPException(status_code=404, detail="Not found")
-    return found, settings
+    return settings
 
 
-def _let_in(ctx: HttpContext, env: str, settings: dict[str, Any]) -> None:
+def _let_in(ctx: HttpContext, settings: dict[str, Any]) -> None:
     headers = _headers(ctx)
-    published.unlock(settings, headers.get("x-docs-password"), env=env, address=headers.get("x-forwarded-for") or "")
+    published.unlock(settings, headers.get("x-docs-password"), address=headers.get("x-forwarded-for") or "")
 
 
-async def _reference(n, env: str, settings: dict[str, Any], *, version: str = "v1", view: str = "readers") -> dict[str, Any]:
-    state = await environment_state(n, env)
+async def _reference(n, settings: dict[str, Any], *, version: str = "v1", view: str = "readers") -> dict[str, Any]:
+    state = await environment_state(n)
     prefix = f"/rest/{version}"
-    document = await environment_openapi(n, env, version)
+    document = await environment_openapi(n, version)
     chosen = settings
     if view == "all":
         options = dict(settings.get("api_docs") or {})
@@ -67,14 +67,14 @@ async def _reference(n, env: str, settings: dict[str, Any], *, version: str = "v
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}/api-docs"
+    base = "/api-docs"
 
     @r.get(base, tags=["resources"], summary="The published API reference: whether it is on, its options, and the tables and routes it can show")
-    async def api_docs_outline(ctx: HttpContext, env: str):
+    async def api_docs_outline(ctx: HttpContext):
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
-        state = await environment_state(n, env)
-        document = await environment_openapi(n, env)
+        manage(ctx)
+        state = await environment_state(n)
+        document = await environment_openapi(n)
         return {
             "published": bool(state.settings.get("public_docs")),
             "protected": bool(state.settings.get("api_docs_password")),
@@ -85,15 +85,15 @@ def register(r: Router) -> None:
         }
 
     @r.get(f"{base}/reference", tags=["resources"], summary="The API reference as Studio shows it")
-    async def api_docs_reference(ctx: HttpContext, env: str):
+    async def api_docs_reference(ctx: HttpContext):
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
+        manage(ctx)
         version = ctx.query_params.get("version") or "v1"
         view = ctx.query_params.get("as") or "all"
         if not re.fullmatch(r"v\d{1,4}", version) or view not in ("all", "readers"):
             raise HTTPException(status_code=422, detail="version is like v1, and as is all or readers")
-        settings = (await get_environment(n, env)).get("settings") or {}
-        found = await _reference(n, env, settings, version=version, view=view)
+        settings = (await project_row(n)).get("settings") or {}
+        found = await _reference(n, settings, version=version, view=view)
         return {**found, "published": bool(settings.get("public_docs"))}
 
 
@@ -107,28 +107,27 @@ def mount(app) -> None:
 
     d = Router(prefix="/docs/v1", tags=["docs"], exclude_from_schema=True)
 
-    @d.get("/{env}/reference")
-    async def public_reference(ctx: HttpContext, env: str):
+    @d.get("/reference")
+    async def public_reference(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
-        _let_in(ctx, found["name"], settings)
-        return await _reference(n, found["name"], settings)
+        settings = await _public(n)
+        _let_in(ctx, settings)
+        return await _reference(n, settings)
 
-    @d.post("/{env}/ask")
-    async def public_ask(ctx: HttpContext, env: str):
+    @d.post("/ask")
+    async def public_ask(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
-        _let_in(ctx, found["name"], settings)
+        settings = await _public(n)
+        _let_in(ctx, settings)
         try:
             body = json.loads(await ctx.body or b"null")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="send JSON") from exc
         question, history = assistant.clean_question(body)
         kind, key, model = assistant.clean_credentials(body)
-        reference = await _reference(n, found["name"], settings)
+        reference = await _reference(n, settings)
         return await assistant.ask(
             n,
-            env=found["name"],
             ai=published.options(settings)["ai"],
             reference=reference,
             question=question,
@@ -139,20 +138,20 @@ def mount(app) -> None:
             model=model,
         )
 
-    @d.get("/{env}/ask/providers")
-    async def public_ask_providers(ctx: HttpContext, env: str):
+    @d.get("/ask/providers")
+    async def public_ask_providers(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
-        _let_in(ctx, found["name"], settings)
+        settings = await _public(n)
+        _let_in(ctx, settings)
         if not published.options(settings)["ai"]["enabled"]:
             raise HTTPException(status_code=404, detail="This reference has no assistant.")
         return {"data": assistant.providers_offered()}
 
-    @d.post("/{env}/ask/models")
-    async def public_ask_models(ctx: HttpContext, env: str):
+    @d.post("/ask/models")
+    async def public_ask_models(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
-        _let_in(ctx, found["name"], settings)
+        settings = await _public(n)
+        _let_in(ctx, settings)
         if not published.options(settings)["ai"]["enabled"]:
             raise HTTPException(status_code=404, detail="This reference has no assistant.")
         try:
@@ -160,25 +159,25 @@ def mount(app) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="send JSON") from exc
         kind, key, _ = assistant.clean_credentials(body, model=False)
-        return {"data": await assistant.models(n, found["name"], kind, key)}
+        return {"data": await assistant.models(n, kind, key)}
 
-    @d.get("/{env}/openapi.json")
-    async def public_openapi(ctx: HttpContext, env: str):
+    @d.get("/openapi.json")
+    async def public_openapi(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
-        _let_in(ctx, found["name"], settings)
-        document = await environment_openapi(n, found["name"])
+        settings = await _public(n)
+        _let_in(ctx, settings)
+        document = await environment_openapi(n)
         spec = published.published_document(document, published.options(settings), REST_PREFIX)
         return BaseResponse(body=json.dumps(spec).encode(), content_type="application/json")
 
-    @d.get("/{env}")
-    async def public_docs(ctx: HttpContext, env: str):
+    @d.get("")
+    async def public_docs(ctx: HttpContext):
         n = nesto_of(ctx)
-        found, settings = await _public(n, env)
+        settings = await _public(n)
         if settings.get("api_docs_password"):
             raise HTTPException(status_code=401, detail="This API reference needs a password.")
-        document = await environment_openapi(n, found["name"])
+        document = await environment_openapi(n)
         info = document.get("info", {})
-        return {"title": info.get("title", "API"), "openapi_url": f"/docs/v1/{env}/openapi.json"}
+        return {"title": info.get("title", "API"), "openapi_url": "/docs/v1/openapi.json"}
 
     app.mount_router(d)

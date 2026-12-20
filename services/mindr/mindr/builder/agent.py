@@ -30,7 +30,7 @@ from pydantic_ai.settings import ModelSettings
 from mindr.builder import guide, operate
 from mindr.gateway import providers
 from mindr.platform.ids import new_ulid
-from mindr.platform.services import ServiceClient, ServiceError
+from mindr.platform.services import ServiceClient, ServiceError, managed
 
 Kind = Literal[
     "resources",
@@ -100,7 +100,6 @@ class Change(BaseModel):
 @dataclass
 class Deps:
     client: Management
-    env: str
     #: Changes made during this stretch of the run, in order; the runner stores them on the session.
     made: list[dict[str, Any]]
     #: Whether it has been told once already about changes that failed and were never fixed, or left half done.
@@ -111,27 +110,25 @@ class Deps:
 
 
 class Management:
-    """The management API (``/platform/v1``), called in-process as the ``builder`` service."""
-
-    PREFIX = "/platform/v1"
+    """The management API of every service, called by area (``/resources``) as the ``builder`` service."""
 
     def __init__(self, service: ServiceClient) -> None:
         self.service = service
 
     async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        return await self.service.get(self.PREFIX + path, params=params)
+        return await self.service.get(managed(path), params=params)
 
     async def patch(self, path: str, json: Any = None) -> Any:
-        return await self.service.patch(self.PREFIX + path, json=json)
+        return await self.service.patch(managed(path), json=json)
 
     async def post(self, path: str, json: Any = None) -> Any:
-        return await self.service.post(self.PREFIX + path, json=json)
+        return await self.service.post(managed(path), json=json)
 
     async def put(self, path: str, json: Any = None) -> Any:
-        return await self.service.put(self.PREFIX + path, json=json)
+        return await self.service.put(managed(path), json=json)
 
     async def delete(self, path: str) -> Any:
-        return await self.service.delete(self.PREFIX + path)
+        return await self.service.delete(managed(path))
 
 
 def client(platform: Any) -> Management:
@@ -202,10 +199,10 @@ def _field_line(field: dict[str, Any]) -> str:
     return f"{field.get('name')} ({', '.join(bits)})"
 
 
-async def overview(api: Management, env: str) -> str:
+async def overview(api: Management) -> str:
     """The environment in a few lines: each table with its columns and who may do what, then the names of everything else."""
     lines = []
-    resources = await api.get(f"/envs/{env}/resources")
+    resources = await api.get(f"/resources")
     for resource in resources.get("data", resources) if isinstance(resources, dict) else resources:
         fields = ", ".join(_field_line(f) for f in resource.get("fields") or [])
         ops = ", ".join(
@@ -225,7 +222,7 @@ async def overview(api: Management, env: str) -> str:
         "webhooks",
     ):
         try:
-            names = _names(await api.get(f"/envs/{env}/{kind}"))
+            names = _names(await api.get(f"/{kind}"))
         except ServiceError:
             continue
         if names:
@@ -234,25 +231,25 @@ async def overview(api: Management, env: str) -> str:
 
 
 async def locate(
-    api: Management, env: str, kind: str, name: str
+    api: Management, kind: str, name: str
 ) -> tuple[str, dict[str, Any]] | None:
     """A definition and the key its routes use: its name for most kinds; a route is reached by its id, so find it by name."""
     try:
-        found = await api.get(f"/envs/{env}/{kind}/{name}")
+        found = await api.get(f"/{kind}/{name}")
         if isinstance(found, dict):
             return name, found
     except ServiceError as error:
         if error.status not in (404, 405, 422):
             raise
-    listed = await api.get(f"/envs/{env}/{kind}")
+    listed = await api.get(f"/{kind}")
     for row in listed.get("data", listed) if isinstance(listed, dict) else listed or []:
         if isinstance(row, dict) and name in (row.get("name"), row.get("slug")):
             return str(row.get("id") or name), row
     return None
 
 
-async def definition(api: Management, env: str, kind: str, name: str) -> dict[str, Any] | None:
-    found = await locate(api, env, kind, name)
+async def definition(api: Management, kind: str, name: str) -> dict[str, Any] | None:
+    found = await locate(api, kind, name)
     return found[1] if found else None
 
 
@@ -277,7 +274,6 @@ NOISE = {
     "version",
     "environment",
     "environment_id",
-    "env",
 }
 
 
@@ -301,10 +297,10 @@ def _reason(error: ServiceError) -> str:
     return str(body)[:500]
 
 
-async def apply(api: Management, env: str, change: Change | dict[str, Any]) -> dict[str, Any]:
+async def apply(api: Management, change: Change | dict[str, Any]) -> dict[str, Any]:
     """Make one change and describe it: what it was before, what it is now, and whether it worked."""
     c = change if isinstance(change, Change) else Change(**change)
-    base = f"/envs/{env}/{c.kind}"
+    base = f"/{c.kind}"
     record: dict[str, Any] = {
         "id": new_ulid(),
         "kind": c.kind,
@@ -313,7 +309,7 @@ async def apply(api: Management, env: str, change: Change | dict[str, Any]) -> d
         "ok": False,
     }
     try:
-        found = await locate(api, env, c.kind, c.name)
+        found = await locate(api, c.kind, c.name)
         key, before = (found[0], _clean(found[1])) if found else (c.name, None)
         record["before"] = before
         if c.action == "create":
@@ -333,7 +329,7 @@ async def apply(api: Management, env: str, change: Change | dict[str, Any]) -> d
         if c.kind == "resources" and c.action != "delete":
             # the table, or its new columns: only safe changes; nothing is dropped or retyped
             await api.post(f"{base}/{c.name}/migrate")
-        record["after"] = _clean(await definition(api, env, c.kind, c.name))
+        record["after"] = _clean(await definition(api, c.kind, c.name))
         record["ok"] = True
         if c.kind == "flows":
             record["warnings"] = flow_warnings(record["after"])
@@ -345,17 +341,17 @@ async def apply(api: Management, env: str, change: Change | dict[str, Any]) -> d
     return record
 
 
-async def undo(api: Management, env: str, made: dict[str, Any]) -> dict[str, Any]:
+async def undo(api: Management, made: dict[str, Any]) -> dict[str, Any]:
     """Put a definition back as it was before *made*. A table's data stays: undoing a new table removes its definition only."""
     before, kind, name = made.get("before"), made["kind"], made["name"]
     if made["action"] == "create":
-        return await apply(api, env, {"kind": kind, "action": "delete", "name": name})
+        return await apply(api, {"kind": kind, "action": "delete", "name": name})
     if made["action"] == "delete":
         return await apply(
-            api, env, {"kind": kind, "action": "create", "name": name, "definition": before}
+            api, {"kind": kind, "action": "create", "name": name, "definition": before}
         )
     return await apply(
-        api, env, {"kind": kind, "action": "update", "name": name, "definition": before}
+        api, {"kind": kind, "action": "update", "name": name, "definition": before}
     )
 
 
@@ -430,12 +426,12 @@ def describe(record: dict[str, Any]) -> list[str]:
 
 async def look(ctx: RunContext[Deps]) -> str:
     """See what the environment has: tables with their columns and API, and the names of policies, flows, routes and the rest."""
-    return await overview(ctx.deps.client, ctx.deps.env)
+    return await overview(ctx.deps.client)
 
 
 async def read(ctx: RunContext[Deps], kind: Kind, name: str) -> Any:
     """Read one definition in full."""
-    found = _clean(await definition(ctx.deps.client, ctx.deps.env, kind, name))
+    found = _clean(await definition(ctx.deps.client, kind, name))
     return found if found is not None else f"There is no {kind} named {name!r}."
 
 
@@ -449,7 +445,7 @@ async def change(ctx: RunContext[Deps], summary: str, changes: list[Change]) -> 
     """Make several changes at once, in order (tables before what uses them). `summary` says in one line what they add up to."""
     results = []
     for item in changes:
-        made = await apply(ctx.deps.client, ctx.deps.env, item)
+        made = await apply(ctx.deps.client, item)
         made["batch"] = summary
         ctx.deps.made.append(made)
         line = f"{item.action} {item.kind} {item.name}: " + (
@@ -578,7 +574,7 @@ async def not_a_call_in_words(ctx: RunContext[Deps], output: Any) -> Any:
         problems = [
             f"{c['action']} {c['kind']} {c['name']} failed: {c.get('error')}"
             for c in unresolved(ctx.deps.made)
-        ] + await unrouted(ctx.deps.client, ctx.deps.env, ctx.deps.made)
+        ] + await unrouted(ctx.deps.client, ctx.deps.made)
         if problems:
             ctx.deps.reminded = True
             raise ModelRetry(
@@ -589,12 +585,12 @@ async def not_a_call_in_words(ctx: RunContext[Deps], output: Any) -> Any:
     return output
 
 
-async def unrouted(api: Management, env: str, made: list[dict[str, Any]]) -> list[str]:
+async def unrouted(api: Management, made: list[dict[str, Any]]) -> list[str]:
     """Flows made in this run that wait for an HTTP request no route sends them."""
     flows = [c for c in made if c["kind"] == "flows" and c.get("ok") and c["action"] != "delete"]
     if not flows:
         return []
-    listed = await api.get(f"/envs/{env}/routes")
+    listed = await api.get(f"/routes")
     handled = {
         r.get("handler")
         for r in (listed.get("data", listed) if isinstance(listed, dict) else listed or [])

@@ -2,11 +2,10 @@
 
 import httpx
 import pytest
-
 from kessi.security.captcha import service as captcha
 
 PASSWORD = "correct-horse-1"
-ADMIN = "/admin/v1/envs/development"
+ADMIN = "/admin/v1"
 BROWSER = {"user-agent": "Mozilla/5.0 (Macintosh) Safari/605.1"}
 
 
@@ -105,7 +104,7 @@ async def test_an_environment_without_captcha_behaves_as_before(akz):
 async def test_always_mode_asks_for_a_solved_puzzle_and_gives_a_clearance(akz):
     await akz.signup()
     akz.api.auth = {"captcha": {"mode": "always", "difficulty": 10}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
 
     asked = await sign_in(akz)
     assert asked.status_code == 403 and asked.json()["error"] == "captcha_required"
@@ -142,24 +141,19 @@ async def test_always_mode_asks_for_a_solved_puzzle_and_gives_a_clearance(akz):
 async def test_a_puzzle_is_bound_to_its_action_its_issuer_and_its_difficulty(akz):
     akz.api.auth = {"captcha": {"mode": "always", "difficulty": 10}}
     store = captcha.store_of(akz.kessi)
-    for_signup = captcha.issue_challenge(akz.kessi, "development", "signup", 10)
-    verdict = await captcha.verify_pow(akz.kessi, store, "development", "signin", captcha.solve(for_signup), min_bits=10
+    for_signup = captcha.issue_challenge(akz.kessi, "signup", 10)
+    verdict = await captcha.verify_pow(akz.kessi, store, "signin", captcha.solve(for_signup), min_bits=10
     )
     assert not verdict.ok and verdict.reason == "solved for another action"
 
-    easy = captcha.issue_challenge(akz.kessi, "development", "signin", 10)
-    verdict = await captcha.verify_pow(akz.kessi, store, "development", "signin", captcha.solve(easy), min_bits=14
+    easy = captcha.issue_challenge(akz.kessi, "signin", 10)
+    verdict = await captcha.verify_pow(akz.kessi, store, "signin", captcha.solve(easy), min_bits=14
     )
     assert not verdict.ok and verdict.reason == "too easy for this request"
 
-    forged = captcha.issue_challenge(akz.kessi, "production", "signin", 10)
-    verdict = await captcha.verify_pow(akz.kessi, store, "development", "signin", captcha.solve(forged), min_bits=10
-    )
-    assert not verdict.ok and verdict.reason == "not issued here"
-
-    good = captcha.issue_challenge(akz.kessi, "development", "signin", 10)
+    good = captcha.issue_challenge(akz.kessi, "signin", 10)
     body, signature = good["challenge"].split(".")
-    wrong = await captcha.verify_pow(akz.kessi, store, "development", "signin", f"pow1.{body}.{signature}.1", min_bits=10
+    wrong = await captcha.verify_pow(akz.kessi, store, "signin", f"pow1.{body}.{signature}.1", min_bits=10
     )
     assert not wrong.ok and wrong.reason in ("wrong answer", "already used")
     assert captcha.leading_zero_bits(bytes([0, 0b00010000])) == 11
@@ -168,7 +162,7 @@ async def test_a_puzzle_is_bound_to_its_action_its_issuer_and_its_difficulty(akz
 async def test_the_token_may_travel_in_the_body_and_only_password_sign_in_is_asked(akz):
     session = await akz.signup()
     akz.api.auth = {"captcha": {"mode": "always", "difficulty": 10}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     asked = await sign_in(akz)
     token = captcha.solve(puzzle(asked))
     in_body = await akz.http.post(
@@ -218,7 +212,7 @@ async def test_a_server_and_a_trusted_address_are_never_asked(akz):
 
     await akz.signup()
     akz.api.auth = {"captcha": {"mode": "always", "trusted_ips": ["203.0.113.0/24"]}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     service = akz.service_headers()
     by_server = await akz.http.post(
         "/auth/v1/token", json={"email": "ada@example.com", "password": PASSWORD}, headers=service
@@ -236,7 +230,7 @@ async def test_adaptive_mode_leaves_people_alone_until_an_address_misbehaves(akz
     akz.api.auth = {
         "captcha": {"mode": "adaptive", "difficulty": 10, "challenge_score": 30, "block_score": 95}
     }
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     attacker = {"x-forwarded-for": "198.51.100.7"}
     assert (await sign_in(akz, **attacker)).status_code == 200  # an ordinary sign-in: nothing asked
 
@@ -267,7 +261,6 @@ async def test_trying_many_accounts_from_one_address_is_noticed(akz):
     risk = await captcha.assess(
         store,
         captcha.resolved(akz.api.auth["captcha"]),
-        "development",
         "signin",
         "198.51.100.44",
         "x@example.com",
@@ -278,14 +271,13 @@ async def test_trying_many_accounts_from_one_address_is_noticed(akz):
     scripted = await captcha.assess(
         store,
         captcha.resolved({}),
-        "development",
         "signin",
         "192.0.2.1",
         None,
         "python-requests/2.32",
     )
     silent = await captcha.assess(
-        store, captcha.resolved({}), "development", "signin", "192.0.2.2", None, None
+        store, captcha.resolved({}), "signin", "192.0.2.2", None, None
     )
     assert scripted.score == 12 and silent.score == 15
 
@@ -300,7 +292,7 @@ async def test_an_address_that_keeps_going_is_blocked_and_can_be_unblocked(akz):
             "block_minutes": 5,
         }
     }
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     address = {"x-forwarded-for": "2001:db8:aa:bb:1::7"}
     last = None
     for _ in range(14):
@@ -331,7 +323,7 @@ TURNSTILE = {"mode": "always", "provider": "turnstile", "site_key": "0x4AAA", "s
 async def test_a_hosted_provider_is_asked_and_its_answer_is_checked(akz, provider):
     await akz.signup()
     akz.api.auth = {"captcha": {**TURNSTILE, "hostnames": ["*.example.com"]}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     settings = (await akz.http.get("/auth/v1/settings", headers=akz.headers())).json()["captcha"]
     assert (
         settings["provider"] == "turnstile"
@@ -391,7 +383,7 @@ async def test_a_scoring_provider_refuses_low_scores(akz, provider):
             "min_score": 0.6,
         }
     }
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     provider.answer = {"success": True, "score": 0.3, "action": "signin"}
     assert (await sign_in(akz, **{"x-captcha-token": "low"})).json()["details"][
         "reason"
@@ -403,7 +395,7 @@ async def test_a_scoring_provider_refuses_low_scores(akz, provider):
 async def test_when_the_provider_is_down_the_built_in_puzzle_takes_over(akz, provider):
     await akz.signup()
     akz.api.auth = {"captcha": {**TURNSTILE, "fail_mode": "fallback", "difficulty": 10}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     provider.fail = True
     first = await sign_in(akz, **{"x-captcha-token": "tok-a"})
     assert first.status_code == 403 and puzzle(first)["provider"] == "pawabase"
@@ -412,7 +404,7 @@ async def test_when_the_provider_is_down_the_built_in_puzzle_takes_over(akz, pro
     assert early.status_code == 403
     for name in ("tok-b", "tok-c"):
         await sign_in(akz, **{"x-captcha-token": name})
-    assert await captcha.provider_down(captcha.store_of(akz.kessi), "development")
+    assert await captcha.provider_down(captcha.store_of(akz.kessi))
     asked = await sign_in(akz)
     assert puzzle(asked)["provider"] == "pawabase"
     assert (
@@ -431,11 +423,11 @@ async def test_fail_open_lets_people_in_and_fail_closed_does_not(akz, provider):
     await akz.signup()
     provider.fail = True
     akz.api.auth = {"captcha": {**TURNSTILE, "fail_mode": "open"}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     assert (await sign_in(akz, **{"x-captcha-token": "t1"})).status_code == 200
 
     akz.api.auth = {"captcha": {**TURNSTILE, "fail_mode": "closed"}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     closed = await sign_in(akz, **{"x-captcha-token": "t2"})
     assert closed.status_code == 503 and closed.json()["error"] == "captcha_unavailable"
 
@@ -443,7 +435,7 @@ async def test_fail_open_lets_people_in_and_fail_closed_does_not(akz, provider):
 async def test_wrong_keys_are_reported_not_blamed_on_the_visitor(akz, provider):
     await akz.signup()
     akz.api.auth = {"captcha": {**TURNSTILE, "fail_mode": "closed"}}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
     provider.answer = {"success": False, "error-codes": ["invalid-input-secret"]}
     assert (await sign_in(akz, **{"x-captcha-token": "t"})).status_code == 503
     assert (await akz.admin.get(f"{ADMIN}/captcha"))["health"]["keys_rejected"] is True

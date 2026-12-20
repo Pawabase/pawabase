@@ -55,6 +55,7 @@ domain = Domain(
         "nesto.observe.dashboards.models",
         "nesto.observe.status.models",
     ],
+    manage="/ops/v1/manage",
     platform=[
         requests_routes.register,
         health_routes.register,

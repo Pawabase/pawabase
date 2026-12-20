@@ -94,7 +94,7 @@ async def test_publishing_seals_the_key_and_the_public_page_embeds_it(api):
     )
     assert published["public"] is True
 
-    page = await api.http.get("/dashboards/v1/development/sales")
+    page = await api.http.get("/dashboards/v1/sales")
     assert page.status_code == 200
     assert "pk_test_abcdefgh" in page.text
     assert "resource" in page.text and "orders" in page.text
@@ -102,7 +102,7 @@ async def test_publishing_seals_the_key_and_the_public_page_embeds_it(api):
 
 async def test_unpublished_dashboard_404s(api):
     await create_dashboard(api)
-    response = await api.http.get("/dashboards/v1/development/sales")
+    response = await api.http.get("/dashboards/v1/sales")
     assert response.status_code == 404
 
 
@@ -113,7 +113,7 @@ async def test_disabling_a_published_dashboard_takes_the_page_down(api):
         json={"public": True, "publishable_key": "pk_test_abcdefgh"},
     )
     await api.studio.patch(f"{ENV}/dashboards/{created['id']}", json={"enabled": False})
-    response = await api.http.get("/dashboards/v1/development/sales")
+    response = await api.http.get("/dashboards/v1/sales")
     assert response.status_code == 404
 
 
@@ -124,12 +124,12 @@ async def test_republishing_without_a_new_key_keeps_the_sealed_one(api):
     await api.studio.put(base, json={"public": False})
     again = await api.studio.put(base, json={"public": True})
     assert again["public"] is True
-    page = await api.http.get("/dashboards/v1/development/sales")
+    page = await api.http.get("/dashboards/v1/sales")
     assert page.status_code == 200 and "pk_test_abcdefgh" in page.text
 
 
 async def test_missing_dashboard_404s(api):
-    response = await api.http.get("/dashboards/v1/development/nothing-here")
+    response = await api.http.get("/dashboards/v1/nothing-here")
     assert response.status_code == 404
 
 

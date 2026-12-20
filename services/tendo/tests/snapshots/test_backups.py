@@ -6,14 +6,14 @@ import pytest
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/agent/manage"
 
 
 @pytest.fixture
 async def shop(api):
     api.restores = api.owners.restores
-    api.owners.defs["development"]["policies"] = {"staff": {"name": "staff", "condition": {"role": "editor"}}}
-    api.owners.defs["development"]["resources"] = {
+    api.owners.defs["policies"] = {"staff": {"name": "staff", "condition": {"role": "editor"}}}
+    api.owners.defs["resources"] = {
         "posts": {
             "name": "posts",
             "fields": [
@@ -23,7 +23,7 @@ async def shop(api):
             "operations": {"list": {"enabled": True, "policy": "staff"}},
         }
     }
-    api.owners.rows["development"]["posts"] = [
+    api.owners.rows["posts"] = [
         {"id": 1, "title": "One", "meta": {"t": "One"}},
         {"id": 2, "title": "Two", "meta": {"t": "Two"}},
         {"id": 3, "title": "Three", "meta": {"t": "Three"}},
@@ -32,7 +32,7 @@ async def shop(api):
 
 
 async def rows(api):
-    return list(api.owners.rows["development"].get("posts") or [])
+    return list(api.owners.rows.get("posts") or [])
 
 
 async def test_backup_holds_definitions_data_users_and_a_checksum(shop):
@@ -56,8 +56,8 @@ async def test_replace_restore_brings_back_policies_data_and_ids(shop):
     backup = await shop.studio.get(f"{ENV}/backup")
     original = await rows(shop)
 
-    shop.owners.defs["development"]["policies"] = {}
-    shop.owners.rows["development"]["posts"] = []
+    shop.owners.defs["policies"] = {}
+    shop.owners.rows["posts"] = []
     assert await rows(shop) == []
 
     with pytest.raises(ServiceError) as err:
@@ -65,7 +65,7 @@ async def test_replace_restore_brings_back_policies_data_and_ids(shop):
     assert err.value.status == 422  # replace needs the environment name typed out
 
     report = await shop.studio.post(
-        f"{ENV}/restore", json={"backup": backup, "strategy": "replace", "confirm": "development"}
+        f"{ENV}/restore", json={"backup": backup, "strategy": "replace", "confirm": "local"}
     )
     assert report["data"] == {"posts": 3}
     assert report["definitions"]["policies"] == 1
@@ -73,12 +73,12 @@ async def test_replace_restore_brings_back_policies_data_and_ids(shop):
 
     restored = await rows(shop)
     assert restored == original  # same ids, same values
-    assert [p["name"] for p in shop.owners.defs["development"]["policies"].values()] == ["staff"]
-    env, document, replace = shop.restores[0]
+    assert [p["name"] for p in shop.owners.defs["policies"].values()] == ["staff"]
+    document, replace = shop.restores[0]
     assert replace is True and document["users"][0]["id"] == 7
 
     created = {"id": max(r["id"] for r in restored) + 1, "title": "Four"}
-    shop.owners.rows["development"]["posts"].append(created)
+    shop.owners.rows["posts"].append(created)
     assert created["id"] > max(r["id"] for r in original)
 
 
@@ -87,7 +87,7 @@ async def test_merge_restore_updates_and_keeps_newer_rows(shop):
     first = (await rows(shop))[0]
     first["title"] = "Changed"
     extra = {"id": 4, "title": "Newer"}
-    shop.owners.rows["development"]["posts"].append(extra)
+    shop.owners.rows["posts"].append(extra)
 
     report = await shop.studio.post(f"{ENV}/restore", json={"backup": backup})
     assert report["strategy"] == "merge" and report["data"] == {"posts": 3}
@@ -135,7 +135,7 @@ async def test_replacing_from_a_file_saves_the_environment_first_and_merging_doe
 
     replaced = await shop.studio.post(
         f"{ENV}/restore",
-        json={"backup": backup, "strategy": "replace", "confirm": "development"},
+        json={"backup": backup, "strategy": "replace", "confirm": "local"},
     )
     saved = await BackupSnapshot.get(id=replaced["safety_snapshot"])
     assert saved.trigger == "before-restore" and saved.status == "complete"
@@ -143,7 +143,7 @@ async def test_replacing_from_a_file_saves_the_environment_first_and_merging_doe
 
     plain = await shop.studio.post(
         f"{ENV}/restore",
-        json={"backup": backup, "strategy": "replace", "confirm": "development", "safety_snapshot": False},
+        json={"backup": backup, "strategy": "replace", "confirm": "local", "safety_snapshot": False},
     )
     assert plain["safety_snapshot"] is None
     careful = await shop.studio.post(f"{ENV}/restore", json={"backup": backup, "safety_snapshot": True})

@@ -11,13 +11,13 @@ ENV = "/platform/v1/envs/development"
 
 async def test_every_service_reports_the_same_fields(api):
     await JobRun.create(
-        id="j1", env="development", queue="flows", job="RunFlowJob", status="failed"
+        id="j1", queue="flows", job="RunFlowJob", status="failed"
     )
     await JobRun.create(
-        id="j2", env="development", queue="flows", job="RunFlowJob", status="completed"
+        id="j2", queue="flows", job="RunFlowJob", status="completed"
     )
     await JobRun.create(
-        id="j3", env="development", queue="flows", job="RunFlowJob", status="queued"
+        id="j3", queue="flows", job="RunFlowJob", status="queued"
     )
     body = await api.studio.get(f"{ENV}/service-health?minutes=30")
     services = {s["service"]: s for s in body["data"]}
@@ -32,10 +32,10 @@ async def test_every_service_reports_the_same_fields(api):
 
 async def test_audit_filters_export_and_retention(api):
     await AuditEntry.create(
-        env="development", actor="ada", action="webhook.redelivered", target="d1", details={}
+        actor="ada", action="webhook.redelivered", target="d1", details={}
     )
     await AuditEntry.create(
-        env="development", actor="bob", action="database.write", target="", details={"sql": "x"}
+        actor="bob", action="database.write", target="", details={"sql": "x"}
     )
     rows = (await api.studio.get("/platform/v1/audit?action=webhook.*"))["data"]
     assert [r["action"] for r in rows] == ["webhook.redelivered"]
@@ -51,24 +51,11 @@ async def test_audit_filters_export_and_retention(api):
     assert not await AuditEntry.filter(actor="ada").exists()
 
 
-async def test_an_environments_audit_log_holds_only_its_own_entries(api):
-    import json
-
-    await api.nesto.redis.hset("pawabase:environments", "other", json.dumps({"default": False, "settings": {}}))
-    api.kessi.envs = list({*api.kessi.envs, "other"})
-    await AuditEntry.create(
-        env="development", actor="ada", action="webhook.redelivered", target="d1", details={}
-    )
-    await AuditEntry.create(
-        env="other", actor="eve", action="database.write", target="", details={}
-    )
-    rows = (await api.studio.get(f"{ENV}/audit"))["data"]
-    assert {r["env"] for r in rows} == {"development"} and "eve" not in {r["actor"] for r in rows}
-    # asking for another environment in the query string changes nothing: the path decides
-    rows = (await api.studio.get(f"{ENV}/audit?env=other"))["data"]
-    assert {r["env"] for r in rows} == {"development"}
+async def test_audit_can_be_filtered_by_action(api):
+    await AuditEntry.create(actor="ada", action="webhook.redelivered", target="d1", details={})
+    await AuditEntry.create(actor="eve", action="database.write", target="", details={})
     assert [
         r["actor"] for r in (await api.studio.get(f"{ENV}/audit?action=webhook.*"))["data"]
     ] == ["ada"]
     body = await api.studio.get(f"{ENV}/audit/export?format=csv")
-    assert "webhook.redelivered" in body and ",eve," not in body
+    assert "webhook.redelivered" in body and "database.write" in body

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from gatekit import actor, manage, require_service
+from gatekit import actor, manage
 from sillo import HttpContext
 from sillo.auth import useAuth
 from sillo.exceptions import HTTPException
@@ -14,36 +14,31 @@ NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"
 
 
 class ManagementGate(useAuth):
-    """A secret key that reaches the ``{env}`` of the path (any secret key when the path has none)."""
+    """A secret key."""
 
     async def authenticate(self, ctx: HttpContext) -> bool:
-        env = (ctx.path_params or {}).get("env")
-        if env is None:
-            require_service(ctx)
-        else:
-            manage(ctx, env)
+        manage(ctx)
         return True
 
 
 MANAGE = ManagementGate(required=False)
-MANAGE_KEYS_OUTSIDE_ENV = ManagementGate(required=False)
-SERVICE = ManagementGate(required=False)
+SERVICE = MANAGE
 
 
-async def audit(ctx: HttpContext, action: str, *, env: str | None = None, target: str = "", details: dict[str, Any] | None = None) -> None:
+async def audit(ctx: HttpContext, action: str, *, target: str = "", details: dict[str, Any] | None = None) -> None:
     from hustl.container import hustl_of
 
-    await hustl_of(ctx).events.audit(env, action, target=target, actor=actor(ctx), details=details)
+    await hustl_of(ctx).events.audit(action, target=target, actor=actor(ctx), details=details)
 
 
-async def changed(ctx: HttpContext, env: str, action: str, target: str, details: dict[str, Any] | None = None) -> None:
+async def changed(ctx: HttpContext, action: str, target: str, details: dict[str, Any] | None = None) -> None:
     """A definition changed: drop what is loaded, say so on the event stream, and audit it."""
     from hustl.container import hustl_of
 
     hustl = hustl_of(ctx)
-    await hustl.changed(env)
-    await hustl.events.emit(env, action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
-    await audit(ctx, action, env=env, target=target, details=details)
+    await hustl.changed()
+    await hustl.events.emit(action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
+    await audit(ctx, action, target=target, details=details)
 
 
 def page_params(ctx: HttpContext, *, default: int = 50, maximum: int = 500) -> tuple[int, int]:

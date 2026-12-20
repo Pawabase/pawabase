@@ -27,8 +27,8 @@ from hustl.platform import outbound
 from hustl.platform.errors import FlowError
 
 if TYPE_CHECKING:
-    from hustl.container import EnvState as EnvironmentState
     from hustl.container import Hustl as Platform
+    from hustl.container import State
 
 logger = logging.getLogger("pawabase.flow")
 READ_ONLY = ("select", "with", "show", "explain", "values", "table")
@@ -41,12 +41,12 @@ def is_read_only(sql: str) -> bool:
 
 
 class ApiRuntime(BaseRuntime):
-    """Runtime for one environment and one caller."""
+    """Runtime for one caller."""
 
     def __init__(
         self,
         platform: Platform,
-        state: EnvironmentState,
+        state: State,
         *,
         auth: Mapping[str, Any] | None = None,
         request_id: str | None = None,
@@ -55,7 +55,6 @@ class ApiRuntime(BaseRuntime):
     ) -> None:
         self.platform = platform
         self.services = platform.services
-        self.env = state.env_name
         self.branch = branch
         self.state = state
         self.auth = dict(auth or {})
@@ -74,24 +73,24 @@ class ApiRuntime(BaseRuntime):
     # ── resources ────────────────────────────────────────────────────────
 
     async def resource_list(self, resource, *, filters=None, sort=None, limit=50, offset=0):
-        return await self.services.records(self.env, resource, filters=filters or {}, sort=sort, limit=limit, offset=offset)
+        return await self.services.records(resource, filters=filters or {}, sort=sort, limit=limit, offset=offset)
 
     async def resource_get(self, resource, record_id):
-        return await self.services.record(self.env, resource, self._key(resource), record_id)
+        return await self.services.record(resource, self._key(resource), record_id)
 
     # ── AI ───────────────────────────────────────────────────────────────
 
     async def ai_chat(self, model, body):
-        return await self.services.chat(self.env, model, body)
+        return await self.services.chat(model, body)
 
     async def ai_embed(self, model, texts):
-        return await self.services.embed(self.env, model, list(texts))
+        return await self.services.embed(model, list(texts))
 
     async def resource_similar(self, resource, *, text=None, vector=None, field=None, metric=None, limit=10, max_distance=None, filters=None):
         if vector is None and not text:
             raise FlowError("search needs text or a vector", code="bad_config")
         rows = await self.services.search(
-            self.env, resource, query=None if vector is not None else str(text), vector=vector, field=field, metric=metric,
+            resource, query=None if vector is not None else str(text), vector=vector, field=field, metric=metric,
             limit=max(1, min(int(limit), 200)), max_distance=max_distance, filter=dict(filters or {}) or None,
         )
         return {"data": rows, "count": len(rows)}
@@ -101,33 +100,32 @@ class ApiRuntime(BaseRuntime):
         if record is None or not (definition.get("events", True) or definition.get("realtime")):
             return
         await self.platform.emit_event(
-            self.env,
             f"{resource}.{change}",
             {"resource": resource, "change": change, "record": record, "events": bool(definition.get("events", True)), "realtime": bool(definition.get("realtime"))},
             actor=self.actor,
         )
 
     async def resource_create(self, resource, data):
-        record = await self.services.create_record(self.env, resource, dict(data))
+        record = await self.services.create_record(resource, dict(data))
         await self._announce(resource, "created", record)
         return record
 
     async def resource_update(self, resource, record_id, data):
-        record = await self.services.update_record(self.env, resource, record_id, dict(data))
+        record = await self.services.update_record(resource, record_id, dict(data))
         await self._announce(resource, "updated", record)
         return record
 
     async def resource_increment(self, resource, record_id, amounts):
         """Add to number fields atomically: tablo does the addition in one statement, then tells the rest of the platform."""
         found = await self.services.transaction(
-            self.env, [{"op": "increment", "resource": resource, "id": record_id, "data": dict(amounts)}], actor=self.actor
+            [{"op": "increment", "resource": resource, "id": record_id, "data": dict(amounts)}], actor=self.actor
         ) if record_id is not None else [None]
         record = found[0]
         await self._announce(resource, "updated", record)
         return record
 
     async def resource_delete(self, resource, record_id):
-        gone = await self.services.delete_record(self.env, resource, record_id)
+        gone = await self.services.delete_record(resource, record_id)
         if gone:
             await self._announce(resource, "deleted", {self._key(resource): record_id})
         return gone
@@ -139,10 +137,10 @@ class ApiRuntime(BaseRuntime):
                 status=400,
                 code="write_refused",
             )
-        return await self.services.sql(self.env, sql, list(params or []), timeout=self.platform.settings.query_timeout)
+        return await self.services.sql(sql, list(params or []), timeout=self.platform.settings.query_timeout)
 
     async def db_transaction(self, operations):
-        return await self.services.transaction(self.env, [dict(op) for op in operations], actor=self.actor)
+        return await self.services.transaction([dict(op) for op in operations], actor=self.actor)
 
     # ── cache ────────────────────────────────────────────────────────────
 
@@ -168,7 +166,7 @@ class ApiRuntime(BaseRuntime):
             raise FlowError(f"no flow {flow!r}", code="unknown_flow")
         await quotas.check_count(self.state, "max_queued_jobs")
         return await self.platform.dispatch(
-            RunFlowJob, env=self.env, queue=queue, delay=delay, target=flow, flow=flow, input=input, trigger="job",
+            RunFlowJob, queue=queue, delay=delay, target=flow, flow=flow, input=input, trigger="job",
             auth=self.auth, request_id=self.request_id,
         )
 
@@ -192,7 +190,7 @@ class ApiRuntime(BaseRuntime):
 
     async def agent_run(self, agent, input, *, thread=None, wait=True, as_user=False):
         """Run an agent. A flow is trusted server code, so the agent's tools are too, unless the flow asks to act as its user."""
-        run = await self.services.run_agent(self.env, agent, {
+        run = await self.services.run_agent(agent, {
             "input": str(input), "thread": thread, "wait": wait, "background": not wait, "source": "flow",
             "as_user": as_user, "auth": self.auth if as_user else None,
         })
@@ -207,11 +205,11 @@ class ApiRuntime(BaseRuntime):
         }
 
     async def knowledge_search(self, base, query, *, limit=5):
-        return await self.services.search_knowledge(self.env, base, str(query), limit)
+        return await self.services.search_knowledge(base, str(query), limit)
 
     async def knowledge_add(self, base, text, *, title="", source_ref="", owner_id=""):
         document = await self.services.add_knowledge(
-            self.env, base, {"text": str(text), "title": title, "source_ref": source_ref, "owner_id": owner_id, "created_by": "flow"}
+            base, {"text": str(text), "title": title, "source_ref": source_ref, "owner_id": owner_id, "created_by": "flow"}
         )
         return {"document_id": document.get("document_id") or document.get("id"), "status": document.get("status")}
 
@@ -221,20 +219,20 @@ class ApiRuntime(BaseRuntime):
     # ── storage (binx) and mail (nesto) ──────────────────────────────────
 
     async def storage_put(self, bucket, key, content, content_type=""):
-        return await self.services.put_object(self.env, bucket, key, content, content_type)
+        return await self.services.put_object(bucket, key, content, content_type)
 
     async def storage_read(self, bucket, key, limit=1_048_576):
-        return await self.services.get_object(self.env, bucket, key, limit)
+        return await self.services.get_object(bucket, key, limit)
 
     async def storage_signed_url(self, bucket, key, method="GET", expires_in=300):
-        return await self.services.sign_object(self.env, bucket, key, method, expires_in)
+        return await self.services.sign_object(bucket, key, method, expires_in)
 
     async def storage_delete(self, bucket, key):
-        return await self.services.delete_object(self.env, bucket, key)
+        return await self.services.delete_object(bucket, key)
 
     async def send_mail(self, to, subject, *, text=None, html=None, template=None, data=None):
         job_id = await self.platform.dispatch(
-            SendMailJob, env=self.env, target=",".join(to), to=list(to), subject=subject, text=text, html=html, template=template,
+            SendMailJob, target=",".join(to), to=list(to), subject=subject, text=text, html=html, template=template,
             data=dict(data or {}),
         )
         return {"queued": True, "job_id": job_id}
@@ -261,7 +259,7 @@ class ApiRuntime(BaseRuntime):
         return await self.state.secret(name)
 
     async def identity_user(self, user_id):
-        return await self.services.user(self.env, user_id)
+        return await self.services.user(user_id)
 
     async def check_policy(self, ref, context):
         decision = await self.state.engine.check(ref, context)
@@ -283,7 +281,7 @@ class ApiRuntime(BaseRuntime):
 
     async def metric(self, name, value=1.0, tags=None):
         """Counted by nesto, which keeps the metrics: sent as a ``metric.incremented`` event."""
-        await self.platform.events.emit(self.env, "metric.incremented", {"name": name, "value": value, "tags": dict(tags or {})})
+        await self.platform.events.emit("metric.incremented", {"name": name, "value": value, "tags": dict(tags or {})})
 
 
 __all__ = ["ApiRuntime", "NotAvailable"]

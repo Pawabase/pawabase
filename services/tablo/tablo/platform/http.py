@@ -16,14 +16,10 @@ NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"
 
 
 class ManagementGate(useAuth):
-    """A secret key that reaches the ``{env}`` of the path (any secret key when the path has none)."""
+    """A secret key."""
 
     async def authenticate(self, ctx: HttpContext) -> bool:
-        env = (ctx.path_params or {}).get("env")
-        if env is None:
-            require_service(ctx)
-        else:
-            manage(ctx, env)
+        manage(ctx)
         return True
 
 
@@ -38,16 +34,16 @@ def restoring(ctx: HttpContext) -> bool:
     return (ctx.headers.get("x-pawabase-origin") or "") == "restore"
 
 
-async def audit(ctx: HttpContext, action: str, *, env: str | None = None, target: str = "", details: dict[str, Any] | None = None) -> None:
-    await tablo_of(ctx).events.audit(env, action, target=target, actor=actor(ctx), details=details)
+async def audit(ctx: HttpContext, action: str, *, target: str = "", details: dict[str, Any] | None = None) -> None:
+    await tablo_of(ctx).events.audit(action, target=target, actor=actor(ctx), details=details)
 
 
-async def changed(ctx: HttpContext, env: str, action: str, target: str, details: dict[str, Any] | None = None) -> None:
+async def changed(ctx: HttpContext, action: str, target: str, details: dict[str, Any] | None = None) -> None:
     """A definition changed: drop what is loaded, say so on the event stream (``resources.created``), and audit it."""
     tablo = tablo_of(ctx)
-    await tablo.envs.bump(env)
-    await tablo.events.emit(env, action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
-    await audit(ctx, action, env=env, target=target, details=details)
+    await tablo.states.bump()
+    await tablo.events.emit(action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
+    await audit(ctx, action, target=target, details=details)
 
 
 def dump(instance: Any, *, exclude: tuple[str, ...] = ()) -> dict[str, Any]:

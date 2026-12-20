@@ -12,6 +12,7 @@ from redis.asyncio import Redis
 from rows import PostgresData
 from sillo import HttpContext, Router, SilloApp
 
+from nesto import manage
 from nesto.platform.crypto.box import Keys
 from nesto.settings import Settings
 
@@ -31,10 +32,11 @@ class Nesto:
         #: The database manager, set when the app is built. Work outside a request runs in ``in_db``.
         self.db: Any = None
 
-    async def call(self, service: str, method: str, path: str, *, env: str, **kwargs: Any) -> httpx.Response:
-        """Call another service of the instance with nesto's own secret key, in environment *env*."""
+    async def call(self, service: str, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        """Call another service of the instance with nesto's own secret key. ``/platform/v1/<area>`` is a management area: the owner's own prefix is put in front of it."""
+        path = manage.real_path(service, path)
         url = getattr(self.settings, f"{service}_url").rstrip("/") + path
-        headers = {"apikey": self.settings.service_key, "x-environment": env, **kwargs.pop("headers", {})}
+        headers = {"apikey": self.settings.service_key, **kwargs.pop("headers", {})}
         return await self.http.request(method, url, headers=headers, **kwargs)
 
     async def in_db(self, work: Callable[[], Awaitable[Any]]) -> Any:
@@ -64,6 +66,8 @@ class Domain:
 
     name: str
     models: list[str] = field(default_factory=list)
+    #: The prefix its ``platform`` routes are served under.
+    manage: str = ""
     platform: list[Callable[[Router], None]] = field(default_factory=list)
     mounts: list[Callable[[SilloApp], None]] = field(default_factory=list)
     loops: list[Callable[[Nesto], Awaitable[None]]] = field(default_factory=list)

@@ -10,8 +10,7 @@ from nesto.platform.fields import AnyJSONField, Stamped
 class AlarmRule(Stamped):
     """A watch on one metric of an environment: when it crosses a line for long enough, people are told."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=120)
+    name = fields.CharField(max_length=120, unique=True)
     description = fields.TextField(default="")
     metric = fields.CharField(max_length=64)
     #: ``gt``, ``gte``, ``lt`` or ``lte``.
@@ -35,7 +34,6 @@ class AlarmRule(Stamped):
 
     class Meta:
         table = "pb_alarm_rules"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
 
@@ -45,7 +43,6 @@ class AlarmEvent(Stamped):
     rule = fields.ForeignKeyField(
         "models.AlarmRule", related_name="events", on_delete=fields.CASCADE
     )
-    env = fields.CharField(max_length=63, db_index=True)
     from_state = fields.CharField(max_length=16)
     to_state = fields.CharField(max_length=16)
     value = fields.FloatField(null=True)

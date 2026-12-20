@@ -16,14 +16,13 @@ class SsoConnection(Stamped):
     domains.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
-    #: Null only for a connection carried over from the old environment-wide providers that no organization could be matched to:
+    #: Null only for a connection carried over from the old instance-wide providers that no organization could be matched to:
     #: it stays switched off until it is given one.
     organization = fields.ForeignKeyField(
         "models.Organization", related_name="sso_connections", on_delete=fields.CASCADE, null=True
     )
-    #: The name in its sign-in and callback addresses (``/auth/v1/authorize/<env>/<name>``). Unique in the environment.
-    name = fields.CharField(max_length=63)
+    #: The name in its sign-in and callback addresses (``/auth/v1/authorize/<name>``). Unique.
+    name = fields.CharField(max_length=63, unique=True)
     #: ``oidc`` or ``saml``.
     type = fields.CharField(max_length=8)
     #: OIDC: ``issuer``, ``client_id``, ``client_secret`` (may be ``secret://NAME``), ``scopes``. SAML: ``idp_entity_id``,
@@ -43,4 +42,3 @@ class SsoConnection(Stamped):
 
     class Meta:
         table = "akz_sso_connections"
-        unique_together = (("env", "name"),)

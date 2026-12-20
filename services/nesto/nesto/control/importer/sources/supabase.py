@@ -161,8 +161,7 @@ def project_ref(credentials: dict[str, Any]) -> str:
 class SupabaseSource:
     kind = "supabase"
 
-    def __init__(self, credentials: dict[str, Any], *, env: str) -> None:
-        self.env = env
+    def __init__(self, credentials: dict[str, Any]) -> None:
         self.credentials = credentials
         self.url = database_url(str(credentials.get("database_url") or ""))
         self.project_url = str(credentials.get("project_url") or "").rstrip("/")
@@ -886,7 +885,7 @@ class SupabaseSource:
             phone = f"+{phone}"
         if not email:
             # Pawabase accounts are addressed by email; a phone-only person keeps their phone to sign in with.
-            email = f"{keys.user_id(self.env, source_id).lower()}@phone.invalid"
+            email = f"{keys.user_id(source_id).lower()}@phone.invalid"
         roles = []
         for value in (app.get("role"), *(app.get("roles") or [])):
             if isinstance(value, str) and value in snapshot.roles:

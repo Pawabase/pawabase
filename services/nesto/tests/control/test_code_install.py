@@ -17,36 +17,14 @@ async def test_check_says_what_an_app_needs(api):
     assert [v["name"] for v in report["variables"]] == ["SITE_URL", "PAY_KEY"]
 
 
-async def test_installing_builds_new_environments_with_their_own_values(api):
-    made = await api.studio.post(
-        f"{PLATFORM}/code/install",
-        json={
-            "files": {"app.pwa": APP},
-            "variables": {"PAY_KEY": "k"},
-            "environments": ["shop-dev", "production"],
-        },
-    )
-    assert made["environments"] == ["shop-dev", "production"]
-    dev = await api.studio.get(f"{PLATFORM}/envs/shop-dev/mail-templates/welcome")
-    live = await api.studio.get(f"{PLATFORM}/envs/production/mail-templates/welcome")
-    assert dev["subject"] == "Visit https://example.com"
-    assert live["subject"] == "Visit https://shop.example"
-    # Sample rows go into the first environment only.
-    assert (
-        len((await api.studio.get(f"{PLATFORM}/envs/shop-dev/resources/products/records"))["data"])
-        == 2
-    )
-    assert (await api.studio.get(f"{PLATFORM}/envs/production/resources/products/records"))[
-        "data"
-    ] == []
-
-
-async def test_installing_into_an_environment_needs_it_empty(api):
+async def test_installing_needs_the_project_empty(api):
     body = {"files": {"app.pwa": APP}, "variables": {"PAY_KEY": "k"}}
-    made = await api.studio.post(f"{PLATFORM}/envs/development/code/install", json=body)
-    assert made["environment"] == "development"
+    await api.studio.post(f"{PLATFORM}/code/install", json=body)
+    welcome = await api.studio.get(f"{PLATFORM}/mail-templates/welcome")
+    assert welcome["subject"] == "Visit https://example.com"
+    assert len((await api.studio.get(f"{PLATFORM}/resources/products/records"))["data"]) == 2
     with pytest.raises(ServiceError) as again:
-        await api.studio.post(f"{PLATFORM}/envs/development/code/install", json=body)
+        await api.studio.post(f"{PLATFORM}/code/install", json=body)
     assert again.value.status == 409
 
 
@@ -54,11 +32,6 @@ async def test_a_bad_app_leaves_nothing_behind(api):
     with pytest.raises(ServiceError) as refused:
         await api.studio.post(
             f"{PLATFORM}/code/install",
-            json={
-                "files": {"a.pwa": 'org_permission "Not:Valid" { description: "x" }'},
-                "environments": ["doomed"],
-            },
+            json={"files": {"a.pwa": 'org_permission "Not:Valid" { description: "x" }'}},
         )
     assert refused.value.status == 422
-    names = [e["name"] for e in (await api.studio.get(f"{PLATFORM}/envs"))["data"]]
-    assert "doomed" not in names

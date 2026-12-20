@@ -55,9 +55,9 @@ def register(router: Router, platform: Any) -> None:
         return bool(decision), decision.reason, policy_context
 
     async def authorise(ctx: HttpContext, alias: str, kind: str):
-        context = require_context(ctx)
-        state = await platform.state(context.env)
-        model, _ = await gateway.resolve(context.env, alias, kind)
+        require_context(ctx)
+        state = await platform.state()
+        model, _ = await gateway.resolve(alias, kind)
         ok, reason, policy_context = await allowed(ctx, state, model)
         if not ok:
             if not policy_context["auth"]["authenticated"] and not policy_context["credential"].get(
@@ -67,14 +67,14 @@ def register(router: Router, platform: Any) -> None:
             raise GatewayError(403, reason or "you may not use this model", "forbidden")
         auth = policy_context["auth"]
         actor = str(auth.get("user_id") or policy_context["credential"].get("key_id") or "")
-        return context.env, actor
+        return actor
 
     @router.get("/models", summary="Models this caller may use")
     async def models(ctx: HttpContext):
-        context = require_context(ctx)
-        state = await platform.state(context.env)
+        require_context(ctx)
+        state = await platform.state()
         out = []
-        for model in await AiModel.filter(env=context.env, enabled=True).order_by("alias"):
+        for model in await AiModel.filter(enabled=True).order_by("alias"):
             if (await allowed(ctx, state, model))[0]:
                 item = {
                     "id": model.alias,
@@ -94,15 +94,15 @@ def register(router: Router, platform: Any) -> None:
             alias = str(body.get("model") or "")
             if not alias:
                 raise GatewayError(422, "model is required", "bad_request")
-            env, actor = await authorise(ctx, alias, "chat")
+            actor = await authorise(ctx, alias, "chat")
             if body.get("stream"):
-                stream = await gateway.chat_stream(env, alias, body, actor=actor)
+                stream = await gateway.chat_stream(alias, body, actor=actor)
                 return StreamingResponse(
                     stream,
                     headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
                     content_type="text/event-stream",
                 )
-            return await gateway.chat(env, alias, body, actor=actor)
+            return await gateway.chat(alias, body, actor=actor)
         except GatewayError as error:
             return _error(error.status, error.message, error.code)
         except ProviderError as error:
@@ -126,8 +126,8 @@ def register(router: Router, platform: Any) -> None:
                 raise GatewayError(
                     422, "input must be a string or a list of strings", "bad_request"
                 )
-            env, actor = await authorise(ctx, alias, "embedding")
-            vectors, usage = await gateway.embed(env, alias, inputs, actor=actor)
+            actor = await authorise(ctx, alias, "embedding")
+            vectors, usage = await gateway.embed(alias, inputs, actor=actor)
             return {
                 "object": "list",
                 "model": alias,

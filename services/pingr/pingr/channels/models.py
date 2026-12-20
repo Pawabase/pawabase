@@ -10,12 +10,11 @@ from pingr.platform.fields import ulid_pk
 
 class RealtimeChannelConfig(Model):
     """One channel rule: the stored sibling of the hand-edited ``settings["realtime"]["channels"]`` list and of the automatic rules
-    for realtime resources. ``Environments.realtime_settings`` merges all three."""
+    for realtime resources. ``Instance.realtime_settings`` merges all three."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63)
     #: May use ``*`` and ``{{ auth.* }}`` templates, exactly like a JSON-configured rule (see ``channels/rules.py``).
-    pattern = fields.CharField(max_length=200)
+    pattern = fields.CharField(max_length=200, unique=True)
     #: public | private | presence | protected | ephemeral | durable. Only ``durable`` changes behaviour: its publishes are stored.
     kind = fields.CharField(max_length=16, default="public")
     subscribe = fields.CharField(max_length=64, default="authenticated")
@@ -34,7 +33,6 @@ class RealtimeChannelConfig(Model):
 
     class Meta:
         table = "pb_realtime_channel_configs"
-        unique_together = (("env", "pattern"),)
         ordering = ["pattern"]
 
     def describe(self) -> dict[str, object]:

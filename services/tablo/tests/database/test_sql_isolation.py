@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 from gatekit import PawabaseError
-from tortoise.context import TortoiseContext
-
 from tablo.database.console import fetch_read_only
 from tablo.engine import isolation
 from tablo.engine.isolation import developer_source, role_name, role_url
 from tablo.engine.source import DataSourcePool
+from tortoise.context import TortoiseContext
+
 from tests.conftest import ADMIN_URL
 
 pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="no Postgres for tablo's tests")
@@ -47,7 +47,7 @@ async def _world(url):
     platform = SimpleNamespace(
         settings=SimpleNamespace(sql_isolation="role", secret="test-master-key"), sources=pool
     )
-    state = SimpleNamespace(env_name="a", source=lambda: pool.get(schema_url(url, mine), alias="a"))
+    state = SimpleNamespace(source=lambda: pool.get(schema_url(url, mine), alias="a"))
     yield SimpleNamespace(
         platform=platform, state=state, own=own, admin=admin, mine=mine, theirs=theirs, tag=tag
     )

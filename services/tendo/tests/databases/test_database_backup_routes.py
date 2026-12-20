@@ -9,7 +9,7 @@ from tendo.databases.models import DatabaseBackup
 from tendo.instance.models import Project
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/agent/manage"
 
 
 @pytest.fixture

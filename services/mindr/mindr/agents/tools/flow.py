@@ -20,7 +20,7 @@ def flow_tool(platform: Any, state: Any, spec: dict[str, Any], caller: Caller, f
         # hustl runs it with mindr's secret key (the old credential was the service), as the person when their token is here.
         try:
             return await platform.services.request(
-                "POST", f"/flows/v1/{segment(name)}", env=state.env_name, token=caller.token, json=args, service="hustl"
+                "POST", f"/flows/v1/{segment(name)}", token=caller.token, json=args, service="hustl"
             )
         except ServiceError as error:
             raise ToolFailure(error.message) from error

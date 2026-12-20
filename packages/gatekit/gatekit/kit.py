@@ -68,7 +68,7 @@ class Kit:
         self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._keys: dict[str, Any] = {}
         self._tokens: dict[str, tuple[float, str]] = {}
-        self._engines: dict[str, tuple[float, PolicyEngine]] = {}
+        self._engine: tuple[float, PolicyEngine] | None = None
         self._revoked: set[str] = set()
         self._version: str | None = None
         self._polled = 0.0
@@ -88,18 +88,18 @@ class Kit:
             return
         if version != self._version:
             self._version = version
-            self._engines.clear()
+            self._engine = None
 
     # ── API keys ────────────────────────────────────────────────────────────────
 
-    async def resolve(self, raw: str, env: str | None) -> dict[str, Any]:
-        """What *raw* allows in the environment the request names. Raises :class:`KeyRejected` or :class:`Unavailable`."""
+    async def resolve(self, raw: str) -> dict[str, Any]:
+        """What *raw* allows. Raises :class:`KeyRejected` or :class:`Unavailable`."""
         await self._poll()
-        key = hashlib.sha256(f"{env or ''}:{raw}".encode()).hexdigest()
+        key = hashlib.sha256(raw.encode()).hexdigest()
         now = time.monotonic()
         held = self._answers.get(key)
         if held is None or held[0] <= now:
-            held = (0.0, await self._shared_lookup(key, raw, env, held[1] if held else None))
+            held = (0.0, await self._shared_lookup(key, raw, held[1] if held else None))
         info = held[1]
         if rejected := info.get("rejected"):
             raise KeyRejected(rejected)
@@ -107,14 +107,14 @@ class Kit:
             raise KeyRejected("invalid API key")
         return info
 
-    async def _shared_lookup(self, key: str, raw: str, env: str | None, last: dict[str, Any] | None) -> dict[str, Any]:
+    async def _shared_lookup(self, key: str, raw: str, last: dict[str, Any] | None) -> dict[str, Any]:
         pending = self._inflight.get(key)
         if pending is not None:
             return await asyncio.shield(pending)
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._inflight[key] = future
         try:
-            info = await self._lookup(key, raw, env, last)
+            info = await self._lookup(key, raw, last)
         except BaseException as exc:
             future.set_exception(exc)
             future.exception()
@@ -125,10 +125,10 @@ class Kit:
         finally:
             self._inflight.pop(key, None)
 
-    async def _lookup(self, key: str, raw: str, env: str | None, last: dict[str, Any] | None) -> dict[str, Any]:
+    async def _lookup(self, key: str, raw: str, last: dict[str, Any] | None) -> dict[str, Any]:
         now = time.monotonic()
         try:
-            reply = await self.http.post("/internal/v1/keys/resolve", json={"key": raw, "env": env})
+            reply = await self.http.post("/internal/v1/keys/resolve", json={"key": raw})
             if reply.status_code == 422:  # not shaped like a key at all
                 info: dict[str, Any] = {"rejected": "invalid API key"}
             elif reply.status_code == 401:
@@ -151,10 +151,10 @@ class Kit:
 
     # ── tokens ──────────────────────────────────────────────────────────────────
 
-    async def principal(self, token: str, env: str, ip: str | None = None) -> Principal:
+    async def principal(self, token: str, ip: str | None = None) -> Principal:
         """The person or machine *token* stands for. A personal or machine key is exchanged for a short-lived token first."""
         if token.startswith(EXCHANGED):
-            token = await self._exchange(token, env, ip)
+            token = await self._exchange(token, ip)
         try:
             kid = jwt.get_unverified_header(token).get("kid")
             key = await self._public_key(str(kid or ""))
@@ -163,7 +163,7 @@ class Kit:
             raise TokenRejected("token_expired", "The access token has expired; refresh it.") from exc
         except jwt.PyJWTError as exc:
             raise TokenRejected("invalid_token", "The access token isn't valid.") from exc
-        if claims.get("typ") != "access" or claims.get("env") != env:
+        if claims.get("typ") != "access":
             raise TokenRejected("invalid_token", "The access token isn't valid.")
         return Principal("user", claims)
 
@@ -179,13 +179,13 @@ class Kit:
             raise jwt.InvalidKeyError("unknown signing key")
         return self._keys[kid]
 
-    async def _exchange(self, raw: str, env: str, ip: str | None) -> str:
-        key = hashlib.sha256(f"{env}:{raw}".encode()).hexdigest()
+    async def _exchange(self, raw: str, ip: str | None) -> str:
+        key = hashlib.sha256(raw.encode()).hexdigest()
         held = self._tokens.get(key)
         if held is not None and held[0] > time.monotonic():
             return held[1]
         try:
-            reply = await self.http.post("/internal/v1/tokens/exchange", json={"token": raw, "env": env, "ip": ip})
+            reply = await self.http.post("/internal/v1/tokens/exchange", json={"token": raw, "ip": ip})
             if reply.status_code == 401:
                 body = reply.json()
                 if isinstance(body, dict):
@@ -203,15 +203,15 @@ class Kit:
 
     # ── policies ────────────────────────────────────────────────────────────────
 
-    async def engine(self, env: str) -> PolicyEngine:
-        """The environment's policy engine, holding its named policies. Raises :class:`Unavailable` when they were never read."""
+    async def engine(self) -> PolicyEngine:
+        """The policy engine, holding the named policies. Raises :class:`Unavailable` when they were never read."""
         await self._poll()
-        held = self._engines.get(env)
+        held = self._engine
         now = time.monotonic()
         if held is not None and held[0] > now:
             return held[1]
         try:
-            reply = await self.http.get("/access/v1/policies", params={"env": env})
+            reply = await self.http.get("/access/v1/policies")
             reply.raise_for_status()
             rows = reply.json()["data"]
         except (httpx.HTTPError, ValueError, KeyError) as exc:
@@ -220,7 +220,7 @@ class Kit:
                 return held[1]
             raise Unavailable(str(exc)) from exc
         engine = PolicyEngine({row["name"]: policy_from_definition(row["name"], row) for row in rows})
-        self._engines[env] = (now + self.settings.ttl, engine)
+        self._engine = (now + self.settings.ttl, engine)
         return engine
 
 

@@ -17,7 +17,7 @@ from mindr.gateway.gateway import Gateway
 from mindr.platform.crypto.box import Box
 from mindr.platform.jobs import Jobs
 from mindr.platform.services import Services
-from mindr.platform.state import EnvState, Registry
+from mindr.platform.state import Registry, State
 from mindr.settings import Settings
 
 STATE_KEY = "mindr"
@@ -47,14 +47,14 @@ class Mindr:
         self.app: SilloApp | None = None
         self.db: Any = None
 
-    async def state(self, env: str) -> EnvState:
-        """What this piece of work knows of *env*: its policies now, and its tables, flows, secrets and limits when asked for."""
-        return EnvState(self, env, await self.kit.engine(env))
+    async def state(self) -> State:
+        """What this piece of work knows of the instance: its policies now, and its tables, flows, secrets and limits when asked for."""
+        return State(self, await self.kit.engine())
 
-    async def dispatch(self, kind: Any, *, env: str, target: str = "", source: str = "", **payload: Any) -> str:
+    async def dispatch(self, kind: Any, *, target: str = "", source: str = "", **payload: Any) -> str:
         """Do *kind* of work off the request path. Returns the job's id. In tests (no workers) the job runs before this returns."""
         name = kind if isinstance(kind, str) else getattr(kind, "kind", str(kind))
-        job_id = await self.jobs.add(name, env, target, payload)
+        job_id = await self.jobs.add(name, target, payload)
         if not self.settings.run_workers:
             await self.in_db(lambda: self.jobs.run_one(job_id))
         return job_id

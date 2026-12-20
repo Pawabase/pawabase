@@ -1,6 +1,6 @@
 """Kessi's tests run on a throwaway database in the instance's Postgres (``KESSI_TEST_POSTGRES`` as an admin URL, or the repo's ``.env``).
 
-Each test gets its own database, an environment ``production`` with a publishable and a secret key, and an in-memory event bus and
+Each test gets its own database, a publishable and a secret key, and an in-memory event bus and
 mail outbox to read from.
 """
 
@@ -14,11 +14,10 @@ from typing import Any
 
 import asyncpg
 import pytest
-from sillo.testclient import TestClient
-
 from kessi.app import create_app
 from kessi.container import Kessi
 from kessi.settings import Settings
+from sillo.testclient import TestClient
 
 ADMIN_TOKEN = "test-admin-token-0123456789"
 
@@ -81,7 +80,7 @@ def app(settings, kessi):
 
 
 class Api:
-    """A test client that remembers the environment's keys."""
+    """A test client that remembers the instance's keys."""
 
     def __init__(self, client: TestClient, kessi: Kessi) -> None:
         self.client = client
@@ -102,7 +101,7 @@ class Api:
         return self.client.request(method, path, headers={"apikey": self.sk, **kwargs.pop("headers", {})}, **kwargs)
 
     def configure(self, **auth: Any) -> dict[str, Any]:
-        reply = self.admin("PATCH", "/platform/v1/envs/production", json={"auth": auth})
+        reply = self.admin("PATCH", "/platform/v1/settings", json={"auth": auth})
         assert reply.status_code == 200, reply.text
         return reply.json()
 
@@ -122,8 +121,12 @@ class Api:
 def api(app, kessi):
     with TestClient(app) as client:
         api = Api(client, kessi)
-        reply = api.admin("POST", "/platform/v1/envs", json={"name": "production", "project_name": "Acme"})
-        assert reply.status_code == 201, reply.text
-        api.pk = reply.json()["keys"]["publishable"]
-        api.sk = reply.json()["keys"]["secret"]
+        reply = api.admin("PATCH", "/platform/v1/settings", json={"project_name": "Acme"})
+        assert reply.status_code == 200, reply.text
+        pk = api.admin("POST", "/platform/v1/keys", json={"name": "test publishable", "role": "publishable"})
+        sk = api.admin("POST", "/platform/v1/keys", json={"name": "test secret", "role": "secret"})
+        assert pk.status_code == 201, pk.text
+        assert sk.status_code == 201, sk.text
+        api.pk = pk.json()["key"]
+        api.sk = sk.json()["key"]
         yield api

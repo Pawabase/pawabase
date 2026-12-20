@@ -15,7 +15,7 @@ Port **29653**.
 - OpenAPI and TypeScript types for the environment's API
 - Database connectors, so a project can use a Postgres of its own
 
-Apps call `/rest/v1/{resource}`. Studio manages definitions under `/platform/v1/envs/{env}/`.
+Apps call `/rest/v1/{resource}`. Studio manages definitions under `/rest/v1/manage/`.
 
 ## Run
 

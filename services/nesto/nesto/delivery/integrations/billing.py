@@ -60,7 +60,7 @@ async def _api(
     retries: int = 2,
 ) -> tuple[int, Any]:
     """One call to Bachs: its status and body. No answer at all is a 502 to report."""
-    creds = credentials(rt.platform, rt.state.env_name, row)
+    creds = credentials(rt.platform, row)
     reply = await ask_bachs(
         rt, creds, method, path, body=body, headers=headers, timeout=timeout, retries=retries
     )
@@ -251,7 +251,7 @@ async def refund(
         }
         request["idempotency_key"] = request["reference"]
         if simulate:
-            key = credentials(rt.platform, rt.state.env_name, row).get("api_key", "")
+            key = credentials(rt.platform, row).get("api_key", "")
             if simulate not in ("success", "failed") or bachs.base_url(key) != bachs.SANDBOX:
                 raise refuse("simulate is success or failed, and only with a sandbox key.")
             request["simulated_outcome"] = simulate
@@ -357,7 +357,7 @@ async def _customer_for(
         raise refuse("email is required to start a subscription")
     request: dict[str, Any] = {
         "email": email,
-        "metadata": {"user_id": user_id, "pawabase_env": rt.state.env_name},
+        "metadata": {"user_id": user_id, "pawabase_project": "1"},
     }
     if name:
         request["name"] = name
@@ -497,7 +497,7 @@ async def sync_subscription(
     customer = seen.get("customer") if isinstance(seen.get("customer"), dict) else {}
     meta = customer.get("metadata") if isinstance(customer.get("metadata"), dict) else {}
     existing = await _subscription_row(rt, subscription_id)
-    marked = meta.get("pawabase_env") == rt.state.env_name
+    marked = meta.get("pawabase_project") == "1"
     user_id = (
         (existing or {}).get("user_id")
         or owner

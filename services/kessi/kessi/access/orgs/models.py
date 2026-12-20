@@ -17,8 +17,7 @@ class Organization(Stamped):
     Nothing to do with administering Pawabase itself, which has no organizations.
     """
 
-    env = fields.CharField(max_length=63)
-    slug = fields.CharField(max_length=63)
+    slug = fields.CharField(max_length=63, unique=True)
     name = fields.CharField(max_length=200)
     #: Details the organization's own managers edit (``org:update``); every member can read them.
     metadata = AnyJSONField(default=dict)
@@ -34,7 +33,6 @@ class Organization(Stamped):
 
     class Meta:
         table = "akz_organizations"
-        unique_together = (("env", "slug"),)
 
 
 class Membership(Stamped):
@@ -48,7 +46,7 @@ class Membership(Stamped):
 
     class Meta:
         table = "akz_memberships"
-        unique_together = (("organization", "user"),)
+        unique_together = (("organization", "user"))
 
 
 class Team(Stamped):
@@ -63,7 +61,7 @@ class Team(Stamped):
 
     class Meta:
         table = "akz_teams"
-        unique_together = (("organization", "slug"),)
+        unique_together = (("organization", "slug"))
 
 
 class TeamMember(Stamped):
@@ -74,7 +72,7 @@ class TeamMember(Stamped):
 
     class Meta:
         table = "akz_team_members"
-        unique_together = (("team", "user"),)
+        unique_together = (("team", "user"))
 
 
 class Invitation(Stamped):
@@ -96,11 +94,10 @@ class Invitation(Stamped):
 class OrgRole(Stamped):
     """A role and the permissions it grants inside an organization.
 
-    With no ``organization`` it is the environment's: a template every organization has (or the environment's version of a built-in
+    With no ``organization`` it is the instance's: a template every organization has (or the instance's version of a built-in
     role). With one, it belongs to that organization alone.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     organization = fields.ForeignKeyField(
         "models.Organization", related_name="roles", on_delete=fields.CASCADE, null=True
     )
@@ -111,25 +108,22 @@ class OrgRole(Stamped):
 
     class Meta:
         table = "akz_org_roles"
-        unique_together = (("env", "organization", "key"),)
+        unique_together = (("organization", "key"))
 
 
 class OrgPermission(Stamped):
     """A permission the application defines for organizations (``invoices.write``), which roles can grant."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    key = fields.CharField(max_length=100)
+    key = fields.CharField(max_length=100, unique=True)
     description = fields.CharField(max_length=500, default="")
 
     class Meta:
         table = "akz_org_permissions"
-        unique_together = (("env", "key"),)
 
 
 class OrgDomain(Stamped):
     """An email domain an organization claims, so people with an address there can join it."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     organization = fields.ForeignKeyField(
         "models.Organization", related_name="domains", on_delete=fields.CASCADE
     )
@@ -143,7 +137,7 @@ class OrgDomain(Stamped):
 
     class Meta:
         table = "akz_org_domains"
-        unique_together = (("organization", "domain"),)
+        unique_together = (("organization", "domain"))
 
 
 class OrgAuditEvent(Stamped):

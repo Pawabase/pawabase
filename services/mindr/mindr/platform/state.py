@@ -1,9 +1,8 @@
-"""What mindr knows of an environment it doesn't own the definitions of: tables from tablo, flows from hustl, secrets from nesto, limits
-from kessi's registry. Each is read when first needed and held for the one request or run, so a change elsewhere shows on the next."""
+"""What mindr knows of the instance it doesn't own the definitions of: tables from tablo, flows from hustl, secrets from nesto, limits
+from kessi's settings. Each is read when first needed and held for the one request or run, so a change elsewhere shows on the next."""
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -17,37 +16,32 @@ from mindr.platform.services import ServiceError, segment
 if TYPE_CHECKING:
     from mindr.container import Mindr
 
-ENVIRONMENTS = "pawabase:environments"
 #: Marks the tables that hold a knowledge base on a server that still keeps them as tables.
 KNOWLEDGE_TAG = "knowledge"
 
 
 class Registry:
-    """Environments' settings, from the copy kessi keeps in Redis, else from kessi itself. Held a few seconds."""
+    """The project's settings, from kessi. Held a few seconds."""
 
     TTL = 5.0
 
     def __init__(self, platform: Mindr) -> None:
         self.platform = platform
-        self._held: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._held: tuple[float, dict[str, Any]] | None = None
 
-    def forget(self, env: str) -> None:
-        self._held.pop(env, None)
+    def forget(self) -> None:
+        self._held = None
 
-    async def settings(self, env: str) -> dict[str, Any]:
-        held = self._held.get(env)
+    async def settings(self) -> dict[str, Any]:
+        held = self._held
         if held is not None and held[0] > time.monotonic():
             return held[1]
-        raw = await self.platform.redis.hget(ENVIRONMENTS, env) if self.platform.redis is not None else None
-        if raw:
-            row = json.loads(raw)
-        else:
-            try:
-                row = await self.platform.services.request("GET", f"/platform/v1/envs/{segment(env)}", env=env)
-            except ServiceError:
-                row = {}
+        try:
+            row = await self.platform.services.request("GET", "/platform/v1/settings")
+        except ServiceError:
+            row = {}
         settings = (row.get("settings") if isinstance(row, dict) else None) or {}
-        self._held[env] = (time.monotonic() + self.TTL, settings)
+        self._held = (time.monotonic() + self.TTL, settings)
         return settings
 
 
@@ -78,10 +72,9 @@ class Tables:
     compiled_schemas: dict[str, Any] = field(default_factory=dict)
 
 
-class EnvState:
-    def __init__(self, platform: Mindr, env: str, engine: PolicyEngine) -> None:
+class State:
+    def __init__(self, platform: Mindr, engine: PolicyEngine) -> None:
         self.platform = platform
-        self.env_name = env
         self.engine = engine
         #: The secrets connections named, by name. Filled by :meth:`unlock`.
         self.secret_values: dict[str, str] = {}
@@ -89,8 +82,9 @@ class EnvState:
         self._flows: dict[str, Any] | None = None
 
     async def _definitions(self, kind: str) -> list[dict[str, Any]]:
+        owner = {"resources": "/rest/v1/manage", "schemas": "/rest/v1/manage", "flows": "/flows/v1/manage", "secrets": "/mail/v1/manage"}[kind]
         try:
-            answer = await self.platform.services.request("GET", f"/platform/v1/envs/{segment(self.env_name)}/{kind}", env=self.env_name)
+            answer = await self.platform.services.request("GET", f"{owner}/{kind}")
         except ServiceError:
             return []
         return answer["data"] if isinstance(answer, dict) else []
@@ -98,8 +92,8 @@ class EnvState:
     async def tables(self) -> Tables:
         if self._tables is None:
             if self.platform.data is not None:
-                rows = [r for r in await self.platform.data.resources(self.env_name) if KNOWLEDGE_TAG not in (r.get("tags") or [])]
-                schemas = await self.platform.data.schemas(self.env_name)
+                rows = [r for r in await self.platform.data.resources() if KNOWLEDGE_TAG not in (r.get("tags") or [])]
+                schemas = await self.platform.data.schemas()
             else:
                 rows = [r for r in await self._definitions("resources") if KNOWLEDGE_TAG not in (r.get("tags") or [])]
                 schemas = {s["name"]: s.get("fields") or [] for s in await self._definitions("schemas")}
@@ -124,7 +118,7 @@ class EnvState:
         """Fetch the secrets *connections* name. One that isn't set is left out, and using it says so."""
         for name in {c.secret for c in connections if c.secret} - set(self.secret_values):
             try:
-                found = await self.platform.services.request("GET", f"/env/v1/secrets/{segment(name)}/value", env=self.env_name)
+                found = await self.platform.services.request("GET", f"/env/v1/secrets/{segment(name)}/value")
             except ServiceError as error:
                 if error.status != 404:
                     raise
@@ -133,9 +127,4 @@ class EnvState:
 
     async def project_limits(self) -> dict[str, Any]:
         """The plan's limits. Empty means the installation has none."""
-        return (await self.platform.registry.settings(self.env_name)).get("project_limits") or {}
-
-    @property
-    def environment(self) -> Any:
-        """The old state's environment row: tests and copied code still read ``.id`` and ``.name``."""
-        return SimpleNamespace(id=self.env_name, name=self.env_name)
+        return (await self.platform.registry.settings()).get("project_limits") or {}

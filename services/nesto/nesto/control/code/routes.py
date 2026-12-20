@@ -5,13 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from gatekit import actor, require_service
+from gatekit import actor, manage, require_service
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created
 from sillo.exceptions import HTTPException
 
 from nesto.container import nesto_of
-from nesto.control.access import manage_instance, open_environment
 from nesto.control.code import install, project
 from nesto.control.code.assist import Project, complete
 from nesto.control.code.files import code_files
@@ -51,12 +50,6 @@ class AppBody(BaseModel):
     variables: dict[str, str] = Field(default_factory=dict, description="Values for the variables the app declares. Secret ones are used once and not kept.")
 
 
-class AppInstallBody(AppBody):
-    environments: list[str] | None = Field(
-        default=None, min_length=1, max_length=10, description="The new environments to build. Left out, the ones the app names."
-    )
-
-
 def _refusal(exc: project.DeployError) -> HTTPException:
     return HTTPException(status_code=exc.status, detail={"message": exc.message, "code": exc.code, **(exc.details or {})})
 
@@ -73,31 +66,17 @@ def _apps(r: Router) -> None:
         require_service(ctx)
         return project.check(code_files(payload.files), payload.variables)
 
-    @r.post("/code/install", tags=["code"], request_model=AppInstallBody, summary="Build new environments from an app written in .pwa")
-    async def install_app(ctx: HttpContext, payload: AppInstallBody):
-        """Creates each environment and deploys the app into it. Every environment must be new; if one fails, all are removed. Sample rows
-        (`seed`) go into the first environment only."""
+    @r.post("/code/install", tags=["code"], request_model=AppBody, summary="Build an app written in .pwa into this project while it is still empty")
+    async def install_app_into(ctx: HttpContext, payload: AppBody):
+        """An app that fails to deploy is reported with its problems; checked first, so a bad one changes nothing."""
+        manage(ctx)
         n = nesto_of(ctx)
-        context = await manage_instance(ctx, n)
         files = code_files(payload.files)
         report = install.readable(files, payload.variables)
-        names = list(dict.fromkeys(payload.environments or report["project"]["environments"] or install.DEFAULT_ENVIRONMENTS))
-        made = await install.into_new(n, files, payload.variables, names, env=context.env, actor=str(actor(ctx) or ""))
-        details = {"name": report["project"]["name"], "counts": report["counts"]}
-        await audit(ctx, "code.installed", target=", ".join(names), details=details)
-        return created({"environments": names, "keys": made["keys"], "revealed": made["revealed"], "counts": report["counts"]})
-
-    @r.post("/envs/{env}/code/install", tags=["code"], request_model=AppBody, summary="Build an app written in .pwa into an environment that is still empty")
-    async def install_app_into(ctx: HttpContext, env: str, payload: AppBody):
-        """The app is first rehearsed in a scratch environment, so one that fails leaves this environment as it was."""
-        n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
-        files = code_files(payload.files)
-        report = install.readable(files, payload.variables)
-        result = await install.into_empty(n, env, files, payload.variables, actor=str(actor(ctx) or ""))
+        result = await install.into_empty(n, files, payload.variables, actor=str(actor(ctx) or ""))
         details = {"name": report["project"]["name"], "version": report["project"]["version"], "counts": report["counts"]}
-        await audit(ctx, "code.installed", env=env, target=env, details=details)
-        return created({"environment": env, "revealed": result["revealed"], "counts": report["counts"]})
+        await audit(ctx, "code.installed", target=report["project"]["name"], details=details)
+        return created({"revealed": result["revealed"], "counts": report["counts"]})
 
     @r.post("/code/reload", tags=["environments"], summary="Reload the mounted Python code")
     async def reload_code(ctx: HttpContext):
@@ -108,40 +87,39 @@ def _apps(r: Router) -> None:
 
 
 def _code(r: Router) -> None:
-    base = "/envs/{env}/code"
+    base = "/code"
 
     @r.get(base, tags=["code"], summary="The environment written as .pwa files")
-    async def pull(ctx: HttpContext, env: str):
+    async def pull(ctx: HttpContext):
+        manage(ctx)
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
         try:
-            return await project.pull(n, env, data=ctx.query_params.get("data", "").lower() in ("1", "true", "yes"))
+            return await project.pull(n, data=ctx.query_params.get("data", "").lower() in ("1", "true", "yes"))
         except project.DeployError as exc:
             raise _refusal(exc) from exc
 
     @r.post(f"{base}/plan", tags=["code"], request_model=CodePlanBody, summary="Check the files and list what deploying them would change")
-    async def plan(ctx: HttpContext, env: str, payload: CodePlanBody):
+    async def plan(ctx: HttpContext, payload: CodePlanBody):
+        manage(ctx)
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
         try:
-            return await project.plan(n, env, code_files(payload.files), payload.variables)
+            return await project.plan(n, code_files(payload.files), payload.variables)
         except project.DeployError as exc:
             raise _refusal(exc) from exc
 
-    async def run_deploy(ctx: HttpContext, env: str, files: dict[str, str], **options: Any) -> dict[str, Any]:
+    async def run_deploy(ctx: HttpContext, files: dict[str, str], **options: Any) -> dict[str, Any]:
         try:
-            result = await project.deploy(nesto_of(ctx), env, files, actor=str(actor(ctx) or ""), **options)
+            result = await project.deploy(nesto_of(ctx), files, actor=str(actor(ctx) or ""), **options)
         except project.DeployError as exc:
             raise _refusal(exc) from exc
-        await audit(ctx, "code.deployed", env=env, target=env, details={"changes": len(result["applied"])})
+        await audit(ctx, "code.deployed", target="code", details={"changes": len(result["applied"])})
         return result
 
     @r.post(f"{base}/deploy", tags=["code"], request_model=CodeDeployBody, summary="Make the environment match the files")
-    async def deploy(ctx: HttpContext, env: str, payload: CodeDeployBody):
-        await open_environment(ctx, nesto_of(ctx), env)
+    async def deploy(ctx: HttpContext, payload: CodeDeployBody):
+        manage(ctx)
         return await run_deploy(
             ctx,
-            env,
             code_files(payload.files),
             revision=payload.revision,
             allow_destructive=payload.allow_destructive,
@@ -150,25 +128,25 @@ def _code(r: Router) -> None:
         )
 
     @r.get(f"{base}/history", tags=["code"], summary="Recent deploys of the code")
-    async def history(ctx: HttpContext, env: str):
-        await open_environment(ctx, nesto_of(ctx), env)
-        return {"data": await project.history(env)}
+    async def history(ctx: HttpContext):
+        manage(ctx)
+        return {"data": await project.history()}
 
     @r.post(
         f"{base}/history/{{deploy_id}}/rollback", tags=["code"], request_model=CodeRollbackBody, summary="Deploy the files as they were before a deploy"
     )
-    async def rollback(ctx: HttpContext, env: str, deploy_id: str, payload: CodeRollbackBody):
-        await open_environment(ctx, nesto_of(ctx), env)
-        row = await CodeDeploy.get_or_none(env=env, id=deploy_id)
+    async def rollback(ctx: HttpContext, deploy_id: str, payload: CodeRollbackBody):
+        manage(ctx)
+        row = await CodeDeploy.get_or_none(id=deploy_id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such deploy")
-        return await run_deploy(ctx, env, row.previous, allow_destructive=payload.allow_destructive, note=f"rollback of {deploy_id}")
+        return await run_deploy(ctx, row.previous, allow_destructive=payload.allow_destructive, note=f"rollback of {deploy_id}")
 
     @r.post(f"{base}/assist", tags=["code"], request_model=CodeAssistBody, summary="Completions for the editor")
-    async def help_editor(ctx: HttpContext, env: str, payload: CodeAssistBody):
+    async def help_editor(ctx: HttpContext, payload: CodeAssistBody):
+        manage(ctx)
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
-        api, known = PlatformApi(n, env), Project()
+        api, known = PlatformApi(n), Project()
 
         async def rows(path: str) -> list[dict[str, Any]]:
             try:

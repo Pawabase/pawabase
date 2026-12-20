@@ -1,7 +1,5 @@
 """Angula over real WebSocket sessions (Sillo's test client)."""
 
-import pytest
-
 from tests.helpers import connect, context_query, studio, subscribe, token
 
 
@@ -79,15 +77,6 @@ def test_channel_authorization(realtime_app):
     assert subscribe(root, "admin:ops")["ok"] is True
     root.close()
 
-    # A token for another environment is refused at the handshake.
-    wrong = client.websocket_connect(
-        "/realtime/v1/socket?token=" + token(settings, env="prod"), headers=context_query(settings)
-    )
-    from sillo.websockets import WebSocketDisconnect
-
-    with pytest.raises(WebSocketDisconnect), wrong:
-        wrong.receive_json()
-
 
 def test_server_publish_reaches_private_channel(realtime_app):
     client, settings, fake, realtime = realtime_app
@@ -120,37 +109,17 @@ def test_server_publish_reaches_private_channel(realtime_app):
     ).json()
     assert stats["connections"] == 1 and stats["published"] >= 1
     channels = client.get(
-        "/internal/v1/realtime/dev/channels",
+        "/internal/v1/realtime/channels",
         headers=studio(settings),
     ).json()
     [row] = channels["data"]
-    assert {k: row[k] for k in ("env", "channel", "subscribers", "presence")} == {
-        "env": "dev",
+    assert {k: row[k] for k in ("channel", "subscribers", "presence")} == {
         "channel": "user:1",
         "subscribers": 1,
         "presence": 0,
     }
     assert row["published"] == 1 and row["delivered"] == 1 and row["last_at"]
     ada.close()
-
-
-def test_environments_are_isolated(realtime_app):
-    client, settings, fake, realtime = realtime_app
-    dev = connect(client, settings, token(settings, "1"))
-    prod = connect(client, settings, token(settings, "1", env="prod"), env="prod")
-    for ws in (dev, prod):
-        ws.send_json({"type": "subscribe", "channel": "public:lobby", "ref": "1"})
-        ws.receive_json()
-        ws.receive_json()
-    dev.send_json(
-        {"type": "publish", "channel": "public:lobby", "payload": {"only": "dev"}, "ref": "p"}
-    )
-    messages = [dev.receive_json() for _ in range(2)]
-    assert any(m.get("payload") == {"only": "dev"} for m in messages)
-    prod.send_json({"type": "ping"})
-    assert prod.receive_json() == {"type": "pong"}  # nothing from dev arrived first
-    dev.close()
-    prod.close()
 
 
 def test_build_config_treats_a_stored_null_as_not_set():

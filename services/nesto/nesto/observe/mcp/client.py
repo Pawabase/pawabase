@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from nesto.container import Nesto
-from nesto.observe.mcp.routing import owner
+from nesto.manage import owner, real_path
 
 
 def _parse(body: Any) -> Any:
@@ -47,21 +47,19 @@ class ServiceClient:
         n: Nesto,
         *,
         key: str,
-        env: str,
         authorization: str | None = None,
         app: Any = None,
         timeout: float = 30.0,
     ) -> None:
         self.n = n
         self.key = key
-        self.env = env
         self.authorization = authorization
         self.app = app
         self.timeout = timeout
         self._own: httpx.AsyncClient | None = None
 
-    def _headers(self, env: str) -> dict[str, str]:
-        headers = {"apikey": self.key, "x-environment": env or self.env}
+    def _headers(self) -> dict[str, str]:
+        headers = {"apikey": self.key}
         if self.authorization:
             headers["authorization"] = self.authorization
         return headers
@@ -84,9 +82,9 @@ class ServiceClient:
         headers: dict[str, str] | None = None,
         **_: Any,
     ) -> Any:
-        env = (context.env if context is not None else None) or self.env
         service = owner(path)
-        sent = {**self._headers(env), **(headers or {})}
+        path = real_path(service, path)
+        sent = {**self._headers(), **(headers or {})}
         kwargs: dict[str, Any] = {"headers": sent}
         if json is not None:
             kwargs["json"] = json

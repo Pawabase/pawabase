@@ -5,8 +5,7 @@ import asyncio
 from pingr.messaging.persistence import store_durable
 from pingr.usage.models import UsageCounter
 
-ENV = "development"
-RULES = f"/platform/v1/envs/{ENV}/realtime-channels"
+RULES = "/realtime/v1/manage/realtime-channels"
 
 
 async def publish(api, **body):
@@ -46,28 +45,26 @@ async def test_the_plan_limits_channels_in_use(api):
 
 async def test_two_publishes_of_one_id_at_once_store_one_message(api):
     async def store():
-        return await store_durable(ENV, "c", "e", {}, client_msg_id="same", sender=None, retention_seconds=0)
+        return await store_durable("c", "e", {}, client_msg_id="same", sender=None, retention_seconds=0)
 
     results = await asyncio.gather(*(api.pingr.in_db(store) for _ in range(5)))
     assert len({row.id for row, _ in results}) == 1 and sum(created for _, created in results) == 1
 
 
-async def test_services_publish_past_the_rules_in_the_environment_they_name(api):
-    body = {"env": "production", "channel": "user:1", "event": "hi", "payload": {"n": 1}}
+async def test_services_publish_past_the_rules(api):
+    body = {"channel": "user:1", "event": "hi", "payload": {"n": 1}}
     assert (await api.http.post("/internal/v1/publish", json=body, headers=api.secret)).status_code == 200
     assert (await api.http.post("/internal/v1/publish", json=body, headers=api.user_headers("1"))).status_code == 401
-    rows = (await api.http.get("/internal/v1/realtime/production/channels", headers=api.secret)).json()["data"]
+    rows = (await api.http.get("/internal/v1/realtime/channels", headers=api.secret)).json()["data"]
     assert [r["channel"] for r in rows] == ["user:1"]
     bad = await api.http.post("/internal/v1/publish", json={**body, "channel": "a b"}, headers=api.secret)
     assert bad.status_code == 422
 
 
-async def test_channel_rules_need_a_secret_key_that_reaches_the_environment(api):
+async def test_channel_rules_need_a_secret_key(api):
     assert (await api.http.get(RULES, headers=api.user_headers("1"))).status_code == 401
-    api.kessi.keys["pb_sk_confined"] = {"role": "service", "key_id": "c", "environments": ["production"]}
-    confined = {"apikey": "pb_sk_confined", "x-environment": "production"}
-    assert (await api.http.get(RULES, headers=confined)).status_code == 403
-    assert (await api.http.get("/internal/v1/realtime/development/connections", headers=confined)).status_code == 403
+    assert (await api.http.get(RULES, headers=api.secret)).status_code == 200
+    assert (await api.http.get("/internal/v1/realtime/connections", headers=api.user_headers("1"))).status_code == 401
 
 
 async def test_channel_rules_conflict_change_and_go(api):

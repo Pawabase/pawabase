@@ -8,8 +8,6 @@ The pure checks at the top need no database.
 import uuid
 
 import pytest
-from tortoise.context import TortoiseContext
-
 from tablo.definitions.fields import SchemaError, compile_model, validate_fields
 from tablo.engine import indexes
 from tablo.engine.source import DataSourcePool
@@ -22,6 +20,8 @@ from tablo.engine.sql import (
 )
 from tablo.engine.store import Filter, ResourceSpec, ResourceStore
 from tablo.structure.schema import observe, plan
+from tortoise.context import TortoiseContext
+
 from tests.conftest import ADMIN_URL
 
 needs_db = pytest.mark.skipif(not ADMIN_URL, reason="no Postgres for tablo's tests")

@@ -1,12 +1,12 @@
 """Machine identities: services and agents with their own roles, keys and tokens."""
 
 import pytest
-
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.machines import service as machines
+
 from tests.support.compat import ServiceError, verify_user_token
 
-BASE = "/admin/v1/envs/development"
+BASE = "/admin/v1"
 
 
 def _on(akz, **settings):
@@ -14,7 +14,7 @@ def _on(akz, **settings):
 
 
 def _config(akz):
-    return AuthConfig.from_api("development", {"auth": akz.api.auth})
+    return AuthConfig.from_api({"auth": akz.api.auth})
 
 
 async def _machine(akz, **body):
@@ -60,7 +60,7 @@ async def test_a_machine_exchanges_its_key_for_a_token_that_says_it_is_a_machine
     body = answer.json()
     assert body["token_type"] == "Bearer" and body["expires_in"] == 15 * 60
     claims = verify_user_token(
-        body["access_token"], akz.settings.jwt_master_secret, env="development"
+        body["access_token"], akz.settings.jwt_master_secret
     )
     assert claims["sub"] == made["id"] and claims["sid"].startswith("machine:")
     assert claims["actor"] == {"type": "machine", "kind": "agent", "name": "report-bot"}
@@ -155,16 +155,12 @@ async def test_a_bearer_key_mints_a_short_lived_token_like_a_persons_key(akz):
     _on(akz)
     made = await _machine(akz, permissions=["orders:read"])
     key = await akz.admin.post(f"{BASE}/machines/{made['id']}/keys", json={})
-    minted = await machines.mint(akz.kessi, key["key"], env="development", config=_config(akz)
-    )
-    claims = verify_user_token(minted, akz.settings.jwt_master_secret, env="development")
+    minted = await machines.mint(akz.kessi, key["key"], config=_config(akz))
+    claims = verify_user_token(minted, akz.settings.jwt_master_secret)
     assert claims["actor"]["type"] == "machine" and claims["perms"] == ["orders:read"]
     await akz.admin.delete(f"{BASE}/machines/{made['id']}")
     with pytest.raises(machines.MachineRefused):
-        await machines.mint(akz.kessi, key["key"],
-            env="development",
-            config=_config(akz),
-        )
+        await machines.mint(akz.kessi, key["key"], config=_config(akz))
 
 
 def test_a_machine_reads_as_a_machine_in_policies_and_a_person_does_not():

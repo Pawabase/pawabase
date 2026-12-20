@@ -15,7 +15,7 @@ from typing import Any
 
 from nesto.container import Nesto
 from nesto.delivery.mail.models import MailLog
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.requests.models import RequestLog
 from nesto.observe.traces.service import SHAPE
 
@@ -58,22 +58,21 @@ async def _requests(n: Nesto, start: datetime, end: datetime, limit: int) -> lis
         await RequestLog.filter(status__gte=500, updated_at__gt=start, updated_at__lte=end)
         .order_by("updated_at", "id")
         .limit(limit)
-        .values("id", "request_id", "env", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms", "updated_at")
+        .values("id", "request_id", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms", "updated_at")
     )
     return _finish("api", rows)
 
 
 async def _from_hustl(n: Nesto, kind: str, service: str, start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for env in await registry.environments(n):
-        try:
-            rows = await feeds.rows(n, env, kind, status="failed", updated_since=start, cap=limit)
-        except feeds.SourceDown:
-            continue
-        for row in rows:
-            changed = _aware(row.updated_at or row.created_at)
-            if start < changed <= end:
-                found.append(_as_dict(row))
+    try:
+        rows = await feeds.rows(n, kind, status="failed", updated_since=start, cap=limit)
+    except feeds.SourceDown:
+        rows = []
+    for row in rows:
+        changed = _aware(row.updated_at or row.created_at)
+        if start < changed <= end:
+            found.append(_as_dict(row))
     found.sort(key=lambda row: (_aware(row.get("updated_at") or row.get("created_at")), str(row.get("id"))))
     return _finish(service, found[:limit])
 
@@ -86,36 +85,33 @@ async def _jobs(n: Nesto, start: datetime, end: datetime, limit: int) -> list[di
     # A job that ran a flow which failed is counted once, as the flow run: it names the step that broke.
     jobs = await _from_hustl(n, "jobs", "jobs", start, end, limit)
     flow_jobs: set[str] = set()
-    for env in await registry.environments(n):
-        try:
-            for run in await feeds.rows(n, env, "flow_runs", status="failed", updated_since=start, cap=limit):
-                if run.job_id:
-                    flow_jobs.add(str(run.job_id))
-        except feeds.SourceDown:
-            continue
+    try:
+        for run in await feeds.rows(n, "flow_runs", status="failed", updated_since=start, cap=limit):
+            if run.job_id:
+                flow_jobs.add(str(run.job_id))
+    except feeds.SourceDown:
+        pass
     return [job for job in jobs if str(job.get("id", "")).removeprefix("job:") not in flow_jobs]
 
 
 async def _webhooks(n: Nesto, start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for env in await registry.environments(n):
-        try:
-            rows = await feeds.rows(n, env, "webhook_deliveries", status="failed", updated_since=start, cap=limit)
-        except feeds.SourceDown:
-            continue
-        urls = {}
-        try:
-            urls = {hook.name: hook.url for hook in await feeds.rows(n, env, "webhooks")}
-        except feeds.SourceDown:
-            pass
-        for row in rows:
-            data = _as_dict(row)
-            data.setdefault("env", env)
-            data.setdefault("endpoint", data.get("endpoint") or data.get("webhook"))
-            data.setdefault("url", data.get("url") or urls.get(data.get("endpoint")))
-            changed = _aware(data.get("updated_at") or data.get("created_at"))
-            if start < changed <= end:
-                found.append(data)
+    try:
+        rows = await feeds.rows(n, "webhook_deliveries", status="failed", updated_since=start, cap=limit)
+    except feeds.SourceDown:
+        rows = []
+    urls = {}
+    try:
+        urls = {hook.name: hook.url for hook in await feeds.rows(n, "webhooks")}
+    except feeds.SourceDown:
+        pass
+    for row in rows:
+        data = _as_dict(row)
+        data.setdefault("endpoint", data.get("endpoint") or data.get("webhook"))
+        data.setdefault("url", data.get("url") or urls.get(data.get("endpoint")))
+        changed = _aware(data.get("updated_at") or data.get("created_at"))
+        if start < changed <= end:
+            found.append(data)
     found.sort(key=lambda row: (_aware(row.get("updated_at") or row.get("created_at")), str(row.get("id"))))
     return _finish("webhooks", found[:limit])
 
@@ -125,7 +121,7 @@ async def _mail(n: Nesto, start: datetime, end: datetime, limit: int) -> list[di
         await MailLog.filter(status="failed", updated_at__gt=start, updated_at__lte=end)
         .order_by("updated_at", "id")
         .limit(limit)
-        .values("id", "env", "to", "subject", "template", "status", "error", "source", "attempts", "created_at", "updated_at")
+        .values("id", "to", "subject", "template", "status", "error", "source", "attempts", "created_at", "updated_at")
     )
     return _finish("mail", rows)
 

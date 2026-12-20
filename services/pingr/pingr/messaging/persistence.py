@@ -15,14 +15,14 @@ from pingr.messaging.models import RealtimeMessage
 
 
 async def store_durable(
-    env: str, channel: str, event: str, payload: Any, *, client_msg_id: str | None, sender: str | None, retention_seconds: int
+    channel: str, event: str, payload: Any, *, client_msg_id: str | None, sender: str | None, retention_seconds: int
 ) -> tuple[RealtimeMessage, bool]:
     """Store one durable message, or return the one already stored under *client_msg_id* for this channel.
 
     Returns ``(row, created)``: ``created`` is ``False`` for a repeat, so the caller knows not to deliver again. Two publishes of the
     same id at the same moment, in one process or two, also store one row.
     """
-    key = {"env": env, "channel": channel, "client_msg_id": client_msg_id}
+    key = {"channel": channel, "client_msg_id": client_msg_id}
     if client_msg_id and (existing := await RealtimeMessage.get_or_none(**key)) is not None:
         return existing, False
     try:
@@ -41,9 +41,9 @@ async def store_durable(
     return row, True
 
 
-async def durable_history(env: str, channel: str, limit: int) -> list[dict[str, Any]]:
+async def durable_history(channel: str, limit: int) -> list[dict[str, Any]]:
     """The most recent durable messages on *channel*, newest last (the in-memory backlog's order)."""
-    rows = await RealtimeMessage.filter(env=env, channel=channel).order_by("-created_at", "-id").limit(limit)
+    rows = await RealtimeMessage.filter(channel=channel).order_by("-created_at", "-id").limit(limit)
     return [
         {
             "type": "message",

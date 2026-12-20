@@ -1,4 +1,4 @@
-"""An environment's authentication settings, with defaults applied, as every identity module reads them."""
+"""The instance's authentication settings, with defaults applied, as every identity module reads them."""
 
 from __future__ import annotations
 
@@ -6,15 +6,12 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from sillo.exceptions import HTTPException
-
 from kessi.control.directory import rules
-from kessi.control.environments.models import Environment
+from kessi.control.settings.models import InstanceSettings
 
 
 @dataclass
 class AuthConfig:
-    env: str
     project_name: str = ""
     signup_enabled: bool = True
     require_email_verification: bool = False
@@ -49,7 +46,7 @@ class AuthConfig:
     #: Plan allowances the platform sets on the instance: ``max_users``, ``max_monthly_users``, ``max_auth_sessions_per_user``…
     project_limits: dict[str, Any] = field(default_factory=dict)
 
-    #: The settings an environment owner may write (the rest are derived).
+    #: The settings an owner may write (the rest are derived).
     WRITABLE = frozenset(
         {
             "signup_enabled", "require_email_verification", "password_policy", "password_min_length", "access_ttl", "refresh_ttl",
@@ -61,17 +58,17 @@ class AuthConfig:
     )  # fmt: skip
 
     @classmethod
-    def build(cls, environment: Environment, public_url: str) -> AuthConfig:
-        auth = environment.auth or {}
+    def build(cls, row: InstanceSettings, public_url: str) -> AuthConfig:
+        auth = row.auth or {}
         values = {k: auth[k] for k in cls.WRITABLE if k in auth and auth[k] is not None}
-        return cls(env=environment.name, project_name=environment.project_name, public_url=public_url, **values)
+        return cls(project_name=row.project_name, public_url=public_url, **values)
 
     @classmethod
-    def from_api(cls, env: str, payload: dict[str, Any]) -> AuthConfig:
+    def from_api(cls, payload: dict[str, Any]) -> AuthConfig:
         """From a settings payload ``{"auth": {...}, "project_name", "public_url"}``: what nesto hands over in an import."""
         auth = payload.get("auth") or {}
         values = {k: auth[k] for k in cls.WRITABLE if k in auth and auth[k] is not None}
-        return cls(env=env, project_name=payload.get("project_name", ""), public_url=payload.get("public_url", ""), **values)
+        return cls(project_name=payload.get("project_name", ""), public_url=payload.get("public_url", ""), **values)
 
     def policy(self, section: str) -> dict[str, Any]:
         return rules.section(self.directory, section)
@@ -125,26 +122,22 @@ def enabled_provider_names(providers: dict[str, dict[str, Any]]) -> list[str]:
 
 
 class ConfigCache:
-    """Each environment's :class:`AuthConfig`, kept briefly in the process. A write through kessi clears it at once."""
+    """The instance's :class:`AuthConfig`, kept briefly in the process. A write through kessi clears it at once."""
 
     def __init__(self, public_url: str, ttl: float) -> None:
         self.public_url = public_url
         self.ttl = ttl
-        self._held: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._held: tuple[float, dict[str, Any]] | None = None
 
-    async def load(self, env: str) -> AuthConfig:
-        hit = self._held.get(env)
-        if hit is not None and hit[0] > time.monotonic():
-            return AuthConfig(**hit[1])
-        environment = await Environment.get_or_none(name=env)
-        if environment is None:
-            raise HTTPException(status_code=404, detail=f"environment {env!r} does not exist")
-        config = AuthConfig.build(environment, self.public_url)
-        self._held[env] = (time.monotonic() + self.ttl, asdict(config))
+    async def load(self) -> AuthConfig:
+        if self._held is not None and self._held[0] > time.monotonic():
+            return AuthConfig(**self._held[1])
+        row = await InstanceSettings.all().first()
+        if row is None:
+            row = await InstanceSettings.create()
+        config = AuthConfig.build(row, self.public_url)
+        self._held = (time.monotonic() + self.ttl, asdict(config))
         return config
 
-    def forget(self, env: str | None = None) -> None:
-        if env is None:
-            self._held.clear()
-        else:
-            self._held.pop(env, None)
+    def forget(self) -> None:
+        self._held = None

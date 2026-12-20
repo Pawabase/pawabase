@@ -49,27 +49,27 @@ class Tablo:
         if self.data is not None:
             await self.data.close()
 
-    async def definitions(self, env: str) -> Definitions:
+    async def definitions(self) -> Definitions:
         try:
-            resources = {row["name"]: Resource.from_definition(row) for row in await self.data.resources(env)}
-            schemas = await self.data.schemas(env)
+            resources = {row["name"]: Resource.from_definition(row) for row in await self.data.resources()}
+            schemas = await self.data.schemas()
         except DataUnavailable as exc:
             raise ServiceUnavailable("The data database could not be reached; try again shortly.") from exc
         return Definitions(resources, schemas)
 
-    async def row(self, env: str, resource: Resource, key: Any) -> dict[str, Any] | None:
+    async def row(self, resource: Resource, key: Any) -> dict[str, Any] | None:
         try:
-            return await self.data.get(env, resource.name, key)
+            return await self.data.get(resource.name, key)
         except DataUnavailable as exc:
             raise ServiceUnavailable("The data database could not be reached; try again shortly.") from exc
 
-    async def browse(self, env: str, resource: str, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._list(env, resource, params)
+    async def browse(self, resource: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._list(resource, params)
 
-    async def listing(self, env: str, resource: str, params: dict[str, Any], *, api_key: str, token: str | None, ip: str | None) -> dict[str, Any]:
-        return await self._list(env, resource, params)
+    async def listing(self, resource: str, params: dict[str, Any], *, api_key: str, token: str | None, ip: str | None) -> dict[str, Any]:
+        return await self._list(resource, params)
 
-    async def _list(self, env: str, resource: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _list(self, resource: str, params: dict[str, Any]) -> dict[str, Any]:
         query = params
         if isinstance(params, str):
             query = {k: v[0] for k, v in parse_qs(params).items()}
@@ -79,7 +79,7 @@ class Tablo:
         select = [part for part in str(query.get("select") or "").split(",") if part] or None
         try:
             found = await self.data.list(
-                env, resource, filters=_filters(query), sort=query.get("sort"), limit=limit, offset=offset, select=select
+                resource, filters=_filters(query), sort=query.get("sort"), limit=limit, offset=offset, select=select
             )
         except DataUnavailable as exc:
             raise ServiceUnavailable("The data database could not be reached; try again shortly.") from exc

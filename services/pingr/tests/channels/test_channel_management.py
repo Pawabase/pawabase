@@ -79,7 +79,7 @@ def test_studio_sees_a_channels_subscribers_counters_and_rule(make_app):
     assert any(m["type"] == "message" for m in received)
 
     detail = client.get(
-        "/internal/v1/realtime/dev/channels/room:a", headers=studio(settings)
+        "/internal/v1/realtime/channels/room:a", headers=studio(settings)
     ).json()
     assert [s["user_id"] for s in detail["subscribers"]] == ["1"]
     assert (
@@ -91,13 +91,13 @@ def test_studio_sees_a_channels_subscribers_counters_and_rule(make_app):
     assert detail["rule"]["description"] == "Chat rooms"
     assert [m["payload"] for m in detail["history"]] == [{"hi": 1}]
 
-    # A channel no rule covers is governed by the environment's default policy, and says so.
+    # A channel no rule covers is governed by the instance's default policy, and says so.
     other = client.get(
-        "/internal/v1/realtime/dev/channels/elsewhere", headers=studio(settings)
+        "/internal/v1/realtime/channels/elsewhere", headers=studio(settings)
     ).json()
     assert other["rule"]["configured"] is False and other["subscribers"] == []
 
-    bad = client.get("/internal/v1/realtime/dev/channels/a%2Fb", headers=studio(settings))
+    bad = client.get("/internal/v1/realtime/channels/a%2Fb", headers=studio(settings))
     assert bad.status_code in (404, 422)
     ada.close()
 
@@ -114,10 +114,10 @@ def test_a_channel_that_only_carried_traffic_is_still_listed(make_app):
         },
     )
     assert sent.status_code == 200
-    rows = client.get("/internal/v1/realtime/dev/channels", headers=headers).json()["data"]
+    rows = client.get("/internal/v1/realtime/channels", headers=headers).json()["data"]
     quiet = next(r for r in rows if r["channel"] == "room:quiet")
     assert quiet["subscribers"] == 0 and quiet["published"] == 1
-    summary = client.get("/internal/v1/realtime/dev/summary", headers=headers).json()
+    summary = client.get("/internal/v1/realtime/summary", headers=headers).json()
     assert summary["channels"] == 0  # "active" still means someone is on it
 
 
@@ -134,7 +134,7 @@ def test_studio_can_remove_one_subscriber_or_clear_a_channel(make_app):
 
     ada_id = next(c.id for c in realtime.connections.values() if c.user_id == "1")
     removed = client.delete(
-        f"/internal/v1/realtime/dev/channels/room:a/subscribers/{ada_id}", headers=studio(settings)
+        f"/internal/v1/realtime/channels/room:a/subscribers/{ada_id}", headers=studio(settings)
     )
     assert removed.status_code == 200
     closed = ada.receive_json()
@@ -144,12 +144,12 @@ def test_studio_can_remove_one_subscriber_or_clear_a_channel(make_app):
         "reason": "removed by an administrator",
     }
     again = client.delete(
-        f"/internal/v1/realtime/dev/channels/room:a/subscribers/{ada_id}", headers=studio(settings)
+        f"/internal/v1/realtime/channels/room:a/subscribers/{ada_id}", headers=studio(settings)
     )
     assert again.status_code == 404
 
     cleared = client.delete(
-        "/internal/v1/realtime/dev/channels/room:a/subscribers", headers=studio(settings)
+        "/internal/v1/realtime/channels/room:a/subscribers", headers=studio(settings)
     ).json()
     assert cleared == {"channel": "room:a", "removed": 1}
     assert bob.receive_json()["type"] == "channel_closed"

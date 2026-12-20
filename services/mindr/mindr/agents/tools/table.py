@@ -76,7 +76,7 @@ class Table:
 
     async def _api(self, method: str, path: str = "", *, missing: Any = None, **kwargs: Any) -> Any:
         data = self.platform.data
-        env, name = self.state.env_name, self.name
+        name = self.name
         try:
             if data is not None:
                 record_id = path[1:] if path.startswith("/") else None
@@ -89,29 +89,29 @@ class Table:
                             if raw == "is.null":
                                 continue
                             filters[field] = raw[3:] if raw.startswith("eq.") else raw
-                    found = await data.list(env, name, filters=filters, sort=params.get("sort"), limit=int(params.get("per_page") or 20))
+                    found = await data.list(name, filters=filters, sort=params.get("sort"), limit=int(params.get("per_page") or 20))
                     if any(str(v) == "is.null" for k, v in params.items() if str(k).startswith("filter[")):
                         field = next(k[7:-1] for k, v in params.items() if str(k).startswith("filter[") and str(v) == "is.null")
                         found["data"] = [row for row in found["data"] if row.get(field) is None]
                         found["total"] = len(found["data"])
                     return found
                 if method == "GET":
-                    row = await data.get(env, name, record_id)
+                    row = await data.get(name, record_id)
                     if row is None:
                         raise ToolFailure(missing or f"no {name} record {record_id!r}")
                     return row
                 if method == "POST":
-                    return await data.create(env, name, dict(kwargs.get("json") or {}))
+                    return await data.create(name, dict(kwargs.get("json") or {}))
                 if method in ("PATCH", "PUT"):
-                    row = await data.update(env, name, record_id, dict(kwargs.get("json") or {}))
+                    row = await data.update(name, record_id, dict(kwargs.get("json") or {}))
                     if row is None:
                         raise ToolFailure(missing or f"no {name} record {record_id!r}")
                     return row
                 if method == "DELETE":
-                    await data.delete(env, name, record_id)
+                    await data.delete(name, record_id)
                     return {}
             url = f"/rest/v1/{segment(name)}" + path
-            return await self.platform.services.request(method, url, env=env, token=self.caller.token, service="tablo", **kwargs)
+            return await self.platform.services.request(method, url, token=self.caller.token, service="tablo", **kwargs)
         except DataUnavailable as error:
             raise ToolFailure(str(error)) from error
         except ServiceError as error:
@@ -123,7 +123,7 @@ class Table:
         return await self._api("GET", f"/{segment(record_id)}", missing=f"no {self.name} record {record_id!r}")
 
     def _context(self, *, record: Any = None, input: Any = None) -> dict[str, Any]:
-        return self.caller.context(self.state.env_name, record=record, input=input)
+        return self.caller.context(record=record, input=input)
 
     def _policy(self, action: str) -> Any:
         settings = operation_settings(self.resource, action)

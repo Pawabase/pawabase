@@ -1,4 +1,4 @@
-"""Saved copies of an environment and the schedule that takes them."""
+"""Saved copies of the instance and the schedule that takes them."""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ from tendo.platform.fields import AnyJSONField, Stamped
 
 
 class BackupSnapshot(Stamped):
-    """A saved copy of an environment, kept in the backup bucket."""
+    """A saved copy of the instance, kept in the backup bucket."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     name = fields.CharField(max_length=160)
     note = fields.TextField(default="")
     #: ``manual``, ``scheduled`` or ``before-restore``.
@@ -35,7 +34,6 @@ class BackupSnapshot(Stamped):
 
 
 class BackupSchedule(Stamped):
-    env = fields.CharField(max_length=63, unique=True)
     enabled = fields.BooleanField(default=False)
     #: ``hourly``, ``daily`` or ``weekly``.
     frequency = fields.CharField(max_length=8, default="daily")

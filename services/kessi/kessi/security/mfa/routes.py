@@ -9,8 +9,8 @@ from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
 from kessi.container import kessi_of, route_limit
-from kessi.control.environments.config import AuthConfig
 from kessi.control.gate.deps import config_for, signed_in_user
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.links import service as links
 from kessi.identity.sessions.service import elevate, log_event, start_session
 from kessi.security.mfa import service as mfa
@@ -47,8 +47,7 @@ def register(r: Router) -> None:
         request_model=SetupStart,
         middleware=mfa_limits,
         summary="Start the second-factor setup a sign-in is waiting on",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def setup_start(ctx: HttpContext, payload: SetupStart):
         config = await config_for(ctx)
         _, started = await mfa.setup_begin(kessi_of(ctx), config, payload.mfa_token, payload.method)
@@ -59,12 +58,11 @@ def register(r: Router) -> None:
         request_model=SetupFinish,
         middleware=mfa_limits,
         summary="Finish that setup with its first code and receive the session",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def setup_complete(ctx: HttpContext, payload: SetupFinish):
         config = await config_for(ctx)
         user, data, codes = await mfa.setup_finish(kessi_of(ctx), config, payload.mfa_token, payload.code)
-        await log_event(config.env, "mfa_enrolled", user=user, method="setup", ctx=ctx)
+        await log_event("mfa_enrolled", user=user, method="setup", ctx=ctx)
         session = await start_session(
             kessi_of(ctx),
             config,
@@ -72,8 +70,7 @@ def register(r: Router) -> None:
             method=data.get("method", "password"),
             ctx=ctx,
             aal="aal2",
-            org=data.get("org") or payload.org,
-        )
+            org=data.get("org") or payload.org)
         return {**session, "recovery_codes": codes}
 
     @r.post(
@@ -81,8 +78,7 @@ def register(r: Router) -> None:
         request_model=ChallengeBody,
         middleware=mfa_limits,
         summary="Email a sign-in code for a pending second-factor challenge",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def send_challenge(ctx: HttpContext, payload: ChallengeBody):
         config = await config_for(ctx)
         row = await links.consume(kessi_of(ctx), config, "mfa", payload.mfa_token, peek=True)
@@ -98,11 +94,10 @@ def register(r: Router) -> None:
         "/mfa/email/enroll",
         summary="Start enrolling emailed codes",
         tags=["mfa"],
-        middleware=mfa_limits,
-    )
+        middleware=mfa_limits)
     async def enroll_email(ctx: HttpContext):
         user, _ = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         if not config.mfa_enabled or "email" not in mfa.methods_offered(config):
             raise HTTPException(status_code=403, detail="emailed codes are not available")
         return await mfa.begin(kessi_of(ctx), config, user, "email")
@@ -110,7 +105,7 @@ def register(r: Router) -> None:
     @r.post("/mfa/totp/enroll", summary="Start enrolling an authenticator app", tags=["mfa"])
     async def enroll(ctx: HttpContext):
         user, _ = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         if not config.mfa_enabled:
             raise HTTPException(status_code=403, detail="MFA is disabled for this environment")
         # Like emailed codes, an authenticator app is offered only while its strategy is switched on.
@@ -123,23 +118,19 @@ def register(r: Router) -> None:
         request_model=CodeBody,
         middleware=mfa_limits,
         summary="Confirm enrolment with a code",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def confirm(ctx: HttpContext, payload: CodeBody):
         user, principal = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         codes = await mfa.confirm(kessi_of(ctx), user, payload.code, backup_codes=backup_count(config))
         if codes is None:
             raise HTTPException(status_code=400, detail="the code is not valid")
         if principal.claims.get("sid"):
             await elevate(user, principal.claims["sid"])
-        await log_event(user.env, "mfa_enrolled", user=user, method="totp", ctx=ctx)
-        await kessi_of(ctx).emit(
-            user.env,
-            "user.mfa_enabled",
+        await log_event("mfa_enrolled", user=user, method="totp", ctx=ctx)
+        await kessi_of(ctx).emit("user.mfa_enabled",
             {"user_id": str(user.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return {"enabled": True, "recovery_codes": codes}
 
     @r.post(
@@ -147,8 +138,7 @@ def register(r: Router) -> None:
         request_model=CodeBody,
         middleware=mfa_limits,
         summary="Turn MFA off (needs a current code)",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def disable(ctx: HttpContext, payload: CodeBody):
         user, _ = await signed_in_user(ctx)
         if not user.mfa_enabled:
@@ -156,12 +146,9 @@ def register(r: Router) -> None:
         if await mfa.verify(kessi_of(ctx), user, payload.code) is None:
             raise HTTPException(status_code=400, detail="the code is not valid")
         await mfa.disable(user)
-        await kessi_of(ctx).emit(
-            user.env,
-            "user.mfa_disabled",
+        await kessi_of(ctx).emit("user.mfa_disabled",
             {"user_id": str(user.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return {"enabled": False}
 
     @r.post(
@@ -169,15 +156,13 @@ def register(r: Router) -> None:
         request_model=CodeBody,
         middleware=mfa_limits,
         summary="Replace the recovery codes",
-        tags=["mfa"],
-    )
+        tags=["mfa"])
     async def new_codes(ctx: HttpContext, payload: CodeBody):
         user, _ = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         if not user.mfa_enabled or await mfa.verify(kessi_of(ctx), user, payload.code) not in (
             "totp",
-            "email",
-        ):
+            "email"):
             raise HTTPException(status_code=400, detail="a current code is required")
         return {
             "recovery_codes": await mfa.regenerate_recovery_codes(
@@ -188,7 +173,7 @@ def register(r: Router) -> None:
     @r.get("/mfa", summary="MFA status", tags=["mfa"])
     async def status(ctx: HttpContext):
         user, principal = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         return {
             "enabled": user.mfa_enabled,
             "aal": principal.claims.get("aal"),

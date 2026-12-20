@@ -15,7 +15,14 @@ from sillo.testclient import TestClient
 
 from nesto.app import create_app
 from nesto.container import Nesto
+from nesto.observe import registry
 from nesto.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def _no_project_cache(monkeypatch):
+    """Nesto holds kessi's project settings for a few seconds; a test changes them and reads straight away."""
+    monkeypatch.setattr(registry, "_TTL", 0.0)
 
 
 def _admin_url() -> str | None:

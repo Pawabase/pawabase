@@ -1,6 +1,6 @@
 """What the old server's identity tests imported, provided on top of kessi so they run unchanged in spirit.
 
-Tokens are verified with kessi's published keys instead of the old per-environment HMAC secret; everything else is kessi's own code.
+Tokens are verified with kessi's published keys instead of the old HMAC secret; everything else is kessi's own code.
 """
 
 from __future__ import annotations
@@ -8,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 import jwt
-
 from kessi.security.signing.service import USER_AUDIENCE
 
 #: The JWKS the harness read after start-up, used by :func:`verify_user_token`.
@@ -36,7 +35,7 @@ def peek_claims(token: str) -> dict[str, Any]:
     return jwt.decode(token, options={"verify_signature": False})
 
 
-def verify_user_token(token: str, _secret: Any = None, *, env: str) -> dict[str, Any]:
+def verify_user_token(token: str, _secret: Any = None) -> dict[str, Any]:
     try:
         header = jwt.get_unverified_header(token)
         key = next(k for k in JWKS["keys"] if k["kid"] == header.get("kid"))
@@ -45,6 +44,4 @@ def verify_user_token(token: str, _secret: Any = None, *, env: str) -> dict[str,
         raise TokenInvalid(str(exc)) from exc
     if claims.get("typ") != "access":
         raise TokenInvalid("not an access token")
-    if claims.get("env") != env:
-        raise TokenInvalid("token belongs to another environment")
     return claims

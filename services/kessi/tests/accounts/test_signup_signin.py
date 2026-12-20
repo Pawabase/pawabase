@@ -5,7 +5,7 @@ from __future__ import annotations
 import jwt
 
 
-def test_settings_describe_the_environment(api):
+def test_settings_describe_the_instance(api):
     reply = api.public("GET", "/auth/v1/settings")
     assert reply.status_code == 200
     body = reply.json()
@@ -24,7 +24,7 @@ def test_signup_starts_a_session_with_the_old_claims(api):
     body = api.signup()
     assert body["verification_required"] is False
     claims = jwt.decode(body["access_token"], options={"verify_signature": False})
-    assert claims["typ"] == "access" and claims["env"] == "production" and claims["aud"] == "authenticated"
+    assert claims["typ"] == "access" and "env" not in claims and claims["aud"] == "authenticated"
     assert claims["sub"] == body["user"]["id"] and claims["sid"] == body["session_id"]
     assert claims["email"] == "ada@example.com" and claims["roles"] == [] and claims["aal"] == "aal1"
     assert api.events("user.created") and api.events("user.signed_in")
@@ -35,7 +35,7 @@ def test_the_token_verifies_with_the_published_keys(api):
     jwks = api.client.get("/.well-known/jwks.json").json()
     key = jwt.PyJWK(jwks["keys"][0]).key
     claims = jwt.decode(body["access_token"], key, algorithms=["EdDSA"], audience="authenticated", issuer="pawabase:akountz")
-    assert claims["env"] == "production"
+    assert "env" not in claims
 
 
 def test_duplicate_and_weak_passwords_are_refused(api):
@@ -74,13 +74,6 @@ def test_refresh_rotates_and_a_reused_token_ends_the_session(api):
     assert api.events("session.reuse_detected")
     latest = api.public("POST", "/auth/v1/token", json={"grant_type": "refresh_token", "refresh_token": rotated.json()["refresh_token"]})
     assert latest.status_code == 401  # the whole family ended
-
-
-def test_a_refresh_token_from_another_environment_does_not_work(api):
-    api.admin("POST", "/platform/v1/envs", json={"name": "staging"})
-    body = api.signup()
-    other = api.public("POST", "/auth/v1/token", json={"grant_type": "refresh_token", "refresh_token": body["refresh_token"]}, headers={"x-environment": "staging"})
-    assert other.status_code == 401
 
 
 def test_logout_ends_the_session(api):

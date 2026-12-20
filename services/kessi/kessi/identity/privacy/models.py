@@ -14,7 +14,6 @@ class PrivacyRequest(Stamped):
     they had, and counts of what was found or removed.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     kind = fields.CharField(max_length=16)
     status = fields.CharField(max_length=16, default="completed")
     subject_id = fields.CharField(max_length=26, db_index=True)

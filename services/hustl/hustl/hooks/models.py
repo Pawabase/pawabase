@@ -20,7 +20,7 @@ class WebhookEndpoint(Definition):
 
     class Meta:
         table = "pb_webhooks"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -71,7 +71,7 @@ class InboundHook(Definition):
 
     class Meta:
         table = "pb_inbound_hooks"
-        unique_together = (("env", "slug"),)
+        unique_together = (("slug",),)
         ordering = ["slug"]
 
 
@@ -84,7 +84,6 @@ class InboundCall(Stamped):
     be replayed.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     hook = fields.CharField(max_length=128, db_index=True)
     status = fields.CharField(max_length=16, db_index=True)
     http_status = fields.IntField()

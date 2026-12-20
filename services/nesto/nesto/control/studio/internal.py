@@ -13,11 +13,11 @@ from nesto.observe.requests.models import MetricCounter, RequestLog
 
 
 def register_internal(r: Router) -> None:
-    @r.get("/telemetry/{env}/requests", exclude_from_schema=True)
-    async def telemetry_requests(ctx: HttpContext, env: str):
+    @r.get("/telemetry/requests", exclude_from_schema=True)
+    async def telemetry_requests(ctx: HttpContext):
         require_service(ctx)
         limit = min(int(ctx.query_params.get("limit") or 100), 1000)
-        rows = await RequestLog.filter(env=env).limit(limit)
+        rows = await RequestLog.all().limit(limit)
         return {
             "service": "nesto",
             "requests": [
@@ -33,13 +33,13 @@ def register_internal(r: Router) -> None:
             ],
         }
 
-    @r.get("/telemetry/{env}/summary", exclude_from_schema=True)
-    async def telemetry_summary(ctx: HttpContext, env: str):
+    @r.get("/telemetry/summary", exclude_from_schema=True)
+    async def telemetry_summary(ctx: HttpContext):
         require_service(ctx)
         telemetry = ctx.base_app.state.get("pawabase.telemetry")
         if telemetry is not None:
             return telemetry.summary()
-        return {"service": "nesto", "env": env, "requests": await RequestLog.filter(env=env).count()}
+        return {"service": "nesto", "requests": await RequestLog.all().count()}
 
     @r.get("/gateway/usage", exclude_from_schema=True)
     async def gateway_usage(ctx: HttpContext):

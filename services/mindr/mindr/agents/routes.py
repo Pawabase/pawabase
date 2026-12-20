@@ -89,8 +89,8 @@ def add_routes(router: Any, platform: Any) -> None:
     """Onto the one ``/ai/v1`` router: a second router with the same prefix would never be reached."""
 
     async def caller_of(ctx: HttpContext) -> tuple[Any, Caller, dict[str, Any]]:
-        context = require_context(ctx)
-        state = await platform.state(context.env)
+        require_context(ctx)
+        state = await platform.state()
         policy = build_policy_context(ctx)
         # The person's token goes along to the services the agent's tools call while this request lasts.
         header = ctx.headers.get("authorization", "") if principal_of(ctx) is not None else ""
@@ -106,7 +106,7 @@ def add_routes(router: Any, platform: Any) -> None:
         raise Refused(403, decision.reason or f"you may not use {what}", "forbidden")
 
     async def my_run(state: Any, caller: Caller, run_id: str) -> AgentRun:
-        run = await AgentRun.get_or_none(id=run_id, env=state.env_name)
+        run = await AgentRun.get_or_none(id=run_id)
         mine = run is not None and (
             caller.is_service or (caller.user_id and run.actor == caller.user_id)
         )
@@ -120,7 +120,7 @@ def add_routes(router: Any, platform: Any) -> None:
         """The enabled agents this caller's rules let them run."""
         state, _, policy = await caller_of(ctx)
         out = []
-        for agent in await Agent.filter(env=state.env_name, enabled=True):
+        for agent in await Agent.filter(enabled=True):
             if await state.engine.check(agent.policy or "service", policy):
                 out.append({"name": agent.name, "description": agent.description})
         return {"data": out}
@@ -195,7 +195,7 @@ def add_routes(router: Any, platform: Any) -> None:
     async def decide_run(ctx: HttpContext, run_id: str):
         """Whoever started a run can decide it, and so can anyone the agent's approval policy allows."""
         state, caller, policy = await caller_of(ctx)
-        run = await AgentRun.get_or_none(id=run_id, env=state.env_name)
+        run = await AgentRun.get_or_none(id=run_id)
         if run is None:
             raise Refused(404, "no such run", "not_found")
         agent = await engine.agent_named(state, run.agent)
@@ -228,7 +228,6 @@ def add_routes(router: Any, platform: Any) -> None:
         return {
             "data": await knowledge.search(
                 platform,
-                state.env_name,
                 base,
                 body.query,
                 limit=body.limit,
@@ -247,7 +246,6 @@ def add_routes(router: Any, platform: Any) -> None:
             raise Refused(401, "sign in to add documents", "unauthenticated")
         document = await add_from_request(
             platform,
-            state.env_name,
             base,
             ctx,
             owner_id=None if caller.is_service else caller.user_id,
@@ -263,7 +261,7 @@ def add_routes(router: Any, platform: Any) -> None:
         """Whether it's ready to search, and why not if it failed."""
         state, caller, _ = await caller_of(ctx)
         document = await KnowledgeDocument.get_or_none(
-            id=document_id, env=state.env_name, knowledge_base=name
+            id=document_id, knowledge_base=name
         )
         if document is None or not (
             caller.is_service or not document.owner_id or document.owner_id == caller.user_id

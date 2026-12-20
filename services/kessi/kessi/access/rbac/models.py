@@ -1,4 +1,4 @@
-"""Environment roles and permissions (``editor``, ``invoices.write``), separate from organization roles."""
+"""Roles and permissions (``editor``, ``invoices.write``), separate from organization roles."""
 
 from __future__ import annotations
 
@@ -8,25 +8,21 @@ from kessi.platform.fields import AnyJSONField, Stamped
 
 
 class Role(Stamped):
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=100)
+    name = fields.CharField(max_length=100, unique=True)
     description = fields.CharField(max_length=500, default="")
     permissions = AnyJSONField(default=list)
 
     class Meta:
         table = "kessi_roles"
-        unique_together = (("env", "name"),)
 
 
 class Permission(Stamped):
-    """Every permission an environment has defined, through a role or a direct grant."""
+    """Every permission defined, through a role or a direct grant."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=150)
+    name = fields.CharField(max_length=150, unique=True)
 
     class Meta:
         table = "kessi_permissions"
-        unique_together = (("env", "name"),)
 
 
 class UserRole(Stamped):
@@ -35,7 +31,7 @@ class UserRole(Stamped):
 
     class Meta:
         table = "kessi_user_roles"
-        unique_together = (("user", "role"),)
+        unique_together = (("user", "role"))
 
 
 class UserPermission(Stamped):
@@ -46,4 +42,4 @@ class UserPermission(Stamped):
 
     class Meta:
         table = "kessi_user_permissions"
-        unique_together = (("user", "name"),)
+        unique_together = (("user", "name"))

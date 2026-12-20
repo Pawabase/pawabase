@@ -1,6 +1,6 @@
 """Tablo, the instance's data service: ``uvicorn tablo.app:app --port 29653``.
 
-``/rest/vN`` is each environment's compiled data API (see ``rest.dispatch``); ``/platform/v1/envs/{env}/…`` manages definitions,
+``/rest/vN`` is the compiled data API (see ``rest.dispatch``); ``/rest/v1/manage/…`` manages definitions,
 tables and the database; ``/internal/v1`` serves the other services; ``/connect/v1`` is where database connectors call in.
 """
 
@@ -56,13 +56,13 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     )  # fmt: skip
     errors.install(app)
 
-    platform = Router(prefix="/platform/v1", tags=["platform"])
+    manage = Router(prefix="/rest/v1/manage", tags=["manage"])
     for add in PLATFORM:
-        add(platform, t)
+        add(manage, t)
     internal = Router(prefix="/internal/v1", tags=["internal"])
     for add in INTERNAL:
         add(internal, t)
-    for router in (internal, platform):
+    for router in (internal, manage):
         app.mount_router(router)
     public.register(app)
     tunnel.register(app, t)

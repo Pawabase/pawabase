@@ -27,7 +27,7 @@ class EventSubscription(Definition):
 
     class Meta:
         table = "pb_event_subscriptions"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -35,7 +35,6 @@ class EventLog(Stamped):
     """A published event and what consumed it."""
 
     event_id = fields.CharField(max_length=64, unique=True, db_index=True)
-    env = fields.CharField(max_length=63)
     name = fields.CharField(max_length=128, db_index=True)
     source = fields.CharField(max_length=32)
     actor = fields.CharField(max_length=255, null=True)

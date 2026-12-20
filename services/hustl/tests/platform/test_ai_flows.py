@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 
 def node(node_id, block, **config):

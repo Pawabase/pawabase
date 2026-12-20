@@ -20,8 +20,7 @@ class Dashboard(Stamped):
         once when publishing, like a webhook's signing secret; never returned once set.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=64)
+    name = fields.CharField(max_length=64, unique=True)
     title = fields.CharField(max_length=160, default="")
     description = fields.TextField(default="")
     definition = AnyJSONField(default=dict)
@@ -31,7 +30,6 @@ class Dashboard(Stamped):
 
     class Meta:
         table = "pb_dashboards"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
     def describe(self) -> dict[str, object]:

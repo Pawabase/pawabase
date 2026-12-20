@@ -1,4 +1,4 @@
-"""The control plane: environments as wholes, their definitions as code and as versions, imports, the API's documentation, Studio's bridge."""
+"""The control plane: the project's definitions as code, imports, the API's documentation, Studio's bridge."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from nesto.container import STATE_KEY, Domain, Nesto
 from nesto.control.apidocs import routes as apidocs
 from nesto.control.code import routes as code
 from nesto.control.common import service_failed
-from nesto.control.environments import events, previews
 from nesto.control.environments import routes as environments
 from nesto.control.importer import routes as importer
 from nesto.control.services import ServiceError, services_of
@@ -42,8 +41,8 @@ def _mount(app: SilloApp) -> None:
 
 domain = Domain(
     "control",
-    models=["nesto.control.environments.models", "nesto.control.code.models", "nesto.control.importer.models"],
+    models=["nesto.control.code.models", "nesto.control.importer.models"],
+    manage="/studio/v1/manage",
     platform=[code.register, environments.register, importer.register, apidocs.register],
     mounts=[_mount],
-    loops=[previews.sweep, events.watch],
 )

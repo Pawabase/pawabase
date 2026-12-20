@@ -8,18 +8,18 @@ from kessi.access.rbac.models import Permission, Role, UserPermission, UserRole
 from kessi.identity.accounts.models import User
 
 
-async def _define_permissions(env: str, names: list[str]) -> None:
-    existing = set(await Permission.filter(env=env, name__in=names).values_list("name", flat=True))
+async def _define_permissions(names: list[str]) -> None:
+    existing = set(await Permission.filter(name__in=names).values_list("name", flat=True))
     for name in sorted(set(names) - existing):
-        await Permission.get_or_create(env=env, name=name)
+        await Permission.get_or_create(name=name)
 
 
-async def define_role(env: str, name: str, *, description: str = "", permissions: list[str] | None = None) -> Role:
-    role, _ = await Role.get_or_create(env=env, name=name, defaults={"description": description})
+async def define_role(name: str, *, description: str = "", permissions: list[str] | None = None) -> Role:
+    role, _ = await Role.get_or_create(name=name, defaults={"description": description})
     changed: list[str] = []
     if permissions is not None:
         wanted = sorted(set(permissions))
-        await _define_permissions(env, wanted)
+        await _define_permissions(wanted)
         if sorted(role.permissions or []) != wanted:
             role.permissions = wanted
             changed.append("permissions")
@@ -31,13 +31,13 @@ async def define_role(env: str, name: str, *, description: str = "", permissions
     return role
 
 
-async def delete_role(env: str, name: str) -> bool:
-    return bool(await Role.filter(env=env, name=name).delete())
+async def delete_role(name: str) -> bool:
+    return bool(await Role.filter(name=name).delete())
 
 
-async def list_roles(env: str) -> list[dict[str, Any]]:
+async def list_roles() -> list[dict[str, Any]]:
     roles = []
-    for role in await Role.filter(env=env).order_by("name"):
+    for role in await Role.all().order_by("name"):
         roles.append(
             {
                 "name": role.name,
@@ -50,18 +50,18 @@ async def list_roles(env: str) -> list[dict[str, Any]]:
 
 
 async def assign_role(user: User, name: str) -> None:
-    role = await Role.get_or_none(env=user.env, name=name) or await define_role(user.env, name)
+    role = await Role.get_or_none(name=name) or await define_role(name)
     await UserRole.get_or_create(user=user, role=role)
 
 
 async def revoke_role(user: User, name: str) -> None:
-    role = await Role.get_or_none(env=user.env, name=name)
+    role = await Role.get_or_none(name=name)
     if role is not None:
         await UserRole.filter(user=user, role=role).delete()
 
 
 async def grant(user: User, *permissions: str) -> None:
-    await _define_permissions(user.env, list(permissions))
+    await _define_permissions(list(permissions))
     for name in permissions:
         await UserPermission.get_or_create(user=user, name=name)
 
@@ -82,5 +82,5 @@ async def permissions_of(user: User) -> list[str]:
     return sorted({*direct, *via_roles})
 
 
-async def list_permissions(env: str) -> list[str]:
-    return sorted(await Permission.filter(env=env).values_list("name", flat=True))
+async def list_permissions() -> list[str]:
+    return sorted(await Permission.all().values_list("name", flat=True))

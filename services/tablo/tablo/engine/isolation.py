@@ -139,5 +139,5 @@ async def developer_source(platform: Any, state: Any) -> DataSource:
         # Tables made since (a new resource): hand them over too. One catalogue query.
         await adopt_tables(source, role)
     return await platform.sources.get(
-        role_url(source.url, role, password), alias=f"{state.env_name}:sql"
+        role_url(source.url, role, password), alias="sql"
     )

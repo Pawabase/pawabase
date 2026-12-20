@@ -16,7 +16,7 @@ from kessi.access.orgs import access as org_access
 from kessi.access.orgs.models import Organization
 from kessi.access.rbac import service as rbac
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.federation.sso import service as sso
 from kessi.identity.accounts import quotas, signup_form
 from kessi.identity.accounts.models import LoginEvent, User
@@ -34,7 +34,6 @@ KEEP: Any = object()
 
 
 async def log_event(
-    env: str,
     kind: str,
     *,
     user: User | None = None,
@@ -42,11 +41,9 @@ async def log_event(
     method: str = "password",
     success: bool = True,
     reason: str | None = None,
-    ctx: Any = None,
-) -> None:
+    ctx: Any = None) -> None:
     ip, agent = client_info(ctx)
     await LoginEvent.create(
-        env=env,
         user_id=user.id if user else None,
         email=email or (user.email if user else None),
         kind=kind,
@@ -54,12 +51,11 @@ async def log_event(
         success=success,
         reason=reason,
         ip=ip,
-        user_agent=agent,
-    )
+        user_agent=agent)
 
 
 async def membership_role(config: AuthConfig, user: User, slug: str | None) -> str | None:
-    access = await org_access.access_in(config.env, user, slug)
+    access = await org_access.access_in(user, slug)
     return access.role if access else None
 
 
@@ -67,7 +63,7 @@ async def require_membership(config: AuthConfig, user: User, slug: str | None, *
     """The requested organization's slug, or 403 when the person is not a member, it is suspended, or it needs a second factor."""
     if not slug:
         return None
-    org = await Organization.get_or_none(env=config.env, slug=slug)
+    org = await Organization.get_or_none(slug=slug)
     if org is not None and org.suspended_at is not None:
         raise HTTPException(status_code=403, detail="that organization is suspended")
     if await membership_role(config, user, slug) is None:
@@ -75,8 +71,7 @@ async def require_membership(config: AuthConfig, user: User, slug: str | None, *
     if aal is not None and org is not None and org.require_mfa and aal != "aal2":
         raise HTTPException(
             status_code=403,
-            detail={"code": "org_mfa_required", "message": "this organization requires signing in with a second factor", "organization": slug},
-        )
+            detail={"code": "org_mfa_required", "message": "this organization requires signing in with a second factor", "organization": slug})
     return slug
 
 
@@ -111,18 +106,16 @@ async def user_claims(config: AuthConfig, user: User, *, aal: str, access: org_a
 async def _response(k: Kessi, config: AuthConfig, user: User, pair: dict[str, str], aal: str, org: str | None = None) -> dict[str, Any]:
     # Role, permissions and teams are read at issue time, so a change applies on the next refresh. An organization the session can no
     # longer be in (left, suspended, or now requiring a second factor this session lacks) is dropped.
-    access = await org_access.access_in(config.env, user, org)
+    access = await org_access.access_in(user, org)
     if access is not None and access.org.require_mfa and aal != "aal2":
         access = None
     token = await tokens.access_token(
         k,
-        env=config.env,
         subject=str(user.id),
         jti=pair["access_jti"],
         family=pair["family"],
         ttl=config.access_ttl,
-        claims=await user_claims(config, user, aal=aal, access=access),
-    )
+        claims=await user_claims(config, user, aal=aal, access=access))
     return {
         "access_token": token,
         "refresh_token": pair["refresh_token"],
@@ -146,10 +139,9 @@ async def start_session(
     ctx: Any = None,
     aal: str = "aal1",
     org: str | None = None,
-    device_key: str | None = None,
-) -> dict[str, Any]:
+    device_key: str | None = None) -> dict[str, Any]:
     # An organization that requires its company login accepts no other way in for its people.
-    await sso.refuse_unless_sso(config.env, user.email, method)
+    await sso.refuse_unless_sso(user.email, method)
     org = await require_membership(config, user, org, aal=aal)
     if aal == "aal1" and await mfa.setup_required(config, user):
         token = await links.issue(k, config, "mfa_setup", user=user, data={"method": method, "org": org})
@@ -160,12 +152,11 @@ async def start_session(
                 "message": "set up a second factor to finish signing in",
                 "mfa_token": token,
                 "methods": mfa.methods_offered(config),
-            },
-        )
+            })
     await quotas.check_monthly_user(config, user)
-    pair = await tokens.issue_pair(k, env=config.env, user_id=str(user.id), access_ttl=config.access_ttl, refresh_ttl=config.refresh_ttl)
+    pair = await tokens.issue_pair(k, user_id=str(user.id), access_ttl=config.access_ttl, refresh_ttl=config.refresh_ttl)
     ip, agent = client_info(ctx)
-    await SessionInfo.create(family=pair["family"], user=user, env=config.env, method=method, aal=aal, org=org, ip=ip, user_agent=agent)
+    await SessionInfo.create(family=pair["family"], user=user, method=method, aal=aal, org=org, ip=ip, user_agent=agent)
     plan_sessions = config.allowance("max_auth_sessions_per_user")
     limits = [n for n in (config.max_sessions, plan_sessions) if n > 0]
     if limits:
@@ -176,9 +167,9 @@ async def start_session(
     await record_success(user, ip)
     # People whose confirmed address is at a domain an organization verified (and set to "join") are added at sign-in.
     for slug in await org_access.auto_join(user):
-        await k.emit(config.env, "organization.member_joined", {"organization": slug, "user_id": str(user.id), "via": "domain"}, actor=str(user.id))
-    await log_event(config.env, "sign_in", user=user, method=method, ctx=ctx)
-    await k.emit(config.env, "user.signed_in", {"user_id": str(user.id), "method": method}, actor=str(user.id))
+        await k.emit("organization.member_joined", {"organization": slug, "user_id": str(user.id), "via": "domain"}, actor=str(user.id))
+    await log_event("sign_in", user=user, method=method, ctx=ctx)
+    await k.emit("user.signed_in", {"user_id": str(user.id), "method": method}, actor=str(user.id))
     device, is_new = await devices.record(k, config, user, ctx, key=device_key)
     response = await _response(k, config, user, pair, aal, org)
     if device is not None:
@@ -190,18 +181,18 @@ async def refresh_session(k: Kessi, config: AuthConfig, refresh_token: str, *, c
     """Rotate a refresh token. ``org`` switches the session's organization (``None`` or ``""`` leaves every one); omitted, it's kept."""
     claims = k.signer.peek(refresh_token)
     subject = claims.get("sub")
-    user = await User.filter(id=str(subject).upper(), env=config.env, deleted_at=None).first() if is_ulid(subject) else None
+    user = await User.filter(id=str(subject).upper(), deleted_at=None).first() if is_ulid(subject) else None
     if user is None or user.is_disabled:
         raise HTTPException(status_code=401, detail="invalid refresh token")
     try:
-        pair = await tokens.rotate(k, env=config.env, user_id=str(user.id), token=refresh_token, access_ttl=config.access_ttl, refresh_ttl=config.refresh_ttl)
+        pair = await tokens.rotate(k, user_id=str(user.id), token=refresh_token, access_ttl=config.access_ttl, refresh_ttl=config.refresh_ttl)
     except tokens.RefreshRefused as exc:
-        await log_event(config.env, "refresh", user=user, method="refresh_token", success=False, reason=str(exc), ctx=ctx)
+        await log_event("refresh", user=user, method="refresh_token", success=False, reason=str(exc), ctx=ctx)
         if exc.theft:
             family = await tokens.family_of(str(claims.get("jti") or ""))
             if family:
                 await SessionInfo.filter(family=family).update(revoked_at=utcnow())
-            await k.emit(config.env, "session.reuse_detected", {"user_id": str(user.id)}, actor=str(user.id))
+            await k.emit("session.reuse_detected", {"user_id": str(user.id)}, actor=str(user.id))
         raise HTTPException(status_code=401, detail="invalid refresh token") from exc
     info = await SessionInfo.get_or_none(family=pair["family"])
     aal = info.aal if info else "aal1"

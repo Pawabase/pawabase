@@ -4,14 +4,12 @@ import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from PIL import Image
-
 from binx.delivery import transform
 from binx.delivery.delivery import RangeNotSatisfiable, parse_range
 from binx.links.models import ObjectShare
+from PIL import Image
 
-ENV = "/platform/v1/envs/development"
-OTHER = "/platform/v1/envs/staging"
+from tests.conftest import MANAGE
 
 
 def png(width=80, height=60, colour=(200, 30, 30)) -> bytes:
@@ -22,34 +20,33 @@ def png(width=80, height=60, colour=(200, 30, 30)) -> bytes:
 
 @pytest.fixture
 async def shop(api):
-    for env in (ENV, OTHER):
-        await api.studio.post(
-            f"{env}/buckets",
-            json={
-                "name": "media",
-                "public": True,
-                "write_policy": "authenticated",
-                "list_policy": "authenticated",
-                "update_policy": {"eq": ["$object.segments.0", "$auth.user_id"]},
-                "delete_policy": {"eq": ["$object.segments.0", "$auth.user_id"]},
-            },
-        )
-        await api.studio.post(
-            f"{env}/buckets",
-            json={"name": "private", "public": False, "read_policy": "authenticated"},
-        )
+    await api.studio.post(
+        f"{MANAGE}/buckets",
+        json={
+            "name": "media",
+            "public": True,
+            "write_policy": "authenticated",
+            "list_policy": "authenticated",
+            "update_policy": {"eq": ["$object.segments.0", "$auth.user_id"]},
+            "delete_policy": {"eq": ["$object.segments.0", "$auth.user_id"]},
+        },
+    )
+    await api.studio.post(
+        f"{MANAGE}/buckets",
+        json={"name": "private", "public": False, "read_policy": "authenticated"},
+    )
     return api
 
 
 def headers(api, **kw):
-    return api.user_headers("development", **kw)
+    return api.user_headers(**kw)
 
 
-async def put(api, bucket, key, data, *, who="7", content_type="image/png", env="development"):
+async def put(api, bucket, key, data, *, who="7", content_type="image/png"):
     return await api.http.put(
         f"/storage/v1/object/{bucket}/{key}",
         content=data,
-        headers={**api.user_headers(env, user_id=who), "content-type": content_type},
+        headers={**api.user_headers(user_id=who), "content-type": content_type},
     )
 
 
@@ -85,7 +82,7 @@ async def test_a_public_object_renders_from_the_gateway_url_without_a_key(shop):
     uploaded = await put(api, "media", "7/me.png", data)
     assert uploaded.status_code == 201
     url = uploaded.json()["url"]
-    assert url == f"{api.settings.public_url}/storage/v1/files/development/media/7/me.png"
+    assert url == f"{api.settings.public_url}/storage/v1/files/media/7/me.png"
 
     shown = await api.http.get(url.replace(api.settings.public_url, ""))  # no key, no user
     assert shown.status_code == 200 and shown.content == data
@@ -97,10 +94,10 @@ async def test_a_public_object_renders_from_the_gateway_url_without_a_key(shop):
     assert shown.headers["cache-control"].startswith("public")
     assert shown.headers["etag"]
 
-    download = await api.http.get("/storage/v1/files/development/media/7/me.png?download=1")
+    download = await api.http.get("/storage/v1/files/media/7/me.png?download=1")
     assert download.headers["content-disposition"].startswith("attachment;")
     cached = await api.http.get(
-        "/storage/v1/files/development/media/7/me.png",
+        "/storage/v1/files/media/7/me.png",
         headers={"if-none-match": shown.headers["etag"]},
     )
     assert cached.status_code == 304
@@ -109,14 +106,14 @@ async def test_a_public_object_renders_from_the_gateway_url_without_a_key(shop):
 async def test_unsafe_types_are_never_inline(shop):
     api = shop
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={"name": "media", "public": True, "write_policy": "authenticated"},
     )
     uploaded = await put(
         api, "media", "7/note.txt", b"<svg onload=alert(1)>", content_type="text/plain"
     )
     assert uploaded.status_code == 201
-    got = await api.http.get("/storage/v1/files/development/media/7/note.txt")
+    got = await api.http.get("/storage/v1/files/media/7/note.txt")
     # Sniffed as markup, so it is an attachment and never rendered in our origin.
     assert got.status_code == 200
     if got.headers["content-type"] != "text/plain":
@@ -127,7 +124,7 @@ async def test_range_requests_stream_partial_content(shop):
     api = shop
     data = png(200, 200)
     await put(api, "media", "7/big.png", data)
-    url = "/storage/v1/files/development/media/7/big.png"
+    url = "/storage/v1/files/media/7/big.png"
     part = await api.http.get(url, headers={"range": "bytes=10-19"})
     assert part.status_code == 206
     assert part.content == data[10:20]
@@ -144,23 +141,23 @@ async def test_range_requests_stream_partial_content(shop):
 async def test_text_is_compressed_when_accepted_and_images_are_not(shop):
     api = shop
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={"name": "media", "public": True, "write_policy": "authenticated"},
     )
     body = b"line of text\n" * 400
     await put(api, "media", "7/log.txt", body, content_type="text/plain")
     plain = await api.http.get(
-        "/storage/v1/files/development/media/7/log.txt", headers={"accept-encoding": "identity"}
+        "/storage/v1/files/media/7/log.txt", headers={"accept-encoding": "identity"}
     )
     assert "content-encoding" not in plain.headers
     packed = await api.http.get(
-        "/storage/v1/files/development/media/7/log.txt", headers={"accept-encoding": "gzip"}
+        "/storage/v1/files/media/7/log.txt", headers={"accept-encoding": "gzip"}
     )
     assert packed.headers.get("content-encoding") == "gzip" and packed.content == body
     assert "accept-encoding" in packed.headers["vary"].lower()
     await put(api, "media", "7/p.png", png())
     image = await api.http.get(
-        "/storage/v1/files/development/media/7/p.png", headers={"accept-encoding": "gzip"}
+        "/storage/v1/files/media/7/p.png", headers={"accept-encoding": "gzip"}
     )
     assert "content-encoding" not in image.headers
 
@@ -169,52 +166,28 @@ async def test_restricted_objects_need_the_policy(shop):
     api = shop
     data = png()
     assert (await put(api, "private", "7/secret.png", data)).status_code == 201
-    anon = await api.http.get("/storage/v1/files/development/private/7/secret.png")
+    anon = await api.http.get("/storage/v1/files/private/7/secret.png")
     assert anon.status_code == 401
     # The same URL with the user's token satisfies the authenticated policy.
     token = headers(api, user_id="7")["Authorization"]
     ok = await api.http.get(
-        "/storage/v1/files/development/private/7/secret.png", headers={"authorization": token}
+        "/storage/v1/files/private/7/secret.png", headers={"authorization": token}
     )
     assert ok.status_code == 200 and ok.content == data
     assert ok.headers["cache-control"].startswith("private")
-    # A token for another environment is not believed.
-    foreign = api.user_headers("staging", user_id="7")["Authorization"]
-    refused = await api.http.get(
-        "/storage/v1/files/development/private/7/secret.png", headers={"authorization": foreign}
-    )
-    assert refused.status_code == 401
     # Via the API, with a key, the denied-but-signed-in answer is 403, never a leak.
-    ada = api.context_headers("development")
+    ada = api.context_headers()
     assert (
         await api.http.get("/storage/v1/object/private/7/secret.png", headers=ada)
     ).status_code == 401
 
 
-async def test_missing_object_and_unknown_environment_and_traversal(shop):
+async def test_missing_object_and_unknown_bucket_and_traversal(shop):
     api = shop
-    assert (await api.http.get("/storage/v1/files/development/media/nope.png")).status_code == 404
-    assert (await api.http.get("/storage/v1/files/nowhere/media/x.png")).status_code == 404
-    assert (await api.http.get("/storage/v1/files/development/nobucket/x.png")).status_code == 404
-    escaped = await api.http.get("/storage/v1/files/development/media/..%2F..%2Fsecret")
+    assert (await api.http.get("/storage/v1/files/media/nope.png")).status_code == 404
+    assert (await api.http.get("/storage/v1/files/nobucket/x.png")).status_code == 404
+    escaped = await api.http.get("/storage/v1/files/media/..%2F..%2Fsecret")
     assert escaped.status_code in (400, 404)
-
-
-# ── isolation ──────────────────────────────────────────────────────────────
-
-
-async def test_objects_do_not_cross_environments(shop):
-    api = shop
-    await put(api, "media", "7/only-dev.png", png())
-    assert (
-        await api.http.get("/storage/v1/files/development/media/7/only-dev.png")
-    ).status_code == 200
-    assert (await api.http.get("/storage/v1/files/staging/media/7/only-dev.png")).status_code == 404
-    # A share link names its own environment, bucket and key.
-    made = await api.studio.post(
-        f"{ENV}/buckets/media/shares", json={"key": "7/only-dev.png", "expires_in": 600}
-    )
-    assert (await api.http.get(f"/storage/v1/share/{made['token']}")).status_code == 200
 
 
 # ── policies per action ────────────────────────────────────────────────────
@@ -223,13 +196,13 @@ async def test_objects_do_not_cross_environments(shop):
 async def test_listing_replacing_and_deleting_follow_their_own_policies(shop):
     api = shop
     assert (await put(api, "media", "7/mine.png", png())).status_code == 201
-    anon = api.context_headers("development")
+    anon = api.context_headers()
     # Public reads do not make the bucket enumerable.
     assert (await api.http.get("/storage/v1/list/media", headers=anon)).status_code == 403
     listed = await api.http.get("/storage/v1/list/media", headers=headers(api, user_id="7"))
     assert listed.status_code == 200
     assert listed.json()["files"][0]["url"].endswith(
-        "/storage/v1/files/development/media/7/mine.png"
+        "/storage/v1/files/media/7/mine.png"
     )
     # Replacing needs the update policy: the owner may, another user may not, though both may upload new keys.
     assert (await put(api, "media", "7/mine.png", png(5, 5), who="8")).status_code == 403
@@ -243,7 +216,7 @@ async def test_listing_replacing_and_deleting_follow_their_own_policies(shop):
         "/storage/v1/object/media/7/mine.png", headers=headers(api, user_id="7")
     )
     assert mine.status_code == 204
-    assert (await api.http.get("/storage/v1/files/development/media/7/mine.png")).status_code == 404
+    assert (await api.http.get("/storage/v1/files/media/7/mine.png")).status_code == 404
 
 
 async def test_anonymous_upload_is_refused(shop):
@@ -251,7 +224,7 @@ async def test_anonymous_upload_is_refused(shop):
     refused = await api.http.put(
         "/storage/v1/object/media/x.png",
         content=png(),
-        headers={**api.context_headers("development"), "content-type": "image/png"},
+        headers={**api.context_headers(), "content-type": "image/png"},
     )
     assert refused.status_code == 403
 
@@ -262,13 +235,13 @@ async def test_anonymous_upload_is_refused(shop):
 async def test_studio_can_upload_whatever_the_application_policy_says(shop):
     api = shop
     await api.studio.put(
-        f"{ENV}/buckets/private",
+        f"{MANAGE}/buckets/private",
         json={"name": "private", "write_policy": {"eq": [1, 2]}, "read_policy": {"eq": [1, 2]}},
     )
     data = png()
     raw = await api.studio.request_raw(
         "PUT",
-        f"{ENV}/buckets/private/object",
+        f"{MANAGE}/buckets/private/object",
         content=data,
         params={"key": "from-studio.png"},
         headers={"content-type": "image/png"},
@@ -277,10 +250,10 @@ async def test_studio_can_upload_whatever_the_application_policy_says(shop):
     result = raw["body"]
     assert result["key"] == "from-studio.png" and result["replaced"] is False
     details = await api.studio.get(
-        f"{ENV}/buckets/private/object", params={"key": "from-studio.png"}
+        f"{MANAGE}/buckets/private/object", params={"key": "from-studio.png"}
     )
     assert details["content_type"] == "image/png" and details["visibility"] == "restricted"
-    assert details["url"].endswith("/storage/v1/files/development/private/from-studio.png")
+    assert details["url"].endswith("/storage/v1/files/private/from-studio.png")
     # Applications stay bound by the policy.
     assert (await put(api, "private", "x.png", data)).status_code == 403
 
@@ -289,14 +262,14 @@ async def test_studio_move_and_delete_revoke_share_links(shop):
     api = shop
     await put(api, "media", "7/a.png", png())
     share = await api.studio.post(
-        f"{ENV}/buckets/media/shares", json={"key": "7/a.png", "expires_in": 600}
+        f"{MANAGE}/buckets/media/shares", json={"key": "7/a.png", "expires_in": 600}
     )
     moved = await api.studio.post(
-        f"{ENV}/buckets/media/object/move", json={"source": "7/a.png", "target": "7/b.png"}
+        f"{MANAGE}/buckets/media/object/move", json={"source": "7/a.png", "target": "7/b.png"}
     )
     assert moved["key"] == "7/b.png"
     assert (await api.http.get(f"/storage/v1/share/{share['token']}")).status_code == 410
-    assert (await api.http.get("/storage/v1/files/development/media/7/b.png")).status_code == 200
+    assert (await api.http.get("/storage/v1/files/media/7/b.png")).status_code == 200
 
 
 # ── share links ────────────────────────────────────────────────────────────
@@ -307,7 +280,7 @@ async def test_share_link_lifecycle(shop):
     data = png()
     await put(api, "private", "7/doc.png", data)
     made = await api.studio.post(
-        f"{ENV}/buckets/private/shares",
+        f"{MANAGE}/buckets/private/shares",
         json={"key": "7/doc.png", "expires_in": 3600, "permissions": "both"},
     )
     token = made["token"]
@@ -321,16 +294,16 @@ async def test_share_link_lifecycle(shop):
     assert opened.status_code == 200 and opened.content == data
     assert opened.headers["content-disposition"].startswith("inline;")
     assert (
-        await api.http.get("/storage/v1/files/development/private/7/doc.png")
+        await api.http.get("/storage/v1/files/private/7/doc.png")
     ).status_code == 401
     # It grants that object and no other.
     assert (await api.http.get(f"/storage/v1/share/{token}x")).status_code == 404
 
-    listed = await api.studio.get(f"{ENV}/buckets/private/shares", params={"key": "7/doc.png"})
+    listed = await api.studio.get(f"{MANAGE}/buckets/private/shares", params={"key": "7/doc.png"})
     assert listed["data"][0]["status"] == "active" and listed["data"][0]["hits"] == 1
     assert listed["data"][0]["url"].endswith(token)
 
-    revoked = await api.studio.delete(f"{ENV}/buckets/private/shares/{made['id']}")
+    revoked = await api.studio.delete(f"{MANAGE}/buckets/private/shares/{made['id']}")
     assert revoked["status"] == "revoked"
     assert (await api.http.get(f"/storage/v1/share/{token}")).status_code == 410
 
@@ -339,7 +312,7 @@ async def test_share_links_expire_and_respect_permissions(shop):
     api = shop
     await put(api, "private", "7/doc.png", png())
     link = await api.studio.post(
-        f"{ENV}/buckets/private/shares",
+        f"{MANAGE}/buckets/private/shares",
         json={"key": "7/doc.png", "expires_in": 600, "permissions": "view"},
     )
     assert (await api.http.get(f"/storage/v1/share/{link['token']}?download=1")).status_code == 403
@@ -347,11 +320,11 @@ async def test_share_links_expire_and_respect_permissions(shop):
     await api.db(lambda: ObjectShare.filter(id=link["id"]).update(expires_at=past))
     gone = await api.http.get(f"/storage/v1/share/{link['token']}")
     assert gone.status_code == 410
-    listed = await api.studio.get(f"{ENV}/buckets/private/shares")
+    listed = await api.studio.get(f"{MANAGE}/buckets/private/shares")
     assert listed["data"][0]["status"] == "expired" and listed["data"][0]["url"] is None
 
     dl = await api.studio.post(
-        f"{ENV}/buckets/private/shares",
+        f"{MANAGE}/buckets/private/shares",
         json={"key": "7/doc.png", "expires_in": 600, "permissions": "download"},
     )
     got = await api.http.get(f"/storage/v1/share/{dl['token']}")
@@ -364,7 +337,7 @@ async def test_share_links_expire_and_respect_permissions(shop):
 async def test_image_transformations(shop):
     api = shop
     await put(api, "media", "7/photo.png", png(400, 300))
-    url = "/storage/v1/files/development/media/7/photo.png"
+    url = "/storage/v1/files/media/7/photo.png"
 
     cover = await api.http.get(f"{url}?width=100&height=100&fit=cover&format=webp")
     assert cover.status_code == 200 and cover.headers["content-type"] == "image/webp"
@@ -394,7 +367,7 @@ async def test_transformation_limits_and_errors(shop):
     api = shop
     await put(api, "media", "7/photo.png", png(100, 100))
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={
             "name": "media",
             "public": True,
@@ -402,7 +375,7 @@ async def test_transformation_limits_and_errors(shop):
             "transforms": {"max_width": 64, "max_height": 64, "formats": ["webp"]},
         },
     )
-    url = "/storage/v1/files/development/media/7/photo.png"
+    url = "/storage/v1/files/media/7/photo.png"
     assert (await api.http.get(f"{url}?width=65")).status_code == 400
     assert (await api.http.get(f"{url}?width=abc")).status_code == 400
     assert (await api.http.get(f"{url}?format=png&width=10")).status_code == 400
@@ -411,7 +384,7 @@ async def test_transformation_limits_and_errors(shop):
     assert ok.status_code == 200
     # Switched off, a bucket refuses to transform at all and still serves the original.
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={
             "name": "media",
             "public": True,
@@ -423,7 +396,7 @@ async def test_transformation_limits_and_errors(shop):
     assert (await api.http.get(url)).status_code == 200
     rejected = await api.studio.request_raw(
         "PUT",
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={"name": "media", "transforms": {"max_width": 99999}},
     )
     assert rejected["status"] == 422
@@ -434,7 +407,7 @@ async def test_variants_are_cached_per_version_and_never_skip_the_read_policy(sh
     variants = api.binx.storage.variants
     await put(api, "private", "7/p.png", png(100, 100), who="7")
     token = headers(api, user_id="7")["Authorization"]
-    url = "/storage/v1/files/development/private/7/p.png?width=20&format=png"
+    url = "/storage/v1/files/private/7/p.png?width=20&format=png"
     first = await api.http.get(url, headers={"authorization": token})
     assert first.status_code == 200
     before = variants.hits
@@ -451,11 +424,11 @@ async def test_variants_are_cached_per_version_and_never_skip_the_read_policy(sh
 async def test_non_images_are_not_transformed(shop):
     api = shop
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={"name": "media", "public": True, "write_policy": "authenticated"},
     )
     await put(api, "media", "7/a.txt", b"hello", content_type="text/plain")
-    got = await api.http.get("/storage/v1/files/development/media/7/a.txt?width=10")
+    got = await api.http.get("/storage/v1/files/media/7/a.txt?width=10")
     assert got.status_code == 415
 
 
@@ -465,7 +438,7 @@ async def test_non_images_are_not_transformed(shop):
 async def test_provider_failure_is_a_502_not_a_crash(shop):
     api = shop
     await put(api, "media", "7/a.png", png())
-    held_driver = api.binx.storage.driver(await api.db(lambda: api.binx.states.load("development")), "media")
+    held_driver = api.binx.storage.driver(await api.db(lambda: api.binx.states.load()), "media")
     original = held_driver.stat
 
     async def broken(key):
@@ -473,7 +446,7 @@ async def test_provider_failure_is_a_502_not_a_crash(shop):
 
     held_driver.stat = broken
     try:
-        got = await api.http.get("/storage/v1/files/development/media/7/a.png")
+        got = await api.http.get("/storage/v1/files/media/7/a.png")
         assert got.status_code == 502
     finally:
         held_driver.stat = original
@@ -482,7 +455,7 @@ async def test_provider_failure_is_a_502_not_a_crash(shop):
 async def test_signed_urls_still_work_for_api_consumers(shop):
     api = shop
     await api.studio.put(
-        f"{ENV}/buckets/media",
+        f"{MANAGE}/buckets/media",
         json={
             "name": "media",
             "public": False,
@@ -509,14 +482,14 @@ async def test_existing_buckets_keep_their_behaviour(shop):
     """A bucket with no per-action policies lists as it reads and replaces as it uploads."""
     api = shop
     await api.studio.post(
-        f"{ENV}/buckets",
+        f"{MANAGE}/buckets",
         json={"name": "legacy", "public": True, "write_policy": "authenticated"},
     )
     assert (await put(api, "legacy", "a.png", png())).status_code == 201
     assert (await put(api, "legacy", "a.png", png(4, 4), who="9")).status_code == 201
     listed = await api.http.get(
-        "/storage/v1/list/legacy", headers=api.context_headers("development")
+        "/storage/v1/list/legacy", headers=api.context_headers()
     )
     assert listed.status_code == 200
-    bucket = await api.studio.get(f"{ENV}/buckets/legacy")
+    bucket = await api.studio.get(f"{MANAGE}/buckets/legacy")
     assert bucket["list_policy"] is None and bucket["transforms"] == {}

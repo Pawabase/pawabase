@@ -9,6 +9,7 @@ from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
 
+from nesto import manage
 from nesto.container import STATE_KEY, Nesto
 from nesto.control import domain as control
 from nesto.delivery import domain as delivery
@@ -27,15 +28,18 @@ def create_app(settings: Settings | None = None, *, nesto: Nesto | None = None) 
     models = tuple(path for domain in DOMAINS for path in domain.models)
     database = DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas)
     n.db = wire(app, service="nesto", kit=n.kit, redis=n.redis, record=Record(database, model_modules=models) if models else None)
-    platform = Router(prefix="/platform/v1")
     for domain in DOMAINS:
         for prepare in domain.setup:
             prepare(n)
+        area = Router(prefix=domain.manage)
         for register in domain.platform:
-            register(platform)
+            register(area)
+        for route in area.routes:
+            first = [part for part in str(route.raw_path).removeprefix(domain.manage).split("/") if part][:1]
+            manage.NESTO_AREAS.setdefault(first[0] if first else "", domain.manage)
         for mount in domain.mounts:
             mount(app)
-    app.mount_router(platform)
+        app.mount_router(area)
     # Control's Studio bridge currently registers path strings via SilloApp.add_route; drop them so routing can match.
     app.router.routes[:] = [route for route in app.router.routes if hasattr(route, "match")]
     tasks: list[asyncio.Task[None]] = []

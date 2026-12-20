@@ -8,12 +8,10 @@ from kessi.platform.fields import AnyJSONField, Stamped
 
 
 class PolicyDef(Stamped):
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=128)
+    name = fields.CharField(max_length=128, unique=True)
     description = fields.TextField(default="")
     condition = AnyJSONField(default=dict)
 
     class Meta:
         table = "pb_policies"
-        unique_together = (("env", "name"),)
         ordering = ["name"]

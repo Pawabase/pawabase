@@ -27,7 +27,6 @@ class Spec:
 
 @dataclass
 class EnvDocs:
-    env_name: str
     settings: dict[str, Any]
     project_name: str
     resources: dict[str, Any]
@@ -37,7 +36,7 @@ class EnvDocs:
     environment: Any
 
 
-def of_rows(env: str, *, settings: dict[str, Any], project_name: str, resources: list[dict[str, Any]], flows: list[dict[str, Any]], routes: list[dict[str, Any]]) -> EnvDocs:
+def of_rows(*, project_ref: str = "", settings: dict[str, Any], project_name: str, resources: list[dict[str, Any]], flows: list[dict[str, Any]], routes: list[dict[str, Any]]) -> EnvDocs:
     held = {row["name"]: SimpleNamespace(**{**row, "description": row.get("description") or ""}) for row in resources if row.get("name")}
     specs = {
         name: Spec(
@@ -69,5 +68,5 @@ def of_rows(env: str, *, settings: dict[str, Any], project_name: str, resources:
         )
         for row in routes
     ]
-    environment = SimpleNamespace(name=env, slug=env, project_id="")
-    return EnvDocs(env, settings, project_name, held, specs, flow_map, route_rows, environment)
+    environment = SimpleNamespace(name=project_ref, slug=project_ref, project_id="")
+    return EnvDocs(settings, project_name, held, specs, flow_map, route_rows, environment)

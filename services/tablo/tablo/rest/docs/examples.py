@@ -53,7 +53,6 @@ _BY_NAME: dict[str, Any] = {
     "country": "NG",
     "locale": "en",
     "timezone": "Africa/Lagos",
-    "env": "production",
     "environment": "production",
     "bucket": "avatars",
     "path": "profile/ada.png",

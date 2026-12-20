@@ -1,10 +1,10 @@
-"""Per-environment sign-up restrictions, lockout, session limits, and env-wide session and invitation admin."""
+"""Sign-up restrictions, lockout, session limits, and instance-wide session and invitation admin."""
 
 import pytest
 
 from tests.support.compat import ServiceError
 
-BASE = "/admin/v1/envs/development"
+BASE = "/admin/v1"
 
 
 async def _signup(akz, email):
@@ -133,7 +133,6 @@ async def test_a_users_activity_covers_sign_ins_account_edits_and_requests(akz):
             id=len(akz.nesto.requests) + 1,
             request_id=f"r{days_ago}{status}{who}{path}",
             service="gateway",
-            env="development",
             method="GET",
             path=path,
             route=path,
@@ -155,7 +154,7 @@ async def test_a_users_activity_covers_sign_ins_account_edits_and_requests(akz):
         ("refresh", True),
     ]:
         await LoginEvent.create(
-            env="development", user_id=user_id, kind=kind, success=success, ip="10.0.0.1"
+            user_id=user_id, kind=kind, success=success, ip="10.0.0.1"
         )
 
     answer = await akz.admin.get(f"{BASE}/users/{user_id}/activity")

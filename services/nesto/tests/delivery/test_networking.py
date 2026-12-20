@@ -11,7 +11,7 @@ async def test_a_domain_is_verified_by_its_txt_record(api, monkeypatch):
     domain = await api.studio.post(f"{ENV}/domains", json={"hostname": "API.Acme.com."})
     assert domain["hostname"] == "api.acme.com" and domain["status"] == "pending"
     assert domain["record"]["name"] == "_pawabase.api.acme.com"
-    assert await networking.verified_domains() == {}
+    assert await networking.verified_domains() == []
 
     async def none(name):
         return ["v=spf1 -all"]
@@ -27,7 +27,7 @@ async def test_a_domain_is_verified_by_its_txt_record(api, monkeypatch):
     monkeypatch.setattr(networking, "txt_records", right)
     ok = await api.studio.post(f"{ENV}/domains/{domain['id']}/verify")
     assert ok["status"] == "verified" and ok["verified_at"]
-    assert await networking.verified_domains() == {"api.acme.com": "development"}
+    assert await networking.verified_domains() == ["api.acme.com"]
 
     async def broken(name):
         raise OSError("no route")

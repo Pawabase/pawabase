@@ -2,11 +2,11 @@
 
 import pytest
 from pypika_tortoise import MySQLQuery, PostgreSQLQuery, SQLLiteQuery
-
 from tablo.engine.store import ResourceSpec, ResourceStore
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 POSTS = {
     "name": "posts",
@@ -38,7 +38,7 @@ async def blog(api):
     for resource in (POSTS, NOTES):
         await api.studio.post(f"{ENV}/resources", json=resource)
         await api.studio.post(f"{ENV}/resources/{resource['name']}/migrate")
-    ada = api.user_headers("development", user_id="1")
+    ada = api.user_headers(user_id="1")
     posts = [
         {"title": "Launching Pawabase", "body": "The complete backend.", "status": "live"},
         {"title": "Search deep dive", "body": "Full-text search, explained.", "status": "live"},
@@ -52,7 +52,7 @@ async def blog(api):
 
 
 async def test_search_matches_title_and_body_case_insensitively(blog):
-    anon = blog.context_headers("development")
+    anon = blog.context_headers()
     by_title = (await blog.http.get("/rest/v1/posts?q=pawabase", headers=anon)).json()
     assert [p["title"] for p in by_title["data"]] == ["Launching Pawabase"]
     by_body = (await blog.http.get("/rest/v1/posts?q=EXPLAINED", headers=anon)).json()
@@ -60,19 +60,19 @@ async def test_search_matches_title_and_body_case_insensitively(blog):
 
 
 async def test_search_respects_read_policies(blog):
-    anon = blog.context_headers("development")
+    anon = blog.context_headers()
     # "search" appears in two posts, but the draft is invisible to anon.
     result = (await blog.http.get("/rest/v1/posts?q=search", headers=anon)).json()
     assert [p["title"] for p in result["data"]] == ["Search deep dive"]
     assert result["total"] == 1
     # A service key bypasses the read policy and finds the draft too.
-    service = blog.context_headers("development", role="service")
+    service = blog.context_headers(role="service")
     everything = (await blog.http.get("/rest/v1/posts?q=search", headers=service)).json()
     assert everything["total"] == 2
 
 
 async def test_search_terms_phrases_filters_and_sort(blog):
-    anon = blog.context_headers("development")
+    anon = blog.context_headers()
     # Every term must match somewhere: title or body.
     both = (await blog.http.get("/rest/v1/posts?q=search+explained", headers=anon)).json()
     assert [p["title"] for p in both["data"]] == ["Search deep dive"]
@@ -93,7 +93,7 @@ async def test_search_terms_phrases_filters_and_sort(blog):
 
 
 async def test_search_not_enabled_is_a_client_error(blog):
-    anon = blog.context_headers("development")
+    anon = blog.context_headers()
     refused = await blog.http.get("/rest/v1/notes?q=anything", headers=anon)
     assert refused.status_code == 400
     assert "does not support search" in refused.text
@@ -241,11 +241,11 @@ PEOPLE = {
 async def test_searching_a_name_column(api):
     await api.studio.post(f"{ENV}/resources", json=PEOPLE)
     await api.studio.post(f"{ENV}/resources/people/migrate")
-    ada = api.user_headers("development", user_id="1")
+    ada = api.user_headers(user_id="1")
     for name in ("Ada Lovelace", "Grace Hopper"):
         created = await api.http.post("/rest/v1/people", json={"name": name}, headers=ada)
         assert created.status_code == 201, created.text
-    anon = api.context_headers("development")
+    anon = api.context_headers()
     exact = (await api.http.get("/rest/v1/people?q=ada", headers=anon)).json()
     assert [row["name"] for row in exact["data"]] == ["Ada Lovelace"]
     quoted = (await api.http.get('/rest/v1/people?q="ada+lovelace"', headers=anon)).json()
@@ -256,7 +256,7 @@ async def test_searching_a_name_column(api):
 
 
 async def test_list_is_paginated_unless_asked_not_to(blog):
-    anon = blog.context_headers("development")
+    anon = blog.context_headers()
     paged = (await blog.http.get("/rest/v1/posts?per_page=2", headers=anon)).json()
     assert (
         len(paged["data"]) == 2

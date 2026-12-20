@@ -13,9 +13,9 @@ class SendMailJob(PawabaseJob):
     backoff = 5
 
     async def perform(self) -> Any:
-        platform, state = await self.environment()
+        platform, state = await self.runtime()
         # Nesto sends mail now; it queues and retries the message itself once it has accepted it.
-        return await platform.services.send_mail(state.env_name, {
+        return await platform.services.send_mail({
             "to": list(self.params["to"]),
             "subject": self.params.get("subject") or "",
             "text": self.params.get("text"),

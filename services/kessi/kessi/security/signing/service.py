@@ -1,8 +1,7 @@
 """Signing and verifying tokens.
 
 Every token kessi hands out (a person's access token, a machine's token, an API key) is an EdDSA JWT. Other services verify them with
-the public keys at ``/.well-known/jwks.json``, in their own code, without calling kessi. The ``env`` claim ties a token to one
-environment: a service refuses a token whose environment differs from the API key's.
+the public keys at ``/.well-known/jwks.json``, in their own code, without calling kessi.
 """
 
 from __future__ import annotations
@@ -124,11 +123,9 @@ class Signer:
             return {}
 
 
-async def verify_access_token(signer: Signer, token: str, *, env: str) -> dict[str, Any]:
-    """A person's or machine's access token for *env*. Raises :class:`TokenInvalid`."""
+async def verify_access_token(signer: Signer, token: str) -> dict[str, Any]:
+    """A person's or machine's access token. Raises :class:`TokenInvalid`."""
     claims = await signer.verify(token, audience=USER_AUDIENCE)
     if claims.get("typ") != "access":
         raise TokenInvalid("not an access token")
-    if claims.get("env") != env:
-        raise TokenInvalid("token belongs to another environment")
     return claims

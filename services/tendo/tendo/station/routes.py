@@ -1,4 +1,4 @@
-"""``POST /platform/v1/agent/execute``: a control plane hands this runtime one signed instruction directly, the push counterpart of the polling agent.
+"""``POST /agent/manage/execute``: a control plane hands this runtime one signed instruction directly, the push counterpart of the polling agent.
 
 The caller needs a management key, and the instruction itself must carry the pool's signature, so a leaked key alone cannot make the runtime do
 anything. It is the same executor, allowlist and idempotency as the polling agent.
@@ -25,7 +25,7 @@ class JobBody(BaseModel):
 
 def register(r: Router) -> None:
     @r.post(
-        "/agent/execute",
+        "/execute",
         tags=["agent"],
         request_model=JobBody,
         summary="Carry out one signed instruction from the control plane",

@@ -9,14 +9,12 @@ import datetime
 from pingr.channels.models import RealtimeChannelConfig
 from pingr.messaging.models import RealtimeMessage
 
-ENV = "development"
-
 
 async def make_durable_channel(api, pattern="orders", **overrides):
     row = await api.pingr.in_db(
-        lambda: RealtimeChannelConfig.create(env=ENV, pattern=pattern, kind="durable", subscribe="public", publish="authenticated", **overrides)
+        lambda: RealtimeChannelConfig.create(pattern=pattern, kind="durable", subscribe="public", publish="authenticated", **overrides)
     )
-    api.realtime.forget_rules(ENV)
+    api.realtime.forget_rules()
     return row
 
 
@@ -31,14 +29,14 @@ async def publish(api, channel, payload, *, client_msg_id=None, headers=None):
 
 async def test_a_durable_channel_config_row_is_merged_into_the_live_rules(api):
     await make_durable_channel(api)
-    settings = await api.pingr.environments.realtime_settings(ENV)
+    settings = await api.pingr.instance.realtime_settings()
     rule = next(c for c in settings["channels"] if c["pattern"] == "orders")
     assert rule["kind"] == "durable" and rule["subscribe"] == "public"
 
 
 async def test_channel_rules_are_managed_through_the_platform_api(api):
     created = (await api.http.post(
-        f"/platform/v1/envs/{ENV}/realtime-channels",
+        "/realtime/v1/manage/realtime-channels",
         json={
             "pattern": "orders:*",
             "kind": "durable",
@@ -46,10 +44,10 @@ async def test_channel_rules_are_managed_through_the_platform_api(api):
             "publish": "authenticated",
         }, headers=api.secret)).json()
     row = created
-    listed = (await api.http.get(f"/platform/v1/envs/{ENV}/realtime-channels", headers=api.secret)).json()
+    listed = (await api.http.get("/realtime/v1/manage/realtime-channels", headers=api.secret)).json()
     assert [item["pattern"] for item in listed["data"]] == ["orders:*"]
     changed = (await api.http.patch(
-        f"/platform/v1/envs/{ENV}/realtime-channels/{row['id']}",
+        f"/realtime/v1/manage/realtime-channels/{row['id']}",
         json={"retention_seconds": 3600}, headers=api.secret)).json()
     assert changed["retention_seconds"] == 3600
 
@@ -58,7 +56,7 @@ async def test_publishing_on_a_durable_channel_stores_it(api):
     await make_durable_channel(api)
     response = await publish(api, "orders", {"id": 1}, client_msg_id="order-1")
     assert response.status_code == 200, response.text
-    stored = await api.pingr.in_db(lambda: RealtimeMessage.get(env=ENV, channel="orders"))
+    stored = await api.pingr.in_db(lambda: RealtimeMessage.get(channel="orders"))
     assert stored.data == {"id": 1} and stored.client_msg_id == "order-1"
 
 

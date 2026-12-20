@@ -12,11 +12,11 @@ from sillo.exceptions import HTTPException
 from sillo.responses import PlainTextResponse
 
 from nesto.container import nesto_of
-from nesto.control.environments import envvars
+from nesto.delivery import envvars
 from nesto.delivery import state as delivery_state
 from nesto.delivery.mail.models import MailLog
 from nesto.delivery.secrets.models import Secret
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.activity import audit_log as audit_log_store
 from nesto.observe.activity.analytics import DEFAULT_RANGE, environment_analytics
 from nesto.observe.activity.models import ActivityEvent, AuditEntry
@@ -39,16 +39,9 @@ class InvalidateBody(BaseModel):
 
 
 def own_audit_filters(ctx: HttpContext) -> dict[str, str]:
-    """The audit log's filters as asked, with the key held to environments it reaches.
-
-    A key reads the environment it asks for when it reaches it, and the one it is serving otherwise.
-    """
-    context = require_service(ctx)
-    filters = dict(ctx.query_params)
-    reached = context.environments or (context.env,)
-    if filters.get("env") not in reached:
-        filters["env"] = context.env or reached[0]
-    return filters
+    """The audit log's filters as asked."""
+    require_service(ctx)
+    return dict(ctx.query_params)
 
 
 def _custom_window(start: str | None, end: str | None) -> tuple[datetime, datetime] | None:
@@ -69,16 +62,16 @@ def _export(body: str, content_type: str, name: str) -> PlainTextResponse:
     return PlainTextResponse(body, headers={"content-disposition": f'attachment; filename="{name}"'}, content_type=content_type)
 
 
-async def mail_setup(ctx: HttpContext, env: str) -> dict[str, Any]:
+async def mail_setup(ctx: HttpContext) -> dict[str, Any]:
     n = nesto_of(ctx)
     try:
-        return n.mail.describe(await delivery_state.load(n, env))
+        return n.mail.describe(await delivery_state.load(n))
     except Exception:  # noqa: BLE001 - the overview answers without it
         return {"configured": False, "suppressed": True}
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.get("/audit", tags=["observability"], summary="Management-plane audit log")
     async def audit_log(ctx: HttpContext):
@@ -93,32 +86,30 @@ def register(r: Router) -> None:
         return {"data": [dump(row) for row in await query.order_by("-id").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/audit", tags=["observability"], summary="One environment's audit log")
-    async def env_audit_log(ctx: HttpContext, env: str):
+    async def env_audit_log(ctx: HttpContext):
         """The audit log held to one environment. Filter with ``action`` (``webhook.*`` for a service), ``actor``, ``target``, ``since``
         and ``until``; ``env`` is always the one in the path."""
-        manage(ctx, env)
-        await registry.known(nesto_of(ctx), env)
+        manage(ctx)
         await nesto_of(ctx).observe.events.drain()
         limit, offset = page_params(ctx)
         try:
-            query = audit_log_store.query({**dict(ctx.query_params), "env": env})
+            query = audit_log_store.query(dict(ctx.query_params))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"since/until must be ISO times: {exc}") from exc
         return {"data": [dump(row) for row in await query.order_by("-id").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/audit/export", tags=["observability"], summary="Download one environment's audit log (JSON lines or CSV)")
-    async def env_audit_export(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        await registry.known(nesto_of(ctx), env)
+    async def env_audit_export(ctx: HttpContext):
+        manage(ctx)
         await nesto_of(ctx).observe.events.drain()
         fmt = ctx.query_params.get("format") or "jsonl"
         if fmt not in ("jsonl", "csv"):
             raise HTTPException(status_code=400, detail="format is jsonl or csv")
         try:
-            body, content_type = await audit_log_store.export({**dict(ctx.query_params), "env": env}, fmt)
+            body, content_type = await audit_log_store.export(dict(ctx.query_params), fmt)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"since/until must be ISO times: {exc}") from exc
-        return _export(body, content_type, f"pawabase-audit-{env}-{datetime.now(UTC):%Y%m%d}.{fmt}")
+        return _export(body, content_type, f"pawabase-audit-{datetime.now(UTC):%Y%m%d}.{fmt}")
 
     @r.get("/audit/export", tags=["observability"], summary="Download the audit log (JSON lines or CSV)")
     async def audit_export(ctx: HttpContext):
@@ -133,33 +124,31 @@ def register(r: Router) -> None:
         return _export(body, content_type, f"pawabase-audit-{datetime.now(UTC):%Y%m%d}.{fmt}")
 
     @r.get(f"{base}/mcp/activity", tags=["observability"], summary="What AI clients did over MCP in this environment")
-    async def mcp_activity(ctx: HttpContext, env: str):
+    async def mcp_activity(ctx: HttpContext):
         """Tool calls made over MCP, newest first: the tool, the key that made it, and whether it worked. Argument values are never kept."""
-        manage(ctx, env)
-        await registry.known(nesto_of(ctx), env)
+        manage(ctx)
         await nesto_of(ctx).observe.events.drain()
         limit, offset = page_params(ctx)
-        rows = AuditEntry.filter(env=env, action="mcp.tool")
+        rows = AuditEntry.filter(action="mcp.tool")
         if ctx.query_params.get("actor"):
             rows = rows.filter(actor=ctx.query_params["actor"])
         return {"data": [dump(row) for row in await rows.order_by("-id").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/configuration", tags=["environments"], summary="The infrastructure and limits an environment runs under, and which variable each comes from")
-    async def configuration(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        await registry.known(nesto_of(ctx), env)
-        prefix = envvars.prefix_for(env)
-        mail = await mail_setup(ctx, env)
+    async def configuration(ctx: HttpContext):
+        manage(ctx)
+        prefix = envvars.PREFIX
+        mail = await mail_setup(ctx)
         limits = []
         for key, _ in LIMITS:
-            own = envvars.get(env, key)
+            own = envvars.get(key)
             limits.append({
                 "key": key, "value": own, "source": "environment" if own is not None else "default", "variable": f"{prefix}_{key}",
                 "global_variable": f"PAWABASE_{key}",
             })  # fmt: skip
         return {
-            "database": {"source": "environment" if envvars.get(env, "DATA_URL") else "default", "variable": f"{prefix}_DATA_URL"},
-            "storage": {"driver": envvars.get(env, "STORAGE_DRIVER") or "local", "source": "environment" if envvars.get(env, "STORAGE_DRIVER") else "default", "variable": f"{prefix}_STORAGE_*"},
+            "database": {"source": "environment" if envvars.get("DATA_URL") else "default", "variable": f"{prefix}_DATA_URL"},
+            "storage": {"driver": envvars.get("STORAGE_DRIVER") or "local", "source": "environment" if envvars.get("STORAGE_DRIVER") else "default", "variable": f"{prefix}_STORAGE_*"},
             "mail": {"configured": bool(mail.get("configured")), "suppressed": bool(mail.get("suppressed")), "variable": f"{prefix}_MAIL_*"},
             "limits": limits,
             "pool": {"min": None, "max": None},
@@ -167,43 +156,41 @@ def register(r: Router) -> None:
         }
 
     @r.get(f"{base}/overview", tags=["observability"], summary="Everything about an environment at a glance")
-    async def overview(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def overview(ctx: HttpContext):
+        manage(ctx)
         n = nesto_of(ctx)
-        row = await registry.known(n, env)
         await n.observe.fresh()
         day = datetime.now(UTC) - timedelta(days=1)
         down: set[str] = set()
         counts: dict[str, int | None] = {}
         for name, service, path in COUNTED:
             try:
-                counts[name] = await count_rows(n, service, f"/platform/v1/envs/{env}/{path}", env)
+                counts[name] = await count_rows(n, service, f"/platform/v1/{path}")
             except feeds.SourceDown as exc:
                 down.add(exc.service)
                 counts[name] = None
-        counts["secrets"] = await Secret.filter(env=env).count()
-        runs = await feeds.or_empty(feeds.rows(n, env, "flow_runs", since=day), down)
-        jobs = await feeds.or_empty(feeds.rows(n, env, "jobs", since=day), down)
+        counts["secrets"] = await Secret.all().count()
+        runs = await feeds.or_empty(feeds.rows(n, "flow_runs", since=day), down)
+        jobs = await feeds.or_empty(feeds.rows(n, "jobs", since=day), down)
         telemetry = ctx.base_app.state.get("pawabase.telemetry")
-        mail = await mail_setup(ctx, env)
+        mail = await mail_setup(ctx)
         return {
-            "env": env,
-            "version": row.get("version"),
+            "version": None,
             "counts": {**{name: counts[name] for name, _, _ in COUNTED[:-1]}, "secrets": counts["secrets"], "keys": counts["keys"]},
             "last_24h": {
-                "events": await ActivityEvent.filter(env=env, occurred_at__gte=day).count(),
+                "events": await ActivityEvent.filter(occurred_at__gte=day).count(),
                 "flow_runs": len(runs),
                 "flow_failures": sum(1 for run in runs if run.status == "failed"),
                 "jobs": len(jobs),
                 "job_failures": sum(1 for job in jobs if job.status == "failed"),
-                "mail": await MailLog.filter(env=env, created_at__gte=day).count(),
+                "mail": await MailLog.filter(created_at__gte=day).count(),
             },
             "requests": telemetry.summary() if telemetry else None,
-            "analytics": await environment_analytics(n, env, ctx.query_params.get("range", DEFAULT_RANGE)),
+            "analytics": await environment_analytics(n, ctx.query_params.get("range", DEFAULT_RANGE)),
             "problems": [],
             "infrastructure": {
-                "database": "configured" if envvars.get(env, "DATA_URL") else "platform default",
-                "storage": envvars.get(env, "STORAGE_DRIVER") or "local",
+                "database": "configured" if envvars.get("DATA_URL") else "platform default",
+                "storage": envvars.get("STORAGE_DRIVER") or "local",
                 "mail": "configured" if mail.get("configured") else "suppressed (not configured)",
                 "cache": "redis" if n.redis is not None else "none",
                 "queue": "hustl",
@@ -213,13 +200,12 @@ def register(r: Router) -> None:
         }
 
     @r.get(f"{base}/analytics", tags=["observability"], summary="Requests, errors, latency, events and flow runs over time")
-    async def analytics(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def analytics(ctx: HttpContext):
+        manage(ctx)
         n = nesto_of(ctx)
-        await registry.known(n, env)
         await n.observe.fresh()
         window = _custom_window(ctx.query_params.get("from"), ctx.query_params.get("to"))
-        return await environment_analytics(n, env, ctx.query_params.get("range", DEFAULT_RANGE), window)
+        return await environment_analytics(n, ctx.query_params.get("range", DEFAULT_RANGE), window)
 
     @r.get("/overview", tags=["observability"], summary="Runtime overview")
     async def installation(ctx: HttpContext):
@@ -227,7 +213,7 @@ def register(r: Router) -> None:
         n = nesto_of(ctx)
         return {
             "name": n.settings.project_ref,
-            "environments": len(await registry.environments(n)),
+            "environments": 1,
             "started_at": n.observe.started_at.isoformat(),
             "events_backend": "redis" if n.redis is not None else "memory",
             "queue_backend": "hustl",
@@ -237,14 +223,14 @@ def register(r: Router) -> None:
 
     @r.get("/cache", tags=["cache"], summary="Cache statistics")
     async def cache_stats(ctx: HttpContext):
-        context = require_service(ctx)
-        answer = await feeds.ask(nesto_of(ctx), "tablo", "/internal/v1/cache/stats", env=context.env, missing={})
+        require_service(ctx)
+        answer = await feeds.ask(nesto_of(ctx), "tablo", "/internal/v1/cache/stats", missing={})
         return {"backend": answer.get("backend") or "none", "stats": answer.get("stats") or {}}
 
     @r.post(f"{base}/cache/invalidate", tags=["cache"], request_model=InvalidateBody, summary="Invalidate cached entries by tag")
-    async def invalidate(ctx: HttpContext, env: str, payload: InvalidateBody):
-        manage(ctx, env)
+    async def invalidate(ctx: HttpContext, payload: InvalidateBody):
+        manage(ctx)
         tags = list(payload.tags) + [f"resource:{name}" for name in payload.resources]
-        answer = await feeds.ask(nesto_of(ctx), "tablo", "/internal/v1/cache/invalidate", env=env, method="POST", json={"env": env, "tags": tags}, missing={})
-        await audit(ctx, "cache.invalidated", env=env, details={"tags": tags})
+        answer = await feeds.ask(nesto_of(ctx), "tablo", "/internal/v1/cache/invalidate", method="POST", json={"tags": tags}, missing={})
+        await audit(ctx, "cache.invalidated", details={"tags": tags})
         return {"invalidated": answer.get("invalidated", 0)}

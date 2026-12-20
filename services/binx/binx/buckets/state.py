@@ -1,4 +1,4 @@
-"""What a request needs to know about an environment's storage: its buckets, its policies and its limits."""
+"""What a request needs to know about this instance's storage: its buckets, its policies and its limits."""
 
 from __future__ import annotations
 
@@ -12,101 +12,83 @@ from redis.exceptions import RedisError
 from vetto.engine import PolicyEngine
 
 from binx.buckets.models import Bucket
-from binx.platform import envvars
-from binx.platform.registry import Registry
 from binx.platform.secrets import REFERENCE, Secrets
+from binx.platform.settings import InstanceSettings
+from binx.settings import Settings
 
-#: The storage variables an environment may override, and the configuration field each sets.
-ENVIRONMENT_STORAGE = {
-    "STORAGE_DRIVER": "driver",
-    "STORAGE_ENDPOINT": "endpoint",
-    "STORAGE_PUBLIC_ENDPOINT": "public_endpoint",
-    "STORAGE_BUCKET": "bucket",
-    "STORAGE_REGION": "region",
-    "STORAGE_ACCESS_KEY": "access_key",
-    "STORAGE_SECRET_KEY": "secret_key",
-    "STORAGE_PREFIX": "prefix",
-    "STORAGE_PATH_STYLE": "path_style",
-}
+VERSION_KEY = "binx:version"
 
 
 @dataclass(slots=True)
-class EnvironmentState:
-    env_name: str
+class StorageState:
     buckets: dict[str, Bucket] = field(default_factory=dict)
     engine: PolicyEngine = field(default_factory=PolicyEngine)
     project_limits: dict[str, Any] = field(default_factory=dict)
-    #: ``infra.storage`` of an environment set up before storage moved to variables.
-    infra: dict[str, Any] = field(default_factory=dict)
-    #: The values of every ``secret://NAME`` its storage settings use.
+    #: The values of every ``secret://NAME`` the storage settings use.
     secret_values: dict[str, str] = field(default_factory=dict)
 
 
 class States:
-    """Loads :class:`EnvironmentState`. Buckets are kept in memory until their environment's version, held in Redis, moves."""
+    """Loads :class:`StorageState`. Buckets are kept in memory until their version, held in Redis, moves."""
 
     TTL = 30.0
 
-    def __init__(self, kit: Kit, redis: Redis | None, registry: Registry, secrets: Secrets) -> None:
+    def __init__(self, kit: Kit, redis: Redis | None, instance: InstanceSettings, secrets: Secrets, settings: Settings) -> None:
         self.kit = kit
         self.redis = redis
-        self.registry = registry
+        self.instance = instance
         self.secrets = secrets
-        self._local: dict[str, int] = {}
-        self._buckets: dict[str, tuple[str, float, dict[str, Bucket]]] = {}
+        self.settings = settings
+        self._local = 0
+        self._buckets: tuple[str, float, dict[str, Bucket]] | None = None
 
-    async def _version(self, env: str) -> str | None:
-        """The version of the environment's buckets, or ``None`` when it cannot be known and nothing may be reused."""
+    async def _version(self) -> str | None:
+        """The version of the buckets, or ``None`` when it cannot be known and nothing may be reused."""
         if self.redis is None:
-            return str(self._local.get(env, 0))
+            return str(self._local)
         try:
-            return str(await self.redis.get(f"binx:version:{env}") or 0)
+            return str(await self.redis.get(VERSION_KEY) or 0)
         except RedisError:
             return None
 
-    async def bump(self, env: str) -> None:
-        """The environment's buckets changed: every process reads them again."""
-        self._buckets.pop(env, None)
-        self._local[env] = self._local.get(env, 0) + 1
+    async def bump(self) -> None:
+        """The buckets changed: every process reads them again."""
+        self._buckets = None
+        self._local += 1
         if self.redis is not None:
             try:
-                await self.redis.incr(f"binx:version:{env}")
+                await self.redis.incr(VERSION_KEY)
             except RedisError:
                 return  # other processes notice when their copy expires
 
-    async def buckets(self, env: str) -> dict[str, Bucket]:
-        version = await self._version(env)  # read before the rows, so a change in between is noticed next time
-        held = self._buckets.get(env)
+    async def buckets(self) -> dict[str, Bucket]:
+        version = await self._version()  # read before the rows, so a change in between is noticed next time
+        held = self._buckets
         if held is not None and held[0] == version and held[1] > time.monotonic():
             return held[2]
-        found = {bucket.name: bucket for bucket in await Bucket.filter(env=env)}
+        found = {bucket.name: bucket for bucket in await Bucket.all()}
         if version is not None:
-            if len(self._buckets) > 1000:
-                self._buckets.clear()
-            self._buckets[env] = (version, time.monotonic() + self.TTL, found)
+            self._buckets = (version, time.monotonic() + self.TTL, found)
         return found
 
-    async def engine(self, env: str) -> PolicyEngine:
+    async def engine(self) -> PolicyEngine:
         try:
-            return await self.kit.engine(env)
+            return await self.kit.engine()
         except Unavailable as exc:
             raise PawabaseError("The policies could not be read. Try again shortly.", status=503, code="key_service_unavailable") from exc
 
-    async def load(self, env: str) -> EnvironmentState:
-        """The environment as it is now. One nobody defined a bucket in (or that does not exist) has no buckets."""
-        buckets = await self.buckets(env)
+    async def load(self) -> StorageState:
+        """The instance as it is now. One nobody defined a bucket in has no buckets."""
+        buckets = await self.buckets()
         if not buckets:
-            return EnvironmentState(env)
-        settings = await self.registry.settings(env)
-        state = EnvironmentState(
-            env,
+            return StorageState()
+        limits = await self.instance.project_limits()
+        state = StorageState(
             buckets=buckets,
-            engine=await self.engine(env),
-            project_limits=settings.get("project_limits") or {},
-            infra=settings.get("infra") or {},
+            engine=await self.engine(),
+            project_limits=limits,
         )
-        values = [*(state.infra.get("storage") or {}).values(), *(envvars.get(env, name) for name in ENVIRONMENT_STORAGE)]
-        for value in values:
+        for value in self.settings.default_storage().values():
             if isinstance(value, str) and value.startswith(REFERENCE):
-                state.secret_values[value] = await self.secrets.resolve(env, value)
+                state.secret_values[value] = await self.secrets.resolve(value)
         return state

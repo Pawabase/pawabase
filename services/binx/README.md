@@ -12,9 +12,9 @@ Port **35219**.
 - Public URLs for public objects
 - Signed URLs for a timed upload or download
 - Share links that can be revoked
-- Studio's file browser for an environment
+- Studio's file browser
 
-Apps call `/storage/v1`. Studio manages buckets under `/platform/v1/envs/{env}/buckets`.
+Apps call `/storage/v1`. Studio manages buckets under `/storage/v1/manage/buckets`.
 
 ## Run
 

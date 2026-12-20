@@ -22,6 +22,7 @@ from tablo.container import Tablo
 
 FORWARDED_KEYS = ("route", "pawabase.plan")
 REST_PATH = re.compile(r"^/rest/(?P<version>v[1-9][0-9]*)(?:/|$)")
+MANAGE_PATH = re.compile(r"^/rest/v[1-9][0-9]*/manage(?:/|$)")
 CONVERTER = re.compile(r"\{(\w+)(?::[^}]*)?\}")
 
 
@@ -67,7 +68,7 @@ class DataPlaneDispatcher:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         match = REST_PATH.match(path) if scope["type"] == "http" else None
-        if match is None:
+        if match is None or MANAGE_PATH.match(path):
             await self.app(scope, receive, send)
             return
         context = scope.get(SCOPE_KEY)
@@ -83,7 +84,7 @@ class DataPlaneDispatcher:
             return
         version = match.group("version")
         try:
-            state = await self.tablo.state_for_version(context.env, version)
+            state = await self.tablo.state_for_version(version)
         except HTTPException as exc:
             await _send_json(
                 send,

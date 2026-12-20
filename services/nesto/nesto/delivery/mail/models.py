@@ -13,8 +13,7 @@ class MailTemplate(Stamped):
     a template without one was written as HTML.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=128)
+    name = fields.CharField(max_length=128, unique=True)
     description = fields.TextField(default="")
     subject = fields.CharField(max_length=255, default="")
     preheader = fields.CharField(max_length=255, default="")
@@ -35,14 +34,12 @@ class MailTemplate(Stamped):
 
     class Meta:
         table = "pb_mail_templates"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
 
 class MailTemplateVersion(Stamped):
     """One published version of a mail template, kept so an older one can be restored."""
 
-    env = fields.CharField(max_length=63)
     template = fields.CharField(max_length=128)
     number = fields.IntField()
     subject = fields.CharField(max_length=255, default="")
@@ -54,14 +51,13 @@ class MailTemplateVersion(Stamped):
 
     class Meta:
         table = "pb_mail_template_versions"
-        unique_together = (("env", "template", "number"),)
+        unique_together = (("template", "number"),)
         ordering = ["-number"]
 
 
 class MailKit(Stamped):
     """An environment's shared email styling: brand, colour palettes, reusable blocks and template folders."""
 
-    env = fields.CharField(max_length=63, unique=True)
     #: ``{font, text_color, link_color, background, content_background, accent, width, radius, logo}``.
     brand = AnyJSONField(default=dict)
     #: ``[{name, colors: [hex, …]}]``.
@@ -77,7 +73,6 @@ class MailKit(Stamped):
 class MailLog(Stamped):
     """A message: queued, being sent, or what became of it. It is both the log Studio shows and the queue the delivery loop works from."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     to = AnyJSONField(default=list)
     subject = fields.TextField(default="")
     template = fields.CharField(max_length=128, null=True)
@@ -116,7 +111,6 @@ class MailLog(Stamped):
 class MailProvider(Stamped):
     """Where an environment's own mail goes (the old ``infra.mail`` block), sealed for the environment because it may hold a password."""
 
-    env = fields.CharField(max_length=63, unique=True)
     sealed = fields.TextField()
 
     class Meta:

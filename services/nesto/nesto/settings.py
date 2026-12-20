@@ -42,9 +42,8 @@ class Settings(Config):
     geoip_database: str = ""
     trusted_proxies: str = "private"
     #: The instance's own limits, shown by ``configuration`` and ``capacity`` (0: none). The services enforce them.
-    max_environments: int = 0
     max_users: int = 0
-    max_api_keys_per_environment: int = 0
+    max_api_keys: int = 0
     max_upload_bytes: int = 50 * 1024 * 1024
 
     # ── delivery ────────────────────────────────────────────────────────────

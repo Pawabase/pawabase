@@ -12,7 +12,6 @@ class BuilderSession(Model):
     """One conversation with the builder in one environment."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     title = fields.CharField(max_length=200, default="")
     #: ``ask`` (each change waits for a yes), ``auto`` (changes are made as it goes) or ``plan`` (it only reads and proposes).
     mode = fields.CharField(max_length=8, default="ask")
@@ -37,7 +36,7 @@ class BuilderSession(Model):
     class Meta:
         table = "pb_builder_sessions"
         ordering = ["-updated_at"]
-        indexes = (("env", "updated_at"),)
+        indexes = (("updated_at",),)
 
 
 class PawaTask(Model):
@@ -51,7 +50,6 @@ class PawaTask(Model):
     """
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     name = fields.CharField(max_length=80)
     instructions = fields.TextField()
     how = fields.CharField(max_length=8, default="schedule")
@@ -72,7 +70,7 @@ class PawaTask(Model):
 
     class Meta:
         table = "pb_pawa_tasks"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -81,7 +79,6 @@ class PawaTaskRun(Model):
 
     id = ulid_pk()
     task = fields.ForeignKeyField("models.PawaTask", related_name="runs", on_delete=fields.CASCADE)
-    env = fields.CharField(max_length=63, db_index=True)
     round = fields.IntField(default=1)
     #: ``running``, ``done``, ``waiting`` (changes wait for a yes in its conversation), ``failed`` or ``skipped``.
     status = fields.CharField(max_length=10, default="running")

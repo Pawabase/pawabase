@@ -1,6 +1,6 @@
 """CRUD for hustl's definitions (routes, flows, subscriptions, webhooks, inbound hooks, schedules).
 
-Each kind gets the same five routes under ``/platform/v1/envs/{env}/<kind>``: list, create, get, replace, delete.
+Each kind gets the same five routes under ``/flows/v1/manage/<kind>``: list, create, get, replace, delete.
 """
 
 from __future__ import annotations
@@ -125,10 +125,10 @@ def _check_policy_ref(engine: PolicyEngine, ref: Any, where: str) -> None:
         raise _invalid(f"{where}: {exc}") from exc
 
 
-async def validate_route(platform, env, body: RouteBody) -> dict[str, Any]:
+async def validate_route(platform, body: RouteBody) -> dict[str, Any]:
     if not ROUTE_PATH.match(body.path):
         raise _invalid("path must look like /orders/{id}/pay")
-    state = await platform.state(env)
+    state = await platform.state()
     _check_policy_ref(state.engine, body.policy, "policy")
     if body.input_fields:
         try:
@@ -143,14 +143,14 @@ async def validate_route(platform, env, body: RouteBody) -> dict[str, Any]:
     return body.model_dump()
 
 
-async def validate_flow_body(platform, env, body: FlowBody) -> dict[str, Any]:
+async def validate_flow_body(platform, body: FlowBody) -> dict[str, Any]:
     problems = validate_flow(body.definition)
     if problems:
         raise HTTPException(status_code=422, detail={"message": "the flow cannot run", "problems": problems})
     return body.model_dump()
 
 
-async def validate_subscription(platform, env, body: SubscriptionBody) -> dict[str, Any]:
+async def validate_subscription(platform, body: SubscriptionBody) -> dict[str, Any]:
     if body.condition is not None:
         try:
             validate_condition(body.condition)
@@ -161,27 +161,27 @@ async def validate_subscription(platform, env, body: SubscriptionBody) -> dict[s
     return body.model_dump()
 
 
-async def validate_webhook(platform, env, body: WebhookBody) -> dict[str, Any]:
+async def validate_webhook(platform, body: WebhookBody) -> dict[str, Any]:
     data = body.model_dump(exclude={"secret"})
     secret = body.secret or f"whsec_{token_source.token_urlsafe(24)}"
-    data["secret_ciphertext"] = platform.box.seal(secret, env)
+    data["secret_ciphertext"] = platform.box.seal(secret)
     data["_reveal"] = {"secret": secret} if body.secret is None else {}
     return data
 
 
-async def validate_inbound(platform, env, body: InboundHookBody) -> dict[str, Any]:
+async def validate_inbound(platform, body: InboundHookBody) -> dict[str, Any]:
     data = body.model_dump(exclude={"secret"})
     data["name"] = body.name or body.slug
     data["_reveal"] = {}
     if body.verification != "none":
         secret = body.secret or token_source.token_urlsafe(24)
-        data["secret_ciphertext"] = platform.box.seal(secret, env)
+        data["secret_ciphertext"] = platform.box.seal(secret)
         if body.secret is None:
             data["_reveal"] = {"secret": secret}
     return data
 
 
-async def validate_schedule(platform, env, body: ScheduleBody) -> dict[str, Any]:
+async def validate_schedule(platform, body: ScheduleBody) -> dict[str, Any]:
     if bool(body.cron) == bool(body.interval_seconds):
         raise _invalid("give exactly one of cron or interval_seconds")
     if body.cron:
@@ -218,49 +218,49 @@ def _register(r: Router, platform: Hustl, kind: dict[str, Any]) -> None:
     view: Callable[[Any], dict[str, Any]] = kind.get("view", dump)
     validate: Callable[..., Awaitable[dict[str, Any]]] = kind["validate"]
     tag = path.replace("-", " ")
-    base = f"/envs/{{env}}/{path}"
+    base = f"/{path}"
 
-    async def lookup(env: str, key: str):
+    async def lookup(key: str):
         value: Any = key
         if key_field == "id":
             if not is_ulid(key):
                 raise HTTPException(status_code=404, detail="not found")
             value = key.upper()
-        item = await model.get_or_none(env=env, **{key_field: value})
+        item = await model.get_or_none(**{key_field: value})
         if item is None:
             raise HTTPException(status_code=404, detail=f"no {path[:-1]} {key!r}")
         return item
 
-    async def list_items(ctx: HttpContext, env: str):
-        await platform.state(env)
-        items = await model.filter(env=env)
+    async def list_items(ctx: HttpContext):
+        await platform.state()
+        items = await model.all()
         return {"data": [view(item) for item in items]}
 
-    async def create_item(ctx: HttpContext, env: str, payload: body_model):
-        await platform.state(env)
-        data = await validate(platform, env, payload)
+    async def create_item(ctx: HttpContext, payload: body_model):
+        await platform.state()
+        data = await validate(platform, payload)
         reveal = data.pop("_reveal", {})
         natural = (
             {"slug": data["slug"]}
             if key_field == "slug"
             else ({"method": data["method"], "path": data["path"]} if model is RouteDef else {"name": data["name"]})
         )
-        if await model.filter(env=env, **natural).exists():
+        if await model.filter(**natural).exists():
             raise HTTPException(status_code=409, detail=f"{path[:-1]} already exists")
         if kind.get("limit"):
-            await quotas.check_count(await platform.state(env), kind["limit"], model)
-        item = await model.create(env=env, **data)
-        await changed(ctx, env, f"{path}.created", str(getattr(item, key_field)))
+            await quotas.check_count(await platform.state(), kind["limit"], model)
+        item = await model.create(**data)
+        await changed(ctx, f"{path}.created", str(getattr(item, key_field)))
         return created({**view(item), **reveal})
 
-    async def get_item(ctx: HttpContext, env: str, key: str):
-        await platform.state(env)
-        return view(await lookup(env, key))
+    async def get_item(ctx: HttpContext, key: str):
+        await platform.state()
+        return view(await lookup(key))
 
-    async def replace_item(ctx: HttpContext, env: str, key: str, payload: body_model):
-        await platform.state(env)
-        item = await lookup(env, key)
-        data = await validate(platform, env, payload)
+    async def replace_item(ctx: HttpContext, key: str, payload: body_model):
+        await platform.state()
+        item = await lookup(key)
+        data = await validate(platform, payload)
         reveal = data.pop("_reveal", {})
         if model in (WebhookEndpoint, InboundHook) and getattr(payload, "secret", None) is None:
             data.pop("secret_ciphertext", None)
@@ -268,14 +268,14 @@ def _register(r: Router, platform: Hustl, kind: dict[str, Any]) -> None:
         for field, value in data.items():
             setattr(item, field, value)
         await item.save()
-        await changed(ctx, env, f"{path}.updated", key)
+        await changed(ctx, f"{path}.updated", key)
         return {**view(item), **reveal}
 
-    async def delete_item(ctx: HttpContext, env: str, key: str):
-        await platform.state(env)
-        item = await lookup(env, key)
+    async def delete_item(ctx: HttpContext, key: str):
+        await platform.state()
+        item = await lookup(key)
         await item.delete()
-        await changed(ctx, env, f"{path}.deleted", key)
+        await changed(ctx, f"{path}.deleted", key)
         return no_content()
 
     r.get(base, handler=list_items, auth=MANAGE, tags=[tag], name=f"{path}.list", summary=f"List {tag}")

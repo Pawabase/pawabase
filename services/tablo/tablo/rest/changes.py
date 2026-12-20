@@ -16,7 +16,7 @@ from redis.exceptions import RedisError
 
 from tablo.capture import cdc
 from tablo.container import Tablo
-from tablo.definitions.state import EnvironmentState
+from tablo.definitions.state import DataState
 from tablo.rest.presentation import public_record
 
 logger = logging.getLogger("pawabase.resources")
@@ -28,7 +28,7 @@ def resource_tag(name: str) -> str:
 
 async def after_write(
     platform: Tablo,
-    state: EnvironmentState,
+    state: DataState,
     resource: str,
     change: str,
     record: dict[str, Any],
@@ -60,14 +60,14 @@ async def after_write(
     )
 
 
-async def _captured(state: EnvironmentState) -> bool:
+async def _captured(state: DataState) -> bool:
     """Whether this environment's database can capture changes (so a resource's ``capture`` flag is in force)."""
     return cdc.supported((await state.source()).dialect)
 
 
 async def announce(
     platform: Tablo,
-    state: EnvironmentState,
+    state: DataState,
     resource: str,
     change: str,
     record: dict[str, Any],
@@ -90,7 +90,6 @@ async def announce(
         return
     try:
         await platform.events.emit(
-            state.env_name,
             f"{resource}.{change}",
             {
                 "resource": resource,

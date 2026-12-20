@@ -3,12 +3,12 @@
 import hashlib
 
 import pytest
-
 from kessi.identity.accounts.models import LoginEvent
 from kessi.identity.accounts.models import User as AuthUser
+
 from tests.support.compat import ServiceError
 
-BASE = "/admin/v1/envs/development"
+BASE = "/admin/v1"
 
 
 async def _person(akz, email="privacy@example.com"):
@@ -27,7 +27,6 @@ def _request(akz, user_id, path="/rest/v1/notes"):
     akz.nesto.requests.append(dict(
         request_id=f"r-{path}",
         service="gateway",
-        env="development",
         method="GET",
         path=path,
         status=200,
@@ -108,7 +107,6 @@ async def test_erasing_clears_everything_that_pointed_to_the_person(akz):
     user_id = await _person(akz)
     _request(akz, user_id)
     sent = akz.nesto.mail(
-        env="development",
         to=["Privacy <privacy@example.com>", "team@example.com"],
         subject="Your order",
         status="sent",

@@ -14,7 +14,7 @@ from tortoise.functions import Avg, Count
 from nesto.observe.requests.models import RequestLog
 
 
-async def report(env: str, minutes: int, *, located: bool) -> dict[str, Any]:
+async def report(minutes: int, *, located: bool) -> dict[str, Any]:
     """Requests per country over the last *minutes*, most first.
 
     ``located`` says whether this server has any way to tell a country (a header or a database). ``unlocated`` counts the requests
@@ -22,7 +22,7 @@ async def report(env: str, minutes: int, *, located: bool) -> dict[str, Any]:
     """
     since = datetime.now(UTC) - timedelta(minutes=minutes)
     rows = (
-        await RequestLog.filter(env=env, started_at__gte=since.isoformat())
+        await RequestLog.filter(started_at__gte=since.isoformat())
         .annotate(
             hits=Count("id"),
             failed=Count("id", _filter=Q(status__gte=500)),

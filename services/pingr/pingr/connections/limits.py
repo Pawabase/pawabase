@@ -1,4 +1,4 @@
-"""Limits that keep one noisy client, person or environment from starving the rest."""
+"""Limits that keep one noisy client or person from starving the rest."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class Strikes:
 
 
 class Quota:
-    """How many connections each key (an environment, a person) holds, against a ceiling. A ceiling of 0 means no limit."""
+    """How many connections each key (the instance, a person) holds, against a ceiling. A ceiling of 0 means no limit."""
 
     def __init__(self, ceiling: int) -> None:
         self.ceiling = ceiling

@@ -41,24 +41,20 @@ def test_the_page_names_the_incident_and_the_overall_state():
     assert "Some systems are degraded" in page
 
 
-async def test_a_prober_records_each_component_for_every_enabled_environment(monkeypatch):
+async def test_a_prober_records_each_component_when_the_page_is_enabled(monkeypatch):
     recorded = []
 
     class Rows:
-        def __init__(self, envs):
-            self.envs = envs
+        def __init__(self, found):
+            self.found = found
 
-        def __await__(self):
-            async def rows():
-                return [type("Row", (), {"env": env}) for env in self.envs]
+        async def exists(self):
+            return self.found
 
-            return rows().__await__()
-
-    async def record(env, samples):
-        recorded.append((env, samples))
+    async def record(samples):
+        recorded.append(samples)
         return len(samples)
 
-    monkeypatch.setattr(StatusPage, "filter", lambda **kw: Rows(["main", "staging"]))
     monkeypatch.setattr(status, "record", record)
 
     async def up():
@@ -68,10 +64,8 @@ async def test_a_prober_records_each_component_for_every_enabled_environment(mon
         return False
 
     prober = status.StatusProber({"gateway": up, "auth": up, "realtime": down})
-    assert await prober.probe_once() == 2
-    assert [env for env, _ in recorded] == ["main", "staging"]
-    assert {s["component"]: s["ok"] for s in recorded[0][1]} == {
-        "gateway": True,
-        "auth": True,
-        "realtime": False,
-    }
+    monkeypatch.setattr(StatusPage, "filter", lambda **kw: Rows(False))
+    assert await prober.probe_once() == 0 and recorded == []
+    monkeypatch.setattr(StatusPage, "filter", lambda **kw: Rows(True))
+    assert await prober.probe_once() == 1
+    assert {s["component"]: s["ok"] for s in recorded[0]} == {"gateway": True, "auth": True, "realtime": False}

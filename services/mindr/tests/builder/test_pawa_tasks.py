@@ -52,12 +52,12 @@ async def test_a_scheduled_run_is_charged_recorded_and_set_for_next_time(api, bu
     await plan(api, builder_messages_per_month=5)
     use(builder_on, say("Counted 12 new signups and posted the digest."))
     await api.studio.post(TASKS, json={"name": "digest", "instructions": "Count the week's signups", "every_minutes": 60, "mode": "auto"})
-    task = await PawaTask.get(env="development", name="digest")
+    task = await PawaTask.get(name="digest")
     run = await tasks.run(api.platform, task.id)
     assert run.status == "done" and "12 new signups" in run.summary
     task = await PawaTask.get(id=task.id)
     assert task.state == "idle" and task.failures_in_row == 0 and task.next_run_at > datetime.now(UTC) + timedelta(minutes=50)
-    assert (await quotas.builder_usage(await api.platform.state("development")))["used"] == 1
+    assert (await quotas.builder_usage(await api.platform.state()))["used"] == 1
     session = await BuilderSession.get(id=run.session_id)
     assert session.actor == "task:digest" and "scheduled task “digest”" in session.events[0]["text"]
     shown = await api.studio.get(f"{TASKS}/digest")
@@ -66,7 +66,7 @@ async def test_a_scheduled_run_is_charged_recorded_and_set_for_next_time(api, bu
 
 async def test_a_loop_runs_rounds_until_it_says_the_goal_is_met(api, builder_on):
     await api.studio.post(TASKS, json={"name": "watch", "instructions": "Get the error rate under 1%", "how": "loop", "every_minutes": 5, "until": "errors are under 1%", "max_rounds": 5, "mode": "auto"})
-    task = await PawaTask.get(env="development", name="watch")
+    task = await PawaTask.get(name="watch")
     use(builder_on, say("Still at 3%. Restarted the flow."))
     first = await tasks.run(api.platform, task.id)
     task = await PawaTask.get(id=task.id)
@@ -83,7 +83,7 @@ async def test_a_loop_runs_rounds_until_it_says_the_goal_is_met(api, builder_on)
 async def test_a_loop_stops_at_its_last_round(api, builder_on):
     await api.studio.post(TASKS, json={"name": "try", "instructions": "x", "how": "loop", "every_minutes": 5, "until": "never", "max_rounds": 1, "mode": "auto"})
     use(builder_on, say("Not yet."))
-    task = await PawaTask.get(env="development", name="try")
+    task = await PawaTask.get(name="try")
     await tasks.run(api.platform, task.id)
     task = await PawaTask.get(id=task.id)
     assert task.state == "finished" and "last round" in task.paused_reason
@@ -91,7 +91,7 @@ async def test_a_loop_stops_at_its_last_round(api, builder_on):
 
 async def test_a_task_that_keeps_failing_pauses_itself(api, builder_on):
     await api.studio.post(TASKS, json={"name": "flaky", "instructions": "x", "every_minutes": 60, "mode": "auto"})
-    task = await PawaTask.get(env="development", name="flaky")
+    task = await PawaTask.get(name="flaky")
     api.platform.settings.builder_enabled = False  # every run is refused: Pawa is switched off
     for _ in range(tasks.FAILURES_BEFORE_PAUSE):
         await PawaTask.filter(id=task.id).update(state="idle")
@@ -104,7 +104,7 @@ async def test_a_task_that_keeps_failing_pauses_itself(api, builder_on):
 async def test_with_no_messages_left_a_task_pauses_instead_of_running(api, builder_on):
     await plan(api, builder_messages_per_month=0)
     await api.studio.post(TASKS, json={"name": "digest", "instructions": "x", "every_minutes": 60})
-    task = await PawaTask.get(env="development", name="digest")
+    task = await PawaTask.get(name="digest")
     run = await tasks.run(api.platform, task.id)
     task = await PawaTask.get(id=task.id)
     assert run.status == "skipped" and task.state == "paused" and task.paused_reason
@@ -128,9 +128,9 @@ async def test_pawa_can_give_itself_a_task(api, builder_on):
     use(builder_on, model)
     from mindr.builder import runner
 
-    session = await runner.send(api.platform, await BuilderSession.create(env="development", mode="auto"), "every Monday, sum up orders", "auto", background=False)
+    session = await runner.send(api.platform, await BuilderSession.create(mode="auto"), "every Monday, sum up orders", "auto", background=False)
     assert session.status == "idle", session.error
-    task = await PawaTask.get(env="development", name="monday digest")
+    task = await PawaTask.get(name="monday digest")
     assert task.cron == "0 9 * * 1" and task.mode == "ask"
 
 
@@ -140,10 +140,10 @@ async def test_pawa_pauses_and_removes_a_task_when_asked(api, builder_on):
 
     model, _ = scripted([("change_task", {"name": "digest", "action": "pause"})])
     use(builder_on, model)
-    await runner.send(api.platform, await BuilderSession.create(env="development", mode="auto"), "pause the digest", "auto", background=False)
-    task = await PawaTask.get(env="development", name="digest")
+    await runner.send(api.platform, await BuilderSession.create(mode="auto"), "pause the digest", "auto", background=False)
+    task = await PawaTask.get(name="digest")
     assert not task.enabled and task.state == "paused"
     model, _ = scripted([("change_task", {"name": "digest", "action": "remove"})])
     use(builder_on, model)
-    await runner.send(api.platform, await BuilderSession.create(env="development", mode="auto"), "remove it", "auto", background=False)
-    assert not await PawaTask.filter(env="development", name="digest").exists()
+    await runner.send(api.platform, await BuilderSession.create(mode="auto"), "remove it", "auto", background=False)
+    assert not await PawaTask.filter(name="digest").exists()

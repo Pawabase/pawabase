@@ -30,6 +30,16 @@ def _row(cursor: sqlite3.Cursor, raw: sqlite3.Row | tuple) -> dict[str, Any]:
     names = [c[0] for c in cursor.description]
     return {name: raw[i] for i, name in enumerate(names)}
 
+env = "development"
+
+
+def legacy(path: str) -> str:
+    """A management path as the old stand-ins read it: ``/rest/v1/manage/x`` and ``/flows/v1/manage/x`` are ``/platform/v1/envs/development/x``."""
+    for prefix in ("/rest/v1/manage", "/flows/v1/manage"):
+        if path == prefix or path.startswith(prefix + "/"):
+            return "/platform/v1/envs/development" + path[len(prefix):]
+    return path
+
 
 class FakeTablo:
     """Tablo's definitions, records and ``/internal/v1/sql``, held in SQLite."""
@@ -38,21 +48,21 @@ class FakeTablo:
         self.resources: dict[str, dict[str, dict[str, Any]]] = {}
         self.db: dict[str, sqlite3.Connection] = {}
 
-    def _conn(self, env: str) -> sqlite3.Connection:
-        if env not in self.db:
+    def _conn(self) -> sqlite3.Connection:
+        if "pb" not in self.db:
             conn = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
             conn.row_factory = sqlite3.Row
-            self.db[env] = conn
-        return self.db[env]
+            self.db["pb"] = conn
+        return self.db["pb"]
 
-    def env_of(self, env: str) -> dict[str, dict[str, Any]]:
-        return self.resources.setdefault(env, {})
+    def env_of(self) -> dict[str, dict[str, Any]]:
+        return self.resources.setdefault("pb", {})
 
     def view(self, item: dict[str, Any]) -> dict[str, Any]:
         fields = item.get("fields") or item.get("fields_") or []
         return {**item, "fields": fields, "fields_": fields, "table": item.get("table") or item["name"]}
 
-    def _create_table(self, env: str, item: dict[str, Any]) -> None:
+    def _create_table(self, item: dict[str, Any]) -> None:
         table = item.get("table") or item["name"]
         cols = ['"id" TEXT PRIMARY KEY']
         for field in item.get("fields") or item.get("fields_") or []:
@@ -62,55 +72,54 @@ class FakeTablo:
         if item.get("timestamps", True):
             cols.extend(['"created_at"', '"updated_at"'])
         sql = f'CREATE TABLE IF NOT EXISTS "{table}" ({", ".join(cols)})'
-        self._conn(env).execute(sql)
-        self._conn(env).commit()
+        self._conn().execute(sql)
+        self._conn().commit()
 
-    def _sync_columns(self, env: str, item: dict[str, Any]) -> None:
+    def _sync_columns(self, item: dict[str, Any]) -> None:
         table = item.get("table") or item["name"]
-        have = {row[1] for row in self._conn(env).execute(f'PRAGMA table_info("{table}")')}
+        have = {row[1] for row in self._conn().execute(f'PRAGMA table_info("{table}")')}
         if not have:
-            self._create_table(env, item)
+            self._create_table(item)
             return
         for field in item.get("fields") or item.get("fields_") or []:
             if field["name"] not in have:
-                self._conn(env).execute(f'ALTER TABLE "{table}" ADD COLUMN "{field["name"]}"')
-        self._conn(env).commit()
+                self._conn().execute(f'ALTER TABLE "{table}" ADD COLUMN "{field["name"]}"')
+        self._conn().commit()
 
-    def drop_table(self, env: str, name: str) -> None:
-        item = self.env_of(env).get(name)
+    def drop_table(self, name: str) -> None:
+        item = self.env_of().get(name)
         table = (item or {}).get("table") or name
-        self._conn(env).execute(f'DROP TABLE IF EXISTS "{table}"')
-        self._conn(env).commit()
+        self._conn().execute(f'DROP TABLE IF EXISTS "{table}"')
+        self._conn().commit()
 
-    def recreate(self, env: str, name: str) -> None:
-        item = self.env_of(env)[name]
-        self.drop_table(env, name)
-        self._create_table(env, item)
+    def recreate(self, name: str) -> None:
+        item = self.env_of()[name]
+        self.drop_table(name)
+        self._create_table(item)
 
-    def columns(self, env: str, name: str) -> set[str]:
-        item = self.env_of(env).get(name) or {"name": name}
+    def columns(self, name: str) -> set[str]:
+        item = self.env_of().get(name) or {"name": name}
         table = item.get("table") or name
-        return {row[1] for row in self._conn(env).execute(f'PRAGMA table_info("{table}")')}
+        return {row[1] for row in self._conn().execute(f'PRAGMA table_info("{table}")')}
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         parsed = urlparse(str(request.url))
-        path, method = parsed.path, request.method
-        env = request.headers.get("x-environment") or "development"
+        path, method = legacy(parsed.path), request.method
         if path == "/internal/v1/sql" and method == "POST":
             body = json.loads(request.content or b"{}")
-            return self._sql(body.get("env") or env, body.get("sql") or "", body.get("params") or [], bool(body.get("write")))
+            return self._sql(body.get("sql") or "", body.get("params") or [], bool(body.get("write")))
         match = re.fullmatch(r"/platform/v1/envs/([^/]+)/resources(?:/([^/]+)(?:/records)?)?", path)
         if match:
-            env, name = match.group(1), match.group(2)
+            name = match.group(2)
             records = path.endswith("/records")
-            return self._resources(env, name, method, request, records)
+            return self._resources(name, method, request, records)
         rest = re.fullmatch(r"/rest/v1/([^/]+)(?:/([^/]+))?", path)
         if rest and rest.group(1) != "bachs":
-            return self._rest(env, rest.group(1), rest.group(2), method, request)
+            return self._rest(rest.group(1), rest.group(2), method, request)
         return None
 
-    def _resources(self, env: str, name: str | None, method: str, request: httpx.Request, records: bool) -> httpx.Response:
-        held = self.env_of(env)
+    def _resources(self, name: str | None, method: str, request: httpx.Request, records: bool) -> httpx.Response:
+        held = self.env_of()
         if name is None:
             if method == "GET":
                 return httpx.Response(200, json={"data": [self.view(item) for item in held.values()]})
@@ -120,14 +129,14 @@ class FakeTablo:
                     return httpx.Response(409, json={"detail": "resource already exists"})
                 item = self.view({**body, "operations": body.get("operations") or {}, "timestamps": body.get("timestamps", True)})
                 held[item["name"]] = item
-                self._create_table(env, item)
+                self._create_table(item)
                 return httpx.Response(201, json=item)
         item = held.get(name or "")
         if records:
             if item is None:
                 return httpx.Response(404, json={"detail": "no such resource"})
             table = item.get("table") or item["name"]
-            rows = [_row_dict(r) for r in self._conn(env).execute(f'SELECT * FROM "{table}"')]
+            rows = [_row_dict(r) for r in self._conn().execute(f'SELECT * FROM "{table}"')]
             hidden = {f["name"] for f in item.get("fields") or [] if f.get("write_only")}
             data = [{k: _decode(v) for k, v in row.items() if k not in hidden} for row in rows]
             q = parse_qs(urlparse(str(request.url)).query)
@@ -143,16 +152,16 @@ class FakeTablo:
             body = json.loads(request.content or b"{}")
             updated = self.view({**item, **body, "name": name})
             held[name] = updated
-            self._sync_columns(env, updated)
+            self._sync_columns(updated)
             return httpx.Response(200, json=updated)
         if method == "DELETE":
             held.pop(name, None)
-            self.drop_table(env, name)
+            self.drop_table(name)
             return httpx.Response(204)
         return httpx.Response(405, json={"detail": "method not allowed"})
 
-    def _rest(self, env: str, name: str, record_id: str | None, method: str, request: httpx.Request) -> httpx.Response:
-        item = self.env_of(env).get(name)
+    def _rest(self, name: str, record_id: str | None, method: str, request: httpx.Request) -> httpx.Response:
+        item = self.env_of().get(name)
         if item is None:
             return httpx.Response(404, json={"detail": "Not Found"})
         ops = item.get("operations") or {}
@@ -165,7 +174,7 @@ class FakeTablo:
             if not (ops.get("list" if record_id is None else "get") or {}).get("enabled", True):
                 return httpx.Response(403, json={"detail": "forbidden"})
             table = item.get("table") or name
-            rows = [_row_dict(r) for r in self._conn(env).execute(f'SELECT * FROM "{table}"')]
+            rows = [_row_dict(r) for r in self._conn().execute(f'SELECT * FROM "{table}"')]
             hidden = {f["name"] for f in item.get("fields") or [] if f.get("write_only")}
             policy = ((ops.get("list") or {}).get("policy") or "")
             data = []
@@ -177,16 +186,16 @@ class FakeTablo:
             return httpx.Response(200, json={"data": data})
         return httpx.Response(405, json={"detail": "method not allowed"})
 
-    def _sql(self, env: str, statement: str, params: list[Any], write: bool) -> httpx.Response:
+    def _sql(self, statement: str, params: list[Any], write: bool) -> httpx.Response:
         sql = statement
         values = [_plain(v) for v in params]
         for i in range(len(values), 0, -1):
             sql = sql.replace(f"${i}", "?")
         try:
-            cursor = self._conn(env).execute(sql, values)
+            cursor = self._conn().execute(sql, values)
             rows = [_row_dict(r) for r in cursor.fetchall()] if cursor.description else []
             if write:
-                self._conn(env).commit()
+                self._conn().commit()
         except sqlite3.IntegrityError as exc:
             return httpx.Response(400, json={"detail": f"IntegrityError: {exc}"})
         except sqlite3.Error as exc:
@@ -234,18 +243,17 @@ class FakeHustl:
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         parsed = urlparse(str(request.url))
-        path, method = parsed.path, request.method
-        env = request.headers.get("x-environment") or "development"
+        path, method = legacy(parsed.path), request.method
         run = re.fullmatch(r"/flows/v1/([^/]+)", path)
         if run and method == "POST":
-            return self._run(env, run.group(1), json.loads(request.content or b"{}"))
+            return self._run(run.group(1), json.loads(request.content or b"{}"))
         match = re.fullmatch(r"/platform/v1/envs/([^/]+)/(flows|routes|inbound-hooks|events)(?:/([^/]+))?", path)
         if not match:
             return None
         env, kind, key = match.group(1), match.group(2), match.group(3)
         if kind == "events" and method == "GET":
             name = parse_qs(parsed.query).get("name", [None])[0]
-            data = [e for e in self.events if e.get("env") == env and (name is None or e.get("name") == name)]
+            data = [e for e in self.events if (name is None or e.get("name") == name)]
             return httpx.Response(200, json={"data": data})
         store = {"flows": self.flows.setdefault(env, {}), "routes": self.routes.setdefault(env, []), "inbound-hooks": self.hooks.setdefault(env, [])}[kind]
         if kind == "flows":
@@ -289,7 +297,7 @@ class FakeHustl:
             return httpx.Response(204)
         return httpx.Response(200, json=found)
 
-    def _run(self, env: str, name: str, payload: dict[str, Any]) -> httpx.Response:
+    def _run(self, name: str, payload: dict[str, Any]) -> httpx.Response:
         flow = self.flows.get(env, {}).get(name)
         if flow is None:
             return httpx.Response(404, json={"error": "unknown_flow", "message": f"no flow {name!r}"})

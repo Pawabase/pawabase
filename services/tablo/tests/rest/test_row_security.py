@@ -2,7 +2,7 @@
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 OWN = "owner:author_id"
 NOTES = {
@@ -52,10 +52,10 @@ async def shop(api):
 
 def people(api):
     return (
-        api.user_headers("development", user_id="1"),
-        api.user_headers("development", user_id="2"),
-        api.context_headers("development"),
-        api.context_headers("development", role="service"),
+        api.user_headers(user_id="1"),
+        api.user_headers(user_id="2"),
+        api.context_headers(),
+        api.context_headers(role="service"),
     )
 
 
@@ -199,8 +199,8 @@ async def test_write_only_columns_cannot_be_probed_with_filters_or_sorting(shop)
 
 async def test_a_policy_that_no_longer_exists_closes_the_door(shop):
     ada, bob, anon, service = people(shop)
-    shop.kessi.policies["development"]["temp_gate"] = {"authenticated": True}
-    shop.platform.kit._engines.clear()
+    shop.kessi.policies["temp_gate"] = {"authenticated": True}
+    shop.platform.kit._engine = None
     await shop.studio.post(
         f"{ENV}/resources",
         json={
@@ -211,8 +211,8 @@ async def test_a_policy_that_no_longer_exists_closes_the_door(shop):
     )
     await shop.studio.post(f"{ENV}/resources/gated/migrate")
     assert (await shop.http.get("/rest/v1/gated", headers=ada)).status_code == 200
-    del shop.kessi.policies["development"]["temp_gate"]
-    shop.platform.kit._engines.clear()
+    del shop.kessi.policies["temp_gate"]
+    shop.platform.kit._engine = None
     after = await shop.http.get("/rest/v1/gated", headers=ada)
     # The endpoint refuses; never a 5xx and never open.
     assert after.status_code in (401, 403, 404)

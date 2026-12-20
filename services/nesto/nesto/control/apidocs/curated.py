@@ -84,7 +84,7 @@ TEAM = {"slug": "finance", "name": "Finance", "description": "", "role": "billin
 
 
 def _both(route: str, entry: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The same example for an admin route under ``/admin/v1/envs/{env}`` and under the management plane."""
+    """The same example for an admin route under ``/admin/v1`` and under the management plane."""
     method, path = route.split(" ", 1)
     return {
         f"{method} /admin/v1/envs/{{env}}{path}": entry,
@@ -242,18 +242,18 @@ CURATED: dict[str, dict[str, Any]] = {
     "GET /admin/v1/users/{user_id}": one(
         200, {**USER, "disabled": False, "failed_sign_ins": 0, "locked_until": None}
     ),
-    "POST /admin/v1/envs/{env}/users/{user_id}/mfa/reset": one(200, {"mfa_enabled": False}),
-    "POST /platform/v1/envs/{env}/auth/users/{user_id}/mfa/reset": one(200, {"mfa_enabled": False}),
-    "DELETE /admin/v1/envs/{env}/users/{user_id}/permissions": one(
+    "POST /admin/v1/users/{user_id}/mfa/reset": one(200, {"mfa_enabled": False}),
+    "POST /platform/v1/auth/users/{user_id}/mfa/reset": one(200, {"mfa_enabled": False}),
+    "DELETE /admin/v1/users/{user_id}/permissions": one(
         200, {"permissions": ["posts:read"]}
     ),
-    "DELETE /platform/v1/envs/{env}/auth/users/{user_id}/permissions": one(
+    "DELETE /platform/v1/auth/users/{user_id}/permissions": one(
         200, {"permissions": ["posts:read"]}
     ),
-    "POST /platform/v1/envs/{env}/auth/restore": one(
+    "POST /platform/v1/auth/restore": one(
         200, {"dry_run": True, "roles": 3, "users": 12, "organizations": 2, "replace": False}
     ),
-    "POST /platform/v1/envs/{env}/auth/orgs": one(
+    "POST /platform/v1/auth/orgs": one(
         201, {"slug": "acme", "name": "Acme Inc", "id": ULID}
     ),
     **_both("POST /orgs", one(201, {"slug": "acme", "name": "Acme Inc", "id": ULID})),
@@ -286,16 +286,16 @@ CURATED: dict[str, dict[str, Any]] = {
     **_both("POST /orgs/{slug}/domains", one(201, ORG_DOMAIN)),
     **_both("PATCH /orgs/{slug}/domains/{domain}", one(200, VERIFIED_DOMAIN)),
     **_both("POST /orgs/{slug}/domains/{domain}/verify", one(200, VERIFIED_DOMAIN)),
-    "POST /platform/v1/envs/{env}/auth/orgs/{slug}/members": one(
+    "POST /platform/v1/auth/orgs/{slug}/members": one(
         201, {"user_id": ULID, "email": "grace@example.com", "role": "member"}
     ),
-    "PATCH /platform/v1/envs/{env}/auth/orgs/{slug}/members/{user_id}": one(
+    "PATCH /platform/v1/auth/orgs/{slug}/members/{user_id}": one(
         200, {"user_id": ULID, "role": "admin"}
     ),
-    "POST /platform/v1/envs/{env}/auth/orgs/{slug}/invitations": one(
+    "POST /platform/v1/auth/orgs/{slug}/invitations": one(
         201, {"id": ULID, "email": "grace@example.com", "role": "member", "expires_at": NOW}
     ),
-    "POST /platform/v1/envs/{env}/auth/invitations/{invitation_id}/resend": one(
+    "POST /platform/v1/auth/invitations/{invitation_id}/resend": one(
         200, {"id": ULID, "email": "grace@example.com", "expires_at": NOW}
     ),
     # ── storage ──────────────────────────────────────────────────────────────
@@ -377,7 +377,7 @@ CURATED: dict[str, dict[str, Any]] = {
         {"id": "5b0f1c2d3e4f4a5b8c9d0e1f2a3b4c5d", "channel": CHANNEL, "event": "order.updated"},
     ),
     # ── management ───────────────────────────────────────────────────────────
-    "POST /platform/v1/envs/{env}/previews": one(
+    "POST /platform/v1/previews": one(
         201,
         {
             "id": ULID,
@@ -392,7 +392,7 @@ CURATED: dict[str, dict[str, Any]] = {
             "copied": {"resources": 4, "policies": 2, "flows": 3},
         },
     ),
-    "GET /platform/v1/envs/{env}/routes/{key}": one(
+    "GET /platform/v1/routes/{key}": one(
         200,
         {
             **ROW,
@@ -408,7 +408,7 @@ CURATED: dict[str, dict[str, Any]] = {
             "enabled": True,
         },
     ),
-    "GET /platform/v1/envs/{env}/database/tables/{table}": one(
+    "GET /platform/v1/database/tables/{table}": one(
         200,
         {
             "name": "orders",
@@ -433,13 +433,13 @@ CURATED: dict[str, dict[str, Any]] = {
             "foreign_keys": [],
         },
     ),
-    "POST /platform/v1/envs/{env}/webhook-deliveries/{delivery_id}/redeliver": one(
+    "POST /platform/v1/webhook-deliveries/{delivery_id}/redeliver": one(
         200, {"delivery_id": ULID, "job_id": ULID}
     ),
-    "GET /platform/v1/envs/{env}/types": one(
+    "GET /platform/v1/types": one(
         200, "export interface Order {\n  id: string;\n  total: number;\n}\n", media="text/plain"
     ),
-    "POST /platform/v1/envs/{env}/versions/{name}/retire": one(
+    "POST /platform/v1/versions/{name}/retire": one(
         200,
         {
             "name": "v2",
@@ -454,10 +454,10 @@ CURATED: dict[str, dict[str, Any]] = {
             "routes": 2,
         },
     ),
-    "POST /platform/v1/envs/{env}/resources/{name}/indexes/{index}/drop": one(
+    "POST /platform/v1/resources/{name}/indexes/{index}/drop": one(
         200, {"dropped": "orders_status_idx", "migration": {"id": ULID, "number": 4}}
     ),
-    "GET /platform/v1/envs/{env}/mail-templates/{key}": one(
+    "GET /platform/v1/mail-templates/{key}": one(
         200,
         {
             **ROW,
@@ -475,7 +475,7 @@ CURATED: dict[str, dict[str, Any]] = {
             "variables": [{"name": "name", "example": "Ada"}],
         },
     ),
-    "GET /platform/v1/envs/{env}/mail-templates/{name}/versions/{number}": one(
+    "GET /platform/v1/mail-templates/{name}/versions/{number}": one(
         200,
         {
             "number": 2,
@@ -485,7 +485,7 @@ CURATED: dict[str, dict[str, Any]] = {
             "created_at": NOW,
         },
     ),
-    "GET /platform/v1/envs/{env}/mcp/activity": one(
+    "GET /platform/v1/mcp/activity": one(
         200,
         {
             "data": [
@@ -599,7 +599,7 @@ CURATED: dict[str, dict[str, Any]] = {
             "audience": "https://api.example.com",
         },
     ),
-    "POST /platform/v1/envs/{env}/knowledge-bases/{name}/sync": one(
+    "POST /platform/v1/knowledge-bases/{name}/sync": one(
         200, {"pages": 12, "added": 3, "unchanged": 9, "failed": 0}
     ),
     "POST /platform/v1/code/check": one(
@@ -626,18 +626,9 @@ CURATED: dict[str, dict[str, Any]] = {
         },
     ),
     "POST /platform/v1/code/install": one(
-        201,
-        {
-            "environments": ["development", "production"],
-            "keys": {},
-            "revealed": {},
-            "counts": {"resource": 1, "flow": 1, "route": 1},
-        },
-    ),
-    "POST /platform/v1/envs/{env}/code/install": one(
         201, {"environment": "development", "revealed": {}, "counts": {"resource": 1, "flow": 1}}
     ),
-    "POST /platform/v1/envs/{env}/integrations/bachs/check": one(
+    "POST /platform/v1/integrations/bachs/check": one(
         200, {"mode": "sandbox", "base_url": "https://sandbox-api.bachs.io"}
     ),
 }

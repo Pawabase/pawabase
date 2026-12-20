@@ -10,8 +10,8 @@ MODELS = ["mindr.agents.models"]
 
 
 def setup(platform) -> None:
-    async def run_agent(platform, env, payload):
-        state = await platform.state(env)
+    async def run_agent(platform, payload):
+        state = await platform.state()
         await resume(platform, state, payload["run"])
 
     platform.jobs.register(RUN_JOB, Kind(run=run_agent, timeout=600))

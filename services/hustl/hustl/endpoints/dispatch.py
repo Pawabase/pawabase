@@ -1,4 +1,4 @@
-"""Handing ``/rest/<version>/*`` custom routes to the environment's compiled application.
+"""Handing ``/rest/<version>/*`` custom routes to the's compiled application.
 
 Tablo owns resource routes under the same prefix. In this process hustl serves the custom routes and mounted Python; a request that
 matches neither is answered 404. The gateway is what sends a resource path to tablo and a custom path here.
@@ -12,7 +12,6 @@ from types import SimpleNamespace
 from typing import Any
 
 from gatekit.context import SCOPE_KEY
-from sillo.exceptions import HTTPException
 
 from hustl.container import Hustl
 
@@ -64,21 +63,10 @@ class CustomRouteDispatcher:
             await _send_json(send, 401, {"error": "missing_api_key", "message": "Send an API key in the apikey header."})
             return
         version = match.group("version")
-        try:
-            if version == "v1":
-                state = await self.hustl.state(context.env)
-            else:
-                found = await self.hustl.services.version(context.env, version)
-                if found is None:
-                    await _send_json(send, 404, {"error": "api_version_unavailable", "message": f"no version {version}"})
-                    return
-                if found.get("status") == "retired":
-                    await _send_json(send, 410, {"error": "api_version_unavailable", "message": f"version {version} is retired"})
-                    return
-                state = await self.hustl.state(context.env)
-        except HTTPException as exc:
-            await _send_json(send, exc.status_code, {"error": "api_version_unavailable", "message": str(exc.detail)})
+        if version != "v1":
+            await _send_json(send, 404, {"error": "api_version_unavailable", "message": f"no version {version}"})
             return
+        state = await self.hustl.state()
         prefix = f"/rest/{version}"
         compiled = await state.compiled()
         inner = dict(scope)

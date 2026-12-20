@@ -2,12 +2,12 @@
 
 import pytest
 from gatekit import PawabaseError
-
 from tablo.database.console import validate_statement
 from tablo.engine.inspect import is_read_only
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 ACCOUNTS = {
     "name": "accounts",
@@ -28,7 +28,7 @@ ACCOUNTS = {
 async def accounts(api):
     await api.studio.post(f"{ENV}/resources", json=ACCOUNTS)
     await api.studio.post(f"{ENV}/resources/accounts/migrate")
-    api.anon = api.context_headers("development")
+    api.anon = api.context_headers()
     return api
 
 

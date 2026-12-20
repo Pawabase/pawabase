@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from nesto.container import Nesto
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.health.advisor import count_rows
 
 STARTED = time.time()
@@ -54,20 +54,20 @@ def directory_bytes(path: Path, limit: int = FILE_LIMIT) -> tuple[int, bool]:
     return total, False
 
 
-async def environment_usage(n: Nesto, env: str) -> dict[str, Any]:
+async def environment_usage(n: Nesto) -> dict[str, Any]:
     """One environment's keys, buckets and tables (from the services that hold them), and its database's size (tablo)."""
     if n.data is not None:
-        sized = await n.data.sql(env, "SELECT pg_database_size(current_database())", [], write=False)
+        sized = await n.data.sql("SELECT pg_database_size(current_database())", [], write=False)
     else:
-        sized = await feeds.ask(n, "tablo", "/internal/v1/sql", env=env, method="POST", json={"env": env, "sql": "SELECT pg_database_size(current_database())", "params": [], "write": False})
+        sized = await feeds.ask(n, "tablo", "/internal/v1/sql", method="POST", json={"sql": "SELECT pg_database_size(current_database())", "params": [], "write": False})
     rows = sized.get("rows") or [[None]]
     size = rows[0][0] if isinstance(rows[0], list) else next(iter(rows[0].values()), None)
-    stored = await feeds.ask(n, "binx", "/internal/v1/storage/usage", env=env, missing={"driver": None, "bytes": None, "truncated": False})
+    stored = await feeds.ask(n, "binx", "/internal/v1/storage/usage", missing={"driver": None, "bytes": None, "truncated": False})
     return {
-        "name": env,
-        "api_keys": await count_rows(n, "kessi", f"/platform/v1/envs/{env}/keys", env),
-        "buckets": await count_rows(n, "binx", f"/platform/v1/envs/{env}/buckets", env),
-        "resources": await count_rows(n, "tablo", f"/platform/v1/envs/{env}/resources", env),
+        "name": n.settings.project_name,
+        "api_keys": await count_rows(n, "kessi", "/platform/v1/keys"),
+        "buckets": await count_rows(n, "binx", "/platform/v1/buckets"),
+        "resources": await count_rows(n, "tablo", "/platform/v1/resources"),
         "database": {"dialect": "postgres", "bytes": size},
         "storage": {
             "driver": stored.get("driver"),
@@ -78,13 +78,11 @@ async def environment_usage(n: Nesto, env: str) -> dict[str, Any]:
 
 
 async def report(n: Nesto) -> dict[str, Any]:
-    """The deployment's footprint: the process, then each environment."""
-    environments = []
-    for env in await registry.environments(n):
-        try:
-            environments.append(await environment_usage(n, env))
-        except Exception as exc:  # one environment's database being down must not hide the others
-            environments.append({"name": env, "error": f"{type(exc).__name__}: {exc}"})
+    """The deployment's footprint: the process, then the project."""
+    try:
+        project = await environment_usage(n)
+    except Exception as exc:  # the database being down must not hide the rest
+        project = {"name": n.settings.project_name, "error": f"{type(exc).__name__}: {exc}"}
     return {
         "process": {
             "memory_bytes": process_memory_bytes(),
@@ -92,8 +90,7 @@ async def report(n: Nesto) -> dict[str, Any]:
             "pid": os.getpid(),
         },
         "limits": {
-            "max_environments": None,
             "max_upload_bytes": None,
         },
-        "environments": environments,
+        "project": project,
     }

@@ -1,9 +1,6 @@
 """Hostnames and custom domains: what Studio stores and the edge reads.
 
-A hostname can serve one environment: through the ``PAWABASE_HOSTS`` mapping or a custom domain. An API key already belongs to one
-environment, so a mapping adds no new way in. It does two things: a key used on the wrong environment's hostname is refused, and the
-hostname tells key resolution which environment to expect, which lets a deployment give each environment an address of its own
-(``api.example.com``, ``staging-api.example.com``).
+A hostname is the project's address: a custom domain, once proven.
 
 A domain is proven with a DNS TXT record, ``_pawabase.<hostname>`` holding the domain's token, looked up over DNS-over-HTTPS so the check
 works from inside any network. Once verified, the server answers for the hostname. Certificates are not issued here: terminate TLS for the
@@ -104,33 +101,6 @@ def normalise_host(host: str) -> str:
     return host.split(":", 1)[0]
 
 
-def parse_hosts(text: str) -> dict[str, str]:
-    """``production=api.example.com,staging=a.example.com|b.example.com`` as ``{host: environment}``.
-
-    Raises:
-        ValueError: A pair has no ``=``, an environment or host is empty, or a host appears twice.
-    """
-    hosts: dict[str, str] = {}
-    for pair in (part.strip() for part in text.split(",")):
-        if not pair:
-            continue
-        environment, separator, names = pair.partition("=")
-        environment = environment.strip()
-        if not separator or not environment or not names.strip():
-            raise ValueError(f"PAWABASE_HOSTS: {pair!r} is not environment=host[|host...]")
-        for name in names.split("|"):
-            host = normalise_host(name)
-            if not host:
-                raise ValueError(f"PAWABASE_HOSTS: {pair!r} has an empty host")
-            if host in hosts and hosts[host] != environment:
-                raise ValueError(
-                    f"PAWABASE_HOSTS: {host} serves both {hosts[host]!r} and {environment!r}"
-                )
-            hosts[host] = environment
-    return hosts
-
-
-async def verified_domains() -> dict[str, str]:
-    """Every verified custom domain, as ``{hostname: environment}``."""
-    rows = await Domain.filter(status="verified")
-    return {row.hostname.lower(): row.env for row in rows}
+async def verified_domains() -> list[str]:
+    """Every verified custom domain."""
+    return sorted(row.hostname.lower() for row in await Domain.filter(status="verified"))

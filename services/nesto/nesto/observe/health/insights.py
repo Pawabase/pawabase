@@ -85,11 +85,11 @@ def _bucket(
 
 
 async def _points(
-    n: Nesto, env: str, metric: str, start: datetime
+    n: Nesto, metric: str, start: datetime
 ) -> list[tuple[datetime | None, float, float]]:
     """Raw (time, amount, weight) rows behind a metric. The weight is what an average is divided by."""
     if metric in ("requests", "errors_5xx", "errors_4xx", "error_rate", "latency_avg"):
-        rows = await MetricCounter.filter(env=env, name=REQUESTS_METRIC, window__gte=start).values(
+        rows = await MetricCounter.filter(name=REQUESTS_METRIC, window__gte=start).values(
             "window", "tags", "value", "count"
         )
         out = []
@@ -112,7 +112,7 @@ async def _points(
         return out
     if metric == "latency_p95":
         rows = (
-            await RequestLog.filter(env=env, started_at__gte=start.isoformat())
+            await RequestLog.filter(started_at__gte=start.isoformat())
             .order_by("-id")
             .limit(ROW_CAP)
             .values("started_at", "duration_ms")
@@ -125,17 +125,17 @@ async def _points(
                 continue
         return out
     if metric in ("jobs_failed", "job_failure_rate"):
-        rows = await feeds.rows(n, env, "jobs", since=start, cap=ROW_CAP, status=("failed", "succeeded"))
+        rows = await feeds.rows(n, "jobs", since=start, cap=ROW_CAP, status=("failed", "succeeded"))
         return [(r["created_at"], 1 if r["status"] == "failed" else 0, 1) for r in rows]
     if metric in ("flow_runs", "flow_failures"):
-        rows = await feeds.rows(n, env, "flow_runs", since=start, cap=ROW_CAP)
+        rows = await feeds.rows(n, "flow_runs", since=start, cap=ROW_CAP)
         return [
             (r["created_at"], 1 if metric == "flow_runs" or r["status"] == "failed" else 0, 0)
             for r in rows
         ]
     if metric == "events":
         rows = (
-            await ActivityEvent.filter(env=env, occurred_at__gte=start)
+            await ActivityEvent.filter(occurred_at__gte=start)
             .limit(ROW_CAP)
             .values(created_at="occurred_at")
         )
@@ -143,27 +143,27 @@ async def _points(
     if metric in ("mail_sent", "mail_failed"):
         want = "sent" if metric == "mail_sent" else "failed"
         rows = (
-            await MailLog.filter(env=env, created_at__gte=start, status=want)
+            await MailLog.filter(created_at__gte=start, status=want)
             .limit(ROW_CAP)
             .values("created_at")
         )
         return [(r["created_at"], 1, 0) for r in rows]
     if metric == "webhook_failures":
-        rows = await feeds.rows(n, env, "webhook_deliveries", since=start, cap=ROW_CAP, status="failed")
+        rows = await feeds.rows(n, "webhook_deliveries", since=start, cap=ROW_CAP, status="failed")
         return [(r["created_at"], 1, 0) for r in rows]
     return []
 
 
-async def instant(n: Nesto, env: str, metric: str) -> float | None:
+async def instant(n: Nesto, metric: str) -> float | None:
     now = aware_now()
     if metric == "jobs_waiting":
-        return float(len(await feeds.rows(n, env, "jobs", status=("queued", "retrying"))))
+        return float(len(await feeds.rows(n, "jobs", status=("queued", "retrying"))))
     if metric == "workers_alive":
-        rows = [w.last_seen for w in await feeds.workers(n, env) if w.kind == "worker" and w.status == "running"]
+        rows = [w.last_seen for w in await feeds.workers(n) if w.kind == "worker" and w.status == "running"]
         return float(sum(1 for seen in rows if seen and aware(seen) >= now - WORKER_TTL))
     if metric == "secrets_due":
         due = 0
-        for secret in await Secret.filter(env=env):
+        for secret in await Secret.all():
             since = secret.rotated_at or secret.created_at
             if (
                 secret.rotate_every_days
@@ -203,7 +203,7 @@ def _combine(
     return [round(a, 2) for a in amounts]
 
 
-async def series(n: Nesto, env: str, metric: str, minutes: int, period_minutes: int) -> dict[str, Any]:
+async def series(n: Nesto, metric: str, minutes: int, period_minutes: int) -> dict[str, Any]:
     """A metric over the last ``minutes``, one value per ``period_minutes``."""
     if metric not in METRICS:
         raise KeyError(metric)
@@ -213,7 +213,7 @@ async def series(n: Nesto, env: str, metric: str, minutes: int, period_minutes: 
     start = end - period * count + timedelta(minutes=1)
     spec = METRICS[metric]
     if spec["instant"]:
-        value = await instant(n, env, metric)
+        value = await instant(n, metric)
         return {
             "metric": metric,
             **spec,
@@ -222,7 +222,7 @@ async def series(n: Nesto, env: str, metric: str, minutes: int, period_minutes: 
             "start": start.isoformat(),
             "end": end.isoformat(),
         }
-    values = _combine(metric, await _points(n, env, metric, start), start, period, count)
+    values = _combine(metric, await _points(n, metric, start), start, period, count)
     points = [{"t": (start + period * i).isoformat(), "value": v} for i, v in enumerate(values)]
     present = [v for v in values if v is not None]
     return {
@@ -239,12 +239,12 @@ async def series(n: Nesto, env: str, metric: str, minutes: int, period_minutes: 
     }
 
 
-async def value(n: Nesto, env: str, metric: str, minutes: int) -> float | None:
+async def value(n: Nesto, metric: str, minutes: int) -> float | None:
     """One number for the last ``minutes``: the sum, or the average, rate or percentile the metric means."""
     if METRICS[metric]["instant"]:
-        return await instant(n, env, metric)
+        return await instant(n, metric)
     start = aware_now() - timedelta(minutes=minutes)
-    points = await _points(n, env, metric, start)
+    points = await _points(n, metric, start)
     if not points:
         return (
             0.0
@@ -320,7 +320,7 @@ def _matches(entry: dict[str, Any], query: dict[str, Any]) -> bool:
 
 
 async def search_logs(
-    n: Nesto, env: str, minutes: int, text: str, limit: int, *, after: datetime | None = None
+    n: Nesto, minutes: int, text: str, limit: int, *, after: datetime | None = None
 ) -> dict[str, Any]:
     """Application logs and access logs from the last ``minutes`` that match a query, newest first."""
     query = parse_query(text)
@@ -329,7 +329,7 @@ async def search_logs(
     entries: list[dict[str, Any]] = []
     # Flow runs write their own logs; they belong to ``flows``, so another area skips reading them at all.
     runs = (
-        await feeds.in_full(n, env, await feeds.or_empty(feeds.rows(n, env, "flow_runs", since=start, cap=2000, include="logs"), set()))
+        await feeds.in_full(n, await feeds.or_empty(feeds.rows(n, "flow_runs", since=start, cap=2000, include="logs"), set()))
         if area in (None, "flows")
         else []
     )
@@ -348,7 +348,7 @@ async def search_logs(
                     "request": run.request_id or "",
                 }
             )
-    requests = RequestLog.filter(env=env, started_at__gte=start.isoformat())
+    requests = RequestLog.filter(started_at__gte=start.isoformat())
     if area:
         # Narrowed in the database by path prefix, so the 5,000-row window is spent on this area's requests.
         starts = areas.prefixes(area) or ["\uffff"]  # an unknown area matches nothing; Postgres keeps no NUL in text

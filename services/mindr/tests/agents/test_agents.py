@@ -18,7 +18,7 @@ from mindr.connections import reach as connections
 from mindr.connections.models import Connection
 from mindr.knowledge.documents import DocumentError, extract, html_to_text, split_text
 
-ENV = "/platform/v1/envs/development"
+ENV = "/ai/v1/manage"
 #: A one-pixel PNG, for a provider that makes images.
 TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 BROAD = {
@@ -391,7 +391,7 @@ async def test_running_as_the_caller_holds_tools_to_their_rules(api, script):
         run_as="service",
         tools=[{"kind": "table", "resource": "orders", "actions": ["create"], "approval": "auto"}],
     )
-    user = api.user_headers("development", user_id="1")
+    user = api.user_headers(user_id="1")
 
     script.say([call("orders_create", data={"title": "Sneaky"})], "Couldn't.")
     refused = await api.http.post(
@@ -424,10 +424,10 @@ async def test_who_may_run_it_is_its_policy_and_a_user_sees_less_of_a_run(api, s
     anon = await api.http.post(
         "/ai/v1/agents/members/runs",
         json={"input": "hi"},
-        headers=api.context_headers("development"),
+        headers=api.context_headers(),
     )
     assert anon.status_code == 401
-    user = api.user_headers("development", user_id="7")
+    user = api.user_headers(user_id="7")
     assert (
         await api.http.post("/ai/v1/agents/servers/runs", json={"input": "hi"}, headers=user)
     ).status_code == 403
@@ -439,7 +439,7 @@ async def test_who_may_run_it_is_its_policy_and_a_user_sees_less_of_a_run(api, s
         await api.http.post("/ai/v1/agents/members/runs", json={"input": "hi"}, headers=user)
     ).json()
     assert all("result" not in step and "arguments" not in step for step in mine["steps"])
-    other = api.user_headers("development", user_id="8")
+    other = api.user_headers(user_id="8")
     assert (await api.http.get(f"/ai/v1/agent-runs/{mine['id']}", headers=other)).status_code == 404
     assert (await api.http.get(f"/ai/v1/agent-runs/{mine['id']}", headers=user)).status_code == 200
 
@@ -455,14 +455,14 @@ async def test_a_tools_own_policy_decides_whether_its_offered(api, script):
     await api.http.post(
         "/ai/v1/agents/helper/runs",
         json={"input": "hi"},
-        headers=api.user_headers("development", user_id="7"),
+        headers=api.user_headers(user_id="7"),
     )
     assert "tools" not in script.requests[-1]
 
 
 async def test_a_thread_carries_on_and_belongs_to_whoever_started_it(api, script):
     await agent(api, policy="authenticated")
-    user = api.user_headers("development", user_id="1")
+    user = api.user_headers(user_id="1")
     script.say("Nice to meet you, Ada.", "Your name is Ada.")
     first = (
         await api.http.post("/ai/v1/agents/helper/runs", json={"input": "I'm Ada"}, headers=user)
@@ -485,7 +485,7 @@ async def test_a_thread_carries_on_and_belongs_to_whoever_started_it(api, script
     stranger = await api.http.post(
         "/ai/v1/agents/helper/runs",
         json={"input": "Who am I?", "thread": first["thread_id"]},
-        headers=api.user_headers("development", user_id="2"),
+        headers=api.user_headers(user_id="2"),
     )
     assert stranger.status_code == 403
 
@@ -589,12 +589,12 @@ async def test_flows_are_tools_and_flows_can_run_agents(api, script):
         {"id": "d", "type": "transform.template", "config": {"template": "doubled {{ input.n }}"}},
         edges=[("t", "d")],
     )
-    made = await api.http.post(
+    made = await api.studio.request_raw(
+        "POST",
         f"{ENV}/flows",
         json={"name": "double", "description": "Double a number", "definition": tool_flow},
-        headers=api.studio.headers(),
     )
-    assert made.status_code == 201, made.text
+    assert made["status"] == 201, made["body"]
     await agent(
         api,
         tools=[
@@ -620,14 +620,10 @@ async def test_flows_are_tools_and_flows_can_run_agents(api, script):
         {"id": "a", "type": "ai.agent", "config": {"agent": "helper", "input": "Hi"}},
         edges=[("t", "a")],
     )
-    await api.http.post(
-        f"{ENV}/flows", json={"name": "ask", "definition": calling}, headers=api.studio.headers()
-    )
-    ran = await api.http.post(
-        f"{ENV}/flows/ask/run", json={"input": {}}, headers=api.studio.headers()
-    )
-    assert ran.status_code < 300, ran.text
-    assert "The agent's answer" in ran.text
+    await api.studio.post(f"{ENV}/flows", json={"name": "ask", "definition": calling})
+    ran = await api.studio.request_raw("POST", f"{ENV}/flows/ask/run", json={"input": {}})
+    assert ran["status"] < 300, ran["body"]
+    assert "The agent's answer" in str(ran["body"])
 
 
 async def test_one_agent_can_hand_work_to_another(api, script):
@@ -697,8 +693,8 @@ async def test_web_search_is_pydantic_ais_with_the_connections_key(api, script):
     assert [tool["function"]["name"] for tool in script.requests[-1]["tools"]] == [
         "duckduckgo_search"
     ]
-    environment_state = await api.platform.state("development")
-    connection = await Connection.get(name="search", env=environment_state.environment.id)
+    environment_state = await api.platform.state()
+    connection = await Connection.get(name="search")
     await environment_state.unlock(connection)
     assert connections.search_tools(environment_state, connection)[0].name == "tavily_search"
 
@@ -732,7 +728,7 @@ async def test_streaming_sends_text_and_each_tool_call_and_finishes(api, script)
     response = await api.http.post(
         "/ai/v1/agents/helper/runs",
         json={"input": "hi", "stream": True},
-        headers=api.context_headers("development", role="service"),
+        headers=api.context_headers(role="service"),
     )
     assert response.status_code == 200 and "event-stream" in response.headers["content-type"]
     lines = [line[6:] for line in response.text.splitlines() if line.startswith("data: ")]

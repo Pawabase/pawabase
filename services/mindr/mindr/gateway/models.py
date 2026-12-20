@@ -12,7 +12,6 @@ class AiProvider(Model):
     """A company or server that runs models, and the key to use it. The key is sealed for the environment and never returned."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     name = fields.CharField(max_length=63)
     #: ``openai``, ``anthropic``, ``gemini``, ``mistral``, ``groq`` or ``openai_compatible`` (see ``ai/catalog.py``).
     kind = fields.CharField(max_length=32)
@@ -24,7 +23,7 @@ class AiProvider(Model):
 
     class Meta:
         table = "pb_ai_providers"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -32,7 +31,6 @@ class AiModel(Model):
     """A model clients ask for by ``alias``, and which provider's model answers."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     alias = fields.CharField(max_length=63)
     provider = fields.ForeignKeyField(
         "models.AiProvider", related_name="models", on_delete=fields.CASCADE
@@ -57,7 +55,7 @@ class AiModel(Model):
 
     class Meta:
         table = "pb_ai_models"
-        unique_together = (("env", "alias"),)
+        unique_together = (("alias",),)
         ordering = ["alias"]
 
 
@@ -65,7 +63,6 @@ class AiRequest(Model):
     """One call through the gateway. It records what was asked of which model and what it cost, never the prompt or the answer."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     alias = fields.CharField(max_length=63)
     provider = fields.CharField(max_length=63, default="")
     upstream = fields.CharField(max_length=200, default="")
@@ -84,4 +81,4 @@ class AiRequest(Model):
     class Meta:
         table = "pb_ai_requests"
         ordering = ["-id"]
-        indexes = (("env", "created_at"),)
+        indexes = (("created_at",),)

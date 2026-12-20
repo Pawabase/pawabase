@@ -5,19 +5,20 @@ Decoding base64 and data URLs is the block's own work and is tested in hustl.
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+from tests.conftest import MANAGE
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
 @pytest.fixture
 async def media(api):
     body = {"name": "media", "public": True, "read_policy": "public", "write_policy": "service", "accepts": ["image/*"]}
-    await api.studio.post(f"{ENV}/buckets", json=body)
+    await api.studio.post(f"{MANAGE}/buckets", json=body)
     return api
 
 
 async def put(api, key, data):
-    headers = {**api.context_headers("development", role="service"), "content-type": "image/png"}
+    headers = {**api.context_headers(role="service"), "content-type": "image/png"}
     return await api.http.put(f"/storage/v1/object/media/{key}", content=data, headers=headers)
 
 
@@ -26,8 +27,8 @@ async def test_an_image_is_stored_as_what_it_is_and_served_publicly(media):
     assert done.status_code == 201, done.text
     out = done.json()
     assert out["key"] == "logos/shop.png" and out["size"] == len(PNG) and out["content_type"] == "image/png"
-    assert out["url"].endswith("/storage/v1/files/development/media/logos/shop.png")
-    served = await media.http.get("/storage/v1/files/development/media/logos/shop.png")
+    assert out["url"].endswith("/storage/v1/object/public/media/logos/shop.png")
+    served = await media.http.get("/storage/v1/files/media/logos/shop.png")
     assert served.status_code == 200 and served.content == PNG
 
 

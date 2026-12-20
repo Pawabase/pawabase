@@ -56,15 +56,15 @@ def refuse(message: str, status: int = 422, code: str = "invalid") -> FlowError:
 # ── credentials ───────────────────────────────────────────────────────────
 
 
-def credentials(platform: Platform, env: str, row: Integration | None) -> dict[str, str]:
+def credentials(platform: Platform, row: Integration | None) -> dict[str, str]:
     """The provider's key and signing secret, opened. Never leaves the server."""
     if row is None or not row.credentials:
         return {}
-    return json.loads(box_of(platform).open(row.credentials, env))
+    return json.loads(box_of(platform).open(row.credentials))
 
 
-def seal(platform: Platform, env: str, values: dict[str, str]) -> str:
-    return box_of(platform).seal(json.dumps(values), env)
+def seal(platform: Platform, values: dict[str, str]) -> str:
+    return box_of(platform).seal(json.dumps(values))
 
 
 # ── Bachs ─────────────────────────────────────────────────────────────────
@@ -390,7 +390,7 @@ async def start(
     first request made, whatever happened to the first response on its way; the same key for a different payment is refused.
     """
     cfg = bachs.settings(row.config)
-    creds = credentials(rt.platform, rt.state.env_name, row)
+    creds = credentials(rt.platform, row)
     if not creds.get("api_key"):
         raise refuse("Bachs is not connected here.", 503, "not_connected")
     user = rt.auth.get("user_id")
@@ -587,7 +587,7 @@ async def settle(
         await billing.link_paid_subscription(rt, row, pay)
     if pay["status"] != "pending" or not pay.get("checkout_id"):
         return {"status": pay["status"], "payment": pay}
-    creds = credentials(rt.platform, rt.state.env_name, row)
+    creds = credentials(rt.platform, row)
     reply = await ask_bachs(
         rt,
         creds,
@@ -673,7 +673,7 @@ async def receive(
     headers: dict[str, str],
 ) -> dict[str, Any]:
     """A delivery from Bachs: refuse it unless it is genuine, handle each event id once, settle what it names."""
-    creds = credentials(platform, state.env_name, row)
+    creds = credentials(platform, row)
     secret = creds.get("webhook_secret")
     if not secret:
         raise refuse("The Bachs webhook is not connected.", 409, "webhook_not_connected")
@@ -774,21 +774,21 @@ async def _limited(n: Nesto, ctx: HttpContext, key: str, limit: int, stamp: str 
 
 async def _serving(ctx: HttpContext, name: str, *, billing_route: bool = False) -> tuple[Runtime, Integration]:
     """The runtime and installation for one request, after the gate's checks and the endpoint's rate limits. 404 when not installed."""
-    context = require_context(ctx)
+    require_context(ctx)
     n = nesto_of(ctx)
-    state = await load_state(n, context.env)
+    state = await load_state(n)
     row = state.integrations.get(bachs.KEY)
     has_billing = bachs.SUBSCRIPTIONS in state.resources and bachs.PAYOUTS in state.resources
     if row is None or (billing_route and not has_billing):
         raise HTTPException(status_code=404, detail="Not Found")
     auth = policy_context(ctx)["auth"]
     stamp = hashlib.sha256(json.dumps(row.config or {}, sort_keys=True, default=str).encode()).hexdigest()[:12]
-    await _limited(n, ctx, f"{context.env}:bachs:{name}", RATES[name], stamp)
+    await _limited(n, ctx, f"bachs:{name}", RATES[name], stamp)
     if name == "start":
         cfg = bachs.settings(row.config)
         # A public checkout: someone not signed in gets a stricter limit of their own.
         if cfg["allow_guest_payments"] and auth.get("user_id") is None:
-            await _limited(n, ctx, f"{context.env}:bachs:start-guest", cfg["guest_starts_per_minute"], stamp)
+            await _limited(n, ctx, "bachs:start-guest", cfg["guest_starts_per_minute"], stamp)
     return Runtime(n, state, auth=auth, request_id=ctx.headers.get("x-request-id")), row
 
 
@@ -875,10 +875,10 @@ def mount(app: SilloApp) -> None:
     app.mount_router(r)
 
 
-async def hook(ctx: HttpContext, env: str) -> Any:
+async def hook(ctx: HttpContext) -> Any:
     """``/hooks/v1/{env}/bachs``: a delivery from Bachs."""
     n = nesto_of(ctx)
-    state = await load_state(n, env)
+    state = await load_state(n)
     row = state.integrations.get(bachs.KEY)
     if row is None:
         raise HTTPException(status_code=404, detail="no such hook")

@@ -16,7 +16,6 @@ from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
 from nesto.container import nesto_of
-from nesto.control.access import open_environment
 from nesto.control.common import audit
 from nesto.control.importer import runs
 from nesto.control.importer.model import SourceError
@@ -81,10 +80,10 @@ class JobCall(BaseModel):
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}/imports"
+    base = "/imports"
 
-    async def find(env: str, run_id: str) -> ImportRun:
-        run = await ImportRun.get_or_none(id=run_id, env=env)
+    async def find(run_id: str) -> ImportRun:
+        run = await ImportRun.get_or_none(id=run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="no such move")
         return run
@@ -95,27 +94,27 @@ def register(r: Router) -> None:
         request_model=ImportCreate,
         summary="Read a Supabase or Appwrite project and plan moving it in (changes nothing)",
     )
-    async def create(ctx: HttpContext, env: str, payload: ImportCreate):
+    async def create(ctx: HttpContext, payload: ImportCreate):
         n = nesto_of(ctx)
-        await open_environment(ctx, n, env)
+        manage(ctx)
         credentials: dict[str, Any] = payload.credentials.model_dump(exclude_none=True)
         try:
-            run = await runs.prepare(n, env, payload.source, credentials, actor=actor(ctx) or "")
+            run = await runs.prepare(n, payload.source, credentials, actor=actor(ctx) or "")
         except (SourceError, runs.MoveError) as exc:
             raise _error(exc) from exc
-        await audit(ctx, "import.planned", env=env, target=run.id, details={"source": payload.source})
+        await audit(ctx, "import.planned", target=run.id, details={"source": payload.source})
         return created(runs.describe(run))
 
-    @r.get(base, tags=["imports"], summary="Moves into this environment, newest first")
-    async def list_runs(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        rows = await ImportRun.filter(env=env).order_by("-created_at").limit(50)
+    @r.get(base, tags=["imports"], summary="Moves into this project, newest first")
+    async def list_runs(ctx: HttpContext):
+        manage(ctx)
+        rows = await ImportRun.all().order_by("-created_at").limit(50)
         return {"imports": [runs.describe(row, full=False) for row in rows]}
 
     @r.get(f"{base}/{{run_id}}", tags=["imports"], summary="One move: what it found, its plan and progress")
-    async def get_run(ctx: HttpContext, env: str, run_id: str):
-        manage(ctx, env)
-        return runs.describe(await find(env, run_id))
+    async def get_run(ctx: HttpContext, run_id: str):
+        manage(ctx)
+        return runs.describe(await find(run_id))
 
     @r.post(
         f"{base}/{{run_id}}/start",
@@ -123,46 +122,45 @@ def register(r: Router) -> None:
         request_model=ImportStart,
         summary="Run the move (again, to copy what is missing)",
     )
-    async def start(ctx: HttpContext, env: str, run_id: str, payload: ImportStart):
-        manage(ctx, env)
+    async def start(ctx: HttpContext, run_id: str, payload: ImportStart):
+        manage(ctx)
         n = nesto_of(ctx)
-        run = await find(env, run_id)
+        run = await find(run_id)
 
         async def dispatch(run: ImportRun) -> None:
             body = {
-                "env": run.env,
                 "kind": "import.run",
                 "payload": {"run": run.id},
                 "dedupe_key": f"import:{run.id}:{run.updated_at.isoformat() if run.updated_at else ''}",
                 "callback": n.settings.control_callback_url.rstrip("/") + "/internal/v1/imports/run",
             }
-            await services_of(n).call("POST", "/internal/v1/jobs", env=run.env, service="hustl", json=body)
+            await services_of(n).call("POST", "/internal/v1/jobs", service="hustl", json=body)
 
         try:
             run = await runs.start(n, run, list(payload.parts) if payload.parts else None, dispatch=dispatch)
         except runs.MoveError as exc:
             raise _error(exc) from exc
-        await audit(ctx, "import.started", env=env, target=run.id, details={"parts": run.parts})
+        await audit(ctx, "import.started", target=run.id, details={"parts": run.parts})
         return runs.describe(run, full=False)
 
     @r.post(f"{base}/{{run_id}}/cancel", tags=["imports"], summary="Stop a running move")
-    async def cancel(ctx: HttpContext, env: str, run_id: str):
-        manage(ctx, env)
-        run = await find(env, run_id)
+    async def cancel(ctx: HttpContext, run_id: str):
+        manage(ctx)
+        run = await find(run_id)
         if run.state in ("queued", "running"):
             run.state = "cancelled"
             await run.save(update_fields=["state", "updated_at"])
-            await audit(ctx, "import.cancelled", env=env, target=run.id)
+            await audit(ctx, "import.cancelled", target=run.id)
         return runs.describe(run, full=False)
 
     @r.delete(f"{base}/{{run_id}}", tags=["imports"], summary="Forget a move and its keys")
-    async def delete(ctx: HttpContext, env: str, run_id: str):
-        manage(ctx, env)
-        run = await find(env, run_id)
+    async def delete(ctx: HttpContext, run_id: str):
+        manage(ctx)
+        run = await find(run_id)
         if run.state in ("queued", "running"):
             raise HTTPException(status_code=409, detail="stop the move first")
         await run.delete()
-        await audit(ctx, "import.deleted", env=env, target=run_id)
+        await audit(ctx, "import.deleted", target=run_id)
         return no_content()
 
 
@@ -172,5 +170,5 @@ def register_internal(r: Router) -> None:
         run = await ImportRun.get_or_none(id=str(payload.payload.get("run") or ""))
         if run is None:
             return {"skipped": True}
-        manage(ctx, run.env)
+        manage(ctx)
         return await runs.execute(nesto_of(ctx), run.id)

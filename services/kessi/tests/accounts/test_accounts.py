@@ -9,7 +9,7 @@ async def test_signup_signin_refresh_and_token_claims(akz):
     body = await akz.signup(name="Ada")
     assert body["user"]["email"] == "ada@example.com" and body["access_token"]
     claims = verify_user_token(
-        body["access_token"], akz.settings.jwt_master_secret, env="development"
+        body["access_token"], akz.settings.jwt_master_secret
     )
     assert (
         claims["sub"] == body["user"]["id"]
@@ -24,13 +24,6 @@ async def test_signup_signin_refresh_and_token_claims(akz):
         headers=akz.headers(),
     )
     assert duplicate.status_code == 409
-    # The same address is free in another environment.
-    other = await akz.http.post(
-        "/auth/v1/signup",
-        json={"email": "ada@example.com", "password": "correct-horse-1"},
-        headers=akz.headers(env="production"),
-    )
-    assert other.status_code == 201
 
     wrong = await akz.http.post(
         "/auth/v1/token",
@@ -48,11 +41,6 @@ async def test_signup_signin_refresh_and_token_claims(akz):
 
     me = await akz.http.get("/auth/v1/user", headers=akz.headers(token=signed_in["access_token"]))
     assert me.status_code == 200 and me.json()["name"] == "Ada"
-    # A token from production is useless in development.
-    other_token = other.json()["access_token"]
-    assert (
-        await akz.http.get("/auth/v1/user", headers=akz.headers(token=other_token))
-    ).status_code == 401
 
     refreshed = (
         await akz.http.post(
@@ -203,7 +191,7 @@ async def test_keyless_link_page(akz):
         "/auth/v1/magic-link", json={"email": "ada@example.com"}, headers=akz.headers()
     )
     link = akz.api.last_link()
-    assert link.startswith("http://gateway.test/auth/v1/links/development/magic?")
+    assert link.startswith("http://gateway.test/auth/v1/links/magic?")
     page = await akz.http.get(link.replace("http://gateway.test", ""))
     assert page.status_code == 200 and "all set" in page.text
 
@@ -245,7 +233,6 @@ async def test_mfa(akz):
     claims = verify_user_token(
         done.json()["access_token"],
         akz.settings.jwt_master_secret,
-        env="development",
     )
     assert claims["aal"] == "aal2"
     # Recovery codes are single use.
@@ -268,6 +255,7 @@ async def test_refresh_refuses_expired_tokens_and_slides_the_window(akz):
     from datetime import UTC, datetime, timedelta
 
     from kessi.identity.sessions.models import SessionToken as JWTToken
+
     from tests.support.compat import peek_claims
 
     body = await akz.signup(name="Ada")

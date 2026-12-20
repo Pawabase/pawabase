@@ -1,4 +1,4 @@
-"""The project's plan limits (the old ``projects/quotas.py``), read from ``project_limits`` in the environment's registry settings.
+"""The project's plan limits (the old ``projects/quotas.py``), read from ``project_limits`` in kessi's settings.
 
 A limit that is absent (or 0) is no limit. Monthly counts live in ``pb_usage_counters``, changed by atomic increments.
 """
@@ -53,8 +53,8 @@ async def check_count(state: Any, limit: str, model: Any = None, **lookup: Any) 
     if not allowed:
         return
     if limit == "max_queued_jobs":
-        count = await JobRun.filter(env=state.env_name, status__in=["queued", "retrying"]).count()
+        count = await JobRun.filter(status__in=["queued", "retrying"]).count()
     else:
-        count = await model.filter(env=state.env_name, **lookup).count()
+        count = await model.filter(**lookup).count()
     if count >= allowed:
         raise QuotaExceeded(limit, allowed, count)

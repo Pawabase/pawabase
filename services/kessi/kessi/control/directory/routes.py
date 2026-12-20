@@ -67,7 +67,7 @@ def register(r: Router) -> None:
         user, principal = await signed_in_user(ctx)
         if str(principal.claims.get("sid", "")).startswith(user_keys.SESSION_PREFIX):
             raise HTTPException(status_code=403, detail="an API key cannot create API keys")
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         try:
             plaintext, row = await user_keys.create(
                 config,
@@ -75,16 +75,12 @@ def register(r: Router) -> None:
                 name=payload.name.strip(),
                 scopes=payload.scopes,
                 expires_in_days=payload.expires_in_days,
-                org=payload.org,
-            )
+                org=payload.org)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await kessi_of(ctx).emit(
-            user.env,
-            "user.api_key_created",
+        await kessi_of(ctx).emit("user.api_key_created",
             {"user_id": str(user.id), "key_id": str(row.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created({**user_keys.view(row), "key": plaintext})
 
     @r.delete("/user/api-keys/{key_id}", summary="Revoke an API key", tags=["api-keys"])
@@ -95,12 +91,9 @@ def register(r: Router) -> None:
         )
         if not done:
             raise HTTPException(status_code=404, detail="no such API key")
-        await kessi_of(ctx).emit(
-            user.env,
-            "user.api_key_revoked",
+        await kessi_of(ctx).emit("user.api_key_revoked",
             {"user_id": str(user.id), "key_id": key_id},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return no_content()
 
     @r.get("/user/devices", summary="Devices you have signed in from", tags=["devices"])
@@ -121,33 +114,32 @@ def register(r: Router) -> None:
         return no_content()
 
 
-def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin", internal: bool = True) -> None:
+def register_admin(r: Router, *, prefix: str = "", tag: str = "admin", internal: bool = True) -> None:
     """The directory's administration routes, for a secret key that reaches the environment (``/admin/v1`` and ``/platform/v1/.../auth``)."""
     base = prefix
 
-    async def user_or_404(env: str, user_id: str):
-        user = await get_user(env, user_id)
+    async def user_or_404(user_id: str):
+        user = await get_user(user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="no such user")
         return user
 
     @r.get(f"{base}/api-keys", tags=[tag], summary="Every user API key")
-    async def all_keys(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def all_keys(ctx: HttpContext):
+        await reach(ctx)
         limit = max(1, min(int(ctx.query_params.get("limit", 100)), 500))
         rows = (
-            await UserApiKey.filter(env=env).prefetch_related("user").order_by("-id").limit(limit)
+            await UserApiKey.all().prefetch_related("user").order_by("-id").limit(limit)
         )
         return {"data": [user_keys.view(row, email=row.user.email) for row in rows]}
 
     @r.delete(
         f"{base}/api-keys/{{key_id}}",
         tags=[tag],
-        summary="Revoke a user's key",
-    )
-    async def revoke(ctx: HttpContext, env: str, key_id: str):
-        await reach(ctx, env)
-        done = await UserApiKey.filter(id=key_id, env=env, revoked_at=None).update(
+        summary="Revoke a user's key")
+    async def revoke(ctx: HttpContext, key_id: str):
+        await reach(ctx)
+        done = await UserApiKey.filter(id=key_id, revoked_at=None).update(
             revoked_at=datetime.now(UTC)
         )
         if not done:
@@ -156,16 +148,16 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
 
     # ── machine identities ──────────────────────────────────────────────
 
-    async def machine_or_404(env: str, machine_id: str) -> Machine:
-        machine = await Machine.get_or_none(id=machine_id, env=env)
+    async def machine_or_404(machine_id: str) -> Machine:
+        machine = await Machine.get_or_none(id=machine_id)
         if machine is None:
             raise HTTPException(status_code=404, detail="no such machine")
         return machine
 
     @r.get(f"{base}/machines", tags=[tag], summary="Machines (services and agents)")
-    async def list_machines(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        rows = await Machine.filter(env=env).order_by("-id").limit(500)
+    async def list_machines(ctx: HttpContext):
+        await reach(ctx)
+        rows = await Machine.all().order_by("-id").limit(500)
         counts = {
             str(m.id): await MachineKey.filter(machine=m, revoked_at=None).count() for m in rows
         }
@@ -175,11 +167,10 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/machines",
         tags=[tag],
         request_model=MachineCreate,
-        summary="Create a machine",
-    )
-    async def create_machine(ctx: HttpContext, env: str, payload: MachineCreate):
-        await reach(ctx, env)
-        config = await kessi_of(ctx).config(env)
+        summary="Create a machine")
+    async def create_machine(ctx: HttpContext, payload: MachineCreate):
+        await reach(ctx)
+        config = await kessi_of(ctx).config()
         try:
             machine = await machines.create(
                 config,
@@ -189,17 +180,16 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
                 roles=payload.roles,
                 permissions=payload.permissions,
                 org=payload.org,
-                app_metadata=payload.app_metadata,
-            )
+                app_metadata=payload.app_metadata)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await kessi_of(ctx).emit(env, "machine.created", {"machine_id": str(machine.id)}, actor="admin")
+        await kessi_of(ctx).emit("machine.created", {"machine_id": str(machine.id)}, actor="admin")
         return created(machines.view(machine, keys=0))
 
     @r.get(f"{base}/machines/{{machine_id}}", tags=[tag], summary="One machine")
-    async def get_machine(ctx: HttpContext, env: str, machine_id: str):
-        await reach(ctx, env)
-        machine = await machine_or_404(env, machine_id)
+    async def get_machine(ctx: HttpContext, machine_id: str):
+        await reach(ctx)
+        machine = await machine_or_404(machine_id)
         keys = await MachineKey.filter(machine=machine).order_by("-id")
         return {
             **machines.view(machine, keys=sum(1 for k in keys if k.revoked_at is None)),
@@ -210,12 +200,11 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         f"{base}/machines/{{machine_id}}",
         tags=[tag],
         request_model=MachineUpdate,
-        summary="Change a machine, or disable it",
-    )
-    async def update_machine(ctx: HttpContext, env: str, machine_id: str, payload: MachineUpdate):
-        await reach(ctx, env)
-        machine = await machine_or_404(env, machine_id)
-        config = await kessi_of(ctx).config(env)
+        summary="Change a machine, or disable it")
+    async def update_machine(ctx: HttpContext, machine_id: str, payload: MachineUpdate):
+        await reach(ctx)
+        machine = await machine_or_404(machine_id)
+        config = await kessi_of(ctx).config()
         given = payload.model_fields_set
         try:
             await machines.update(
@@ -228,102 +217,89 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
                 org=payload.org,
                 clear_org="org" in given and payload.org is None,
                 app_metadata=payload.app_metadata,
-                disabled=payload.disabled,
-            )
+                disabled=payload.disabled)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await kessi_of(ctx).emit(env, "machine.updated", {"machine_id": machine_id}, actor="admin")
+        await kessi_of(ctx).emit("machine.updated", {"machine_id": machine_id}, actor="admin")
         return machines.view(machine)
 
     @r.delete(f"{base}/machines/{{machine_id}}", tags=[tag], summary="Delete a machine")
-    async def delete_machine(ctx: HttpContext, env: str, machine_id: str):
-        await reach(ctx, env)
-        machine = await machine_or_404(env, machine_id)
+    async def delete_machine(ctx: HttpContext, machine_id: str):
+        await reach(ctx)
+        machine = await machine_or_404(machine_id)
         await MachineKey.filter(machine=machine).delete()
         await machine.delete()
-        await kessi_of(ctx).emit(env, "machine.deleted", {"machine_id": machine_id}, actor="admin")
+        await kessi_of(ctx).emit("machine.deleted", {"machine_id": machine_id}, actor="admin")
         return no_content()
 
     @r.post(
         f"{base}/machines/{{machine_id}}/keys",
         tags=[tag],
         request_model=MachineKeyCreate,
-        summary="Create a key for a machine",
-    )
+        summary="Create a key for a machine")
     async def create_machine_key(
-        ctx: HttpContext, env: str, machine_id: str, payload: MachineKeyCreate
+        ctx: HttpContext, machine_id: str, payload: MachineKeyCreate
     ):
-        machine = await machine_or_404(env, machine_id)
-        config = await kessi_of(ctx).config(env)
+        machine = await machine_or_404(machine_id)
+        config = await kessi_of(ctx).config()
         try:
             plaintext, row = await machines.create_key(
                 config,
                 machine,
                 name=payload.name.strip(),
                 scopes=payload.scopes,
-                expires_in_days=payload.expires_in_days,
-            )
+                expires_in_days=payload.expires_in_days)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await kessi_of(ctx).emit(
-            env,
-            "machine.key_created",
+        await kessi_of(ctx).emit("machine.key_created",
             {"machine_id": machine_id, "key_id": str(row.id)},
-            actor="admin",
-        )
+            actor="admin")
         return created({**machines.key_view(row), "key": plaintext, "client_id": machine_id})
 
     @r.delete(
         f"{base}/machines/{{machine_id}}/keys/{{key_id}}",
         tags=[tag],
-        summary="Revoke a machine's key",
-    )
-    async def revoke_machine_key(ctx: HttpContext, env: str, machine_id: str, key_id: str):
-        await reach(ctx, env)
-        machine = await machine_or_404(env, machine_id)
+        summary="Revoke a machine's key")
+    async def revoke_machine_key(ctx: HttpContext, machine_id: str, key_id: str):
+        await reach(ctx)
+        machine = await machine_or_404(machine_id)
         done = await MachineKey.filter(id=key_id, machine=machine, revoked_at=None).update(
             revoked_at=datetime.now(UTC)
         )
         if not done:
             raise HTTPException(status_code=404, detail="no such key")
-        await kessi_of(ctx).emit(
-            env,
-            "machine.key_revoked",
+        await kessi_of(ctx).emit("machine.key_revoked",
             {"machine_id": machine_id, "key_id": key_id},
-            actor="admin",
-        )
+            actor="admin")
         return no_content()
 
     @r.get(
         f"{base}/users/{{user_id}}/api-keys",
         tags=[tag],
-        summary="One user's API keys",
-    )
-    async def keys_of(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="One user's API keys")
+    async def keys_of(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         rows = await UserApiKey.filter(user=user).order_by("-id")
         return {"data": [user_keys.view(row) for row in rows]}
 
     @r.get(
         f"{base}/users/{{user_id}}/devices",
         tags=[tag],
-        summary="One user's devices",
-    )
-    async def devices_of(ctx: HttpContext, env: str, user_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="One user's devices")
+    async def devices_of(ctx: HttpContext, user_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         rows = await Device.filter(user=user, revoked_at=None).order_by("-last_seen_at")
         return {"data": [devices.view(row) for row in rows]}
 
     @r.delete(
         f"{base}/users/{{user_id}}/devices/{{device_id}}",
         tags=[tag],
-        summary="Forget one of a user's devices",
-    )
-    async def forget(ctx: HttpContext, env: str, user_id: str, device_id: str):
-        await reach(ctx, env)
-        user = await user_or_404(env, user_id)
+        summary="Forget one of a user's devices")
+    async def forget(ctx: HttpContext, user_id: str, device_id: str):
+        await reach(ctx)
+        user = await user_or_404(user_id)
         done = await Device.filter(id=device_id, user=user, revoked_at=None).update(
             revoked_at=datetime.now(UTC), trusted_until=None
         )
@@ -332,11 +308,11 @@ def register_admin(r: Router, *, prefix: str = "/envs/{env}", tag: str = "admin"
         return no_content()
 
     @r.get(f"{base}/devices", tags=[tag], summary="Recent devices")
-    async def recent_devices(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def recent_devices(ctx: HttpContext):
+        await reach(ctx)
         limit = max(1, min(int(ctx.query_params.get("limit", 100)), 500))
         rows = (
-            await Device.filter(env=env, revoked_at=None)
+            await Device.filter(revoked_at=None)
             .prefetch_related("user")
             .order_by("-last_seen_at")
             .limit(limit)

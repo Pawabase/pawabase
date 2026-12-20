@@ -37,16 +37,15 @@ def columns_of(resource: dict[str, Any]) -> list[str]:
 
 
 class Rows:
-    def __init__(self, n: Nesto, env: str) -> None:
+    def __init__(self, n: Nesto) -> None:
         self.n = n
-        self.env = env
 
     async def sql(self, sql: str, params: list[Any] | None = None, *, write: bool = False) -> dict[str, Any]:
         try:
             if self.n.data is not None:
-                return await self.n.data.sql(self.env, sql, params or [], write=write)
+                return await self.n.data.sql(sql, params or [], write=write)
             return await services_of(self.n).call(
-                "POST", "/internal/v1/sql", env=self.env, json={"env": self.env, "sql": sql, "params": params or [], "write": write}
+                "POST", "/internal/v1/sql", json={"sql": sql, "params": params or [], "write": write}
             )
         except DataUnavailable as exc:
             raise RowError(str(exc)) from exc

@@ -24,55 +24,51 @@ COUNTERS = (
     "forward_failed",
     "closed_for_abuse",
     "channels_revoked",
+    "live_query_updates",
 )
 
 
 class Stats:
     def __init__(self) -> None:
         self.counts: Counter[str] = Counter({name: 0 for name in COUNTERS})
-        self.by_env: dict[str, Counter[str]] = {}
         self.recent: deque[dict[str, Any]] = deque(maxlen=500)
         self.errors: deque[dict[str, Any]] = deque(maxlen=200)
         #: Per channel: messages published here, deliveries made here, and when it last saw traffic.
-        self.channels: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+        self.channels: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.started_at = time.time()
 
-    def _channel(self, env: str, channel: str) -> dict[str, Any]:
-        key = (env, channel)
-        entry = self.channels.get(key)
+    def _channel(self, channel: str) -> dict[str, Any]:
+        entry = self.channels.get(channel)
         if entry is None:
-            entry = self.channels[key] = {"published": 0, "delivered": 0, "last_at": None}
+            entry = self.channels[channel] = {"published": 0, "delivered": 0, "last_at": None}
             while len(self.channels) > MAX_CHANNELS_TRACKED:
                 self.channels.popitem(last=False)
         else:
-            self.channels.move_to_end(key)
+            self.channels.move_to_end(channel)
         return entry
 
-    def published(self, env: str, channel: str) -> None:
+    def published(self, channel: str) -> None:
         """Count a publish where it was made (once, however many instances deliver it)."""
-        self.bump("published", env=env)
-        entry = self._channel(env, channel)
+        self.bump("published")
+        entry = self._channel(channel)
         entry["published"] += 1
         entry["last_at"] = time.time()
 
-    def for_channel(self, env: str, channel: str) -> dict[str, Any]:
+    def for_channel(self, channel: str) -> dict[str, Any]:
         return dict(
-            self.channels.get((env, channel)) or {"published": 0, "delivered": 0, "last_at": None}
+            self.channels.get(channel) or {"published": 0, "delivered": 0, "last_at": None}
         )
 
-    def bump(self, name: str, amount: int = 1, *, env: str | None = None) -> None:
+    def bump(self, name: str, amount: int = 1) -> None:
         self.counts[name] += amount
-        if env is not None:
-            self.by_env.setdefault(env, Counter())[name] += amount
 
-    def error(self, env: str, channel: str, kind: str | None, message: str) -> None:
+    def error(self, channel: str, kind: str | None, message: str) -> None:
         self.errors.append(
-            {"env": env, "channel": channel, "type": kind, "error": message, "at": time.time()}
+            {"channel": channel, "type": kind, "error": message, "at": time.time()}
         )
 
     def delivery(
         self,
-        env: str,
         channel: str,
         event: str | None,
         delivered: int,
@@ -80,15 +76,14 @@ class Stats:
         failed: int,
         at: str | None,
     ) -> None:
-        self.bump("delivered", delivered, env=env)
-        self.bump("dropped", dropped, env=env)
-        self.bump("failed", failed, env=env)
-        entry = self._channel(env, channel)
+        self.bump("delivered", delivered)
+        self.bump("dropped", dropped)
+        self.bump("failed", failed)
+        entry = self._channel(channel)
         entry["delivered"] += delivered
         entry["last_at"] = time.time()
         self.recent.append(
             {
-                "env": env,
                 "channel": channel,
                 "event": event,
                 "delivered": delivered,
@@ -97,9 +92,6 @@ class Stats:
                 "at": at,
             }
         )
-
-    def for_env(self, env: str) -> dict[str, int]:
-        return dict(self.by_env.get(env, {}))
 
     def uptime(self) -> float:
         return round(time.time() - self.started_at, 1)

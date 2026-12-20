@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 RESTORE = {"x-pawabase-origin": "restore"}
 
 
@@ -61,11 +61,11 @@ async def test_a_transaction_writes_together(api):
     await api.studio.post(f"{ENV}/resources/notes/migrate")
     answer = await api.studio.post(
         "/internal/v1/transaction",
-        json={"env": "development", "operations": [{"op": "create", "resource": "notes", "data": {"title": "one"}}], "actor": "flow"},
+        json={"operations": [{"op": "create", "resource": "notes", "data": {"title": "one"}}], "actor": "flow"},
     )
     created = answer["results"][0]
     bumped = await api.studio.post(
         "/internal/v1/transaction",
-        json={"env": "development", "operations": [{"op": "increment", "resource": "notes", "id": created["id"], "data": {"views": 2}}]},
+        json={"operations": [{"op": "increment", "resource": "notes", "id": created["id"], "data": {"views": 2}}]},
     )
     assert bumped["results"][0]["views"] == 2

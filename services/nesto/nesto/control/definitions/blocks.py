@@ -32,13 +32,13 @@ def get(key: str) -> dict[str, Any] | None:
     return _by_key.get(key)
 
 
-async def refresh(n: Nesto, env: str) -> None:
+async def refresh(n: Nesto) -> None:
     """Ask hustl which blocks it has (its extensions may add some), at most every five minutes."""
     global _catalogue, _by_key, _read
     if _read and time.monotonic() - _read < TTL:
         return
     try:
-        answer = await services_of(n).call("GET", "/platform/v1/blocks", env=env, timeout=5)
+        answer = await services_of(n).call("GET", "/platform/v1/blocks", timeout=5)
         rows = answer.get("data") if isinstance(answer, dict) else answer
         if not rows or not all(isinstance(r, dict) and r.get("key") and "handles" in r and "config" in r for r in rows):
             raise ValueError("not a catalogue")

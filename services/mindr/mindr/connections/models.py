@@ -11,7 +11,6 @@ from mindr.platform.fields import AnyJSONField
 class Connection(_Definition):
     """How an agent reaches another service. It names a secret rather than holding one, so promoting it never copies a key."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     #: ``web_search``, ``notion`` or ``mcp``.
     kind = fields.CharField(max_length=32)
     #: For ``web_search``: ``provider``. For ``mcp``: ``url`` and ``header`` (default ``Authorization``).
@@ -22,5 +21,5 @@ class Connection(_Definition):
 
     class Meta:
         table = "pb_connections"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]

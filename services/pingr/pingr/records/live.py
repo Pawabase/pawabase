@@ -199,11 +199,11 @@ class LiveQueries:
 
     # ── reacting to changes ──────────────────────────────────────────────
 
-    def changed(self, env: str, resource: str) -> int:
-        """*resource* in *env* changed: schedule a re-run of every live query on it. Returns how many were scheduled."""
+    def changed(self, resource: str) -> int:
+        """*resource* changed: schedule a re-run of every live query on it. Returns how many were scheduled."""
         scheduled = 0
         for live in list(self.queries.values()):
-            if live.connection.env == env and live.resource == resource:
+            if live.resource == resource:
                 self.schedule(live)
                 scheduled += 1
         return scheduled
@@ -253,9 +253,9 @@ class LiveQueries:
                     live.digest = digest
                     self.updates += 1
                     if self.stats is not None:
-                        self.stats.bump("live_query_updates", env=live.connection.env)
+                        self.stats.bump("live_query_updates")
                     with contextlib.suppress(Exception):
-                        await self._count(live.connection.env)
+                        await self._count()
                     await live.connection.peer.send(
                         {"type": "query_result", "id": live.id, **result}
                     )
@@ -266,9 +266,9 @@ class LiveQueries:
         except Exception:
             logger.exception("live query %s on %s failed", live.id, live.resource)
 
-    async def _count(self, env: str) -> None:
+    async def _count(self) -> None:
         """An update a client is sent counts as a realtime message on the plan, like any other."""
-        await self.platform.usage.consume(await self.platform.limits(env), MESSAGES)
+        await self.platform.usage.consume(await self.platform.limits(), MESSAGES)
 
     # ── the read itself ──────────────────────────────────────────────────
 
@@ -279,7 +279,7 @@ class LiveQueries:
         first needs no database and gives the answers a live query has always given.
         """
         connection, params = live.connection, live.params
-        state = await self.platform.state(connection.env)
+        state = await self.platform.state()
         resource = state.resources.get(live.resource)
         if resource is None:
             raise QueryError(f"there is no resource {live.resource!r}")
@@ -296,7 +296,6 @@ class LiveQueries:
             "auth": dict(connection.auth),
             "credential": credential,
             "request": {},
-            "env": connection.env,
             "settings": state.settings,
             "record": None,
             "input": None,
@@ -311,7 +310,7 @@ class LiveQueries:
         offset = _number(params, "offset", 0, 0, 1_000_000)
         wanted = {key: value for key, value in params.items() if key not in ("limit", "offset")}
         wanted.update({f"filter[{column}]": f"eq.{value}" for column, value in plan.filters.items()})
-        read = partial(self.platform.tablo.browse, connection.env, resource.name)
+        read = partial(self.platform.tablo.browse, resource.name)
         rows, total = await self._window(read, wanted, limit, offset, filtered=plan.residual is not None)
         if plan.residual is not None:
             rows = [row for row in rows if await state.engine.row_allowed(plan, {**context, "record": row})]

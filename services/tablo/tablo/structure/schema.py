@@ -624,9 +624,9 @@ def snapshot_of(columns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-async def last_snapshot(env: str, resource: str) -> SchemaMigration | None:
+async def last_snapshot(resource: str) -> SchemaMigration | None:
     """The newest record of what the table looked like when Pawabase last saw it."""
-    rows = await SchemaMigration.filter(env=env, resource=resource).order_by("-number").all()
+    rows = await SchemaMigration.filter(resource=resource).order_by("-number").all()
     return next((row for row in rows if row.columns and row.status != "failed"), None)
 
 
@@ -723,7 +723,6 @@ def propose_fields(spec: ResourceSpec, changes: list[dict[str, Any]]) -> list[di
 
 
 async def record_external(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     changes: list[dict[str, Any]],
@@ -735,10 +734,9 @@ async def record_external(
     """Put what Pawabase now sees on the record, so the next look starts from here."""
     seen = await observe(source, spec)
     return await SchemaMigration.create(
-        env=env,
         resource=spec.name,
         table_name=spec.table,
-        number=await _next_number(env, spec.name),
+        number=await _next_number(spec.name),
         kind="external",
         status="applied",
         source=origin,
@@ -915,7 +913,7 @@ def _summary(changes: list[Change]) -> str:
     return text if len(text) <= 300 else text[:297] + "…"
 
 
-async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, Any]:
+async def status(source: DataSource, spec: ResourceSpec) -> dict[str, Any]:
     """Whether the table matches the definition, and what would change."""
     seen = await observe(source, spec)
     changes = plan(source.dialect, spec, seen, new_ulid())
@@ -926,7 +924,7 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
     dropped = False
     if not seen.exists:
         latest = (
-            await SchemaMigration.filter(env=env, resource=spec.name).order_by("-number").first()
+            await SchemaMigration.filter(resource=spec.name).order_by("-number").first()
         )
         dropped = bool(
             latest
@@ -939,7 +937,7 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
     external: list[dict[str, Any]] = []
     since = None
     if seen.exists:
-        snapshot = await last_snapshot(env, spec.name)
+        snapshot = await last_snapshot(spec.name)
         if snapshot is not None:
             external = external_changes(snapshot.columns, seen.columns, spec, source.dialect)
             since = {
@@ -982,10 +980,10 @@ async def status(env: str, source: DataSource, spec: ResourceSpec) -> dict[str, 
 
 
 async def history(
-    env: str, resource: str, source: DataSource, spec: ResourceSpec
+    resource: str, source: DataSource, spec: ResourceSpec
 ) -> list[dict[str, Any]]:
     """Every migration of the resource, newest first, saying which can be rolled back."""
-    rows = await SchemaMigration.filter(env=env, resource=resource).order_by("-number").all()
+    rows = await SchemaMigration.filter(resource=resource).order_by("-number").all()
     seen = await observe(source, spec)
     present = {item["name"] for item in seen.parked} | {c["name"] for c in seen.columns}
     present |= {spec.table} if seen.exists else set()
@@ -1031,8 +1029,8 @@ async def history(
 # ── changing ─────────────────────────────────────────────────────────────────
 
 
-async def _next_number(env: str, resource: str) -> int:
-    last = await SchemaMigration.filter(env=env, resource=resource).order_by("-number").first()
+async def _next_number(resource: str) -> int:
+    last = await SchemaMigration.filter(resource=resource).order_by("-number").first()
     return (last.number if last else 0) + 1
 
 
@@ -1048,7 +1046,6 @@ async def _run(source: DataSource, statements: list[str]) -> tuple[int, Exceptio
 
 
 async def apply(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     *,
@@ -1105,14 +1102,13 @@ async def apply(
         for up, down in change.steps:
             ups.append(up)
             downs.append(down)
-    number = await _next_number(env, spec.name)
+    number = await _next_number(spec.name)
     done, error = await _run(source, ups)
     if error is not None:
         undo = [down for down in reversed(downs[:done]) if down]
         await _run(source, undo)
         failed = await SchemaMigration.create(
             id=migration_id,
-            env=env,
             resource=spec.name,
             table_name=spec.table,
             number=number,
@@ -1131,7 +1127,6 @@ async def apply(
     after = await observe(source, spec)
     return await SchemaMigration.create(
         id=migration_id,
-        env=env,
         resource=spec.name,
         table_name=spec.table,
         number=number,
@@ -1150,7 +1145,7 @@ async def apply(
 
 
 async def drop_table(
-    env: str, source: DataSource, spec: ResourceSpec, *, actor: str | None = None
+    source: DataSource, spec: ResourceSpec, *, actor: str | None = None
 ) -> SchemaMigration:
     """Drop a resource table and record how to recreate its *schema*.
 
@@ -1179,10 +1174,9 @@ async def drop_table(
     after = await observe(source, spec)
     return await SchemaMigration.create(
         id=migration_id,
-        env=env,
         resource=spec.name,
         table_name=spec.table,
-        number=await _next_number(env, spec.name),
+        number=await _next_number(spec.name),
         kind="apply",
         status="applied",
         source="studio",
@@ -1208,7 +1202,6 @@ DELETED_OP = "delete_table"
 
 
 async def delete_table(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     definition: dict[str, Any],
@@ -1250,10 +1243,9 @@ async def delete_table(
         raise SchemaError(f"could not delete {spec.table}: {error}") from error
     return await SchemaMigration.create(
         id=migration_id,
-        env=env,
         resource=spec.name,
         table_name=spec.table,
-        number=await _next_number(env, spec.name),
+        number=await _next_number(spec.name),
         kind="apply",
         status="applied",
         source="studio",
@@ -1277,11 +1269,11 @@ async def delete_table(
     )
 
 
-async def deleted_tables(env: str, source: DataSource) -> list[dict[str, Any]]:
+async def deleted_tables(source: DataSource) -> list[dict[str, Any]]:
     """Tables deleted from the environment that can still be restored, newest first."""
     present = set(await db_inspect.list_tables(source))
     out = []
-    for row in await SchemaMigration.filter(env=env, kind="apply", status="applied").order_by(
+    for row in await SchemaMigration.filter(kind="apply", status="applied").order_by(
         "-created_at"
     ):
         change = next((c for c in (row.changes or []) if c.get("op") == DELETED_OP), None)
@@ -1310,8 +1302,8 @@ async def deleted_tables(env: str, source: DataSource) -> list[dict[str, Any]]:
     return out
 
 
-async def _deleted(env: str, migration_id: str) -> tuple[SchemaMigration, dict[str, Any]]:
-    row = await SchemaMigration.get_or_none(id=migration_id, env=env)
+async def _deleted(migration_id: str) -> tuple[SchemaMigration, dict[str, Any]]:
+    row = await SchemaMigration.get_or_none(id=migration_id)
     change = next(
         (c for c in (row.changes if row else []) or [] if c.get("op") == DELETED_OP), None
     )
@@ -1321,13 +1313,13 @@ async def _deleted(env: str, migration_id: str) -> tuple[SchemaMigration, dict[s
 
 
 async def restore_deleted(
-    env: str, source: DataSource, migration_id: str, *, taken: set[str], actor: str | None = None
+    source: DataSource, migration_id: str, *, taken: set[str], actor: str | None = None
 ) -> tuple[SchemaMigration, dict[str, Any]]:
     """Put a deleted table back, rows and indexes included. Returns the rollback entry and the definition to recreate.
 
     ``taken`` is the names of the definitions that exist now: the table cannot come back under a name something else uses.
     """
-    row, change = await _deleted(env, migration_id)
+    row, change = await _deleted(migration_id)
     definition = dict(change["definition"])
     if definition["name"] in taken:
         raise SchemaError(
@@ -1342,10 +1334,9 @@ async def restore_deleted(
     if error is not None:
         raise SchemaError(f"restoring stopped after {done} of {len(row.down)} statements: {error}")
     entry = await SchemaMigration.create(
-        env=env,
         resource=row.resource,
         table_name=row.table_name,
-        number=await _next_number(env, row.resource),
+        number=await _next_number(row.resource),
         columns=row.columns,
         kind="rollback",
         status="applied",
@@ -1363,9 +1354,9 @@ async def restore_deleted(
     return entry, definition
 
 
-async def purge_deleted(env: str, source: DataSource, migration_id: str) -> str:
+async def purge_deleted(source: DataSource, migration_id: str) -> str:
     """Remove a deleted table's kept rows for good. It can no longer be restored."""
-    row, _change = await _deleted(env, migration_id)
+    row, _change = await _deleted(migration_id)
     parked = (row.needs or [None])[0]
     if parked:
         try:
@@ -1379,7 +1370,6 @@ async def purge_deleted(env: str, source: DataSource, migration_id: str) -> str:
 
 
 async def roll_back(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     migration_id: str,
@@ -1387,11 +1377,11 @@ async def roll_back(
     actor: str | None = None,
 ) -> SchemaMigration:
     """Undo the resource's latest applied migration, restoring what it retired."""
-    row = await SchemaMigration.get_or_none(id=migration_id, env=env, resource=spec.name)
+    row = await SchemaMigration.get_or_none(id=migration_id, resource=spec.name)
     if row is None:
         raise SchemaError("no such migration")
     state = next(
-        (item for item in await history(env, spec.name, source, spec) if item["id"] == row.id), None
+        (item for item in await history(spec.name, source, spec) if item["id"] == row.id), None
     )
     if state is None or not state["can_roll_back"]:
         raise SchemaError(
@@ -1403,10 +1393,9 @@ async def roll_back(
             f"the rollback stopped after {done} of {len(row.down)} statements: {error}. "
             "Check the table before trying again."
         )
-    number = await _next_number(env, spec.name)
+    number = await _next_number(spec.name)
     after = await observe(source, spec)
     entry = await SchemaMigration.create(
-        env=env,
         resource=spec.name,
         table_name=spec.table,
         number=number,
@@ -1428,7 +1417,6 @@ async def roll_back(
 
 
 async def restore(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     migration_id: str,
@@ -1441,7 +1429,7 @@ async def restore(
     rolled-back ``create_table`` migration, however, the data is still present
     in the parked table and can be returned without creating a new empty table.
     """
-    row = await SchemaMigration.get_or_none(id=migration_id, env=env, resource=spec.name)
+    row = await SchemaMigration.get_or_none(id=migration_id, resource=spec.name)
     if row is None:
         raise SchemaError("no such migration")
     if row.kind != "apply" or row.status != "rolled_back":
@@ -1463,10 +1451,9 @@ async def restore(
         raise SchemaError(f"could not restore {spec.table}: {exc}") from exc
     after = await observe(source, spec)
     return await SchemaMigration.create(
-        env=env,
         resource=spec.name,
         table_name=spec.table,
-        number=await _next_number(env, spec.name),
+        number=await _next_number(spec.name),
         columns=snapshot_of(after.columns),
         kind="restore",
         status="applied",
@@ -1481,7 +1468,6 @@ async def restore(
 
 
 async def drop_external(
-    env: str,
     source: DataSource,
     spec: ResourceSpec,
     name: str,
@@ -1522,10 +1508,9 @@ async def drop_external(
         raise SchemaError(f"could not drop {name}: {exc}") from exc
     after = await observe(source, spec)
     return await SchemaMigration.create(
-        env=env,
         resource=spec.name,
         table_name=spec.table,
-        number=await _next_number(env, spec.name),
+        number=await _next_number(spec.name),
         kind="apply",
         status="applied",
         source="studio",
@@ -1566,11 +1551,11 @@ async def purge(source: DataSource, spec: ResourceSpec) -> list[str]:
 
 
 async def apply_safe(
-    env: str, source: DataSource, spec: ResourceSpec, *, actor: str | None, origin: str
+    source: DataSource, spec: ResourceSpec, *, actor: str | None, origin: str
 ) -> list[str]:
     """What ``migrate`` always did (create the table, add what is missing), now on the record. Returns the statements."""
     try:
-        migration = await apply(env, source, spec, actor=actor, origin=origin)
+        migration = await apply(source, spec, actor=actor, origin=origin)
     except SchemaError as exc:
         raise SqlError(str(exc)) from exc
     return list(migration.up) if migration else []

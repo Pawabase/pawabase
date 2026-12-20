@@ -213,7 +213,6 @@ class Delivery:
 
     Args:
         held: The Sillo bucket, with the request's policy (or ``signed=True`` for a share link, whose grant is already checked).
-        env: The environment name (part of every cache key).
         key: The object key.
         headers: The request headers (lower-cased names).
         query: The query parameters.
@@ -231,7 +230,6 @@ class Delivery:
         self,
         held: Any,
         *,
-        env: str,
         key: str,
         headers: Mapping[str, str],
         query: Mapping[str, Any],
@@ -246,7 +244,6 @@ class Delivery:
         open_access: bool = False,
     ) -> None:
         self.held = held
-        self.env = env
         self.key = key
         self.headers = headers
         self.query = query
@@ -365,7 +362,7 @@ class Delivery:
                     output = self.cfg["formats"][0]
             version = f"{etag}:{self.scope}"
             result = await self.variants.produce(
-                (self.env, self.held.name, self.key),
+                (self.held.name, self.key),
                 version,
                 self._source,
                 options,

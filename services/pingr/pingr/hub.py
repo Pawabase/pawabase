@@ -20,7 +20,7 @@ from sillo_wire import Hub, MemoryBacklog
 from sillo_wire.envelope import DeliveryReport, Envelope
 
 from pingr.channels.authorizer import Authorizer
-from pingr.channels.names import check_event, room_name, split_room
+from pingr.channels.names import check_event
 from pingr.channels.rules import ChannelConfig, ChannelRule, build_config
 from pingr.channels.store import ConfigStore
 from pingr.connections.connection import EXPIRY_WARNING, Connection
@@ -47,6 +47,8 @@ logger = logging.getLogger("pawabase.realtime")
 
 #: Publish-rate buckets kept at once; past this the least recently used caller starts afresh.
 MAX_PUBLISH_BUCKETS = 20000
+#: Redis/quota key for the instance-wide connection ceiling.
+INSTANCE_CONNECTIONS = "instance"
 
 
 class Realtime:
@@ -88,13 +90,13 @@ class Realtime:
             debounce=settings.live_query_debounce,
             stats=self.stats,
         )
-        self.cluster.on("realtime.rules.forget", lambda payload: self.drop_cached(payload.get("env")))
+        self.cluster.on("realtime.rules.forget", lambda payload: self.drop_cached())
         self.connections: dict[str, Connection] = {}
-        self._env_quota = Quota(settings.max_connections_per_env)
+        self._instance_quota = Quota(settings.max_connections)
         self._identity_quota = Quota(settings.max_connections_per_identity)
-        self._versions: dict[str, int] = {}
-        #: One bucket per (environment, channel, caller) for channels whose rule sets ``publish_rate_limit``; oldest dropped first.
-        self._publish_buckets: OrderedDict[tuple[str, str, str], TokenBucket] = OrderedDict()
+        self._rules_version: int | None = None
+        #: One bucket per (channel, caller) for channels whose rule sets ``publish_rate_limit``; oldest dropped first.
+        self._publish_buckets: OrderedDict[tuple[str, str], TokenBucket] = OrderedDict()
         self._draining = False
 
     # ── lifecycle ────────────────────────────────────────────────────────
@@ -136,12 +138,11 @@ class Realtime:
 
     _build_config = staticmethod(build_config)
 
-    async def config(self, env: str) -> ChannelConfig:
-        return await self.store.get(env)
+    async def config(self) -> ChannelConfig:
+        return await self.store.get()
 
     async def authorize(
         self,
-        env: str,
         channel: str,
         action: str,
         *,
@@ -151,17 +152,16 @@ class Realtime:
     ) -> ChannelRule:
         """Decide *action* (``subscribe``, ``publish``, ``presence``) on *channel*. See :meth:`Authorizer.authorize`."""
         return await self.authorizer.authorize(
-            env, channel, action, auth=auth, credential=credential, payload=payload
+            channel, action, auth=auth, credential=credential, payload=payload
         )
 
-    async def identify(self, token: str | None, env: str) -> Identity:
-        return await identify(self.platform.kit, token, env)
+    async def identify(self, token: str | None, ip: str | None = None) -> Identity:
+        return await identify(self.platform.kit, token, ip)
 
     # ── publication ──────────────────────────────────────────────────────
 
     async def publish(
         self,
-        env: str,
         channel: str,
         event: str,
         payload: Any,
@@ -179,21 +179,21 @@ class Realtime:
         """
         self.authorizer.check_payload(payload)
         event = check_event(event)
-        await self.platform.usage.consume(await self.platform.limits(env), MESSAGES)
-        config = await self.store.get(env)
+        await self.platform.usage.consume(await self.platform.limits(), MESSAGES)
+        config = await self.store.get()
         rule = config.rule_for(channel)
         if rule.durable:
             retention = rule.retention_seconds or self.settings.realtime_retention_seconds
             row, created = await self.platform.in_db(
-                lambda: store_durable(env, channel, event, payload, client_msg_id=client_msg_id, sender=sender, retention_seconds=retention)
+                lambda: store_durable(channel, event, payload, client_msg_id=client_msg_id, sender=sender, retention_seconds=retention)
             )
             if not created:
                 return {"id": row.id, "channel": channel, "event": event, "duplicate": True}
-            await self.fanout.deliver_stored(env, channel, row)
+            await self.fanout.deliver_stored(channel, row)
             return {"id": row.id, "channel": channel, "event": event}
-        return await self.fanout.publish(env, channel, event, payload, sender=sender)
+        return await self.fanout.publish(channel, event, payload, sender=sender)
 
-    def check_publish_rate(self, env: str, channel: str, caller: str, rule: ChannelRule) -> None:
+    def check_publish_rate(self, channel: str, caller: str, rule: ChannelRule) -> None:
         """Spend one publish from *caller*'s allowance on *channel*, or raise :class:`ChannelRateLimited`.
 
         Only rules with ``publish_rate_limit`` count; the burst is one second's worth, so a client can send its rate at once and no
@@ -202,7 +202,7 @@ class Realtime:
         rate = rule.publish_rate_limit
         if not rate:
             return
-        key = (env, channel, caller)
+        key = (channel, caller)
         bucket = self._publish_buckets.get(key)
         if bucket is None or bucket.rate != rate:
             bucket = self._publish_buckets[key] = TokenBucket(rate, rate)
@@ -211,19 +211,19 @@ class Realtime:
         else:
             self._publish_buckets.move_to_end(key)
         if not bucket.take():
-            self.stats.bump("rate_limited", env=env)
+            self.stats.bump("rate_limited")
             raise ChannelRateLimited(channel, rate)
 
     def forward(self, connection: Connection, channel: str, event: str, payload: Any) -> bool:
         """Offer a client publication to flows. Never waits; see :class:`FlowForwarder`."""
         return self.flows.submit(
-            Forwarded(connection.env, channel, event, payload, connection.user_id)
+            Forwarded(channel, event, payload, connection.user_id)
         )
 
     # ── presence ─────────────────────────────────────────────────────────
 
-    def presence_members(self, env: str, channel: str) -> list[dict[str, Any]]:
-        return self.presence.members(room_name(env, channel))
+    def presence_members(self, channel: str) -> list[dict[str, Any]]:
+        return self.presence.members(channel)
 
     async def track(
         self, connection: Connection, channel: str, meta: dict[str, Any]
@@ -231,17 +231,16 @@ class Realtime:
         self.authorizer.check_payload(
             meta, what="presence meta", limit=self.settings.max_presence_bytes
         )
-        room = room_name(connection.env, channel)
         member = Member(connection.id, connection.user_id, meta, instance=self.instance)
-        self.presence.join(room, member)
+        self.presence.join(channel, member)
         entry = member.public()
-        await self.fanout.presence_diff(connection.env, channel, joins=[entry])
+        await self.fanout.presence_diff(channel, joins=[entry])
         return entry
 
     async def untrack(self, connection: Connection, channel: str) -> None:
-        member = self.presence.leave(room_name(connection.env, channel), connection.id)
+        member = self.presence.leave(channel, connection.id)
         if member is not None:
-            await self.fanout.presence_diff(connection.env, channel, leaves=[member.public()])
+            await self.fanout.presence_diff(channel, leaves=[member.public()])
 
     # ── connections ──────────────────────────────────────────────────────
 
@@ -268,28 +267,28 @@ class Realtime:
             await self.cluster.release(f"realtime:{kind}:{key}")
 
     async def admit(self, connection: Connection) -> None:
-        """Count a connection against its environment's and its person's ceilings. Raises :class:`CapacityError`."""
-        if not await self._take(self._env_quota, "env", connection.env):
-            raise CapacityError("environment", self.settings.max_connections_per_env)
+        """Count a connection against the instance's and its person's ceilings. Raises :class:`CapacityError`."""
+        if not await self._take(self._instance_quota, "connections", INSTANCE_CONNECTIONS):
+            raise CapacityError("instance", self.settings.max_connections)
         if connection.user_id:
-            key = f"{connection.env}:{connection.user_id}"
+            key = connection.user_id
             if not await self._take(self._identity_quota, "identity", key):
-                await self._give(self._env_quota, "env", connection.env)
+                await self._give(self._instance_quota, "connections", INSTANCE_CONNECTIONS)
                 raise CapacityError("identity", self.settings.max_connections_per_identity)
             connection.held_identity = key
         self.connections[connection.id] = connection
-        self.stats.bump("connections_total", env=connection.env)
+        self.stats.bump("connections_total")
 
     def register(self, connection: Connection) -> None:
         """Admit a connection, ignoring ceilings. For callers that have already decided to accept it."""
         self.connections[connection.id] = connection
-        self.stats.bump("connections_total", env=connection.env)
+        self.stats.bump("connections_total")
 
     async def reauthenticate(self, connection: Connection, token: str | None) -> Identity:
         """Switch a connection to the caller *token* proves. Raises :class:`TokenInvalid` or :class:`CapacityError`; on either the
         connection keeps acting as before."""
-        who = await self.identify(token, connection.env)
-        new_key = f"{connection.env}:{who.user_id}" if who.user_id else None
+        who = await self.identify(token, connection.ip)
+        new_key = who.user_id
         if new_key != connection.held_identity:
             if new_key and not await self._take(self._identity_quota, "identity", new_key):
                 raise CapacityError("identity", self.settings.max_connections_per_identity)
@@ -320,12 +319,12 @@ class Realtime:
         if channel not in connection.channels:
             await self._check_channel_quota(connection, channel)
             if rule is None:
-                rule = (await self.store.get(connection.env)).rule_for(channel)
+                rule = (await self.store.get()).rule_for(channel)
             # Counted on this instance, like the plan's channel quota: each instance holds its own subscribers.
             limit = rule.subscription_limit
-            if limit and self.hub.count(room_name(connection.env, channel)) >= limit:
+            if limit and self.hub.count(channel) >= limit:
                 raise ChannelFull(channel, limit)
-        await self.hub.join(connection.peer, room_name(connection.env, channel))
+        await self.hub.join(connection.peer, channel)
         connection.channels.setdefault(channel, {})
 
     async def _check_channel_quota(self, connection: Connection, channel: str) -> None:
@@ -333,15 +332,15 @@ class Realtime:
 
         Counted on this instance: with several realtime instances each enforces the limit for the connections it holds.
         """
-        allowed = allowance(await self.platform.limits(connection.env), "max_realtime_channels")
+        allowed = allowance(await self.platform.limits(), "max_realtime_channels")
         if not allowed:
             return
-        in_use = {(other.env, name) for other in self.connections.values() for name in other.channels}
-        if (connection.env, channel) not in in_use and len(in_use) >= allowed:
+        in_use = {name for other in self.connections.values() for name in other.channels}
+        if channel not in in_use and len(in_use) >= allowed:
             raise PermissionError(QuotaExceeded("max_realtime_channels", allowed, len(in_use)).message)
 
     async def leave(self, connection: Connection, channel: str) -> None:
-        await self.hub.leave(connection.peer, room_name(connection.env, channel))
+        await self.hub.leave(connection.peer, channel)
         if connection.channels.pop(channel, None) is not None:
             await self.untrack(connection, channel)
 
@@ -349,7 +348,7 @@ class Realtime:
         # The socket loop and the pruner can both end a connection, so this is safe to run twice: quotas are released once.
         self.live.drop(connection)
         if self.connections.pop(connection.id, None) is not None:
-            await self._give(self._env_quota, "env", connection.env)
+            await self._give(self._instance_quota, "connections", INSTANCE_CONNECTIONS)
             if connection.held_identity:
                 held, connection.held_identity = connection.held_identity, None
                 await self._give(self._identity_quota, "identity", held)
@@ -359,36 +358,35 @@ class Realtime:
         with contextlib.suppress(Exception):
             await self.hub.disconnect(connection.peer)
 
-    async def _know(self, env: str, resource: str) -> None:
+    async def _know(self, resource: str) -> None:
         """Make sure the definition held here is not older than the change about to be delivered."""
         try:
-            await self.platform.expect_realtime(env, resource)
+            await self.platform.expect_realtime(resource)
         except Exception:  # noqa: BLE001 - delivery checks the definition itself and sends nothing without one
-            logger.warning("could not check the definition of %s in %s", resource, env, exc_info=True)
+            logger.warning("could not check the definition of %s", resource, exc_info=True)
 
-    async def _deliver_resource(self, env, channel, message):
-        envelope = Envelope(payload=message, room=room_name(env, channel))
+    async def _deliver_resource(self, channel, message):
+        envelope = Envelope(payload=message, room=channel)
         await self.backlog.append(envelope)
         resource = channel.removeprefix(PREFIX)
-        await self._know(env, resource)
+        await self._know(resource)
         delivered = dropped = failed = 0
         rows: dict[Any, Any] = {}
         for connection in list(self.connections.values()):
-            if connection.env != env or channel not in connection.channels:
+            if channel not in connection.channels:
                 continue
             try:
                 remaining = connection.expires_in()
                 if remaining is not None and remaining <= 0:
                     continue
                 await self.authorize(
-                    env,
                     channel,
                     "subscribe",
                     auth=connection.auth,
                     credential=connection.credential,
                 )
                 visible = await visible_message(
-                    self.platform, env, channel, message, connection.auth, connection.credential, rows
+                    self.platform, channel, message, connection.auth, connection.credential, rows
                 )
                 if visible is not None:
                     if connection.peer.offer(
@@ -402,18 +400,18 @@ class Realtime:
             except Exception:
                 failed += 1
                 logger.exception("resource message authorization/delivery failed for %s", channel)
-        self.live.changed(env, resource)
+        self.live.changed(resource)
         return DeliveryReport(delivered=delivered, dropped=dropped, failed=failed)
 
     async def history(
-        self, env: str, channel: str, limit: int = 50, *, auth=None, credential=None
+        self, channel: str, limit: int = 50, *, auth=None, credential=None
     ) -> list[dict[str, Any]]:
         limit = max(1, min(limit, self.settings.max_history))
-        config = await self.store.get(env)
+        config = await self.store.get()
         if config.rule_for(channel).durable:
-            messages = await self.platform.in_db(lambda: durable_history(env, channel, limit))
+            messages = await self.platform.in_db(lambda: durable_history(channel, limit))
         else:
-            envelopes = await self.hub.history(room_name(env, channel), limit=limit)
+            envelopes = await self.hub.history(channel, limit=limit)
             messages = [
                 {**envelope.payload, "seq": envelope.seq}
                 for envelope in envelopes
@@ -425,7 +423,7 @@ class Realtime:
             visible = []
             rows: dict[Any, Any] = {}
             for message in messages:
-                item = await visible_message(self.platform, env, channel, message, auth, credential, rows)
+                item = await visible_message(self.platform, channel, message, auth, credential, rows)
                 if item is not None:
                     visible.append(item)
             return visible
@@ -450,10 +448,9 @@ class Realtime:
                 await self.disconnect(connection)
                 done["pruned"] += 1
         for room, members in self.presence.expire().items():
-            env, channel = split_room(room)
             done["presence_expired"] += len(members)
             await self.hub.broadcast(
-                room, {"type": "presence_diff", "channel": channel, "joins": [], "leaves": members}
+                room, {"type": "presence_diff", "channel": room, "joins": [], "leaves": members}
             )
         for connection in list(self.connections.values()):
             remaining = connection.expires_in()
@@ -468,22 +465,22 @@ class Realtime:
                     await connection.peer.send(
                         {"type": "token_expiring", "expires_in": max(1, round(remaining))}
                     )
-        for env in {c.env for c in self.connections.values()}:
-            done["revalidated"] += await self._check_rules(env)
+        if self.connections:
+            done["revalidated"] += await self._check_rules()
         return done
 
-    async def _check_rules(self, env: str) -> int:
-        """If the environment's rules changed since last looked at, re-check every subscription in it."""
+    async def _check_rules(self) -> int:
+        """If the rules changed since last looked at, re-check every subscription."""
         try:
-            version = (await self.store.get(env)).version
+            version = (await self.store.get()).version
         except Exception:
             return 0
-        previous = self._versions.get(env)
-        self._versions[env] = version
+        previous = self._rules_version
+        self._rules_version = version
         if previous is None or previous == version:
             return 0
         revoked = 0
-        for connection in [c for c in self.connections.values() if c.env == env]:
+        for connection in list(self.connections.values()):
             revoked += await self.revalidate(connection)
         return revoked
 
@@ -493,7 +490,6 @@ class Realtime:
         for channel in list(connection.channels):
             try:
                 await self.authorize(
-                    connection.env,
                     channel,
                     "subscribe",
                     auth=connection.auth,
@@ -503,7 +499,7 @@ class Realtime:
                 reason = exc.detail if isinstance(exc, HTTPException) else str(exc)
                 await self.leave(connection, channel)
                 revoked += 1
-                self.stats.bump("channels_revoked", env=connection.env)
+                self.stats.bump("channels_revoked")
                 with contextlib.suppress(Exception):
                     await connection.peer.send(
                         {"type": "channel_closed", "channel": channel, "reason": str(reason)}
@@ -526,42 +522,37 @@ class Realtime:
 
     # ── inspection ───────────────────────────────────────────────────────
 
-    def channels(self, env: str | None = None) -> list[dict[str, Any]]:
+    def channels(self) -> list[dict[str, Any]]:
         """Channels with subscribers now, and channels that carried traffic here recently even if no one is listening."""
-        result: dict[tuple[str, str], dict[str, Any]] = {}
+        result: dict[str, dict[str, Any]] = {}
         for room in self.hub.rooms():
-            e, channel = split_room(room)
-            if env and e != env:
-                continue
-            result[(e, channel)] = {
-                "env": e,
-                "channel": channel,
+            result[room] = {
+                "channel": room,
                 "subscribers": self.hub.count(room),
                 "presence": self.presence.count(room),
-                **self.stats.for_channel(e, channel),
+                **self.stats.for_channel(room),
             }
-        for (e, channel), counters in self.stats.channels.items():
-            if (env and e != env) or (e, channel) in result:
+        for channel, counters in self.stats.channels.items():
+            if channel in result:
                 continue
-            result[(e, channel)] = {
-                "env": e,
+            result[channel] = {
                 "channel": channel,
                 "subscribers": 0,
                 "presence": 0,
                 **counters,
             }
-        return sorted(result.values(), key=lambda item: (item["env"], item["channel"]))
+        return sorted(result.values(), key=lambda item: item["channel"])
 
-    def channel_stats(self, env: str, channel: str) -> dict[str, Any]:
+    def channel_stats(self, channel: str) -> dict[str, Any]:
         """This instance's counters for one channel, whether or not anyone is subscribed to it now."""
-        return self.stats.for_channel(env, channel)
+        return self.stats.for_channel(channel)
 
     async def remove_subscriber(
-        self, env: str, channel: str, connection_id: str, reason: str
+        self, channel: str, connection_id: str, reason: str
     ) -> bool:
         """Take one connection off one channel, telling it why with the ``channel_closed`` message clients already handle."""
         connection = self.connections.get(connection_id)
-        if connection is None or connection.env != env or channel not in connection.channels:
+        if connection is None or channel not in connection.channels:
             return False
         await self.leave(connection, channel)
         with contextlib.suppress(Exception):
@@ -570,32 +561,23 @@ class Realtime:
             )
         return True
 
-    async def close_channel(self, env: str, channel: str, reason: str) -> int:
+    async def close_channel(self, channel: str, reason: str) -> int:
         """Take every connection on this instance off *channel*. Returns how many were removed."""
         removed = 0
-        for connection in [c for c in self.connections.values() if c.env == env]:
-            if await self.remove_subscriber(env, channel, connection.id, reason):
+        for connection in list(self.connections.values()):
+            if await self.remove_subscriber(channel, connection.id, reason):
                 removed += 1
         return removed
 
-    def forget_rules(self, env: str | None = None) -> None:
-        """Drop the cached channel rules of *env* (or all) here and in every other server process."""
-        self.drop_cached(env)
-        self.cluster.announce("realtime.rules.forget", {"env": env})
+    def forget_rules(self) -> None:
+        """Drop the cached channel rules here and in every other server process."""
+        self.drop_cached()
+        self.cluster.announce("realtime.rules.forget")
 
-    def drop_cached(self, env: str | None) -> None:
-        """Forget here what the other services told us about *env* (or every environment)."""
-        self.platform.forget(env)
-        self.store.invalidate(env)
-
-    def environment_summary(self, env: str) -> dict[str, Any]:
-        return {
-            "env": env,
-            "connections": sum(1 for c in self.connections.values() if c.env == env),
-            "live_queries": sum(1 for q in self.live.queries.values() if q.connection.env == env),
-            "channels": len(self.channels(env)),
-            "counters": self.stats.for_env(env),
-        }
+    def drop_cached(self) -> None:
+        """Forget here what the other services told us."""
+        self.platform.forget()
+        self.store.invalidate()
 
     def summary(self) -> dict[str, Any]:
         return {

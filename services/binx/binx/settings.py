@@ -15,11 +15,11 @@ class Settings(Config):
     service_key: str = ""
     #: Signs links and seals share tokens. At least 16 characters.
     secret: str = "change-me-in-production"
-    #: The address file URLs start with; an environment with its own hostname sets ``<ENV>_PUBLIC_URL``.
+    #: The address file URLs start with.
     public_url: str = "http://localhost"
     project_ref: str = "local"
 
-    # ── the object store (outside the instance); ``<ENV>_STORAGE_*`` overrides one of these for one environment ──
+    # ── the object store (outside the instance) ──
     #: ``s3``, or ``memory`` for tests. Files are never kept on the instance's disk.
     backend: str = "s3"
     #: Empty is AWS.
@@ -30,17 +30,15 @@ class Settings(Config):
     s3_bucket: str = "pawabase"
     s3_access_key: str = ""
     s3_secret_key: str = ""
-    #: Every key starts with this, so one store can hold many instances. Then come the environment and the bucket.
+    #: Every key starts with this, so one store can hold many instances. Then comes the bucket.
     s3_prefix: str = ""
     #: Address the bucket in the URL path (MinIO, Ceph).
     s3_path_style: bool = True
     #: A PEM certificate to trust for this store alone.
     s3_ca_cert: str = ""
 
-    #: The largest single upload; ``<ENV>_MAX_UPLOAD_BYTES`` overrides it.
+    #: The largest single upload.
     max_upload_bytes: int = 50 * 1024 * 1024
-    #: The reader of the instance's event stream. Off in tests, which call it directly.
-    run_workers: bool = True
     debug: bool = False
 
     class Env:

@@ -18,8 +18,6 @@ from tortoise.exceptions import IntegrityError
 from tendo.container import Tendo
 from tendo.databases import tools
 from tendo.instance import project as projects
-from tendo.platform.errors import AgentError
-from tendo.platform.services import ServiceError
 from tendo.station.models import AgentOperation
 from tendo.station.protocol import ALLOWED
 
@@ -70,22 +68,6 @@ class Executor:
 
     async def project_delete(self, job: dict[str, Any]) -> dict[str, Any]:
         raise OperationError("this instance's project is not deleted by an instruction")
-
-    async def environment_create(self, job: dict[str, Any]) -> dict[str, Any]:
-        self._own(job)
-        payload = job.get("payload") or {}
-        name = payload.get("slug") or payload.get("name")
-        if not name:
-            raise OperationError("an environment needs a slug")
-        try:
-            made = await projects.create_environment(self.t, str(name), keys=bool(payload.get("keys", True)))
-        except AgentError as exc:
-            raise OperationError(exc.message) from exc
-        except ServiceError as exc:
-            raise OperationError(str(exc), retryable=exc.status in (0, 502, 503)) from exc
-        if not payload.get("return_keys"):
-            made = {**made, "keys": {key: "(created)" for key in made.get("keys") or {}}}
-        return made
 
     async def project_status(self, job: dict[str, Any]) -> dict[str, Any]:
         self._own(job)

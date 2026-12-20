@@ -14,7 +14,7 @@ from hustl.jobs.models import JobRun
 from hustl.jobs.queue import PostgresQueue
 from hustl.jobs.webhooks import RETRY_SCHEDULE, DeliverWebhookJob
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 
 class Flaky(PawabaseJob):
@@ -33,8 +33,8 @@ class Flaky(PawabaseJob):
 def capture_dispatch(api, monkeypatch):
     sent = []
 
-    async def dispatch(job, *, env, queue=None, delay=0, target="", source="api", **kwargs):
-        sent.append({"job": job, "env": env, "delay": delay, **kwargs})
+    async def dispatch(job, *, queue=None, delay=0, target="", source="api", **kwargs):
+        sent.append({"job": job, "delay": delay, **kwargs})
         return f"queued-{len(sent)}"
 
     monkeypatch.setattr(api.platform, "dispatch", dispatch)
@@ -42,7 +42,7 @@ def capture_dispatch(api, monkeypatch):
 
 
 async def run(api, job_class, record_id, **params):
-    job = job_class("development", platform=api.platform, **params)
+    job = job_class(platform=api.platform, **params)
     job._job_id = record_id
     await job.fire()
     return job
@@ -50,7 +50,7 @@ async def run(api, job_class, record_id, **params):
 
 async def test_a_failed_attempt_is_rescheduled_in_the_queue_not_slept_on(api, monkeypatch):
     await JobRun.create(
-        id="rec-1", env="development", queue="default", job="Flaky", status="queued"
+        id="rec-1", queue="default", job="Flaky", status="queued"
     )
     sent = capture_dispatch(api, monkeypatch)
     started = time.monotonic()
@@ -66,7 +66,7 @@ async def test_a_failed_attempt_is_rescheduled_in_the_queue_not_slept_on(api, mo
 
     # The second attempt carries the record id: it reports to the same row, and fails into a third.
     job = Flaky(
-        "development", platform=api.platform, **{k: v for k, v in retry.items() if k not in ("job", "env", "delay")}
+        platform=api.platform, **{k: v for k, v in retry.items() if k not in ("job", "delay")}
     )
     job._job_id = "queue-id-2"
     await job.fire()
@@ -76,7 +76,7 @@ async def test_a_failed_attempt_is_rescheduled_in_the_queue_not_slept_on(api, mo
 
     # The third succeeds.
     job = Flaky(
-        "development", platform=api.platform, **{k: v for k, v in sent[-1].items() if k not in ("job", "env", "delay")}
+        platform=api.platform, **{k: v for k, v in sent[-1].items() if k not in ("job", "delay")}
     )
     job._job_id = "queue-id-3"
     await job.fire()
@@ -86,7 +86,7 @@ async def test_a_failed_attempt_is_rescheduled_in_the_queue_not_slept_on(api, mo
 
 async def test_the_last_attempt_settles_as_a_failed_job(api, monkeypatch):
     await JobRun.create(
-        id="rec-2", env="development", queue="default", job="Flaky", status="queued"
+        id="rec-2", queue="default", job="Flaky", status="queued"
     )
     sent = capture_dispatch(api, monkeypatch)
     await run(api, Flaky, "rec-2", succeed_on=99, **{ATTEMPT_KEY: 3, RECORD_KEY: "rec-2"})
@@ -114,7 +114,7 @@ async def test_an_interrupted_event_resumes_without_serving_a_consumer_twice(api
         return await real(job, **kwargs)
 
     monkeypatch.setattr(api.platform, "dispatch", dispatch)
-    event = PlatformEvent(name="order.paid", env="development", payload={"id": 1})
+    event = PlatformEvent(name="order.paid", payload={"id": 1})
     processor = EventProcessor(api.platform)
     with pytest.raises(EventRoutingFailed):
         await processor.handle(event, strict=True)
@@ -139,10 +139,10 @@ async def test_an_interrupted_event_resumes_without_serving_a_consumer_twice(api
 
 
 async def test_events_are_published_as_durable_jobs(api):
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     event_id = await api.platform.emit(state, "thing.happened", {"n": 1})
     record = (
-        await JobRun.filter(env="development", job="ProcessEventJob")
+        await JobRun.filter(job="ProcessEventJob")
         .order_by("-created_at")
         .first()
     )
@@ -168,7 +168,7 @@ async def make_endpoint(api, attempts):
 async def test_webhook_retries_follow_the_endpoint_and_a_long_schedule(api, monkeypatch):
     await make_endpoint(api, attempts=7)
     sent = capture_dispatch(api, monkeypatch)
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     assert (
         await webhooks.queue_deliveries(
             api.platform, state, event_id="ev1", event="order.paid", payload={"id": 1}
@@ -186,7 +186,7 @@ async def test_webhook_retries_follow_the_endpoint_and_a_long_schedule(api, monk
     assert queued["max_attempts"] == 7
     delivery = await WebhookDelivery.get(id=queued["delivery_id"])
 
-    job = DeliverWebhookJob("development", platform=api.platform, delivery_id=delivery.id, max_attempts=7)
+    job = DeliverWebhookJob(platform=api.platform, delivery_id=delivery.id, max_attempts=7)
     job._job_id = "w-1"
     await job.fire()  # nothing listens on port 9: the attempt fails
     retry = sent[-1]
@@ -199,9 +199,8 @@ async def test_webhook_retries_follow_the_endpoint_and_a_long_schedule(api, monk
     )
 
     for n, base in enumerate(RETRY_SCHEDULE, start=1):
-        assert 0.8 * base <= DeliverWebhookJob("e", delivery_id="x").retry_delay(n) <= 1.2 * base
+        assert 0.8 * base <= DeliverWebhookJob(delivery_id="x").retry_delay(n) <= 1.2 * base
     final = DeliverWebhookJob(
-        "development",
         platform=api.platform,
         delivery_id=delivery.id,
         max_attempts=7,
@@ -239,7 +238,7 @@ async def test_a_job_held_by_a_worker_that_died_is_taken_again(api):
         if inline.task is not None:
             await inline.task
     queue = PostgresQueue()
-    await queue.push("events", env="development", job="x", params={"job": "x"})
+    await queue.push("events", job="x", params={"job": "x"})
     first = await queue.claim("events", worker="dead", visibility=0.2)
     assert first is not None
     assert await queue.claim("events", worker="other") is None  # held by the (dead) worker

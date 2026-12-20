@@ -15,8 +15,7 @@ STATUSES = ("unresolved", "resolved", "ignored")
 class Issue(Stamped):
     """One problem: every failure with the same fingerprint (the same kind of error in the same place) in one environment."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    fingerprint = fields.CharField(max_length=40)
+    fingerprint = fields.CharField(max_length=40, unique=True)
     #: Where it comes from: ``api``, ``jobs``, ``flows``, ``webhooks`` or ``mail``.
     service = fields.CharField(max_length=16, db_index=True)
     #: The error's type (``FlowError``, ``HTTP 500``).
@@ -46,7 +45,6 @@ class Issue(Stamped):
 
     class Meta:
         table = "pb_issues"
-        unique_together = (("env", "fingerprint"),)
         ordering = ["-last_seen"]
 
 
@@ -54,7 +52,6 @@ class IssueOccurrence(Stamped):
     """One failure counted against an issue. ``ref`` names the row it came from, so reading the same failure twice never counts twice."""
 
     issue = fields.ForeignKeyField("models.Issue", related_name="occurrences", on_delete=fields.CASCADE)
-    env = fields.CharField(max_length=63, db_index=True)
     #: ``request:<id>``, ``job:<id>``, ``flow:<id>``, ``webhook:<id>`` or ``mail:<id>``.
     ref = fields.CharField(max_length=80)
     #: What opens the whole story (``traces.trace``): a request id, or a ``job:``/``flow:``/``event:``/``mail:`` reference.
@@ -84,7 +81,6 @@ class IssueCursor(Model):
 class IssueSettings(Stamped):
     """Who hears about an environment's issues, and about what."""
 
-    env = fields.CharField(max_length=63, unique=True)
     recipients = AnyJSONField(default=list)
     notify_new = fields.BooleanField(default=True)
     notify_regressions = fields.BooleanField(default=True)

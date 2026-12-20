@@ -23,7 +23,6 @@ class Agent(_Definition):
         params: Model settings: ``temperature``, ``max_tokens``, ``top_p``.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     model = fields.CharField(max_length=63)
     instructions = fields.TextField(default="")
     tools = AnyJSONField(default=list)
@@ -37,7 +36,7 @@ class Agent(_Definition):
 
     class Meta:
         table = "pb_agents"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -45,7 +44,6 @@ class AgentRun(Model):
     """One run of an agent, kept whole because a run waiting for approval resumes from it, and because Studio shows every step."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     agent = fields.CharField(max_length=128, db_index=True)
     thread_id = fields.CharField(max_length=26, db_index=True)
     parent_run_id = fields.CharField(max_length=26, null=True)

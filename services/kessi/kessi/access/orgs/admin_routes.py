@@ -96,14 +96,14 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     base = prefix
     tags = [tag]
 
-    async def org_or_404(env: str, slug: str) -> Organization:
-        found = await Organization.get_or_none(env=env, slug=slug)
+    async def org_or_404(slug: str) -> Organization:
+        found = await Organization.get_or_none(slug=slug)
         if found is None:
             raise HTTPException(status_code=404, detail="no such organization")
         return found
 
-    async def user_by_email(env: str, email: str) -> User:
-        found = await User.get_or_none(env=env, email=email.strip().lower(), deleted_at=None)
+    async def user_by_email(email: str) -> User:
+        found = await User.get_or_none(email=email.strip().lower(), deleted_at=None)
         if found is None:
             raise HTTPException(status_code=404, detail=f"no user with email {email}")
         return found
@@ -138,11 +138,11 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     # ── roles and permissions every organization shares ──────────────────
 
     @r.get(f"{base}/org-roles", tags=tags, summary="The roles every organization has")
-    async def env_roles(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        roles = await org_access.environment_roles(env)
+    async def env_roles(ctx: HttpContext):
+        await reach(ctx)
+        roles = await org_access.environment_roles()
         counts = dict(
-            await Membership.filter(organization__env=env)
+            await Membership.all()
             .annotate(n=Count("id"))
             .group_by("role")
             .values_list("role", "n")
@@ -153,77 +153,69 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/org-roles/{{key}}",
         tags=tags,
         request_model=RoleDefinition,
-        summary="Define a role every organization has, or change a built-in one",
-    )
-    async def put_env_role(ctx: HttpContext, env: str, key: str, payload: RoleDefinition):
-        await reach(ctx, env)
+        summary="Define a role every organization has, or change a built-in one")
+    async def put_env_role(ctx: HttpContext, key: str, payload: RoleDefinition):
+        await reach(ctx)
         if key == OWNER:
             raise HTTPException(status_code=422, detail="the owner role always grants everything")
         if not org_access.ROLE_KEY.fullmatch(key):
             raise HTTPException(
                 status_code=422,
-                detail="a role key is lowercase letters, digits, dashes and underscores",
-            )
-        known = await org_access.catalog(env)
+                detail="a role key is lowercase letters, digits, dashes and underscores")
+        known = await org_access.catalog()
         try:
             perms, new = org_access.clean_permissions(payload.permissions, known, declare=True)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         # Defining a role that grants invoices.write declares invoices.write.
         for perm in new:
-            await OrgPermission.get_or_create(env=env, key=perm)
-        clash = await OrgRole.filter(organization__env=env, key=key).values_list(
+            await OrgPermission.get_or_create(key=perm)
+        clash = await OrgRole.filter(key=key).values_list(
             "organization__slug", flat=True
         )
         if clash:
             raise HTTPException(
                 status_code=409,
-                detail=f"organization {clash[0]!r} has a role of its own called {key!r}",
-            )
-        row = await OrgRole.filter(env=env, organization_id=None, key=key).first()
+                detail=f"organization {clash[0]!r} has a role of its own called {key!r}")
+        row = await OrgRole.filter(organization_id=None, key=key).first()
         if row is None:
             row = await OrgRole.create(
-                env=env,
                 organization=None,
                 key=key,
                 name=payload.name,
                 description=payload.description,
-                permissions=perms,
-            )
+                permissions=perms)
             made = True
         else:
             row.name, row.description, row.permissions = payload.name, payload.description, perms
             await row.save()
             made = False
-        view = (await org_access.environment_roles(env))[key].view()
+        view = (await org_access.environment_roles())[key].view()
         return created(view) if made else view
 
     @r.delete(
         f"{base}/org-roles/{{key}}",
         tags=tags,
-        summary="Delete a shared role, or put a built-in role back as it was",
-    )
-    async def delete_env_role(ctx: HttpContext, env: str, key: str):
-        await reach(ctx, env)
-        row = await OrgRole.filter(env=env, organization_id=None, key=key).first()
+        summary="Delete a shared role, or put a built-in role back as it was")
+    async def delete_env_role(ctx: HttpContext, key: str):
+        await reach(ctx)
+        row = await OrgRole.filter(organization_id=None, key=key).first()
         if row is None:
             raise HTTPException(status_code=404, detail="no such role")
-        if key not in BUILTIN_ROLES and (used := await org_access.in_use(None, env, key)):
+        if key not in BUILTIN_ROLES and (used := await org_access.in_use(None, key)):
             raise HTTPException(
                 status_code=409,
-                detail=f"{used} members, teams, invitations or domains still use this role; move them first",
-            )
+                detail=f"{used} members, teams, invitations or domains still use this role; move them first")
         await row.delete()
         return no_content()
 
     @r.get(
         f"{base}/org-permissions",
         tags=tags,
-        summary="The permissions organization roles can grant",
-    )
-    async def env_permissions(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        known = await org_access.catalog(env)
+        summary="The permissions organization roles can grant")
+    async def env_permissions(ctx: HttpContext):
+        await reach(ctx)
+        known = await org_access.catalog()
         return {
             "data": [
                 {"key": k, "description": v, "system": k in org_access.SYSTEM_PERMISSIONS}
@@ -235,10 +227,9 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/org-permissions/{{key}}",
         tags=tags,
         request_model=PermissionDefinition,
-        summary="Declare an application permission organization roles can grant",
-    )
-    async def put_permission(ctx: HttpContext, env: str, key: str, payload: PermissionDefinition):
-        await reach(ctx, env)
+        summary="Declare an application permission organization roles can grant")
+    async def put_permission(ctx: HttpContext, key: str, payload: PermissionDefinition):
+        await reach(ctx)
         if key.startswith("org:"):
             raise HTTPException(
                 status_code=422, detail="permissions starting with org: are the system's own"
@@ -246,10 +237,9 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         if not org_access.PERMISSION_KEY.fullmatch(key) or len(key) > 100:
             raise HTTPException(
                 status_code=422,
-                detail="a permission is lowercase words joined by dots, like invoices.write",
-            )
+                detail="a permission is lowercase words joined by dots, like invoices.write")
         row, made = await OrgPermission.get_or_create(
-            env=env, key=key, defaults={"description": payload.description}
+            key=key, defaults={"description": payload.description}
         )
         if not made and row.description != payload.description:
             row.description = payload.description
@@ -260,16 +250,15 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.delete(
         f"{base}/org-permissions/{{key}}",
         tags=tags,
-        summary="Remove an application permission from every role",
-    )
-    async def delete_permission(ctx: HttpContext, env: str, key: str):
-        await reach(ctx, env)
-        row = await OrgPermission.get_or_none(env=env, key=key)
+        summary="Remove an application permission from every role")
+    async def delete_permission(ctx: HttpContext, key: str):
+        await reach(ctx)
+        row = await OrgPermission.get_or_none(key=key)
         if row is None:
             raise HTTPException(status_code=404, detail="no such permission")
         await row.delete()
         # Roles stop listing it, so nothing quietly regains it if it is declared again.
-        for role in await OrgRole.filter(env=env):
+        for role in await OrgRole.all():
             if key in (role.permissions or []):
                 role.permissions = [p for p in role.permissions if p != key]
                 await role.save(update_fields=["permissions"])
@@ -278,10 +267,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     # ── organizations ────────────────────────────────────────────────────
 
     @r.get(f"{base}/orgs", tags=tags, summary="All organizations")
-    async def orgs(ctx: HttpContext, env: str):
-        await reach(ctx, env)
+    async def orgs(ctx: HttpContext):
+        await reach(ctx)
         rows = (
-            await Organization.filter(env=env)
+            await Organization.all()
             .annotate(member_count=Count("memberships"))
             .order_by("slug")
         )
@@ -290,11 +279,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.get(
         f"{base}/orgs/{{slug}}",
         tags=tags,
-        summary="One organization with its members, roles, teams and domains",
-    )
-    async def org(ctx: HttpContext, env: str, slug: str):
-        await reach(ctx, env)
-        found = await org_or_404(env, slug)
+        summary="One organization with its members, roles, teams and domains")
+    async def org(ctx: HttpContext, slug: str):
+        await reach(ctx)
+        found = await org_or_404(slug)
         members = await Membership.filter(organization=found).prefetch_related("user")
         teams = await Team.filter(organization=found).order_by("slug")
         team_members: dict[str, list[str]] = {}
@@ -340,42 +328,35 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs",
         tags=tags,
         request_model=AdminOrgCreate,
-        summary="Create an organization, optionally with an owner",
-    )
-    async def create_org(ctx: HttpContext, env: str, payload: AdminOrgCreate):
-        await reach(ctx, env)
-        if await Organization.filter(env=env, slug=payload.slug).exists():
+        summary="Create an organization, optionally with an owner")
+    async def create_org(ctx: HttpContext, payload: AdminOrgCreate):
+        await reach(ctx)
+        if await Organization.filter(slug=payload.slug).exists():
             raise HTTPException(status_code=409, detail="that slug is taken")
-        owner = await user_by_email(env, payload.owner_email) if payload.owner_email else None
+        owner = await user_by_email(payload.owner_email) if payload.owner_email else None
         org = await Organization.create(
-            env=env,
             slug=payload.slug,
             name=payload.name,
             metadata=payload.metadata,
             app_metadata=payload.app_metadata,
             max_members=payload.max_members,
-            created_by=None,
-        )
+            created_by=None)
         if owner is not None:
             await Membership.create(organization=org, user=owner, role=OWNER)
         await log(org, "org.created", org.slug)
-        await kessi_of(ctx).emit(
-            env,
-            "organization.created",
+        await kessi_of(ctx).emit("organization.created",
             {"organization": org.slug, "user_id": str(owner.id) if owner else None},
-            actor=ADMIN,
-        )
+            actor=ADMIN)
         return created({"slug": org.slug, "name": org.name, "id": org.id})
 
     @r.patch(
         f"{base}/orgs/{{slug}}",
         tags=tags,
         request_model=AdminOrgUpdate,
-        summary="Change an organization: details, seats, security, suspension",
-    )
-    async def update_org(ctx: HttpContext, env: str, slug: str, payload: AdminOrgUpdate):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Change an organization: details, seats, security, suspension")
+    async def update_org(ctx: HttpContext, slug: str, payload: AdminOrgUpdate):
+        await reach(ctx)
+        org = await org_or_404(slug)
         given = payload.model_fields_set
         if payload.name is not None:
             org.name = payload.name
@@ -389,12 +370,9 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
             org.max_members = payload.max_members
         if payload.suspended is not None and payload.suspended != (org.suspended_at is not None):
             org.suspended_at = datetime.now(UTC) if payload.suspended else None
-            await kessi_of(ctx).emit(
-                env,
-                "organization.suspended" if payload.suspended else "organization.restored",
+            await kessi_of(ctx).emit("organization.suspended" if payload.suspended else "organization.restored",
                 {"organization": slug},
-                actor=ADMIN,
-            )
+                actor=ADMIN)
         await org.save()
         await log(org, "org.updated", slug, fields=sorted(given))
         return {
@@ -406,28 +384,26 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.delete(
         f"{base}/orgs/{{slug}}",
         tags=tags,
-        summary="Delete an organization with its memberships, teams and invitations",
-    )
-    async def delete_org(ctx: HttpContext, env: str, slug: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Delete an organization with its memberships, teams and invitations")
+    async def delete_org(ctx: HttpContext, slug: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         await org.delete()
-        await kessi_of(ctx).emit(env, "organization.deleted", {"organization": slug}, actor=ADMIN)
+        await kessi_of(ctx).emit("organization.deleted", {"organization": slug}, actor=ADMIN)
         return no_content()
 
     @r.get(
         f"{base}/orgs/{{slug}}/audit", tags=tags, summary="An organization's activity"
     )
-    async def audit(ctx: HttpContext, env: str, slug: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+    async def audit(ctx: HttpContext, slug: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         params = ctx.query_params
         return await org_access.audit_page(
             org,
             limit=max(1, min(int(params.get("limit", 50)), 200)),
             before=params.get("before"),
-            action=params.get("action"),
-        )
+            action=params.get("action"))
 
     # ── members ──────────────────────────────────────────────────────────
 
@@ -435,13 +411,12 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/members",
         tags=tags,
         request_model=AdminMemberAdd,
-        summary="Add an existing user to an organization",
-    )
-    async def add_member(ctx: HttpContext, env: str, slug: str, payload: AdminMemberAdd):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Add an existing user to an organization")
+    async def add_member(ctx: HttpContext, slug: str, payload: AdminMemberAdd):
+        await reach(ctx)
+        org = await org_or_404(slug)
         await org_access.role_or_422(org, payload.role)
-        user = await user_by_email(env, payload.email)
+        user = await user_by_email(payload.email)
         if await Membership.filter(organization=org, user=user).exists():
             raise HTTPException(status_code=409, detail="already a member")
         # Pending invitations hold a seat, as they do when inviting.
@@ -454,12 +429,11 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/members/{{user_id}}",
         tags=tags,
         request_model=AdminMemberRole,
-        summary="Change a member's role",
-    )
+        summary="Change a member's role")
     async def set_member_role(
-        ctx: HttpContext, env: str, slug: str, user_id: str, payload: AdminMemberRole
+        ctx: HttpContext, slug: str, user_id: str, payload: AdminMemberRole
     ):
-        org = await org_or_404(env, slug)
+        org = await org_or_404(slug)
         await org_access.role_or_422(org, payload.role)
         member = await Membership.get_or_none(organization=org, user_id=user_id.upper())
         if member is None:
@@ -475,11 +449,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.delete(
         f"{base}/orgs/{{slug}}/members/{{user_id}}",
         tags=tags,
-        summary="Remove a member from an organization",
-    )
-    async def remove_member(ctx: HttpContext, env: str, slug: str, user_id: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Remove a member from an organization")
+    async def remove_member(ctx: HttpContext, slug: str, user_id: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         member = await Membership.get_or_none(organization=org, user_id=user_id.upper())
         if member is None:
             raise HTTPException(status_code=404, detail="not a member")
@@ -495,33 +468,29 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/roles/{{key}}",
         tags=tags,
         request_model=RoleDefinition,
-        summary="Create or change a role of one organization's own",
-    )
-    async def put_org_role(ctx: HttpContext, env: str, slug: str, key: str, payload: RoleDefinition):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Create or change a role of one organization's own")
+    async def put_org_role(ctx: HttpContext, slug: str, key: str, payload: RoleDefinition):
+        await reach(ctx)
+        org = await org_or_404(slug)
         if not org_access.ROLE_KEY.fullmatch(key):
             raise HTTPException(
                 status_code=422,
-                detail="a role key is lowercase letters, digits, dashes and underscores",
-            )
-        if key in await org_access.environment_roles(env):
+                detail="a role key is lowercase letters, digits, dashes and underscores")
+        if key in await org_access.environment_roles():
             raise HTTPException(status_code=409, detail=f"{key!r} is a role every organization has")
         try:
-            perms, _ = org_access.clean_permissions(payload.permissions, await org_access.catalog(env))
+            perms, _ = org_access.clean_permissions(payload.permissions, await org_access.catalog())
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         row = await OrgRole.get_or_none(organization=org, key=key)
         made = row is None
         if row is None:
             await OrgRole.create(
-                env=env,
                 organization=org,
                 key=key,
                 name=payload.name,
                 description=payload.description,
-                permissions=perms,
-            )
+                permissions=perms)
         else:
             row.name, row.description, row.permissions = payload.name, payload.description, perms
             await row.save()
@@ -532,19 +501,17 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.delete(
         f"{base}/orgs/{{slug}}/roles/{{key}}",
         tags=tags,
-        summary="Delete one organization's own role",
-    )
-    async def delete_org_role(ctx: HttpContext, env: str, slug: str, key: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Delete one organization's own role")
+    async def delete_org_role(ctx: HttpContext, slug: str, key: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         row = await OrgRole.get_or_none(organization=org, key=key)
         if row is None:
             raise HTTPException(status_code=404, detail="no such role of this organization's own")
-        if used := await org_access.in_use(org, env, key):
+        if used := await org_access.in_use(org, key):
             raise HTTPException(
                 status_code=409,
-                detail=f"{used} members, teams, invitations or domains still use this role; move them first",
-            )
+                detail=f"{used} members, teams, invitations or domains still use this role; move them first")
         await row.delete()
         await log(org, "role.deleted", key)
         return no_content()
@@ -555,11 +522,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/teams/{{team}}",
         tags=tags,
         request_model=AdminTeam,
-        summary="Create or change a team",
-    )
-    async def put_team(ctx: HttpContext, env: str, slug: str, team: str, payload: AdminTeam):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Create or change a team")
+    async def put_team(ctx: HttpContext, slug: str, team: str, payload: AdminTeam):
+        await reach(ctx)
+        org = await org_or_404(slug)
         if payload.role == OWNER:
             raise HTTPException(status_code=422, detail="a team cannot make its members owners")
         if payload.role:
@@ -576,8 +542,7 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
                 slug=team,
                 name=payload.name,
                 description=payload.description,
-                role=payload.role,
-            )
+                role=payload.role)
         else:
             found.name, found.description, found.role = payload.name, payload.description, payload.role
             await found.save()
@@ -591,9 +556,9 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         return created(view) if made else view
 
     @r.delete(f"{base}/orgs/{{slug}}/teams/{{team}}", tags=tags, summary="Delete a team")
-    async def delete_team(ctx: HttpContext, env: str, slug: str, team: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+    async def delete_team(ctx: HttpContext, slug: str, team: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         if not await Team.filter(organization=org, slug=team).delete():
             raise HTTPException(status_code=404, detail="no such team")
         await log(org, "team.deleted", team)
@@ -602,11 +567,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.put(
         f"{base}/orgs/{{slug}}/teams/{{team}}/members/{{user_id}}",
         tags=tags,
-        summary="Put a member in a team",
-    )
-    async def add_to_team(ctx: HttpContext, env: str, slug: str, team: str, user_id: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Put a member in a team")
+    async def add_to_team(ctx: HttpContext, slug: str, team: str, user_id: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         user_id = user_id.upper()
         found = await Team.get_or_none(organization=org, slug=team)
         if found is None or not await Membership.filter(organization=org, user_id=user_id).exists():
@@ -619,11 +583,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.delete(
         f"{base}/orgs/{{slug}}/teams/{{team}}/members/{{user_id}}",
         tags=tags,
-        summary="Take a member out of a team",
-    )
-    async def remove_from_team(ctx: HttpContext, env: str, slug: str, team: str, user_id: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Take a member out of a team")
+    async def remove_from_team(ctx: HttpContext, slug: str, team: str, user_id: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         user_id = user_id.upper()
         if await org_access.remove_from_team(org, team, user_id):
             await log(org, "team.member_removed", user_id, team=team)
@@ -639,7 +602,7 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
 
     async def mark_verified(row: OrgDomain) -> None:
         if (
-            await OrgDomain.filter(env=row.env, domain=row.domain, verified_at__not_isnull=True)
+            await OrgDomain.filter(domain=row.domain, verified_at__not_isnull=True)
             .exclude(id=row.id)
             .exists()
         ):
@@ -652,11 +615,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/domains",
         tags=tags,
         request_model=AdminDomain,
-        summary="Claim an email domain for an organization",
-    )
-    async def add_domain(ctx: HttpContext, env: str, slug: str, payload: AdminDomain):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Claim an email domain for an organization")
+    async def add_domain(ctx: HttpContext, slug: str, payload: AdminDomain):
+        await reach(ctx)
+        org = await org_or_404(slug)
         try:
             domain = org_access.normalise_domain(payload.domain)
         except ValueError as exc:
@@ -672,13 +634,11 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
                 status_code=409, detail="the organization already claims that domain"
             )
         row = OrgDomain(
-            env=env,
             organization=org,
             domain=domain,
             token=org_access.new_domain_token(),
             join=payload.join,
-            role=payload.role,
-        )
+            role=payload.role)
         if payload.verified:
             await mark_verified(row)
         await row.save()
@@ -689,12 +649,11 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         f"{base}/orgs/{{slug}}/domains/{{domain}}",
         tags=tags,
         request_model=AdminDomainUpdate,
-        summary="Change who joins through a domain, or mark it verified",
-    )
+        summary="Change who joins through a domain, or mark it verified")
     async def update_domain(
-        ctx: HttpContext, env: str, slug: str, domain: str, payload: AdminDomainUpdate
+        ctx: HttpContext, slug: str, domain: str, payload: AdminDomainUpdate
     ):
-        org = await org_or_404(env, slug)
+        org = await org_or_404(slug)
         row = await domain_or_404(org, domain)
         check_join(payload.join)
         if payload.role is not None:
@@ -717,11 +676,10 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.post(
         f"{base}/orgs/{{slug}}/domains/{{domain}}/verify",
         tags=tags,
-        summary="Check a domain's DNS record",
-    )
-    async def verify_domain(ctx: HttpContext, env: str, slug: str, domain: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Check a domain's DNS record")
+    async def verify_domain(ctx: HttpContext, slug: str, domain: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         row = await domain_or_404(org, domain)
         if row.verified_at is None and not await org_access.verify_domain(row):
             raise HTTPException(
@@ -730,18 +688,16 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
                     "code": "dns_record_missing",
                     "message": "the TXT record was not found yet",
                     "dns_record": org_access.dns_record(row),
-                },
-            )
+                })
         return org_access.domain_view(row)
 
     @r.delete(
         f"{base}/orgs/{{slug}}/domains/{{domain}}",
         tags=tags,
-        summary="Stop an organization claiming a domain",
-    )
-    async def delete_domain(ctx: HttpContext, env: str, slug: str, domain: str):
-        await reach(ctx, env)
-        org = await org_or_404(env, slug)
+        summary="Stop an organization claiming a domain")
+    async def delete_domain(ctx: HttpContext, slug: str, domain: str):
+        await reach(ctx)
+        org = await org_or_404(slug)
         row = await domain_or_404(org, domain)
         await row.delete()
         await log(org, "domain.removed", row.domain)

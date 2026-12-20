@@ -38,9 +38,9 @@ class Kind:
     """How one kind of work is done.
 
     Attributes:
-        run: ``run(platform, env, payload)``.
+        run: ``run(platform, payload)``.
         tries: Attempts in all; the rest follow ``backoff`` seconds apart, doubling.
-        lost: ``lost(platform, env, payload)``, when the worker died and no try is left.
+        lost: ``lost(platform, payload)``, when the worker died and no try is left.
     """
 
     run: Callable[[Any, str, dict[str, Any]], Awaitable[Any]]
@@ -60,10 +60,10 @@ class Jobs:
     def register(self, name: str, kind: Kind) -> None:
         self.kinds[name] = kind
 
-    async def add(self, kind: str, env: str, target: str, payload: dict[str, Any]) -> str:
+    async def add(self, kind: str, target: str, payload: dict[str, Any]) -> str:
         if kind not in self.kinds:
             raise ValueError(f"no job kind {kind!r}")
-        job = await Job.create(env=env, kind=kind, target=target[:200], payload=payload, run_at=utcnow())
+        job = await Job.create(kind=kind, target=target[:200], payload=payload, run_at=utcnow())
         self._wake.set()
         return job.id
 
@@ -123,7 +123,7 @@ class Jobs:
         job.locked_until = utcnow() + timedelta(seconds=kind.timeout + GRACE)
         await job.save(update_fields=["locked_until"])
         try:
-            await asyncio.wait_for(kind.run(self.platform, job.env, dict(job.payload)), kind.timeout)
+            await asyncio.wait_for(kind.run(self.platform, dict(job.payload)), kind.timeout)
             job.status, job.error = "done", ""
         except Exception as error:  # noqa: BLE001 - recorded on the job, and tried again if it may be
             job.error = f"{type(error).__name__}: {error}"[:2000]
@@ -131,7 +131,7 @@ class Jobs:
                 job.status, job.run_at = "queued", utcnow() + timedelta(seconds=kind.backoff * 2 ** (job.attempts - 1))
             else:
                 job.status = "failed"
-                logger.warning("%s %s in %s failed: %s", job.kind, job.target, job.env, job.error)
+                logger.warning("%s %s in %s failed: %s", job.kind, job.target, job.error)
         job.locked_until = None
         await job.save()
 
@@ -144,5 +144,5 @@ class Jobs:
                 status="queued" if again else "failed", locked_until=None, error="the worker stopped"
             )
             if claimed and not again and kind is not None and kind.lost is not None:
-                await kind.lost(self.platform, job.env, dict(job.payload))
+                await kind.lost(self.platform, dict(job.payload))
         await Job.filter(status__in=["done", "failed"], updated_at__lt=utcnow() - KEEP).delete()

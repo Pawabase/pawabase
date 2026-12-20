@@ -219,11 +219,10 @@ async def test_old_request_history_is_pruned_and_zero_keeps_everything(api):
     fresh = datetime.now(UTC).isoformat()
     for stamp in (old, fresh):
         await RequestLog.create(
-            request_id=stamp, service="api", env="development",
-            method="GET", path="/x", status=200, started_at=stamp,
+            request_id=stamp, service="api", method="GET", path="/x", status=200, started_at=stamp,
         )  # fmt: skip
     api.nesto.settings.request_retention_days = 0
     assert (await retention.sweep(api.nesto)).get("request_retention_days", 0) == 0
     api.nesto.settings.request_retention_days = 14
     assert (await retention.sweep(api.nesto)).get("request_retention_days", 0) == 1
-    assert [r.request_id for r in await RequestLog.filter(env="development")] == [fresh]
+    assert [r.request_id for r in await RequestLog.all()] == [fresh]

@@ -1,4 +1,4 @@
-"""What pingr needs to know about an environment's resources, as tablo's ``GET /platform/v1/envs/{env}/resources`` describes them."""
+"""What pingr needs to know about the instance's resources, as tablo stores them."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ class Resource:
 
 @dataclass
 class Definitions:
-    """An environment's resources by name, and the shared schemas their ``ref`` fields name."""
+    """The instance's resources by name, and the shared schemas their ``ref`` fields name."""
 
     resources: dict[str, Resource] = field(default_factory=dict)
     schemas: dict[str, list[dict[str, Any]]] = field(default_factory=dict)

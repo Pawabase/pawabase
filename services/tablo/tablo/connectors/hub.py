@@ -185,7 +185,7 @@ class Tunnel:
         self.connector.last_seen_at = now
         await self.connector.save()
         if await service.in_use() == self.connector.id:
-            await self.tablo.envs.bump_all()
+            await self.tablo.states.bump()
 
     async def close(self, code: int = 1000) -> None:
         if self.closed:
@@ -240,7 +240,7 @@ class ConnectorHub:
         if tunnel.port is not None:
             await self.tablo.sources.forget(f"@{LISTEN_HOST}:{tunnel.port}/")
         if changed and await service.in_use() == tunnel.connector.id:
-            await self.tablo.envs.bump_all()
+            await self.tablo.states.bump()
 
     async def close(self) -> None:
         for tunnel in list(self.tunnels.values()):

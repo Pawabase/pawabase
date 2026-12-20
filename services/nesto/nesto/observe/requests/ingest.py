@@ -40,21 +40,21 @@ INTERNAL_PATHS = ("/platform/", "/ops/", "/admin/", "/internal/", "/access/")
 
 logger = logging.getLogger("nesto.requests")
 
-_LIMITS = {"request_id": 64, "service": 32, "env": 63, "method": 16, "route": 512, "started_at": 40, "role": 64, "user": 255, "ip": 64}
+_LIMITS = {"request_id": 64, "service": 32, "method": 16, "route": 512, "started_at": 40, "role": 64, "user": 255, "ip": 64}
 _INSERT = """
-INSERT INTO pb_request_logs (id, created_at, updated_at, request_id, service, env, method, path, route, status, duration_ms, started_at,
+INSERT INTO pb_request_logs (id, created_at, updated_at, request_id, service, method, path, route, status, duration_ms, started_at,
     "role", "user", ip, country, user_agent, error, notes, bytes_in, bytes_out)
-SELECT id, now(), now(), request_id, service, env, method, path, route, status, duration_ms, started_at,
+SELECT id, now(), now(), request_id, service, method, path, route, status, duration_ms, started_at,
     "role", "user", ip, country, user_agent, error, notes, bytes_in, bytes_out
-FROM jsonb_to_recordset($1::jsonb) AS r(id text, request_id text, service text, env text, method text, path text, route text, status int,
+FROM jsonb_to_recordset($1::jsonb) AS r(id text, request_id text, service text, method text, path text, route text, status int,
     duration_ms float8, started_at text, "role" text, "user" text, ip text, country text, user_agent text, error text, notes jsonb,
     bytes_in int8, bytes_out int8)
 ON CONFLICT (id) DO NOTHING RETURNING id
 """
 _COUNT = """
-INSERT INTO pb_metrics (id, created_at, updated_at, env, name, tags, "window", value, count)
-VALUES ($1, now(), now(), $2, $3, $4, $5, $6, $7)
-ON CONFLICT (env, name, tags, "window") DO UPDATE SET value = pb_metrics.value + excluded.value, count = pb_metrics.count + excluded.count,
+INSERT INTO pb_metrics (id, created_at, updated_at, name, tags, "window", value, count)
+VALUES ($1, now(), now(), $2, $3, $4, $5, $6)
+ON CONFLICT (name, tags, "window") DO UPDATE SET value = pb_metrics.value + excluded.value, count = pb_metrics.count + excluded.count,
     updated_at = now()
 """
 
@@ -105,7 +105,7 @@ class RequestIngest:
         for entry, fields in entries:
             try:
                 record = json.loads(fields["request"])
-                if record.get("env") and not is_internal(record):
+                if not is_internal(record):
                     rows.append(self._row(entry, record))
             except (KeyError, TypeError, ValueError, AttributeError):
                 logger.warning("skipped a request record that is not readable: %s", entry)
@@ -118,7 +118,7 @@ class RequestIngest:
         text = json.dumps(rows, default=str).replace("\\u0000", "")  # Postgres keeps no NUL in text
         async with in_transaction() as connection:
             written = {row["id"] for row in await connection.execute_query_dict(_INSERT, [text])}
-            counters: dict[tuple[str, str, str, datetime], list[float]] = defaultdict(lambda: [0.0, 0])
+            counters: dict[tuple[str, str, datetime], list[float]] = defaultdict(lambda: [0.0, 0])
             for row in rows:
                 if row["id"] not in written:
                     continue
@@ -126,11 +126,11 @@ class RequestIngest:
                 moved = [(REQUESTS_METRIC, f"status={row['status'] // 100}xx", row["duration_ms"])]
                 moved += [(BANDWIDTH_METRIC, f"dir={way}", row[f"bytes_{way}"]) for way in ("in", "out") if row[f"bytes_{way}"]]
                 for name, tags, value in moved:
-                    counter = counters[(row["env"], name, tags, window)]
+                    counter = counters[(name, tags, window)]
                     counter[0] += float(value)
                     counter[1] += 1
-            for (env, name, tags, window), (value, count) in sorted(counters.items()):  # in one order, so two processes never wait on each other
-                await connection.execute_query(_COUNT, [new_ulid(), env, name, tags, window, value, int(count)])
+            for (name, tags, window), (value, count) in sorted(counters.items()):  # in one order, so two processes never wait on each other
+                await connection.execute_query(_COUNT, [new_ulid(), name, tags, window, value, int(count)])
         return len(written)
 
     async def _prepare(self) -> None:

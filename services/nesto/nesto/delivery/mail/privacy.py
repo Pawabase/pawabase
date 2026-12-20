@@ -10,7 +10,7 @@ from nesto.delivery.mail.models import MailLog
 WAITING = ("queued", "scheduled")
 
 
-async def erase_address(env: str, email: str) -> int:
+async def erase_address(email: str) -> int:
     """Drop *email* and what was said from every message sent to it, keeping the record that a message went out. Returns how many changed.
 
     A message still waiting to go to nobody else is canceled. Call it with the database context (in a request, or ``nesto.in_db``).
@@ -23,7 +23,7 @@ async def erase_address(env: str, email: str) -> int:
         return parseaddr(str(value))[1].lower() == address
 
     erased = 0
-    rows = await MailLog.filter(env=env).values("id", "to", "cc", "bcc", "status", "provider_response")
+    rows = await MailLog.all().values("id", "to", "cc", "bcc", "status", "provider_response")
     for row in rows:
         lists = {name: list(row[name] or []) for name in ("to", "cc", "bcc")}
         kept = {name: [a for a in values if not is_them(a)] for name, values in lists.items()}

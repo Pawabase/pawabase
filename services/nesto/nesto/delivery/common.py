@@ -20,16 +20,16 @@ TIMESTAMP_TOLERANCE = 300
 MAX_HOOK_BYTES = 1024 * 1024
 
 
-async def audit(ctx: HttpContext, action: str, *, env: str | None = None, target: str = "", details: dict[str, Any] | None = None) -> None:
-    await nesto_of(ctx).events.audit(env, action, target=target, actor=actor(ctx), details=details)
+async def audit(ctx: HttpContext, action: str, *, target: str = "", details: dict[str, Any] | None = None) -> None:
+    await nesto_of(ctx).events.audit(action, target=target, actor=actor(ctx), details=details)
 
 
-async def changed(ctx: HttpContext, env: str, action: str, target: str, details: dict[str, Any] | None = None) -> None:
+async def changed(ctx: HttpContext, action: str, target: str, details: dict[str, Any] | None = None) -> None:
     """A definition changed: drop what is held of the environment, announce it, and audit it."""
     n = nesto_of(ctx)
-    forget(n, env)
-    await n.events.emit(env, action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
-    await audit(ctx, action, env=env, target=target, details=details)
+    forget(n)
+    await n.events.emit(action, {"name": target, **(details or {})}, actor=actor(ctx), subject=target)
+    await audit(ctx, action, target=target, details=details)
 
 
 def page_params(ctx: HttpContext, *, default: int = 50, maximum: int = 500) -> tuple[int, int]:

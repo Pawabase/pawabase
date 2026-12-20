@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hustl.container import EnvState as EnvironmentState
     from hustl.container import Hustl as Platform
+    from hustl.container import State
 
 import logging
 import time
@@ -30,7 +30,7 @@ class NotFound(LookupError):
     pass
 
 
-async def metered(platform: Platform, state: EnvironmentState, limit: str) -> None:
+async def metered(platform: Platform, state: State, limit: str) -> None:
     """Count one run against the project's monthly plan, as a :class:`FlowError` the caller already knows how to answer."""
     try:
         await quotas.consume(state, limit)
@@ -38,7 +38,7 @@ async def metered(platform: Platform, state: EnvironmentState, limit: str) -> No
         raise FlowError(exc.message, status=exc.status, code=exc.code, details=exc.details) from exc
 
 
-#: Each loaded flow's compiled plan, kept as long as the flow object is (it is dropped with the environment state that holds it).
+#: Each loaded flow's compiled plan, kept as long as the flow object is (it is dropped with the state that holds it).
 _plans: weakref.WeakKeyDictionary[Any, tuple[Any, Any, FlowPlan]] = weakref.WeakKeyDictionary()
 
 
@@ -57,7 +57,7 @@ def plan_of(flow: Any) -> FlowPlan:
 
 async def run_flow(
     platform: Platform,
-    state: EnvironmentState,
+    state: State,
     name: str,
     input: Any,
     *,
@@ -83,7 +83,6 @@ async def run_flow(
         runtime=runtime,
         input=input,
         auth=auth,
-        env=state.env_name,
         trigger=entry,
         name=name,
         timeout=flow.timeout,
@@ -113,8 +112,7 @@ async def run_flow(
         if flow.record_runs:
             await FlowRunRecord.create(**dict(
                     id=run.id,
-                    env=state.env_name,
-                    flow=name,
+                                flow=name,
                     trigger=trigger,
                     status=status,
                     input=json_safe(input),

@@ -29,10 +29,10 @@ def _digest(*parts: str) -> bytes:
     return hashlib.sha256("\x1f".join(parts).encode()).digest()
 
 
-def mapped_id(env: str, namespace: str, old: Any) -> str:
+def mapped_id(namespace: str, old: Any) -> str:
     """The Pawabase id for *old*, an id in *namespace* (``users``, or a source table) of the source being moved into *env*."""
     text = str(old)
-    digest = _digest(env, namespace, text)
+    digest = _digest(namespace, text)
     random_part = int.from_bytes(digest[:10], "big")
     if isinstance(old, int) and not isinstance(old, bool) and 0 <= old < (1 << _TIME_BITS):
         time_part = old
@@ -43,9 +43,9 @@ def mapped_id(env: str, namespace: str, old: Any) -> str:
     return _encode(time_part, 10) + _encode(random_part & _MAX_RANDOM, 16)
 
 
-def user_id(env: str, old: Any) -> str:
-    return mapped_id(env, "users", old)
+def user_id(old: Any) -> str:
+    return mapped_id("users", old)
 
 
-def org_id(env: str, old: Any) -> str:
-    return mapped_id(env, "organizations", old)
+def org_id(old: Any) -> str:
+    return mapped_id("organizations", old)

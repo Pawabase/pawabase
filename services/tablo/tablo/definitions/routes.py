@@ -1,6 +1,6 @@
 """CRUD for tablo's definitions (schemas, transformers, resources), validated before they are stored.
 
-Each kind gets the same five routes under ``/platform/v1/envs/{env}/<kind>``: list, create, get, replace, delete. A definition that
+Each kind gets the same five routes under ``/rest/v1/manage/<kind>``: list, create, get, replace, delete. A definition that
 cannot work is refused with a 422 that says why, rather than being stored and failing later.
 """
 
@@ -26,7 +26,7 @@ from tablo.engine.store import ResourceSpec
 from tablo.platform.http import MANAGE, actor, changed, dump, restoring
 from tablo.structure import schema as table_schema
 
-RESERVED_RESOURCE_NAMES = {"docs", "openapi.json", "x", "rpc", "health", "internal", "platform"}
+RESERVED_RESOURCE_NAMES = {"docs", "openapi.json", "x", "rpc", "health", "internal", "platform", "manage"}
 #: The tag of the tables mindr keeps behind knowledge bases.
 KNOWLEDGE_TAG = "knowledge"
 
@@ -47,7 +47,7 @@ def _check_policy_ref(engine: PolicyEngine, ref: Any, where: str) -> None:
         raise _invalid(f"{where}: {exc}") from exc
 
 
-async def validate_schema(platform, env, body: SchemaBody) -> dict[str, Any]:
+async def validate_schema(platform, body: SchemaBody) -> dict[str, Any]:
     try:
         validate_fields(body.fields)
     except SchemaError as exc:
@@ -55,7 +55,7 @@ async def validate_schema(platform, env, body: SchemaBody) -> dict[str, Any]:
     return {"name": body.name, "description": body.description, "fields_": body.fields}
 
 
-async def validate_transformer_body(platform, env, body: TransformerBody) -> dict[str, Any]:
+async def validate_transformer_body(platform, body: TransformerBody) -> dict[str, Any]:
     try:
         validate_transformer(body.definition)
     except TransformerError as exc:
@@ -63,14 +63,14 @@ async def validate_transformer_body(platform, env, body: TransformerBody) -> dic
     return body.model_dump()
 
 
-async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]:
+async def validate_resource(platform, body: ResourceBody) -> dict[str, Any]:
     if body.name in RESERVED_RESOURCE_NAMES:
         raise _invalid(f"{body.name!r} is reserved")
     try:
         validate_fields(body.fields)
     except SchemaError as exc:
         raise _invalid(str(exc)) from exc
-    engine = (await platform.state(env)).engine
+    engine = (await platform.state()).engine
     for operation, settings in body.operations.items():
         _check_policy_ref(engine, settings.policy, f"operations.{operation}.policy")
     for index, relation in enumerate(body.relations):
@@ -106,8 +106,8 @@ async def validate_resource(platform, env, body: ResourceBody) -> dict[str, Any]
         except SqlError as exc:
             raise _invalid(f"operations.list.search: {exc}") from exc
     try:
-        dialect = (await (await platform.state(env)).source()).dialect
-    except Exception:  # an environment whose database cannot be reached still accepts a definition
+        dialect = (await (await platform.state()).source()).dialect
+    except Exception:  # a database that cannot be reached still accepts a definition
         dialect = None
     if body.capture and dialect is not None and not cdc.supported(dialect):
         raise _invalid(
@@ -184,39 +184,36 @@ def _register(r: Router, platform: Tablo, kind: dict[str, Any]) -> None:
     view: Callable[[Any], dict[str, Any]] = kind.get("view", dump)
     validate: Callable[..., Awaitable[dict[str, Any]]] = kind["validate"]
     tag = path.replace("-", " ")
-    base = f"/envs/{{env}}/{path}"
+    base = f"/{path}"
 
-    async def lookup(env: str, key: str):
-        item = await model.get_or_none(env=env, name=key)
+    async def lookup(key: str):
+        item = await model.get_or_none(name=key)
         if item is None:
             raise HTTPException(status_code=404, detail=f"no {path[:-1]} {key!r}")
         return item
 
-    async def list_items(ctx: HttpContext, env: str):
-        await platform.environment(env)
-        items = await model.filter(env=env)
+    async def list_items(ctx: HttpContext):
+        items = await model.all()
         if path == "resources" and not restoring(ctx):
             # The tables behind knowledge bases look after themselves.
             items = [item for item in items if KNOWLEDGE_TAG not in (item.tags or [])]
         return {"data": [view(item) for item in items]}
 
-    async def create_item(ctx: HttpContext, env: str, payload):
-        await platform.environment(env)
+    async def create_item(ctx: HttpContext, payload):
         migration = None
         provision_table = model is Resource and bool(getattr(payload, "provision_table", False))
-        data = await validate(platform, env, payload)
+        data = await validate(platform, payload)
         if kind.get("on_create") and not restoring(ctx):
             kind["on_create"](data)
-        if await model.filter(env=env, name=data["name"]).exists():
+        if await model.filter(name=data["name"]).exists():
             raise HTTPException(status_code=409, detail=f"{path[:-1]} already exists")
-        item = await model.create(env=env, **data)
-        await changed(ctx, env, f"{path}.created", item.name)
+        item = await model.create(**data)
+        await changed(ctx, f"{path}.created", item.name)
         if model is Resource:
             if provision_table:
                 try:
-                    state = await platform.state(env)
+                    state = await platform.state()
                     migration = await table_schema.apply(
-                        env,
                         await state.source(),
                         ResourceSpec.from_model(item),
                         actor=actor(ctx),
@@ -224,38 +221,35 @@ def _register(r: Router, platform: Tablo, kind: dict[str, Any]) -> None:
                     )
                 except table_schema.SchemaError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
-            await cdc.apply(platform, env)
+            await cdc.apply(platform)
         result = view(item)
         if migration is not None:
             result["migration"] = {"id": migration.id, "number": migration.number}
         return created(result)
 
-    async def get_item(ctx: HttpContext, env: str, key: str):
-        await platform.environment(env)
-        return view(await lookup(env, key))
+    async def get_item(ctx: HttpContext, key: str):
+        return view(await lookup(key))
 
-    async def replace_item(ctx: HttpContext, env: str, key: str, payload):
-        await platform.environment(env)
-        item = await lookup(env, key)
-        data = await validate(platform, env, payload)
+    async def replace_item(ctx: HttpContext, key: str, payload):
+        item = await lookup(key)
+        data = await validate(platform, payload)
         if model is Resource:
             keep_key_type(item.id_type, data, payload)
         for field, value in data.items():
             setattr(item, field, value)
         await item.save()
-        await changed(ctx, env, f"{path}.updated", key)
+        await changed(ctx, f"{path}.updated", key)
         migration = None
         if model is Resource:
             if bool(getattr(payload, "apply_schema", False)):
                 try:
-                    state = await platform.state(env)
+                    state = await platform.state()
                     source = await state.source()
                     spec = ResourceSpec.from_model(item)
-                    report = await table_schema.status(env, source, spec)
+                    report = await table_schema.status(source, spec)
                     change_ids = [change["id"] for change in report["changes"]]
                     if change_ids:
                         migration = await table_schema.apply(
-                            env,
                             source,
                             spec,
                             select=change_ids,
@@ -265,19 +259,18 @@ def _register(r: Router, platform: Tablo, kind: dict[str, Any]) -> None:
                         )
                 except table_schema.SchemaError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
-            await cdc.apply(platform, env)
+            await cdc.apply(platform)
         result = view(item)
         if model is Resource and migration is not None:
             result["migration"] = {"id": migration.id, "number": migration.number}
         return result
 
-    async def delete_item(ctx: HttpContext, env: str, key: str):
-        await platform.environment(env)
-        item = await lookup(env, key)
+    async def delete_item(ctx: HttpContext, key: str):
+        item = await lookup(key)
         await item.delete()
-        await changed(ctx, env, f"{path}.deleted", key)
+        await changed(ctx, f"{path}.deleted", key)
         if model is Resource:
-            await cdc.apply(platform, env, removed=[item.table or item.name])
+            await cdc.apply(platform, removed=[item.table or item.name])
         return no_content()
 
     r.get(

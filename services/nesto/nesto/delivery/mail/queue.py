@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from nesto.container import Nesto
 from nesto.delivery.mail.models import MailLog
-from nesto.delivery.state import registry_settings
+from nesto.observe import registry
 
 logger = logging.getLogger("nesto.mail")
 
@@ -21,14 +21,13 @@ BATCH = 50
 
 
 async def prune(n: Nesto) -> int:
-    """Delete settled messages older than the environment's plan keeps, else ``mail_log_retention_days``. 0 keeps them."""
+    """Delete settled messages older than the plan keeps, else ``mail_log_retention_days``. 0 keeps them."""
     gone = 0
-    for env in await MailLog.all().order_by("env").distinct().values_list("env", flat=True):
-        limits = (await registry_settings(n, env)).get("project_limits") or {}
-        days = int(limits.get("mail_log_retention_days") or n.settings.mail_log_retention_days or 0)
-        if days > 0:
-            old = MailLog.filter(env=env, created_at__lt=datetime.now(UTC) - timedelta(days=days))
-            gone += await old.exclude(status__in=("queued", "scheduled", "sending")).delete()
+    limits = (await registry.settings(n)).get("project_limits") or {}
+    days = int(limits.get("mail_log_retention_days") or n.settings.mail_log_retention_days or 0)
+    if days > 0:
+        old = MailLog.filter(created_at__lt=datetime.now(UTC) - timedelta(days=days))
+        gone += await old.exclude(status__in=("queued", "scheduled", "sending")).delete()
     return gone
 
 

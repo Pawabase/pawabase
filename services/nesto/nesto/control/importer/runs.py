@@ -14,7 +14,6 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from nesto.control.access import get_environment
 from nesto.control.code import project as pwa_project
 from nesto.control.definitions.client import PlatformApi
 from nesto.control.importer import build, transfer
@@ -43,17 +42,14 @@ class Cancelled(Exception):
     """A person stopped the run."""
 
 
-def _seal(n: Any, value: dict[str, Any], env: str) -> str:
-    return n.keys.box.seal(json.dumps({"env": env, "value": value})) if value else ""
+def _seal(n: Any, value: dict[str, Any]) -> str:
+    return n.keys.box.seal(json.dumps(value)) if value else ""
 
 
-def _open(n: Any, sealed: str, env: str) -> dict[str, Any]:
+def _open(n: Any, sealed: str) -> dict[str, Any]:
     if not sealed:
         return {}
-    held = json.loads(n.keys.box.open(sealed))
-    if held.get("env") != env:
-        raise MoveError("these keys were sealed for another environment")
-    return held["value"]
+    return json.loads(n.keys.box.open(sealed))
 
 
 def _plan_summary(report: dict[str, Any]) -> dict[str, Any]:
@@ -76,28 +72,26 @@ def _plan_summary(report: dict[str, Any]) -> dict[str, Any]:
 
 
 async def prepare(
-    n: Any, env: str, kind: str, credentials: dict[str, Any], *, actor: str = ""
+    n: Any, kind: str, credentials: dict[str, Any], *, actor: str = ""
 ) -> ImportRun:
     """Read the source and plan the move. Changes nothing in the environment."""
-    await get_environment(n, env)
-    source = open_source(kind, credentials, env=env)
+    source = open_source(kind, credentials)
     try:
         snapshot = await source.inspect()
     finally:
         await source.close()
-    earlier = await earlier_moves(env, kind, snapshot.project[:200])
-    built = await build.build(n, env, snapshot, earlier)
-    report = await pwa_project.plan(n, env, built.files)
+    earlier = await earlier_moves(kind, snapshot.project[:200])
+    built = await build.build(n, snapshot, earlier)
+    report = await pwa_project.plan(n, built.files)
     plan = _plan_summary(report)
     plan["errors"] = plan["errors"] or built.errors
     secrets = dict(snapshot.secrets)
     return await ImportRun.create(
-        env=env,
         source=kind,
         project=snapshot.project[:200],
         state="ready",
-        credentials=_seal(n, credentials, env),
-        secrets=_seal(n, secrets, env),
+        credentials=_seal(n, credentials),
+        secrets=_seal(n, secrets),
         snapshot=_json_safe(snapshot.to_json()),
         files=built.generated,
         plan=plan,
@@ -110,11 +104,11 @@ def _json_safe(value: Any) -> Any:
 
 
 async def earlier_moves(
-    env: str, source: str, project: str, *, before: str | None = None
+    source: str, project: str, *, before: str | None = None
 ) -> build.Earlier:
-    """What earlier, deployed moves of the same source project into *env* made."""
+    """What earlier, deployed moves of the same source project into this project made."""
     earlier = build.Earlier()
-    query = ImportRun.filter(env=env, source=source, project=project, deployed=True)
+    query = ImportRun.filter(source=source, project=project, deployed=True)
     if before:
         query = query.exclude(id=before)
     for run in await query.order_by("created_at"):
@@ -131,7 +125,6 @@ def describe(run: ImportRun, *, full: bool = True) -> dict[str, Any]:
     snapshot = Snapshot.from_json(run.snapshot) if run.snapshot else None
     out: dict[str, Any] = {
         "id": run.id,
-        "env": run.env,
         "source": run.source,
         "project": run.project,
         "state": run.state,
@@ -231,26 +224,24 @@ async def execute(n: Any, run_id: str) -> dict[str, Any]:
     run = await ImportRun.get_or_none(id=run_id)
     if run is None or run.state not in ("queued", "running"):
         return {"skipped": True}
-    env = run.env
     run.state, run.started_at, run.finished_at = "running", datetime.now(UTC), None
     await run.save(update_fields=["state", "started_at", "finished_at", "updated_at"])
     progress = _Progress(run)
     results: dict[str, Any] = dict(run.results or {})
     source = None
     try:
-        credentials = _open(n, run.credentials, env)
-        secrets = _open(n, run.secrets, env)
+        credentials = _open(n, run.credentials)
+        secrets = _open(n, run.secrets)
         snapshot = Snapshot.from_json(run.snapshot)
         snapshot.secrets = secrets
-        source = open_source(run.source, credentials, env=env)
+        source = open_source(run.source, credentials)
         title = {"supabase": "Supabase", "appwrite": "Appwrite"}.get(run.source, run.source)
 
         if not run.backup_snapshot_id:
             try:
                 saved = await services_of(n).call(
                     "POST",
-                    f"/platform/v1/envs/{env}/snapshots",
-                    env=env,
+                    "/platform/v1/snapshots",
                     json={"name": f"Before moving in from {title}", "note": f"Import {run.id}"},
                 )
                 if saved.get("status") not in (None, "complete"):
@@ -259,19 +250,18 @@ async def execute(n: Any, run_id: str) -> dict[str, Any]:
                 await run.save(update_fields=["backup_snapshot_id", "updated_at"])
             except ServiceError as exc:
                 raise MoveError(
-                    f"a snapshot of the environment couldn't be taken first, so nothing was changed: {exc}"
+                    f"a snapshot of the project couldn't be taken first, so nothing was changed: {exc}"
                 ) from exc
 
         if "definitions" in run.parts and not run.deployed:
             await progress("definitions", {"done": 0, "total": 1})
-            earlier = await earlier_moves(env, run.source, run.project, before=run.id)
-            built = await build.build(n, env, snapshot, earlier)
+            earlier = await earlier_moves(run.source, run.project, before=run.id)
+            built = await build.build(n, snapshot, earlier)
             if built.errors:
                 raise MoveError(f"the generated code has problems: {built.errors[:3]}")
             try:
                 deployed = await pwa_project.deploy(
                     n,
-                    env,
                     built.files,
                     actor=run.actor or "import",
                     note=f"Moved in from {title} ({run.project})",
@@ -288,12 +278,12 @@ async def execute(n: Any, run_id: str) -> dict[str, Any]:
         elif not run.deployed:
             raise MoveError("the definitions aren't deployed yet: include 'definitions'")
 
-        people = transfer.People(env)
+        people = transfer.People()
         if "users" in run.parts:
             results["users"] = await transfer.copy_users(
-                n, env, source, snapshot, progress, people
+                n, source, snapshot, progress, people
             )
-            results["organizations"] = await transfer.copy_organizations(n, env, source, people)
+            results["organizations"] = await transfer.copy_organizations(n, source, people)
         else:
             # Rows still point at people moved earlier: know who they were without moving them again.
             async for batch in source.users(snapshot):
@@ -304,18 +294,18 @@ async def execute(n: Any, run_id: str) -> dict[str, Any]:
             results["data"] = []
             for table in snapshot.tables:
                 results["data"].append(
-                    await transfer.copy_table(n, env, source, table, tables, people, progress)
+                    await transfer.copy_table(n, source, table, tables, people, progress)
                 )
 
         if "files" in run.parts:
             results["files"] = []
             for bucket in snapshot.buckets:
                 results["files"].append(
-                    await transfer.copy_bucket(n, env, source, bucket, people, progress)
+                    await transfer.copy_bucket(n, source, bucket, people, progress)
                 )
 
         if "settings" in run.parts and secrets:
-            async with PlatformApi(n, env) as api:
+            async with PlatformApi(n) as api:
                 results["settings"] = {"providers": await transfer.apply_secrets(api, secrets)}
 
         run.state = "done"

@@ -25,7 +25,6 @@ from tendo.container import Tendo
 from tendo.settings import Settings
 
 os.environ.setdefault("SILLO_ENV_FILE", "")
-ENVS = ["development", "production"]
 ADMIN_TOKEN = "tendo-test-token"
 STATION_TOKEN = "agent-secret-for-tests-0123456789abcdef"
 POOL = "pool-lagos-1"
@@ -69,22 +68,18 @@ class Owners:
 
     def __init__(self, kessi: FakeKessi) -> None:
         self.kessi = kessi
-        self.envs: dict[str, dict[str, Any]] = {
-            env: {"name": env, "is_default": env == ENVS[0], "project_name": "Shop", "settings": {}, "auth": {}}
-            for env in ENVS
-        }
-        self.defs: dict[str, dict[str, dict[str, dict[str, Any]]]] = {env: {} for env in ENVS}
-        self.rows: dict[str, dict[str, list[dict[str, Any]]]] = {env: {} for env in ENVS}
-        self.identities = {env: json.loads(json.dumps(IDENTITIES)) for env in ENVS}
-        self.restores: list[tuple[str, dict[str, Any], bool]] = []
-        self.requests: dict[str, Any] = {"environments": {}, "top_failing_routes": [], "recent": []}
+        self.project: dict[str, Any] = {"project_name": "Shop", "settings": {}, "auth": {}}
+        self.defs: dict[str, dict[str, dict[str, Any]]] = {}
+        self.rows: dict[str, list[dict[str, Any]]] = {}
+        self.identities = json.loads(json.dumps(IDENTITIES))
+        self.restores: list[tuple[dict[str, Any], bool]] = []
+        self.requests: dict[str, Any] = {"requests": 0, "server_errors": 0, "client_errors": 0, "top_failing_routes": [], "recent": []}
         self.jobs: dict[str, Any] = {
             "jobs": {"by_status": {}, "total": 0, "failure_rate": None, "waiting_or_running": 0, "top_failing": []},
             "failed_jobs_stored": 0,
             "flows": {"by_status": {}, "failure_rate": None},
             "webhooks": {"by_status": {}, "failure_rate": None},
             "workers": {"alive": 0, "known": 0, "kinds": []},
-            "failed_by_env": {},
         }
         self.usage: dict[str, Any] = {}
         self.calls: list[httpx.Request] = []
@@ -92,47 +87,24 @@ class Owners:
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
         path = request.url.path
-        host = request.url.host or ""
         if path in ("/.well-known/jwks.json", "/internal/v1/keys/resolve", "/internal/v1/tokens/exchange", "/access/v1/policies"):
             return self.kessi.handle(request)
-        if path == "/platform/v1/envs" and request.method == "GET":
-            return httpx.Response(200, json={"data": list(self.envs.values())})
-        if path == "/platform/v1/envs" and request.method == "POST":
-            body = json.loads(request.content or b"{}")
-            name = body["name"]
-            if name in self.envs:
-                return httpx.Response(409, json={"detail": "exists"})
-            self.envs[name] = {"name": name, "is_default": False, "project_name": body.get("project_name") or "", "settings": body.get("settings") or {}, "auth": {}}
-            self.defs[name] = {}
-            self.rows[name] = {}
-            self.identities[name] = json.loads(json.dumps(IDENTITIES))
-            self.kessi.envs.append(name)
-            keys = {"publishable": "pb_pk_new", "secret": "pb_sk_new"} if body.get("default_keys") else {}
-            return httpx.Response(201, json={**self.envs[name], "keys": keys})
-        found = re.fullmatch(r"/platform/v1/envs/([^/]+)", path)
-        if found:
-            name = found.group(1)
-            if name not in self.envs:
-                return httpx.Response(404, json={"detail": f"environment {name!r} not found"})
+        if path == "/platform/v1/settings":
             if request.method == "PATCH":
                 body = json.loads(request.content or b"{}")
-                env = self.envs[name]
                 if "project_name" in body:
-                    env["project_name"] = body["project_name"]
+                    self.project["project_name"] = body["project_name"]
                 if "settings" in body:
-                    env["settings"] = body["settings"]
+                    self.project["settings"] = body["settings"]
                 if "auth" in body:
-                    merged = {**(env.get("auth") or {}), **body["auth"]}
-                    env["auth"] = {k: v for k, v in merged.items() if v is not None}
-                return httpx.Response(200, json=env)
-            return httpx.Response(200, json=self.envs[name])
-        backup = re.fullmatch(r"/admin/v1/envs/([^/]+)/backup", path)
-        if backup and request.method == "GET":
-            return httpx.Response(200, json=self.identities.get(backup.group(1), IDENTITIES))
-        restore = re.fullmatch(r"/admin/v1/envs/([^/]+)/restore", path)
-        if restore and request.method == "POST":
+                    merged = {**(self.project.get("auth") or {}), **body["auth"]}
+                    self.project["auth"] = {k: v for k, v in merged.items() if v is not None}
+            return httpx.Response(200, json=self.project)
+        if path == "/admin/v1/backup" and request.method == "GET":
+            return httpx.Response(200, json=self.identities)
+        if path == "/admin/v1/restore" and request.method == "POST":
             body = json.loads(request.content or b"{}")
-            self.restores.append((restore.group(1), body.get("identities") or {}, bool(body.get("replace"))))
+            self.restores.append((body.get("identities") or {}, bool(body.get("replace"))))
             return httpx.Response(200, json={"roles": 1, "users": {"created": 1, "updated": 0}, "organizations": 0, "warnings": ["w"]})
         if path == "/internal/v1/code-files":
             return httpx.Response(404, json={"detail": "not found"})
@@ -144,22 +116,17 @@ class Owners:
             return httpx.Response(404, json={"detail": "not found"})
         if path == "/internal/v1/metrics/jobs":
             return httpx.Response(200, json=self.jobs)
-        secrets = re.fullmatch(r"/platform/v1/envs/([^/]+)/secrets", path)
-        if secrets:
+        if path == "/mail/v1/manage/secrets":
             return httpx.Response(200, json={"data": []})
-        owned = re.fullmatch(r"/platform/v1/envs/([^/]+)/([^/]+)(?:/([^/]+))?(?:/(export|import|migrate|records)(?:/([^/]+))?)?", path)
+        owned = re.fullmatch(r"/(?:rest/v1/manage|flows/v1/manage|storage/v1/manage|mail/v1/manage|platform/v1)/([^/]+)(?:/([^/]+))?(?:/(export|import|migrate|records)(?:/([^/]+))?)?", path)
         if owned:
             return self._owned(request, owned)
-        if "kessi" in host or path.startswith("/platform/v1/envs"):
-            return self.kessi.handle(request)
         return httpx.Response(404, json={"detail": "not found"})
 
     def _owned(self, request: httpx.Request, found: re.Match[str]) -> httpx.Response:
-        env, kind, name, action, record_id = found.group(1), found.group(2), found.group(3), found.group(4), found.group(5)
-        if env not in self.envs:
-            return httpx.Response(404, json={"detail": "not found"})
-        store = self.defs.setdefault(env, {}).setdefault(kind, {})
-        rows = self.rows.setdefault(env, {})
+        kind, name, action, record_id = found.group(1), found.group(2), found.group(3), found.group(4)
+        store = self.defs.setdefault(kind, {})
+        rows = self.rows
         natural = "slug" if kind == "inbound-hooks" else "name"
         if kind == "resources" and name and action == "export":
             data = list(rows.get(name) or [])
@@ -232,8 +199,7 @@ class Owners:
 
 
 class Kessi(FakeKessi):
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        return super().handle(request)
+    pass
 
 
 @pytest.fixture
@@ -248,7 +214,7 @@ def database_url():
 
 @pytest.fixture
 def kessi() -> Kessi:
-    return Kessi(list(ENVS))
+    return Kessi()
 
 
 @pytest.fixture
@@ -322,8 +288,7 @@ class Studio:
         self.http = http
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        found = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        headers = {"apikey": SECRET, **({"x-environment": found.group(1)} if found else {}), **kwargs.pop("headers", {})}
+        headers = {"apikey": SECRET, **kwargs.pop("headers", {})}
         response = await self.http.request(method, path, headers=headers, **kwargs)
         try:
             body = response.json()
@@ -378,8 +343,8 @@ async def api(tendo, settings, kessi, owners):
 
 
 async def plan(api: Api, **limits: Any) -> None:
-    for env in api.owners.envs.values():
-        env["settings"] = {**(env.get("settings") or {}), "project_limits": limits}
+    project = api.owners.project
+    project["settings"] = {**(project.get("settings") or {}), "project_limits": limits}
     from tendo.instance.models import Project
 
     project = await Project.get_or_none(id=api.settings.project_ref)

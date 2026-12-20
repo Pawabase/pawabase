@@ -39,8 +39,7 @@ def register(r: Router) -> None:
     @r.post(
         "/anonymous",
         middleware=[*starts, *captcha.guard("anonymous")],
-        summary="Start a guest session",
-    )
+        summary="Start a guest session")
     async def anonymous(ctx: HttpContext):
         config = await config_for(ctx)
         if not config.anonymous_enabled:
@@ -52,22 +51,17 @@ def register(r: Router) -> None:
             password=None,
             app_metadata={"anonymous": True},
             enforce_restrictions=False,  # a guest has no address for a domain rule to judge
-            grant_default_roles=False,
-        )
-        await kessi_of(ctx).emit(
-            config.env,
-            "user.created",
+            grant_default_roles=False)
+        await kessi_of(ctx).emit("user.created",
             {"user_id": str(user.id), "email": "", "method": "anonymous", "anonymous": True},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created(await start_session(kessi_of(ctx), config, user, method="anonymous", ctx=ctx))
 
     @r.post(
         "/anonymous/upgrade",
         request_model=Upgrade,
         middleware=limits,
-        summary="Turn the signed-in guest into a real account",
-    )
+        summary="Turn the signed-in guest into a real account")
     async def upgrade(ctx: HttpContext, payload: Upgrade):
         config = await config_for(ctx)
         user, _ = await signed_in_user(ctx)
@@ -78,7 +72,7 @@ def register(r: Router) -> None:
         email = normalise_email(payload.email)
         if refusal := config.email_refused(email):
             raise HTTPException(status_code=403, detail=refusal)
-        if await find_by_email(config.env, email):
+        if await find_by_email(email):
             raise HTTPException(status_code=409, detail="an account with this email already exists")
         user.email = email
         user.email_verified_at = None
@@ -90,18 +84,14 @@ def register(r: Router) -> None:
             update += ["password", "password_changed_at"]
         user.app_metadata = {k: v for k, v in (user.app_metadata or {}).items() if k != "anonymous"}
         await user.save(update_fields=update)
-        await kessi_of(ctx).emit(
-            config.env,
-            "user.upgraded",
+        await kessi_of(ctx).emit("user.upgraded",
             {"user_id": str(user.id), "email": email},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         token = await links.issue(kessi_of(ctx), config, "verify", user=user)
         await auth_emails.send(
             kessi_of(ctx),
             config,
             "verify",
             email,
-            link=links.link(config, "verify", token, payload.redirect_to),
-        )
+            link=links.link(config, "verify", token, payload.redirect_to))
         return {"user": await user_view(user), "verification_sent": True}

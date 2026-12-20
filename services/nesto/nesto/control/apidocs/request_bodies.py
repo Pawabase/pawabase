@@ -51,16 +51,16 @@ MODELS: dict[str, type[BaseModel]] = {
     "POST /ai/v1/agent-runs/{run_id}/decide": AgentDecideBody,
     "POST /ai/v1/knowledge/{name}/search": KnowledgeSearchBody,
     "POST /ai/v1/knowledge/{name}/documents": TextDocument,
-    "POST /platform/v1/envs/{env}/knowledge-bases/{name}/documents": TextDocument,
+    "POST /platform/v1/knowledge-bases/{name}/documents": TextDocument,
 }
 
 #: Routes that take a file as the raw body (or, where noted by the handler, a multipart ``file``).
 BINARY = {
     "PUT /storage/v1/object/{bucket}/{key}": "The file's bytes. Set `Content-Type` to the file's type.",
-    "PUT /platform/v1/envs/{env}/buckets/{bucket}/object": "The file's bytes, or a multipart form with the file in `file`. The object key is the `key` query parameter.",
+    "PUT /platform/v1/buckets/{bucket}/object": "The file's bytes, or a multipart form with the file in `file`. The object key is the `key` query parameter.",
     "PUT /auth/v1/user/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
-    "PUT /platform/v1/envs/{env}/auth/users/{user_id}/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
-    "PUT /admin/v1/envs/{env}/users/{user_id}/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
+    "PUT /platform/v1/auth/users/{user_id}/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
+    "PUT /admin/v1/users/{user_id}/avatar": "The picture's bytes (PNG, JPEG, WebP or GIF). Set `Content-Type` to the image type.",
 }
 
 RECORD = {"title": "Algebra", "enrolled": 0, "teacher_id": ULID}
@@ -126,15 +126,15 @@ JSON: dict[str, dict[str, Any]] = {
         },
         "required": ["response"],
     },
-    "POST /platform/v1/envs/{env}/resources/{name}/records": {
+    "POST /platform/v1/resources/{name}/records": {
         "description": "The new record's fields, by name. Fields left out take their default.",
         "example": RECORD,
     },
-    "PATCH /platform/v1/envs/{env}/resources/{name}/records/{record_id}": {
+    "PATCH /platform/v1/resources/{name}/records/{record_id}": {
         "description": "Only the fields to change, by name.",
         "example": {"enrolled": 31},
     },
-    "POST /platform/v1/envs/{env}/knowledge-bases/{name}/sync": {
+    "POST /platform/v1/knowledge-bases/{name}/sync": {
         "description": "The Notion connection to read pages from.",
         "example": {"connection": "notion"},
         "fields": {"connection": "The name of a Notion connection in this environment."},

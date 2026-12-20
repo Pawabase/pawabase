@@ -15,7 +15,7 @@ from rows import PostgresData
 
 from pingr.hub import Realtime
 from pingr.platform.cluster import Cluster
-from pingr.platform.environments import Environments
+from pingr.platform.instance import Instance
 from pingr.platform.tablo import Tablo
 from pingr.records.changes import GROUP, Changes
 from pingr.settings import Settings
@@ -34,10 +34,10 @@ class Pingr:
         self.events = EventBus("pingr", self.redis)
         self.tablo = Tablo(data if data is not None else PostgresData(settings.data_url) if settings.data_url else None)
         self.usage = UsageMeter(self.in_db)
-        self.environments = Environments(
-            settings, kit=self.kit, redis=self.redis, tablo=self.tablo, events=self.events, usage=self.usage, in_db=self.in_db
+        self.instance = Instance(
+            settings, kit=self.kit, tablo=self.tablo, events=self.events, usage=self.usage, in_db=self.in_db
         )
-        self.realtime = Realtime(settings, platform=self.environments, cluster=Cluster(self.redis))
+        self.realtime = Realtime(settings, platform=self.instance, cluster=Cluster(self.redis))
         self.changes = Changes(self.realtime, self.redis, self.in_db)
         #: The database manager, set when the app is built. Work outside a request runs in :meth:`in_db`.
         self.db: Any = None

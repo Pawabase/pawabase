@@ -57,7 +57,7 @@ class Session:
             message = parse(raw, max_bytes=self.realtime.settings.max_message_bytes)
         except ProtocolError as exc:
             if exc.code == codes.MESSAGE_TOO_LARGE:
-                self.realtime.stats.bump("oversized", env=connection.env)
+                self.realtime.stats.bump("oversized")
             await self.peer.send({"type": "error", "error": exc.code})
             return
         if not connection.allow_message():
@@ -73,26 +73,25 @@ class Session:
 
     async def _limited(self, message: Message) -> None:
         connection = self.connection
-        self.realtime.stats.bump("rate_limited", env=connection.env)
+        self.realtime.stats.bump("rate_limited")
         await self._ack(message, False, error=codes.RATE_LIMITED)
         if connection.strikes is not None and connection.strikes.hit():
-            self.realtime.stats.bump("closed_for_abuse", env=connection.env)
+            self.realtime.stats.bump("closed_for_abuse")
             raise Closing(codes.CLOSE_ABUSE, "sending too fast")
 
     async def _run(self, handler: Handler, message: Message) -> None:
-        env = self.connection.env
         try:
             await handler(self, message)
         except ChannelRateLimited as exc:
             await self._ack(message, False, error=codes.RATE_LIMITED, reason=str(exc))
         except ChannelFull as exc:
-            self.realtime.stats.error(env, message.channel, message.kind, str(exc))
+            self.realtime.stats.error(message.channel, message.kind, str(exc))
             await self._ack(message, False, error=codes.CAPACITY, reason=str(exc), limit=exc.limit)
         except PermissionError as exc:
-            self.realtime.stats.error(env, message.channel, message.kind, str(exc))
+            self.realtime.stats.error(message.channel, message.kind, str(exc))
             await self._ack(message, False, error=codes.FORBIDDEN, reason=str(exc))
         except PayloadTooLarge as exc:
-            self.realtime.stats.bump("oversized", env=env)
+            self.realtime.stats.bump("oversized")
             await self._ack(
                 message, False, error=codes.PAYLOAD_TOO_LARGE, reason=str(exc), limit=exc.limit
             )
@@ -132,7 +131,6 @@ class Session:
     async def subscribe(self, message: Message) -> None:
         connection, channel = self.connection, message.channel
         rule = await self.realtime.authorize(
-            connection.env,
             channel,
             "subscribe",
             auth=connection.auth,
@@ -148,7 +146,6 @@ class Session:
         await self._ack(message, channel=channel)
         if message.since is not None:
             for item in await self.realtime.history(
-                connection.env,
                 channel,
                 limit=max(1, rule.history),
                 auth=connection.auth,
@@ -161,7 +158,7 @@ class Session:
                 {
                     "type": "presence_state",
                     "channel": channel,
-                    "members": self.realtime.presence_members(connection.env, channel),
+                    "members": self.realtime.presence_members(channel),
                 }
             )
             if message.presence is not None:
@@ -176,14 +173,12 @@ class Session:
         service = connection.credential.get("is_service")
         if channel not in connection.channels and not service:
             await self.realtime.authorize(
-                connection.env,
                 channel,
                 "subscribe",
                 auth=connection.auth,
                 credential=connection.credential,
             )
         rule = await self.realtime.authorize(
-            connection.env,
             channel,
             "publish",
             auth=connection.auth,
@@ -191,10 +186,9 @@ class Session:
             payload=message.payload,
         )
         if not service:
-            self.realtime.check_publish_rate(connection.env, channel, connection.id, rule)
+            self.realtime.check_publish_rate(channel, connection.id, rule)
         event = check_event(message.event)
         result = await self.realtime.publish(
-            connection.env,
             channel,
             event,
             message.payload,
@@ -209,7 +203,6 @@ class Session:
         if channel not in connection.channels:
             raise PermissionError("subscribe to the channel first")
         await self.realtime.authorize(
-            connection.env,
             channel,
             "presence",
             auth=connection.auth,
@@ -221,7 +214,6 @@ class Session:
     async def history(self, message: Message) -> None:
         connection, channel = self.connection, message.channel
         rule = await self.realtime.authorize(
-            connection.env,
             channel,
             "subscribe",
             auth=connection.auth,
@@ -234,7 +226,6 @@ class Session:
                 "ref": message.ref,
                 "channel": channel,
                 "messages": await self.realtime.history(
-                    connection.env,
                     channel,
                     limit,
                     auth=connection.auth,

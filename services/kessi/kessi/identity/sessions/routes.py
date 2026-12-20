@@ -9,8 +9,8 @@ from sillo import HttpContext, Router, no_content
 from sillo.exceptions import HTTPException
 
 from kessi.container import Kessi, kessi_of
-from kessi.control.environments.config import AuthConfig
 from kessi.control.gate.deps import config_for, signed_in_user
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.machines import service as machines
 from kessi.federation.sso import service as sso
 from kessi.identity.accounts.models import LoginEvent, User
@@ -70,23 +70,23 @@ async def authenticate_password(
     user = await find_by_identifier(config, email)
     refusal = HTTPException(status_code=400, detail="invalid email or password")
     if user is None:
-        await log_event(config.env, "sign_in", email=email, success=False, reason="unknown email", ctx=ctx)
+        await log_event("sign_in", email=email, success=False, reason="unknown email", ctx=ctx)
         raise refusal
     # Said before the password is checked, so the person is sent to their company login straight away.
-    await sso.refuse_unless_sso(config.env, user.email, "password")
+    await sso.refuse_unless_sso(user.email, "password")
     if is_locked(user):
-        await log_event(config.env, "sign_in", user=user, success=False, reason="locked", ctx=ctx)
+        await log_event("sign_in", user=user, success=False, reason="locked", ctx=ctx)
         raise HTTPException(status_code=429, detail="too many failed attempts; try again later")
     if not await k.hasher.check(password, user.password):
         await record_failure(user, *config.lockout(k.settings.lockout_threshold, k.settings.lockout_minutes))
-        await log_event(config.env, "sign_in", user=user, success=False, reason="wrong password", ctx=ctx)
+        await log_event("sign_in", user=user, success=False, reason="wrong password", ctx=ctx)
         raise refusal
     if passwords.needs_upgrade(user.password):
         # The password matched a hash moved in from another platform: keep it kessi's way from now on.
         user.password = await k.hasher.make(password)
         await user.save(update_fields=["password"])
     if user.is_disabled:
-        await log_event(config.env, "sign_in", user=user, success=False, reason="disabled", ctx=ctx)
+        await log_event("sign_in", user=user, success=False, reason="disabled", ctx=ctx)
         raise HTTPException(status_code=403, detail="this account is disabled")
     if config.require_email_verification and user.email_verified_at is None:
         raise HTTPException(status_code=403, detail="confirm your email address first")
@@ -97,7 +97,7 @@ async def authenticate_password(
     if user.mfa_enabled and config.mfa_enabled and not await devices.is_trusted(config, user, ctx):
         await require_membership(config, user, org)
         challenge = await mfa.challenge_payload(k, config, user, data={"method": "password", "org": org})
-        await log_event(config.env, "mfa_challenge", user=user, ctx=ctx)
+        await log_event("mfa_challenge", user=user, ctx=ctx)
         return user, challenge
     return user, None
 
@@ -113,7 +113,7 @@ async def verify_second_factor(k: Kessi, config: AuthConfig, mfa_token: str | No
     used = await mfa.verify(k, user, code)
     if used is None:
         await record_failure(user, *config.lockout(k.settings.lockout_threshold, k.settings.lockout_minutes))
-        await log_event(config.env, "mfa_verify", user=user, success=False, reason="wrong code", ctx=ctx)
+        await log_event("mfa_verify", user=user, success=False, reason="wrong code", ctx=ctx)
         raise HTTPException(status_code=400, detail="the code is not valid")
     await links.consume(k, config, "mfa", mfa_token)
     data = row.data or {}
@@ -142,7 +142,7 @@ def register(r: Router) -> None:
                 raise HTTPException(status_code=400, detail="client_id and client_secret are required")
             try:
                 return await machines.client_credentials(
-                    k, payload.client_id, payload.client_secret, env=config.env, config=config, ip=client_ip(ctx), scope=payload.scope
+                    k, payload.client_id, payload.client_secret, config=config, ip=client_ip(ctx), scope=payload.scope
                 )
             except machines.MachineRefused as exc:
                 raise HTTPException(status_code=401, detail=str(exc)) from exc
@@ -164,8 +164,8 @@ def register(r: Router) -> None:
                     await revoke_session(user, session["id"])
         elif current:
             await revoke_session(user, current)
-        await log_event(user.env, "sign_out", user=user, method=payload.scope, ctx=ctx)
-        await k.emit(user.env, "session.revoked", {"user_id": str(user.id), "scope": payload.scope}, actor=str(user.id))
+        await log_event("sign_out", user=user, method=payload.scope, ctx=ctx)
+        await k.emit("session.revoked", {"user_id": str(user.id), "scope": payload.scope}, actor=str(user.id))
         return {"signed_out": True, "scope": payload.scope}
 
     @r.get("/sessions", summary="Active sessions", tags=["sessions"])
@@ -178,18 +178,15 @@ def register(r: Router) -> None:
         user, _ = await signed_in_user(ctx)
         if not await revoke_session(user, session_id):
             raise HTTPException(status_code=404, detail="no such session")
-        await kessi_of(ctx).emit(
-            user.env,
-            "session.revoked",
+        await kessi_of(ctx).emit("session.revoked",
             {"user_id": str(user.id), "session_id": session_id},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return no_content()
 
     @r.get("/history", summary="Recent sign-in activity", tags=["sessions"])
     async def history(ctx: HttpContext):
         user, _ = await signed_in_user(ctx)
-        events = await LoginEvent.filter(env=user.env, user_id=user.id).order_by("-id").limit(50)
+        events = await LoginEvent.filter(user_id=user.id).order_by("-id").limit(50)
         return {
             "data": [
                 {

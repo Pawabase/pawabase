@@ -43,13 +43,11 @@
     url: (given.url || (current && current.getAttribute("data-url")) || (source ? source.origin + source.pathname.replace(/\/auth\/v1\/captcha\/widget\.js$/, "") : "")).replace(/\/+$/, ""),
     apiKey: given.apiKey || (current && current.getAttribute("data-key")) || (source && source.searchParams.get("apikey")) || "",
     project: given.project || (current && current.getAttribute("data-project")) || (source && source.searchParams.get("project")) || "",
-    environment: given.environment || (current && current.getAttribute("data-environment")) || (source && source.searchParams.get("environment")) || "",
   };
 
   function call(path, body) {
     var headers = { "content-type": "application/json", apikey: config.apiKey, "x-client-info": "pawabase-captcha/" + VERSION };
     if (config.project) headers["x-project-id"] = config.project;
-    if (config.environment) headers["x-environment"] = config.environment;
     return fetch(config.url + "/auth/v1/captcha/" + path, { method: "POST", headers: headers, body: JSON.stringify(body), credentials: "omit" }).then(function (response) {
       return response.text().then(function (text) {
         var data = null;

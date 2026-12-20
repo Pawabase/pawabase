@@ -11,7 +11,7 @@ from gatekit import KeyRejected
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 ORDERS = {
     "name": "orders",
@@ -153,7 +153,7 @@ async def acme(api, settings, tmp_path):
 
 async def test_custom_route_flow_and_event_consumer(acme):
     api = acme
-    ada = api.user_headers("development", user_id="7")
+    ada = api.user_headers(user_id="7")
     order = (await api.http.post("/rest/v1/orders", json={"total": 42.5}, headers=ada)).json()
     paid = await api.http.post(f"/rest/v1/orders/{order['id']}/pay", headers=ada)
     assert paid.status_code == 200, paid.text
@@ -173,7 +173,7 @@ async def test_custom_route_flow_and_event_consumer(acme):
 
     await api.drain()
     await api.app.state["request_rollup"].flush()
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     assert await api.platform.cache_get(state, "user:last-paid") == order["id"]
     events = (await api.studio.get(f"{ENV}/events?name=order.paid"))["data"]
     consumer = events[0]["consumers"][0] if events else {}
@@ -237,7 +237,7 @@ async def test_manual_run_and_validation(acme):
     with pytest.raises(ServiceError) as refused:
         await api.studio.post(f"{ENV}/flows", json=broken)
     assert refused.value.status == 422 and refused.value.body["problems"]
-    blocks = await api.studio.get("/platform/v1/blocks")
+    blocks = await api.studio.get("/flows/v1/manage/blocks")
     assert blocks["count"] >= 50
 
 
@@ -286,11 +286,11 @@ async def test_inbound_hooks_verify_signatures(acme):
     good = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     assert (
         await api.http.post(
-            "/hooks/v1/development/stripe", content=body, headers={"x-signature": "bad"}
+            "/hooks/v1/stripe", content=body, headers={"x-signature": "bad"}
         )
     ).status_code == 401
     ok = await api.http.post(
-        "/hooks/v1/development/stripe",
+        "/hooks/v1/stripe",
         content=body,
         headers={"x-signature": f"sha256={good}", "content-type": "application/json"},
     )
@@ -315,7 +315,7 @@ async def test_inbound_hooks_verify_paystack_sha512_signatures(acme):
     body = json.dumps({"event": "charge.success", "data": {"reference": "PAY-1"}}).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
     response = await api.http.post(
-        "/hooks/v1/development/paystack",
+        "/hooks/v1/paystack",
         content=body,
         headers={"x-paystack-signature": signature, "content-type": "application/json"},
     )
@@ -346,7 +346,7 @@ async def test_inbound_hooks_verify_timestamped_signatures(acme):
 
     async def post(headers):
         return await api.http.post(
-            "/hooks/v1/development/bachs",
+            "/hooks/v1/bachs",
             content=body,
             headers={"content-type": "application/json", **headers},
         )
@@ -386,15 +386,13 @@ async def test_schedules_and_jobs(acme):
         )
     fired = await api.studio.post(f"{ENV}/schedules/nightly/run")
     assert fired["last_status"] == "emitted" and fired["run_count"] == 1
-    workers = (await api.studio.get("/platform/v1/workers"))["data"]
+    workers = (await api.studio.get("/flows/v1/manage/workers"))["data"]
     assert workers[0]["name"].startswith("inline")
 
 
-async def lookup_key(api, key, env=None):
+async def lookup_key(api, key):
     """Kessi resolves keys. The old lookup_key assertions stay; this asks the fake kessi."""
     body = {"key": key}
-    if env is not None:
-        body["env"] = env
     answered = api.kessi.handle(httpx.Request("POST", "http://kessi.test/internal/v1/keys/resolve", content=json.dumps(body).encode()))
     parsed = answered.json() if answered.content else None
     if answered.status_code != 200:
@@ -410,19 +408,15 @@ async def test_internal_key_resolution_and_config(acme, settings):
     resolved = await lookup_key(api, created["key"])
     assert resolved == {
         **resolved,
-        "env": "development",
         "role": "service",
         "scopes": ["resource:read"],
     }
-    with pytest.raises(KeyRejected, match="environment"):
-        await lookup_key(api, created["key"], "production")
-    assert (await lookup_key(api, created["key"], "development"))["env"] == "development"
     await api.studio.post(f"{ENV}/keys/{created['id']}/revoke")
     with pytest.raises(KeyRejected):
         await lookup_key(api, created["key"])
     await api.studio.put(f"{ENV}/secrets/GOOGLE_SECRET", json={"value": "s3cr3t-value-123"})
     await api.studio.patch(
-        ENV,
+        "/platform/v1/settings",
         json={
             "auth": {
                 "providers": {
@@ -431,7 +425,7 @@ async def test_internal_key_resolution_and_config(acme, settings):
             }
         },
     )
-    config = await api.platform.auth_settings("development")
+    config = await api.platform.auth_settings()
     assert config["auth"]["providers"]["google"]["client_secret"] == "s3cr3t-value-123"
     listing = (await api.studio.get(f"{ENV}/secrets"))["data"]
     assert listing[0]["name"] == "GOOGLE_SECRET" and "s3cr3t" not in json.dumps(listing)
@@ -447,19 +441,19 @@ async def test_dispatch_tolerates_a_worker_recording_the_job_first(api):
     platform = api.platform
     push = platform.queue.push
 
-    async def racing_push(queue, *, env, job, params, delay=0, id=None, using=None):
+    async def racing_push(queue, *, job, params, delay=0, id=None, using=None):
         # Held back an hour so the test's own worker can't run it (and mark it failed) before the
         # assertion: what is being tested is the dispatcher's record, not the run.
-        job_id = await push(queue, env=env, job=job, params=params, delay=3600, id=id, using=using)
+        job_id = await push(queue, job=job, params=params, delay=3600, id=id, using=using)
         await JobRun.create(
-            id=job_id, project="p", env="e", queue=queue, job="RunFlowJob", status="active"
+            id=job_id, project="p", queue=queue, job="RunFlowJob", status="active"
         )
         return job_id
 
     platform.queue.push = racing_push
     try:
         job_id = await platform.dispatch(
-            RunFlowJob, project="p", env="e", flow="f", target="f", source="event"
+            RunFlowJob, project="p", flow="f", target="f", source="event"
         )
     finally:
         platform.queue.push = push
@@ -487,11 +481,11 @@ async def test_inbound_calls_are_kept_and_an_accepted_one_can_be_replayed(acme):
     secret = hook["secret"]
     body = json.dumps({"order": 7}).encode()
     good = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    bad = await api.http.post("/hooks/v1/development/shop", content=body, headers={"x-signature": "nope", "authorization": "Bearer keep-out"})
+    bad = await api.http.post("/hooks/v1/shop", content=body, headers={"x-signature": "nope", "authorization": "Bearer keep-out"})
     assert bad.status_code == 401
-    missing = await api.http.post("/hooks/v1/development/shop", content=body)
+    missing = await api.http.post("/hooks/v1/shop", content=body)
     assert missing.status_code == 401
-    ok = await api.http.post("/hooks/v1/development/shop", content=body, headers={"x-signature": good, "content-type": "application/json"})
+    ok = await api.http.post("/hooks/v1/shop", content=body, headers={"x-signature": good, "content-type": "application/json"})
     assert ok.status_code == 202
     await api.drain()
 

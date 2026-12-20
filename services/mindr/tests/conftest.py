@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +23,6 @@ from sillo.testclient import AsyncTestClient
 from tests.support.fakes import FakeInstance
 
 os.environ.setdefault("SILLO_ENV_FILE", "")
-ENVS = ["development", "production", "staging"]
 
 
 def _admin_url() -> str | None:
@@ -50,19 +48,13 @@ async def _run(url: str, *statements: str) -> None:
 
 
 class Kessi(FakeKessi):
-    def __init__(self, envs: list[str]) -> None:
-        super().__init__(envs)
-        self.settings: dict[str, dict[str, Any]] = {env: {} for env in envs}
+    def __init__(self) -> None:
+        super().__init__()
+        self.project_settings: dict[str, Any] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        found = re.fullmatch(r"/platform/v1/envs/([^/]+)", request.url.path)
-        if found:
-            name = found.group(1)
-            if name not in self.envs:
-                return httpx.Response(404, json="not found")
-            return httpx.Response(200, json={"name": name, "is_default": name == self.default, "settings": self.settings.get(name, {})})
-        if request.url.path == "/platform/v1/envs" and request.method == "GET":
-            return httpx.Response(200, json={"data": [{"name": n, "is_default": n == self.default, "settings": self.settings.get(n, {})} for n in self.envs]})
+        if request.url.path == "/platform/v1/settings":
+            return httpx.Response(200, json={"project_name": "test", "settings": self.project_settings, "auth": {}})
         return super().handle(request)
 
 
@@ -80,7 +72,7 @@ def database_url():
 
 @pytest.fixture
 def kessi() -> Kessi:
-    return Kessi(list(ENVS))
+    return Kessi()
 
 
 @pytest.fixture
@@ -110,6 +102,18 @@ def mindr(settings, kessi, outbound, instance) -> Mindr:
     return Mindr(settings, kit=kessi.kit(redis=redis), redis=redis, transport=outbound, data=FakeInstanceData(instance))
 
 
+_OWNERS = {"resources": "/rest/v1/manage", "schemas": "/rest/v1/manage", "routes": "/rest/v1/manage", "flows": "/flows/v1/manage", "secrets": "/mail/v1/manage", "buckets": "/storage/v1/manage", "events": "/flows/v1/manage"}
+
+
+def remap(path: str) -> str:
+    """Tests address everything under one management prefix; send each area to the service that owns it."""
+    if path.startswith("/ai/v1/manage/"):
+        area = path[len("/ai/v1/manage/"):].split("/", 1)[0].split("?", 1)[0]
+        if area in _OWNERS:
+            return _OWNERS[area] + path[len("/ai/v1/manage"):]
+    return path
+
+
 class ServiceError(Exception):
     def __init__(self, status: int, body: Any) -> None:
         detail = body.get("detail") if isinstance(body, dict) else body
@@ -125,13 +129,12 @@ class Studio:
         self.http = http
         self.instance = instance
 
-    def headers(self, env: str = "development") -> dict[str, str]:
-        return {"apikey": SECRET, "x-environment": env}
+    def headers(self) -> dict[str, str]:
+        return {"apikey": SECRET}
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        found = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        env = found.group(1) if found else "development"
-        headers = {**self.headers(env), **kwargs.pop("headers", {})}
+        path = remap(path)
+        headers = {**self.headers(), **kwargs.pop("headers", {})}
         service = owner(path) if path.startswith("/") else "mindr"
         if path.startswith("/ai/"):
             service = "mindr"
@@ -158,9 +161,8 @@ class Studio:
         return body
 
     async def request_raw(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        found = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        env = found.group(1) if found else "development"
-        headers = {**self.headers(env), **kwargs.pop("headers", {})}
+        path = remap(path)
+        headers = {**self.headers(), **kwargs.pop("headers", {})}
         service = owner(path)
         if service == "mindr":
             response = await self.http.request(method, path, headers=headers, **kwargs)
@@ -235,16 +237,16 @@ class Api:
     instance: FakeInstance
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def context_headers(self, env: str, role: str = "anon", scopes=()) -> dict[str, str]:
+    def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
         key = f"pb_{'sk' if role == 'service' else 'pk'}_test_{len(scopes)}_{'_'.join(sorted(scopes)).replace(':', '-').replace('*', 'all')}"
         self.kessi.keys[key] = {"role": role, "key_id": "test", "scopes": list(scopes)}
-        return {"apikey": key, "x-environment": env}
+        return {"apikey": key}
 
-    def user_headers(self, env: str, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
+    def user_headers(self, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
         claims: dict[str, Any] = {"roles": list(roles), "perms": list(perms)}
         if email is not None:
             claims["email"] = email
-        return self.kessi.headers(user_id, env=env, **claims)
+        return self.kessi.headers(user_id, **claims)
 
     async def drain(self, timeout: float = 5.0) -> None:
         await self.platform.jobs.drain()
@@ -270,6 +272,6 @@ async def api(mindr, settings, kessi, instance):
 
 
 async def plan(api, **limits):
-    api.kessi.settings.setdefault("development", {})["project_limits"] = limits
-    api.platform.registry.forget("development")
+    api.kessi.project_settings["project_limits"] = limits
+    api.platform.registry.forget()
     return "development"

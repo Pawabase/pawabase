@@ -3,7 +3,7 @@
 :class:`Telemetry` is a Sillo installable. It adds Sillo's
 :class:`~sillo.http.RequestIdMiddleware` (so every hop carries ``X-Request-ID``)
 and a recorder that captures, per request: route, status, duration,
-environment, caller, credential role, the policy decision, and whatever the
+caller, credential role, the policy decision, and whatever the
 handler noted along the way (cache hits, events emitted, jobs dispatched).
 
 Records are kept in a bounded in-memory ring and handed to sinks. :func:`gatekit.wire` adds one that sends them to nesto on the Redis
@@ -170,7 +170,6 @@ class RequestRecord:
     status: int
     duration_ms: float
     started_at: str
-    env: str | None = None
     role: str | None = None
     user: str | None = None
     ip: str | None = None
@@ -424,7 +423,6 @@ class TelemetryRecorder:
             status=status,
             duration_ms=round((time.perf_counter() - started) * 1000, 3),
             started_at=started_at,
-            env=getattr(context, "env", None),
             role=getattr(context, "role", None) or getattr(user, "kind", None),
             user=getattr(user, "identity", None)
             if getattr(user, "is_authenticated", False)
@@ -492,7 +490,6 @@ class Telemetry:
         self,
         *,
         limit: int = 100,
-        env: str | None = None,
         status_min: int | None = None,
         request_id: str | None = None,
         path_prefix: str | None = None,
@@ -500,8 +497,6 @@ class Telemetry:
         """Recent records, newest first, filtered."""
         results = []
         for item in reversed(self.records):
-            if env and item.env != env:
-                continue
             if status_min and item.status < status_min:
                 continue
             if request_id and item.request_id != request_id:

@@ -15,18 +15,18 @@ ADDITIVE = ("create_table", "add_column", "add_index")
 IGNORED = ("drop_column", "drop_index", "replace_index", "drop_table")
 
 
-async def plan(n: Nesto, env: str, resources: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+async def plan(n: Nesto, resources: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
     """``([{"resource", "changes"}], problems)``: every table change each definition asks for, as tablo shows them."""
     if not resources:
         return [], []
-    answer = await services_of(n).call("POST", "/internal/v1/schema/plan", env=env, json={"env": env, "resources": resources})
+    answer = await services_of(n).call("POST", "/internal/v1/schema/plan", json={"resources": resources})
     return answer["data"], list(answer.get("problems") or [])
 
 
-async def apply(n: Nesto, env: str, resource: dict[str, Any], changes: list[str], *, origin: str, actor: str | None) -> bool:
+async def apply(n: Nesto, resource: dict[str, Any], changes: list[str], *, origin: str, actor: str | None) -> bool:
     """Run the chosen changes as one recorded migration. Raises :class:`ServiceError` when tablo refuses. Whether one ran."""
-    body = {"env": env, "resource": resource, "changes": changes, "origin": origin, "actor": actor}
-    return bool((await services_of(n).call("POST", "/internal/v1/schema/apply", env=env, json=body)).get("migration"))
+    body = {"resource": resource, "changes": changes, "origin": origin, "actor": actor}
+    return bool((await services_of(n).call("POST", "/internal/v1/schema/apply", json=body)).get("migration"))
 
 
 @dataclass
@@ -48,14 +48,14 @@ class Report:
         return {"ok": self.ok, "problems": self.problems, "changes": self.changes}
 
 
-async def check(n: Nesto, env: str, definitions: dict[str, list[dict[str, Any]]]) -> Report:
+async def check(n: Nesto, definitions: dict[str, list[dict[str, Any]]]) -> Report:
     """Whether *definitions* can be served over *env*'s tables with additions alone."""
     report = Report()
     schema_problems: list[Any] = []
     compile_schemas({s["name"]: s.get("fields") or [] for s in definitions.get("schemas", [])}, problems=schema_problems)
     report.problems += [f"schema: {problem}" for problem in schema_problems]
     resources = definitions.get("resources", [])
-    planned, problems = await plan(n, env, resources)
+    planned, problems = await plan(n, resources)
     report.problems += problems
     by_name = {r["name"]: r for r in resources}
     for table in planned:
@@ -77,6 +77,6 @@ async def check(n: Nesto, env: str, definitions: dict[str, list[dict[str, Any]]]
     return report
 
 
-async def apply_additions(n: Nesto, env: str, report: Report, *, actor: str | None) -> int:
+async def apply_additions(n: Nesto, report: Report, *, actor: str | None) -> int:
     """Make the additions a checked report listed. Returns how many table changes ran."""
-    return sum([await apply(n, env, resource, ids, origin="version", actor=actor) for resource, ids in report.plan])
+    return sum([await apply(n, resource, ids, origin="version", actor=actor) for resource, ids in report.plan])

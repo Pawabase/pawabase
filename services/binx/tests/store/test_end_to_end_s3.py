@@ -1,16 +1,14 @@
-"""The whole API over the S3 driver and a small in-memory S3: where objects land, and what a deleted environment leaves behind."""
+"""The whole API over the S3 driver and a small in-memory S3: where objects land."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from email.utils import format_datetime
 from xml.sax.saxutils import escape
 
 import httpx
 import pytest
-
-from binx.buckets.models import Bucket
-from binx.lifecycle.environments import handle
-from binx.links.models import ObjectShare
 from binx.store.s3 import S3Driver
+
+from tests.conftest import MANAGE
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
@@ -82,45 +80,21 @@ def s3(monkeypatch):
 
 @pytest.fixture
 async def store(s3, api):
-    for env in ("development", "staging"):
-        await api.studio.post(f"/platform/v1/envs/{env}/buckets", json={"name": "media", "public": True, "write_policy": "authenticated"})
-        for n in range(3):
-            path = f"/storage/v1/object/media/{n}/a.png"
-            sent = await api.http.put(path, content=PNG, headers={**api.context_headers(env, role="service"), "content-type": "image/png"})
-            assert sent.status_code == 201, sent.text
+    await api.studio.post(f"{MANAGE}/buckets", json={"name": "media", "public": True, "write_policy": "authenticated"})
+    for n in range(3):
+        path = f"/storage/v1/object/media/{n}/a.png"
+        sent = await api.http.put(path, content=PNG, headers={**api.context_headers(role="service"), "content-type": "image/png"})
+        assert sent.status_code == 201, sent.text
     return api
 
 
-async def deleted(api, env, at=None):
-    at = at or datetime.now(UTC)
-    await handle(api.binx, {"type": "environment.deleted", "env": env, "id": "1", "time": at.isoformat(), "data": {"environment": env}})
-
-
-async def test_objects_are_kept_by_prefix_environment_and_bucket(store, s3):
-    assert "acme/development/media/0/a.png" in s3.objects and "acme/staging/media/0/a.png" in s3.objects
-    url = "/storage/v1/files/development/media/0/a.png"
+async def test_objects_are_kept_by_prefix_and_bucket(store, s3):
+    assert "acme/media/0/a.png" in s3.objects
+    url = "/storage/v1/files/media/0/a.png"
     assert (await store.http.get(url)).content == PNG
     part = await store.http.get(url, headers={"range": "bytes=1-3"})
     assert part.status_code == 206 and part.content == b"PNG"
-    first = await store.studio.get("/platform/v1/envs/development/buckets/media/objects?limit=2")
+    first = await store.studio.get(f"{MANAGE}/buckets/media/objects?limit=2")
     assert first["prefixes"] == ["0/", "1/"] and first["cursor"]
-    rest = await store.studio.get("/platform/v1/envs/development/buckets/media/objects", params={"cursor": first["cursor"]})
+    rest = await store.studio.get(f"{MANAGE}/buckets/media/objects", params={"cursor": first["cursor"]})
     assert rest["prefixes"] == ["2/"] and rest["cursor"] == ""
-
-
-async def test_a_deleted_environment_takes_its_objects_buckets_and_links(store, s3):
-    await store.studio.post("/platform/v1/envs/staging/buckets/media/shares", json={"key": "0/a.png"})
-    await store.environments("development")
-    await deleted(store, "staging")
-    assert sorted(s3.objects) == [f"acme/development/media/{n}/a.png" for n in range(3)]
-    assert await store.db(lambda: Bucket.all().values_list("env", flat=True)) == ["development"]
-    assert await store.db(lambda: ObjectShare.all().count()) == 0
-    assert (await store.http.get("/storage/v1/files/staging/media/0/a.png")).status_code == 404
-    await deleted(store, "staging")  # delivered twice: nothing more happens
-    assert len(s3.objects) == 3
-
-
-async def test_a_late_event_spares_an_environment_made_again_since(store, s3):
-    await deleted(store, "staging", at=datetime.now(UTC) - timedelta(hours=1))  # staging is in the registry: it exists again
-    assert len(s3.objects) == 6
-    assert (await store.http.get("/storage/v1/files/staging/media/0/a.png")).status_code == 200

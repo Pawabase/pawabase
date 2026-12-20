@@ -1,4 +1,4 @@
-"""Studio's object routes, under ``/platform/v1/envs/{env}/buckets/{bucket}``.
+"""Studio's object routes, under ``/storage/v1/manage/buckets/{bucket}``.
 
 A bucket's rules about types and size still apply here; its access policies do not.
 """
@@ -15,7 +15,7 @@ from sillo.exceptions import HTTPException
 from sillo.storage import FileNotFound, StorageError, UnsafeKey
 from sillo.storage.paths import normalise
 
-from binx.buckets.state import EnvironmentState
+from binx.buckets.state import StorageState
 from binx.container import binx_of
 from binx.delivery import transform
 from binx.delivery.reader import SERVICE
@@ -26,7 +26,7 @@ from binx.objects.body import body_stream, limited
 from binx.objects.routes import page_view
 from binx.store.s3 import StorageUnreachable
 
-BASE = "/envs/{env}/buckets/{bucket}"
+BASE = "/buckets/{bucket}"
 
 
 class MoveBody(BaseModel):
@@ -38,16 +38,16 @@ class FolderBody(BaseModel):
     prefix: str = Field(min_length=1, max_length=1024)
 
 
-async def service_bucket(ctx: HttpContext, env: str, bucket: str) -> tuple[EnvironmentState, Any]:
-    """The bucket with Studio's own authority, once the caller is known to manage the environment."""
-    manage(ctx, env)
+async def service_bucket(ctx: HttpContext, bucket: str) -> tuple[StorageState, Any]:
+    """The bucket with Studio's own authority, once the caller is known to manage the instance."""
+    manage(ctx)
     binx = binx_of(ctx)
-    state = await binx.states.load(env)
+    state = await binx.states.load()
     return state, binx.storage.bucket(state, bucket, credential=SERVICE)
 
 
-async def audit(ctx: HttpContext, action: str, env: str, target: str) -> None:
-    await binx_of(ctx).events.audit(env, f"storage.{action}", target=target, actor=actor(ctx))
+async def audit(ctx: HttpContext, action: str, target: str) -> None:
+    await binx_of(ctx).events.audit(f"storage.{action}", target=target, actor=actor(ctx))
 
 
 def object_key(ctx: HttpContext) -> str:
@@ -69,20 +69,20 @@ async def _marker() -> AsyncIterator[bytes]:
     yield folders.MARKER_BODY
 
 
-def register_platform(r: Router) -> None:
+def register_manage(r: Router) -> None:
     @r.get(f"{BASE}/objects", tags=["storage"], summary="List objects in a bucket")
-    async def objects(ctx: HttpContext, env: str, bucket: str):
-        state, held = await service_bucket(ctx, env, bucket)
+    async def objects(ctx: HttpContext, bucket: str):
+        _, held = await service_bucket(ctx, bucket)
         q = ctx.query_params
         try:
             page = await held.page(q.get("prefix", ""), cursor=q.get("cursor", ""), limit=min(int(q.get("limit", 100)), 1000))
         except StorageError as exc:
             raise HTTPException(502, "the storage provider could not be reached; try again") from exc
-        return page_view(ctx, state, bucket, page)
+        return page_view(ctx, bucket, page)
 
     @r.get(f"{BASE}/object", tags=["storage"], summary="One object's details: metadata, gateway URL, visibility")
-    async def object_details(ctx: HttpContext, env: str, bucket: str):
-        state, held = await service_bucket(ctx, env, bucket)
+    async def object_details(ctx: HttpContext, bucket: str):
+        state, held = await service_bucket(ctx, bucket)
         key = object_key(ctx)
         if folders.is_marker(key):
             raise HTTPException(404, "no such object")
@@ -94,7 +94,7 @@ def register_platform(r: Router) -> None:
             raise HTTPException(502, "the storage provider could not be reached") from exc
         model = state.buckets[bucket]
         name = info.key.rsplit("/", 1)[-1]
-        links = await ObjectShare.filter(env=env, bucket=bucket, key=info.key).all()
+        links = await ObjectShare.filter(bucket=bucket, key=info.key).all()
         return {
             "bucket": bucket,
             "key": info.key,
@@ -108,7 +108,7 @@ def register_platform(r: Router) -> None:
             #: S3-compatible stores record the last modification and nothing earlier.
             "created": None,
             "provider": held.driver.name,
-            "url": binx_of(ctx).storage.object_url(state, bucket, info.key),
+            "url": binx_of(ctx).storage.object_url(bucket, info.key),
             "visibility": "public" if model.public or model.read_policy == "public" else "restricted",
             "transforms": transform.settings(model.transforms),
             "transformable": info.content_type in transform.SOURCES,
@@ -116,12 +116,12 @@ def register_platform(r: Router) -> None:
         }
 
     @r.put(f"{BASE}/object", tags=["storage"], summary="Upload or replace an object as Studio (the bucket's access policies do not apply)")
-    async def put_object(ctx: HttpContext, env: str, bucket: str):
-        state, held = await service_bucket(ctx, env, bucket)
+    async def put_object(ctx: HttpContext, bucket: str):
+        state, held = await service_bucket(ctx, bucket)
         storage = binx_of(ctx).storage
         key = object_key(ctx)
         source, content_type = await body_stream(ctx)
-        body = limited(source, storage.environment_limit(env), "the upload is larger than this environment allows")
+        body = limited(source, storage.settings.max_upload_bytes, "the upload is larger than this instance allows")
         try:
             replacing = await held.driver.exists(normalise(key))
             stored = await held.put(key, body, content_type=content_type)
@@ -129,8 +129,8 @@ def register_platform(r: Router) -> None:
             raise HTTPException(502, "the storage provider could not be reached; try the upload again") from exc
         except (UnsafeKey, StorageError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        storage.variants.purge(env, bucket, stored.key)
-        await audit(ctx, "replaced" if replacing else "uploaded", env, f"{bucket}/{stored.key}")
+        storage.variants.purge(bucket, stored.key)
+        await audit(ctx, "replaced" if replacing else "uploaded", f"{bucket}/{stored.key}")
         return {
             "bucket": bucket,
             "key": stored.key,
@@ -138,12 +138,12 @@ def register_platform(r: Router) -> None:
             "content_type": stored.content_type,
             "etag": stored.etag,
             "replaced": replacing,
-            "url": storage.object_url(state, bucket, stored.key),
+            "url": storage.object_url(bucket, stored.key),
         }
 
     @r.post(f"{BASE}/object/move", tags=["storage"], request_model=MoveBody, summary="Rename or move an object inside its bucket")
-    async def move_object(ctx: HttpContext, env: str, bucket: str, payload: MoveBody):
-        state, held = await service_bucket(ctx, env, bucket)
+    async def move_object(ctx: HttpContext, bucket: str, payload: MoveBody):
+        _, held = await service_bucket(ctx, bucket)
         storage = binx_of(ctx).storage
         try:
             source = normalise(payload.source)
@@ -159,24 +159,24 @@ def register_platform(r: Router) -> None:
             raise HTTPException(404, "no such object") from exc
         except (UnsafeKey, StorageError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        storage.variants.purge(env, bucket, source)
-        await shares.revoke_object(env, bucket, source)
-        await audit(ctx, "moved", env, f"{bucket}/{source} -> {target}")
-        return {"bucket": bucket, "key": target, "url": storage.object_url(state, bucket, target)}
+        storage.variants.purge(bucket, source)
+        await shares.revoke_object(bucket, source)
+        await audit(ctx, "moved", f"{bucket}/{source} -> {target}")
+        return {"bucket": bucket, "key": target, "url": storage.object_url(bucket, target)}
 
     @r.delete(f"{BASE}/objects/{{key:path}}", tags=["storage"], summary="Delete an object")
-    async def delete_object(ctx: HttpContext, env: str, bucket: str, key: str):
-        _, held = await service_bucket(ctx, env, bucket)
+    async def delete_object(ctx: HttpContext, bucket: str, key: str):
+        _, held = await service_bucket(ctx, bucket)
         if not await held.delete(key, signed=True):
             raise HTTPException(status_code=404, detail="no such object")
-        binx_of(ctx).storage.variants.purge(env, bucket, key)
-        await shares.revoke_object(env, bucket, key)
-        await audit(ctx, "deleted", env, f"{bucket}/{key}")
+        binx_of(ctx).storage.variants.purge(bucket, key)
+        await shares.revoke_object(bucket, key)
+        await audit(ctx, "deleted", f"{bucket}/{key}")
         return no_content()
 
     @r.post(f"{BASE}/folders", tags=["storage"], request_model=FolderBody, summary="Create an empty folder (a marker object under the prefix)")
-    async def create_folder(ctx: HttpContext, env: str, bucket: str, payload: FolderBody):
-        _, held = await service_bucket(ctx, env, bucket)
+    async def create_folder(ctx: HttpContext, bucket: str, payload: FolderBody):
+        _, held = await service_bucket(ctx, bucket)
         root = folder_root(payload.prefix)
         if await held.driver.exists(root):
             raise HTTPException(409, "an object already has that name")
@@ -184,12 +184,12 @@ def register_platform(r: Router) -> None:
         # Written on the driver, not held.put: a folder must not answer to the bucket's accepted types. Idempotent besides.
         if not await held.driver.exists(marker):
             await held.driver.write(marker, _marker(), content_type="application/octet-stream", declared_type="")
-        await audit(ctx, "folder.created", env, f"{bucket}/{root}/")
+        await audit(ctx, "folder.created", f"{bucket}/{root}/")
         return {"bucket": bucket, "prefix": f"{root}/", "key": marker}
 
     @r.delete(f"{BASE}/folders/{{prefix:path}}", tags=["storage"], summary="Delete an empty folder")
-    async def delete_folder(ctx: HttpContext, env: str, bucket: str, prefix: str):
-        _, held = await service_bucket(ctx, env, bucket)
+    async def delete_folder(ctx: HttpContext, bucket: str, prefix: str):
+        _, held = await service_bucket(ctx, bucket)
         root = folder_root(prefix)
         marker = folders.marker_key(root)
         if not await held.driver.exists(marker):
@@ -198,5 +198,5 @@ def register_platform(r: Router) -> None:
         if page.prefixes or any(not folders.is_marker(f.key) for f in page.files):
             raise HTTPException(409, "the folder is not empty")
         await held.driver.delete(marker)
-        await audit(ctx, "folder.deleted", env, f"{bucket}/{root}/")
+        await audit(ctx, "folder.deleted", f"{bucket}/{root}/")
         return no_content()

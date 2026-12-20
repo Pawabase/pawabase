@@ -12,10 +12,9 @@ from hustl.platform.ids import new_ulid
 
 @dataclass(slots=True)
 class PlatformEvent:
-    """One thing that happened: ``name`` (``order.paid``), where (``env``), its ``payload``, who published it and who caused it."""
+    """One thing that happened: ``name`` (``order.paid``), its ``payload``, who published it and who caused it."""
 
     name: str
-    env: str
     payload: Any = None
     source: str = "unknown"
     actor: str | None = None
@@ -31,7 +30,7 @@ class PlatformEvent:
         """From the old envelope, or from a CloudEvent of the stream ``pawabase:events``."""
         if "type" in data and "name" not in data:
             data = {
-                "name": data["type"], "env": data.get("env"), "payload": data.get("data"), "source": data.get("source") or "unknown",
+                "name": data["type"], "payload": data.get("data"), "source": data.get("source") or "unknown",
                 "actor": data.get("actor"), "id": data.get("id"), "occurred_at": data.get("time"), "request_id": data.get("request_id"),
             }
         known = {name for name in cls.__dataclass_fields__}

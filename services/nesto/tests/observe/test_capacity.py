@@ -24,7 +24,7 @@ async def test_capacity_reports_the_process_and_each_environment(api):
     report = await api.studio.get("/platform/v1/capacity")
     assert report["process"]["memory_bytes"] > 1_000_000
     assert report["process"]["uptime_seconds"] >= 0
-    development = next(e for e in report["environments"] if e["name"] == "development")
+    development = report["project"]
     assert development["resources"] == 1
     assert development["api_keys"] >= 1
     assert development["database"]["dialect"] == "postgres"
@@ -35,17 +35,12 @@ async def test_capacity_reports_the_process_and_each_environment(api):
 async def test_local_storage_bytes_are_counted(api):
     api.world.storage_bytes["development"] = 2048
     report = await api.studio.get("/platform/v1/capacity")
-    development = next(e for e in report["environments"] if e["name"] == "development")
+    development = report["project"]
     assert development["storage"]["bytes"] == 2048
     assert development["storage"]["truncated"] is False
 
 
-async def test_one_broken_environment_does_not_hide_the_others(api, monkeypatch):
-    import json
-
-    await api.nesto.redis.hset("pawabase:environments", "staging", json.dumps({"default": False, "settings": {}}))
-    api.world.broken.add("staging")
+async def test_a_broken_database_is_reported_not_raised(api):
+    api.world.broken.add("development")
     report = await api.studio.get("/platform/v1/capacity")
-    by_name = {e["name"]: e for e in report["environments"]}
-    assert "error" in by_name["staging"]
-    assert by_name["development"]["database"]["bytes"] is not None
+    assert "error" in report["project"] and report["process"]["memory_bytes"] > 0

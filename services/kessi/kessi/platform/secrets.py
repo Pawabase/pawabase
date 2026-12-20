@@ -1,7 +1,7 @@
 """Reading secret values out of settings.
 
 A setting may hold a secret three ways: plainly (old data), ``sealed:…`` (encrypted by kessi with the instance secret), or
-``secret://NAME`` (one of the environment's secrets, which nesto keeps and hands to services that ask with their secret key).
+``secret://NAME`` (one of the instance's secrets, which nesto keeps and hands to services that ask with their secret key).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class Secrets:
     def seal(self, value: str) -> str:
         return value if not value or value.startswith((SEALED, REFERENCE)) else SEALED + self.box.seal(value)
 
-    async def resolve(self, env: str, value: str) -> str:
+    async def resolve(self, value: str) -> str:
         if value.startswith(SEALED):
             return self.box.open(value[len(SEALED):])
         if not value.startswith(REFERENCE) or not self.base_url:
@@ -36,9 +36,9 @@ class Secrets:
         name = value[len(REFERENCE):]
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=5, transport=self.transport) as client:
-                reply = await client.get(f"/env/v1/secrets/{name}/value", headers={"apikey": self.key, "x-pawabase-env": env})
+                reply = await client.get(f"/env/v1/secrets/{name}/value", headers={"apikey": self.key})
             reply.raise_for_status()
             return str(reply.json().get("value", ""))
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("could not read secret %s for %s: %s", name, env, exc)
+            logger.warning("could not read secret %s: %s", name, exc)
             return ""

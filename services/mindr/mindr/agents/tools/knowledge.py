@@ -24,7 +24,7 @@ def knowledge_tool(
             raise ToolFailure(f"choose a knowledge base: {', '.join(names)}")
         return {
             "results": await store.search(
-                platform, state.env_name, chosen, query, limit=int(limit), owner=owner
+                platform, chosen, query, limit=int(limit), owner=owner
             )
         }
 
@@ -59,10 +59,10 @@ async def add(ctx: Context, names: list[str], offer: Offer) -> None:
     bases = [
         base
         for base in await KnowledgeBase.filter(
-            env=ctx.env, name__in=names
+            name__in=names
         )
         if ctx.caller.is_service
-        or await ctx.state.engine.check(base.policy or "service", ctx.caller.context(ctx.env))
+        or await ctx.state.engine.check(base.policy or "service", ctx.caller.context())
     ]
     if bases:
         offer.functions.append(knowledge_tool(ctx.platform, ctx.state, bases, ctx.caller))

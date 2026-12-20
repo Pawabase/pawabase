@@ -55,7 +55,7 @@ async def test_a_rerun_waits_out_a_data_api_that_is_away(api, monkeypatch):
     await api.realtime.live.open(ada, "q", "items", {"limit": 1, "sort": "-n"})
     api.tablo.down = True
     api.tablo.rows["items"]["99"] = {"id": "99", "n": 99, "owner_id": "1"}
-    api.realtime.live.changed("development", "items")
+    api.realtime.live.changed("items")
     await asyncio.sleep(0.1)
     assert ada.peer.sent == []
     api.tablo.down = False

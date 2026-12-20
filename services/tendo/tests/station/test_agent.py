@@ -13,7 +13,7 @@ from tendo.station.models import AgentOperation
 from tendo.station.runner import Agent, ConfigurationError, check_configuration
 from tests.conftest import POOL, STATION_TOKEN as SECRET
 
-ENV = "/platform/v1/envs/development"
+ENV = "/agent/manage"
 
 
 class FakePlane:
@@ -89,15 +89,14 @@ def test_the_agent_will_not_start_misconfigured(settings):
         check_configuration(settings)
 
 
-async def test_this_instance_answers_status_and_can_add_an_environment(api):
+async def test_this_instance_answers_status_and_reports_its_status(api):
     jobs = [
         job("project.update", id="op-1", payload={"name": "Shop", "limits": {"rate_limit": 10}}),
-        job("environment.create", id="op-2", payload={"slug": "staging"}),
-        job("project.status", id="op-3"),
+        job("project.status", id="op-2"),
     ]
     agent, plane = make_agent(api, jobs)
-    assert await agent.step() == 3
-    assert [r["ok"] for r in plane.reports] == [True, True, True]
+    assert await agent.step() == 2
+    assert [r["ok"] for r in plane.reports] == [True, True]
     status = plane.reports[-1]["result"]
     assert "ready" in status
     assert (await Project.get(id="local")).name == "Shop"
@@ -118,12 +117,12 @@ async def test_creating_or_deleting_another_project_is_refused(api):
 
 async def test_a_signed_instruction_can_be_pushed_to_the_runtime(api):
     pushed = job("project.update", id="op-push", payload={"name": "Pushed"})
-    answer = await api.studio.post("/platform/v1/agent/execute", json={"job": pushed})
+    answer = await api.studio.post("/agent/manage/execute", json={"job": pushed})
     assert answer["ok"] is True
     assert (await Project.get(id="local")).name == "Pushed"
     forged = {**pushed, "id": "op-forged", "payload": {"name": "X"}}
     with pytest.raises(Exception, match="signature"):
-        await api.studio.post("/platform/v1/agent/execute", json={"job": forged})
+        await api.studio.post("/agent/manage/execute", json={"job": forged})
 
 
 async def test_an_instruction_done_twice_is_answered_not_done_again(api):

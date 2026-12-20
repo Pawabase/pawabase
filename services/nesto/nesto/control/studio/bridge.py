@@ -19,7 +19,7 @@ from sillo import HttpContext, SilloApp
 from sillo.responses import JSONResponse, stream
 
 from nesto.control.services import ServiceError
-from nesto.control.studio.core import STUDIO_PROJECT_HEADER, CallContext, Core
+from nesto.control.studio.core import CallContext, Core
 from nesto.control.studio.scope import ProjectScope, body_allowed, narrow_runtime
 from nesto.control.studio.support import error_response, failure_response, json_body
 
@@ -50,7 +50,6 @@ PUBLIC_PREFIXES = (
     "/docs/v1/",
     "/hooks/v1/",
 )
-ENV_NAME = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 API_VERSION = re.compile(r"v[1-9][0-9]*")
 EXPLORER_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
 #: Headers the explorer may not set: they would let a request borrow another identity or reach another host.
@@ -74,12 +73,6 @@ VISIBLE_HEADERS = {
     "sunset",
     "x-request-id",
 }
-
-
-def outside_free(ctx: HttpContext, env: str) -> bool:
-    """Whether *env* may be used by this request: always, unless the session is confined to a project that does not have it."""
-    project = ctx.scope.get("studio_project")
-    return project is None or env in ctx.scope.get("studio_envs", ())
 
 
 async def _once(chunk: bytes):
@@ -149,7 +142,7 @@ def _document_manual_bodies(path: str, path_item: dict[str, Any]) -> None:
 
 
 def _expand_runtime_paths(
-    paths: dict[str, Any], env: str, definitions: dict[str, list[dict[str, Any]]]
+    paths: dict[str, Any], definitions: dict[str, list[dict[str, Any]]]
 ) -> dict[str, Any]:
     """Turn name templates into the concrete endpoints present in one environment."""
     expanded: dict[str, Any] = {}
@@ -173,13 +166,11 @@ def _expand_runtime_paths(
                             _without_path_parameters(path_item, {"name"}),
                         )
                     )
-        elif path == "/hooks/v1/{env}/{slug}" and hooks:
+        elif path == "/hooks/v1/{slug}" and hooks:
             for hook in hooks:
                 if hook.get("slug"):
-                    concrete = path.replace("{env}", env).replace("{slug}", str(hook["slug"]))
-                    variants.append(
-                        (concrete, _without_path_parameters(path_item, {"env", "slug"}))
-                    )
+                    concrete = path.replace("{slug}", str(hook["slug"]))
+                    variants.append((concrete, _without_path_parameters(path_item, {"slug"})))
         elif "{bucket}" in path and path.startswith("/storage/v1/") and buckets:
             for bucket in buckets:
                 if bucket.get("name"):
@@ -199,26 +190,10 @@ def _expand_runtime_paths(
     return expanded
 
 
-#: Management sections a person's own environment has but that reach into another (copying, previews): never listed.
-CROSS_ENVIRONMENT = {"promote", "previews"}
-
-
 def _for_the_application(path: str) -> bool:
-    """Whether the explorer lists *path*: the public data plane, and management of *this* environment only.
-
-    Installation-wide routes (other environments, workers, the runtime agent, projects, the audit log) are the operator's, not the
-    application developer's, and internal service routes are implementation details; neither is listed.
-    """
-    if path.startswith("/internal/"):
-        return False
-    if path.startswith(("/platform/", "/admin/")):
-        segments = [s for s in path.split("/") if s]
-        if "envs" not in segments or segments.index("envs") + 1 >= len(segments):
-            return False
-        if segments[segments.index("envs") + 1] != "{env}":
-            return False
-        return not CROSS_ENVIRONMENT.intersection(segments)
-    return True
+    """Whether the explorer lists *path*: the public data plane and this project's management. Internal service routes are
+    implementation details and are not listed."""
+    return not path.startswith("/internal/")
 
 
 def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> None:
@@ -232,19 +207,12 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
         separately because resources and custom routes are compiled per
         environment and per released API version.
         """
-        env = str(ctx.query_params.get("env") or "")
         version = str(ctx.query_params.get("version") or "v1")
-        if not ENV_NAME.fullmatch(env):
-            return JSONResponse({"detail": "invalid environment"}, status_code=400)
-        if not outside_free(ctx, env):
-            return JSONResponse(
-                {"detail": "that environment is not part of your project"}, status_code=403
-            )
         if not API_VERSION.fullmatch(version):
             return JSONResponse({"detail": "invalid API version"}, status_code=400)
         try:
             application = await core.request(
-                "GET", f"/platform/v1/envs/{env}/openapi", params={"version": version}
+                "GET", "/platform/v1/openapi", params={"version": version}
             )
             runtime = await core.request("GET", "/openapi.json")
         except ServiceError as exc:
@@ -258,9 +226,9 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             if _for_the_application(path)
         }
         definition_paths = {
-            "flows": f"/platform/v1/envs/{env}/flows",
-            "hooks": f"/platform/v1/envs/{env}/inbound-hooks",
-            "buckets": f"/platform/v1/envs/{env}/buckets",
+            "flows": "/platform/v1/flows",
+            "hooks": "/platform/v1/inbound-hooks",
+            "buckets": "/platform/v1/buckets",
         }
 
         async def definitions(path: str) -> list[dict[str, Any]]:
@@ -274,12 +242,11 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
 
         values = await asyncio.gather(*(definitions(path) for path in definition_paths.values()))
         inferred = dict(zip(definition_paths, values, strict=True))
-        public_paths = _expand_runtime_paths(public_paths, env, inferred)
+        public_paths = _expand_runtime_paths(public_paths, inferred)
         runtime = {**runtime, "paths": public_paths}
         return JSONResponse(
             {
                 "openapi": "3.1.0",
-                "environment": env,
                 "version": version,
                 "inferred": {name: len(rows) for name, rows in inferred.items()},
                 "documents": [
@@ -309,13 +276,6 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
     async def explorer_sign_in(ctx: HttpContext):
         """Obtain an application-user token for Explorer without an API key."""
         body = await json_body(ctx)
-        env = str(body.get("env") or "")
-        if not ENV_NAME.fullmatch(env):
-            return JSONResponse({"detail": "invalid environment"}, status_code=400)
-        if not outside_free(ctx, env):
-            return JSONResponse(
-                {"detail": "that environment is not part of your project"}, status_code=403
-            )
         if body.get("mfa_token"):
             payload = {
                 "grant_type": "mfa",
@@ -333,7 +293,7 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
                 "POST",
                 "/auth/v1/token",
                 json=payload,
-                context=CallContext(env=env, role="anon", key_id="studio-explorer"),
+                context=CallContext(role="anon", key_id="studio-explorer"),
             )
         except ServiceError as exc:
             return error_response(exc)
@@ -352,16 +312,9 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
         immediately and authenticated endpoints only work when an application-user token is supplied.
         """
         body = await json_body(ctx)
-        env = str(body.get("env") or "")
         version = str(body.get("version") or "v1")
         method = str(body.get("method") or "GET").upper()
         requested_path = str(body.get("path") or "/")
-        if not ENV_NAME.fullmatch(env):
-            return JSONResponse({"detail": "invalid environment"}, status_code=400)
-        if not outside_free(ctx, env):
-            return JSONResponse(
-                {"detail": "that environment is not part of your project"}, status_code=403
-            )
         if not API_VERSION.fullmatch(version):
             return JSONResponse({"detail": "invalid API version"}, status_code=400)
         if method not in EXPLORER_METHODS:
@@ -431,7 +384,7 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
                 json=json_payload,
                 content=raw_content,
                 params=query,
-                context=CallContext(env=env, role="anon", key_id="studio-explorer"),
+                context=CallContext(role="anon", key_id="studio-explorer"),
                 headers=forwarded,
             )
         except Exception as exc:
@@ -458,24 +411,20 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             }
         )
 
-    def object_guard(ctx: HttpContext, env: str, key: str) -> JSONResponse | None:
-        if not ENV_NAME.fullmatch(env) or not outside_free(ctx, env):
-            return JSONResponse(
-                {"detail": "that environment is not part of your project"}, status_code=403
-            )
+    def object_guard(ctx: HttpContext, key: str) -> JSONResponse | None:
         if not key or key.startswith("/") or ".." in key.split("/"):
             return JSONResponse({"detail": "bad object key"}, status_code=400)
         return None
 
-    @app.get("/studio/api/object/{env}/{bucket}/{key:path}", exclude_from_schema=True)
-    async def object_bytes(ctx: HttpContext, env: str, bucket: str, key: str):
+    @app.get("/studio/api/object/{bucket}/{key:path}", exclude_from_schema=True)
+    async def object_bytes(ctx: HttpContext, bucket: str, key: str):
         """Read one stored object as Studio, for previewing or saving it.
 
         Studio reads with its own service credential, so it never needs a link: the bucket's application policies are about
         the application's callers, not about the operator who administers the bucket. A ``Range`` header is passed through so
         video and audio can seek.
         """
-        if (refusal := object_guard(ctx, env, key)) is not None:
+        if (refusal := object_guard(ctx, key)) is not None:
             return refusal
         forwarded = {
             name: ctx.headers[name]
@@ -487,7 +436,7 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
                 "GET",
                 f"/storage/v1/object/{bucket}/{key}",
                 params=dict(ctx.query_params),
-                context=CallContext(env=env, role="service", key_id="studio"),
+                context=CallContext(role="service", key_id="studio"),
                 headers=forwarded,
             )
         except ServiceError as exc:
@@ -528,20 +477,20 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             headers=headers,
         )
 
-    @app.put("/studio/api/object/{env}/{bucket}/{key:path}", exclude_from_schema=True)
-    async def object_upload(ctx: HttpContext, env: str, bucket: str, key: str):
+    @app.put("/studio/api/object/{bucket}/{key:path}", exclude_from_schema=True)
+    async def object_upload(ctx: HttpContext, bucket: str, key: str):
         """Upload or replace an object as Studio.
 
         This is a management operation: it is authorised by the operator's Studio session and the service credential,
         not by the bucket's application policies, so an administrator can always upload. The bucket's accepted types and size
         limits still apply, because those protect the data, not the application's callers.
         """
-        if (refusal := object_guard(ctx, env, key)) is not None:
+        if (refusal := object_guard(ctx, key)) is not None:
             return refusal
         try:
             result = await core.request_raw(
                 "PUT",
-                f"/platform/v1/envs/{env}/buckets/{bucket}/object",
+                f"/platform/v1/buckets/{bucket}/object",
                 params={"key": key},
                 content=await ctx.body,
                 headers={
@@ -554,13 +503,13 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             return failure_response(exc, "storage")
         return JSONResponse(result.get("body"), status_code=result["status"])
 
-    @app.put("/studio/api/avatar/{env}/{user_id}", exclude_from_schema=True)
-    async def avatar_upload(ctx: HttpContext, env: str, user_id: str):
+    @app.put("/studio/api/avatar/{user_id}", exclude_from_schema=True)
+    async def avatar_upload(ctx: HttpContext, user_id: str):
         """Set a user's picture as Studio: the image goes to the directory's admin route, which stores it in the avatar bucket."""
         try:
             result = await core.request_raw(
                 "PUT",
-                f"/admin/v1/envs/{env}/users/{user_id}/avatar",
+                f"/admin/v1/users/{user_id}/avatar",
                 content=await ctx.body,
                 headers={
                     "content-type": ctx.headers.get("content-type", "application/octet-stream")
@@ -572,15 +521,15 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             return failure_response(exc, "auth")
         return JSONResponse(result.get("body"), status_code=result["status"])
 
-    @app.post("/studio/api/document/{env}/{base}", exclude_from_schema=True)
-    async def document_upload(ctx: HttpContext, env: str, base: str):
+    @app.post("/studio/api/document/{base}", exclude_from_schema=True)
+    async def document_upload(ctx: HttpContext, base: str):
         """A file for a knowledge base: the bridge below only carries JSON, and the server has to see the file itself to read its text."""
         if not KNOWLEDGE_BASE.fullmatch(base):
             return JSONResponse({"detail": "bad knowledge base name"}, status_code=400)
         try:
             result = await core.request_raw(
                 "POST",
-                f"/platform/v1/envs/{env}/knowledge-bases/{base}/documents",
+                f"/platform/v1/knowledge-bases/{base}/documents",
                 content=await ctx.body,
                 headers={
                     "content-type": ctx.headers.get("content-type", "application/octet-stream")
@@ -629,31 +578,18 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             # Who is signed in to Studio, signed into the service token: the platform records them as the one who acted. It grants
             # nothing (the call is still the confined Studio service, never an installation operator).
             call["on_behalf_of"] = ctx.scope["studio_person"]
-        if confined and target == "platform" and ctx.method == "POST" and clean == "envs":
-            call["headers"] = {STUDIO_PROJECT_HEADER: confined}
         segments = clean.split("/")
         if (
             target == "realtime"
             and ctx.method == "POST"
-            and len(segments) == 2
-            and segments[1] == "publish"
+            and segments == ["publish"]
         ):
-            # Broadcasting acts inside one environment, which realtime reads from the platform context rather than from the path.
             prefix, clean = "/internal/v1/publish", ""
-            call["context"] = CallContext(env=segments[0], role="service", key_id="studio")
+            call["context"] = CallContext(role="service", key_id="studio")
         try:
             result = await core.request(ctx.method, prefix + clean, **call)
         except ServiceError as exc:
             return error_response(exc)
-        if (
-            scope is not None
-            and confined
-            and target == "platform"
-            and ctx.method == "POST"
-            and clean == "envs"
-        ):
-            scope.forget(confined)  # the new environment is reachable on the very next request
-            pass
         if result in ({}, None, "") and ctx.method == "DELETE":
             return JSONResponse(None, status_code=204)
         if confined and target == "platform" and clean == "runtime":

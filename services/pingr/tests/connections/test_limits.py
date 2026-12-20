@@ -1,7 +1,6 @@
 """The limits: token bucket, strikes and connection quotas."""
 
 import pytest
-
 from pingr.connections.limits import Quota, Strikes, TokenBucket
 
 

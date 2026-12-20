@@ -56,12 +56,11 @@ class PawabaseJob:
     max_backoff: ClassVar[float] = 3600.0
     timeout: ClassVar[float | None] = 120.0
 
-    def __init__(self, env: str, *, platform: Any = None, job_id: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *, platform: Any = None, job_id: str | None = None, **kwargs: Any) -> None:
         #: The ``Hustl`` that runs it (the old ``get_platform()``), and the queue row it came from.
         self.platform = platform
         self._job_id = job_id
         self._attempts = 0
-        self.env = env
         self.attempt = int(kwargs.pop(ATTEMPT_KEY, 1) or 1)
         self.record_id = kwargs.pop(RECORD_KEY, None)
         self.params = kwargs
@@ -151,7 +150,6 @@ class PawabaseJob:
         delay = self.retry_delay(self.attempt)
         await self.platform.dispatch(
             type(self),
-            env=self.env,
             queue=self.queue,
             delay=max(1, round(delay)),
             **self.params,
@@ -181,7 +179,6 @@ class PawabaseJob:
         try:
             await JobRun.create(
                 id=job_id,
-                env=self.env,
                 queue=self.queue,
                 job=type(self).__name__,
                 **fields,
@@ -195,9 +192,9 @@ class PawabaseJob:
             queue=self.queue,
             job_id=self._record() or "unknown",
             job_class=self.job_reference(),
-            payload=json.dumps({"env": self.env, **self.params}, default=str),
+            payload=json.dumps(self.params, default=str),
             exception=error,
         )
 
-    async def environment(self):
-        return self.platform, await self.platform.state(self.env)
+    async def runtime(self):
+        return self.platform, await self.platform.state()

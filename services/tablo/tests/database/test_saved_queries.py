@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 async def test_a_query_is_saved_listed_edited_and_deleted(api):

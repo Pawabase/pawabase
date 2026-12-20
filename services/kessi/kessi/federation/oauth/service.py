@@ -33,7 +33,7 @@ from sillo_oauth import (
 )
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.federation.oauth.apple import AppleOAuthProvider
 from kessi.federation.oauth.providers import PRESETS
 
@@ -51,7 +51,7 @@ TRANSPORT: Any = None
 
 def callback_url(k: Kessi, config: AuthConfig, provider: str) -> str:
     base = (config.public_url or k.settings.public_url).rstrip("/")
-    return f"{base}/auth/v1/callback/{config.env}/{provider}"
+    return f"{base}/auth/v1/callback/{provider}"
 
 
 def build_provider(k: Kessi, config: AuthConfig, name: str) -> Any:
@@ -61,7 +61,7 @@ def build_provider(k: Kessi, config: AuthConfig, name: str) -> Any:
     options: dict[str, Any] = {
         "client_id": settings["client_id"],
         "client_secret": settings.get("client_secret", ""),
-        "state_secret": k.keys.env_secret(config.env, "oauth"),
+        "state_secret": k.keys.purpose_secret("oauth"),
         "redirect_uri": callback_url(k, config, name),
     }
     if settings.get("scopes"):
@@ -88,8 +88,7 @@ def build_provider(k: Kessi, config: AuthConfig, name: str) -> Any:
             team_id=settings["team_id"],
             key_id=settings["key_id"],
             private_key=settings["private_key"],
-            **options,
-        )
+            **options)
     if name in PRESETS:
         preset = PRESETS[name].options(settings)
         if settings.get("scopes"):
@@ -104,6 +103,5 @@ def build_provider(k: Kessi, config: AuthConfig, name: str) -> Any:
     if not all(settings.get(key) for key in GENERIC_KEYS):
         raise HTTPException(
             status_code=500,
-            detail=f"provider {name!r} needs authorize, token and userinfo endpoints",
-        )
+            detail=f"provider {name!r} needs authorize, token and userinfo endpoints")
     return OAuthProvider(name=name, **options, **{key: settings[key] for key in GENERIC_KEYS})

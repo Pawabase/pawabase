@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.sessions.models import SessionInfo
 from kessi.platform.errors import require_room

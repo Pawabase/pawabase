@@ -13,7 +13,7 @@ import httpx
 from sillo import HttpContext
 from sillo.storage import FileNotFound, PolicyRefused, StorageError, UnsafeKey
 
-from binx.buckets.state import EnvironmentState
+from binx.buckets.state import StorageState
 from binx.container import binx_of
 from binx.delivery.delivery import Delivery, error
 
@@ -34,7 +34,7 @@ def refused(user: Any):
 
 async def read(
     ctx: HttpContext,
-    state: EnvironmentState,
+    state: StorageState,
     held: Any,
     bucket: str,
     key: str,
@@ -65,7 +65,6 @@ async def read(
     )
     delivery = Delivery(
         held,
-        env=state.env_name,
         key=key,
         headers=ctx.headers,
         query=ctx.query_params if query is None else query,

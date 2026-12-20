@@ -302,7 +302,7 @@ async def test_moving_an_appwrite_project_in(api, fake_appwrite):
     done = await api.studio.get(f"{PLATFORM}/envs/development/imports/{run['id']}")
     assert done["state"] == "done", (done["error"], done["results"])
 
-    ada_id, bob_id = keys.user_id("development", "ada"), keys.user_id("development", "bob")
+    ada_id, bob_id = keys.user_id("ada"), keys.user_id("bob")
     users = {
         u["email"]: u
         for u in (await api.studio.get(f"{PLATFORM}/envs/development/auth/users"))["data"]
@@ -333,7 +333,7 @@ async def test_moving_an_appwrite_project_in(api, fake_appwrite):
 
     # Per-document permissions still decide: Bob (signed in, not Ada) sees the shared note through "users", and only
     # Ada may change hers... Bob, as a team member, may update any note (update("team:t1")).
-    as_bob = api.user_headers("development", user_id=bob_id, roles=["team_editors"])
+    as_bob = api.user_headers(user_id=bob_id, roles=["team_editors"])
     seen = (await api.http.get("/rest/v1/notes", headers=as_bob)).json()["data"]
     assert {n["title"] for n in seen} == {"Ada's note", "Shared"}
 

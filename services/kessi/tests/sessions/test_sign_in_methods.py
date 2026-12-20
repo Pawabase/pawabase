@@ -286,7 +286,7 @@ async def test_each_social_provider_signs_a_person_in(akz, name):
         }
         settings = await akz.http.get("/auth/v1/settings", headers=akz.headers())
         assert name in settings.json()["providers"]
-        start = await akz.http.get(f"/auth/v1/authorize/development/{name}")
+        start = await akz.http.get(f"/auth/v1/authorize/{name}")
         assert start.status_code in (302, 307), start.text
         location = urlparse(start.headers["location"])
         assert location.netloc == host
@@ -295,7 +295,7 @@ async def test_each_social_provider_signs_a_person_in(akz, name):
         if name == "twitch":
             assert "claims" in query  # Twitch only releases a profile claim that is asked for
         finished = await akz.http.get(
-            f"/auth/v1/callback/development/{name}?code=abc&state={query['state'][0]}",
+            f"/auth/v1/callback/{name}?code=abc&state={query['state'][0]}",
             cookies=start.cookies,
         )
         assert finished.status_code in (302, 307), finished.text
@@ -323,7 +323,7 @@ async def test_gitlab_can_be_self_hosted(akz):
             }
         }
     }
-    start = await akz.http.get("/auth/v1/authorize/development/gitlab")
+    start = await akz.http.get("/auth/v1/authorize/gitlab")
     assert urlparse(start.headers["location"]).netloc == "git.example.org"
 
 
@@ -333,7 +333,7 @@ async def test_an_environment_can_change_a_presets_scopes(akz):
             "slack": {"client_id": "cid", "client_secret": "s", "scopes": ["openid", "email"]}
         }
     }
-    start = await akz.http.get("/auth/v1/authorize/development/slack")
+    start = await akz.http.get("/auth/v1/authorize/slack")
     assert parse_qs(urlparse(start.headers["location"]).query)["scope"][0].split() == [
         "openid",
         "email",
@@ -519,7 +519,7 @@ def apple_settings(pem):
 
 
 def test_apple_needs_all_four_settings_to_be_offered():
-    from kessi.control.environments.config import enabled_provider_names
+    from kessi.control.settings.config import enabled_provider_names
 
     _, pem = apple_key()
     full = apple_settings(pem)
@@ -530,7 +530,6 @@ def test_apple_needs_all_four_settings_to_be_offered():
 
 async def test_apple_sign_in_end_to_end(akz):
     import jwt as pyjwt
-
     from kessi.federation.oauth import service as oauth
 
     key, pem = apple_key()
@@ -561,7 +560,7 @@ async def test_apple_sign_in_end_to_end(akz):
             "site_url": "https://app.example.com",
             "public_url": "https://gateway.test",
         }
-        start = await akz.http.get("/auth/v1/authorize/development/apple")
+        start = await akz.http.get("/auth/v1/authorize/apple")
         location = urlparse(start.headers["location"])
         query = parse_qs(location.query)
         assert location.netloc == "appleid.apple.com"
@@ -572,7 +571,7 @@ async def test_apple_sign_in_end_to_end(akz):
         )  # so the state cookie survives that POST
 
         finished = await akz.http.post(
-            "/auth/v1/callback/development/apple",
+            "/auth/v1/callback/apple",
             data={
                 "code": "abc",
                 "state": query["state"][0],
@@ -608,7 +607,6 @@ async def test_apple_sign_in_end_to_end(akz):
 
 async def test_apple_refuses_an_identity_token_for_another_app(akz):
     import jwt as pyjwt
-
     from kessi.federation.oauth import service as oauth
 
     _, pem = apple_key()
@@ -632,10 +630,10 @@ async def test_apple_refuses_an_identity_token_for_another_app(akz):
             "providers": {"apple": apple_settings(pem)},
             "site_url": "https://app.example.com",
         }
-        start = await akz.http.get("/auth/v1/authorize/development/apple")
+        start = await akz.http.get("/auth/v1/authorize/apple")
         state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
         finished = await akz.http.post(
-            "/auth/v1/callback/development/apple",
+            "/auth/v1/callback/apple",
             data={"code": "abc", "state": state},
             cookies=sent_back(start),
         )

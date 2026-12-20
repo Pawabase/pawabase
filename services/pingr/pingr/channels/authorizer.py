@@ -42,7 +42,6 @@ class Authorizer:
 
     async def authorize(
         self,
-        env: str,
         channel: str,
         action: str,
         *,
@@ -56,7 +55,7 @@ class Authorizer:
         check_channel(channel)
         if action == "publish":
             self.check_payload(payload)
-        config = await self.store.get(env)
+        config = await self.store.get()
         rule = config.rule_for(channel)
         if action == "publish" and rule.message_size_limit:
             # The channel's own ceiling binds servers too: subscribers were promised messages no larger than this.
@@ -66,17 +65,16 @@ class Authorizer:
         if action == "publish" and channel.startswith("resource:"):
             raise PermissionError("resource change channels are server-published")
         if not rule.permits(channel, auth):
-            self.stats.bump("denied", env=env)
+            self.stats.bump("denied")
             raise PermissionError("this channel belongs to someone else")
         if action == "publish" and not config.allow_client_publish:
-            raise PermissionError("clients may not publish in this environment")
+            raise PermissionError("clients may not publish")
         if action == "presence" and not rule.presence:
             raise PermissionError("presence is off for this channel")
         policy = rule.publish if action == "publish" else rule.subscribe
         context = {
             "auth": dict(auth),
             "credential": dict(credential),
-            "env": env,
             "channel": {
                 "name": channel,
                 "segments": channel.replace(":", "/").split("/"),
@@ -87,6 +85,6 @@ class Authorizer:
         }
         decision = await config.engine.check(policy, context)
         if not decision:
-            self.stats.bump("denied", env=env)
+            self.stats.bump("denied")
             raise PermissionError(decision.reason)
         return rule

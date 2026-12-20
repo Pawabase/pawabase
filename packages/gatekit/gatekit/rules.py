@@ -1,4 +1,4 @@
-"""The rules a resolved key and its environment impose on a request, in the order they are checked.
+"""The rules a resolved key imposes on a request, in the order they are checked.
 
 Each check returns a :class:`~gatekit.refusals.Refusal` or ``None``. HTTP requests and WebSocket upgrades go through the same
 :func:`evaluate`, so a rule cannot apply to one and be forgotten on the other.
@@ -38,7 +38,7 @@ def _within(address: str, networks: list[str]) -> bool:
 
 
 def check_origin(request: Request, context: Any, info: Mapping[str, Any]) -> Refusal | None:
-    """A publishable key used from a browser may be limited to the origins the environment lists."""
+    """A publishable key used from a browser may be limited to the origins the instance lists."""
     origins = info.get("cors_origins") or []
     origin = request.origin
     if context.role == "anon" and origins and origin and origin not in origins:
@@ -67,23 +67,12 @@ def check_key(method: str, path: str, client_ip: str, info: Mapping[str, Any]) -
     return None
 
 
-def check_host(served: str | None, context: Any) -> Refusal | None:
-    """A key belongs to one environment; the hostname it is used on may serve a different one."""
-    if served and context is not None and context.env != served:
-        return Refusal(
-            403,
-            "host_environment_mismatch",
-            "This API key belongs to a different environment than this address serves.",
-        )
-    return None
-
-
-def environment_gate(
+def instance_gate(
     client_ip: str, context: Any, info: Mapping[str, Any]
 ) -> tuple[str, str, int] | None:
-    """Environment-wide settings, as ``(code, message, retry_after)`` when the request is refused.
+    """Instance-wide settings, as ``(code, message, retry_after)`` when the request is refused.
 
-    Maintenance mode refuses everything except secret keys (unless the environment says otherwise). The address allow-list restricts secret
+    Maintenance mode refuses everything except secret keys (unless the instance says otherwise). The address allow-list restricts secret
     keys, because browsers on publishable keys have no stable address.
     """
     maintenance = info.get("maintenance") or {}
@@ -115,16 +104,12 @@ def _gate_refusal(gate: tuple[str, str, int]) -> Refusal:
     return Refusal(403, code, message, ws_code=WS_FORBIDDEN)
 
 
-def evaluate(
-    request: Request, context: Any, info: Mapping[str, Any], *, served: str | None
-) -> Refusal | None:
+def evaluate(request: Request, context: Any, info: Mapping[str, Any]) -> Refusal | None:
     """The first rule the request breaks, or ``None`` when it may proceed."""
     if (refusal := check_origin(request, context, info)) is not None:
         return refusal
     if (denied := check_key(request.method, request.path, request.client_ip, info)) is not None:
         return Refusal(403, denied, "This API key is not allowed for this request.")
-    if (refusal := check_host(served, context)) is not None:
-        return refusal
-    if (gate := environment_gate(request.client_ip, context, info)) is not None:
+    if (gate := instance_gate(request.client_ip, context, info)) is not None:
         return _gate_refusal(gate)
     return None

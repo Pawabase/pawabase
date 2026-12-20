@@ -1,6 +1,6 @@
 """``/hooks/v1``: the addresses providers were given before the services were split, still answered here.
 
-The edge sends only these to nesto; every other ``/hooks/v1/{env}/{slug}`` is hustl's.
+The edge sends only these to nesto; every other ``/hooks/v1/{slug}`` is hustl's.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ def mount(app: SilloApp) -> None:
     async def sendly(ctx: HttpContext):
         return await platform_hook(ctx)
 
-    @r.post("/{env}/sendly", summary="Receive delivery events from an environment's own Sendly account")
-    async def own_sendly(ctx: HttpContext, env: str):
-        return await environment_hook(ctx, env)
+    @r.post("/sendly/own", summary="Receive delivery events from the project's own Sendly account")
+    async def own_sendly(ctx: HttpContext):
+        return await environment_hook(ctx)
 
-    @r.post("/{env}/bachs", summary="Receive a delivery from Bachs")
-    async def bachs(ctx: HttpContext, env: str):
-        return await bachs_hook(ctx, env)
+    @r.post("/bachs", summary="Receive a delivery from Bachs")
+    async def bachs(ctx: HttpContext):
+        return await bachs_hook(ctx)
 
     app.mount_router(r)

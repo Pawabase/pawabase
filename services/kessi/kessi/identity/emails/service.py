@@ -20,7 +20,7 @@ import html as html_lib
 from typing import Any
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 
 DEFAULTS: dict[str, dict[str, str]] = {
     "verify": {
@@ -251,7 +251,7 @@ async def _stored_template(k: Kessi, config: AuthConfig, kind: str) -> str | Non
     """The name of the published mail template chosen for this message, or nothing when it should use the default. nesto keeps
     templates, so it is asked whether this one is ready."""
     name = (config.emails.get(kind) or {}).get("template")
-    if not name or not await k.nesto.template_ready(config.env, name):
+    if not name or not await k.nesto.template_ready(name):
         return None
     return name
 
@@ -261,7 +261,7 @@ async def send(k: Kessi, config: AuthConfig, kind: str, to: str, **values: Any) 
     if chosen:
         data = {"project": config.project_name or "Pawabase", "email": to, "brand": _brand(config)}
         data.update(values)
-        await k.mail.send(config.env, to=to, subject="", text="", html=None, template=chosen, data=data)
+        await k.mail.send(to=to, subject="", text="", html=None, template=chosen, data=data)
         return
     override = config.emails.get(kind) or {}
     template = {**DEFAULTS[kind], **override}
@@ -271,4 +271,4 @@ async def send(k: Kessi, config: AuthConfig, kind: str, to: str, **values: Any) 
     subject = template["subject"].format_map(values)
     text = template["text"].format_map(values)
     html = render_html(kind, dict(values), _brand(config), override.get("text"))
-    await k.mail.send(config.env, to=to, subject=subject, text=text, html=html)
+    await k.mail.send(to=to, subject=subject, text=text, html=html)

@@ -15,7 +15,6 @@ KNOWLEDGE_TAG = "knowledge"
 class KnowledgeBase(_Definition):
     """Documents an agent can search. Their chunks live in a table of the environment's own database, so they are its data."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     embedding_model = fields.CharField(max_length=63)
     #: Who may search it, as a policy reference.
     policy = AnyJSONField(default="service")
@@ -25,7 +24,7 @@ class KnowledgeBase(_Definition):
 
     class Meta:
         table = "pb_knowledge_bases"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -33,7 +32,6 @@ class KnowledgeDocument(Model):
     """One document in a knowledge base. Its text is kept so it can be split and embedded again."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     knowledge_base = fields.CharField(max_length=128, db_index=True)
     title = fields.CharField(max_length=300, default="")
     #: ``text``, ``upload``, ``url`` or ``notion``.

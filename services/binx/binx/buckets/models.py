@@ -1,4 +1,4 @@
-"""The buckets an environment defines."""
+"""The buckets this instance defines."""
 
 from __future__ import annotations
 
@@ -14,11 +14,10 @@ class Bucket(Stamped):
         public: Anyone may read (writes still follow ``write_policy``).
         read_policy, write_policy: Policy references; conditions see ``object.key`` and ``object.segments``.
         accepts: Content types accepted after sniffing (empty is anything).
-        max_bytes: Largest object (0 is the environment's default).
+        max_bytes: Largest object (0 is the instance default).
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=128)
+    name = fields.CharField(max_length=128, unique=True)
     description = fields.TextField(default="")
     public = fields.BooleanField(default=False)
     read_policy = AnyJSONField(null=True)
@@ -38,5 +37,4 @@ class Bucket(Stamped):
 
     class Meta:
         table = "pb_buckets"
-        unique_together = (("env", "name"),)
         ordering = ["name"]

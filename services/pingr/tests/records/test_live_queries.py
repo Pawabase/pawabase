@@ -4,7 +4,6 @@ import asyncio
 import json
 
 import pytest
-
 from pingr.connections.protocol.session import Session
 from pingr.records.live import QueryError
 
@@ -74,9 +73,9 @@ async def test_each_caller_gets_its_own_result_and_updates_follow_writes(tasks):
     ]  # sorted by rank, as asked
     assert all("secret" not in r for r in latest["data"])  # write-only fields never go out
     assert [r["title"] for r in updates(bob)[-1]["data"]] == ["bob's"]  # never Ada's rows
-    summary = api.realtime.environment_summary("development")
+    summary = api.realtime.summary()
     assert (
-        summary["live_queries"] == 2 and summary["counters"]["live_query_updates"] >= 2
+        summary["live_queries"] == 2 and summary["live_query_updates"] >= 2
     )  # what Studio's Realtime page shows
 
 

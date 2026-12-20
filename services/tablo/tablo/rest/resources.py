@@ -57,7 +57,7 @@ from tablo.rest.presentation import present_record
 if TYPE_CHECKING:
     from sillo import SilloApp
 
-    from tablo.definitions.state import EnvironmentState
+    from tablo.definitions.state import DataState
 
 OPERATIONS = ("list", "get", "create", "update", "delete")
 DEFAULT_POLICY = "authenticated"
@@ -129,12 +129,12 @@ def _refuse_hidden_columns(ctx: HttpContext, spec: Any, filters: list, sort: str
         )
 
 
-async def _present(state: EnvironmentState, resource: Any, ctx: HttpContext, data: Any) -> Any:
+async def _present(state: DataState, resource: Any, ctx: HttpContext, data: Any) -> Any:
     return await present_record(state, resource, data, policy_context(ctx))
 
 
 async def _readable(
-    state: EnvironmentState, ctx: HttpContext, resource_name: str, items: list[dict[str, Any]]
+    state: DataState, ctx: HttpContext, resource_name: str, items: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The related rows the caller could read directly, shaped as a direct read would be.
 
@@ -162,7 +162,7 @@ async def _readable(
 
 
 async def _expand(
-    state: EnvironmentState,
+    state: DataState,
     ctx: HttpContext,
     spec: ResourceSpec,
     rows: list[dict[str, Any]],
@@ -208,7 +208,7 @@ async def _expand(
                 ]
 
 
-def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> list[str]:
+def register_resource(app: SilloApp, state: DataState, resource: Any) -> list[str]:
     """Add the enabled operations of *resource* to *app*. Returns route summaries."""
     spec = state.specs[resource.name]
     platform = state.platform
@@ -230,7 +230,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
         mode="read",
         registry=registry,
     )
-    namespace = f"rl:{state.env_name}:{resource.name}"
+    namespace = f"rl:{resource.name}"
     limits = rate_limit_middleware(resource.rate_limit, namespace, platform.redis)
     base = f"/{resource.name}"
     item = f"/{resource.name}/{{id}}"
@@ -382,7 +382,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                             detail=f"{column['name']} has no embed model to turn text into a vector; send a vector",
                         )
                     (query,) = await embedding.embed_texts(
-                        platform, state.env_name, config["model"], [payload.text], source="query"
+                        platform, config["model"], [payload.text], source="query"
                     )
                     embedding.check_width(column, query)
                 filters = parse_filters(ctx.query_params, spec)
@@ -516,7 +516,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
             if not decision:
                 raise HTTPException(status_code=403, detail=decision.reason)
             await quotas.check_database(state)
-            await embedding.fill(platform, state.env_name, spec, data)
+            await embedding.fill(platform, spec, data)
             store = await state.store(resource.name)
             record = await store.create(data)
             embedding.strip([record], spec)
@@ -585,7 +585,7 @@ def register_resource(app: SilloApp, state: EnvironmentState, resource: Any) -> 
                         status_code=403,
                         detail=f"{', '.join(sorted(moved))} decides who may change this record and cannot be changed",
                     )
-            await embedding.fill(platform, state.env_name, spec, data, existing=existing)
+            await embedding.fill(platform, spec, data, existing=existing)
             record = await store.update(record_id, data)
             embedding.strip([record], spec)
             await after_write(

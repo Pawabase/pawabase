@@ -15,7 +15,7 @@ from sillo.exceptions import HTTPException
 from sillo.helpers.signing import BadSignature
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.links.models import OneTimeToken
 from kessi.platform.ids import new_ulid
@@ -48,18 +48,15 @@ async def issue(
     *,
     user: User | None = None,
     email: str | None = None,
-    data: dict[str, Any] | None = None,
-) -> str:
+    data: dict[str, Any] | None = None) -> str:
     row = await OneTimeToken.create(
         id=new_ulid(),
-        env=config.env,
         purpose=purpose,
         user=user,
         email=email or (user.email if user else None),
         data=data or {},
-        expires_at=datetime.now(UTC) + timedelta(seconds=lifetime(config, purpose)),
-    )
-    return k.keys.serializer(config.env, purpose).dumps({"id": row.id})
+        expires_at=datetime.now(UTC) + timedelta(seconds=lifetime(config, purpose)))
+    return k.keys.serializer(purpose).dumps({"id": row.id})
 
 
 async def consume(
@@ -68,13 +65,13 @@ async def consume(
     """Verify and use up a token. Every failure is the same 400."""
     invalid = HTTPException(status_code=400, detail="the link is invalid or has expired")
     try:
-        payload = k.keys.serializer(config.env, purpose).loads(
+        payload = k.keys.serializer(purpose).loads(
             token, max_age=lifetime(config, purpose)
         )
     except (BadSignature, ValueError, TypeError) as exc:
         raise invalid from exc
     row = (
-        await OneTimeToken.filter(id=str(payload.get("id", "")), env=config.env, purpose=purpose)
+        await OneTimeToken.filter(id=str(payload.get("id", "")), purpose=purpose)
         .prefetch_related("user")
         .first()
     )
@@ -101,4 +98,4 @@ def link(config: AuthConfig, kind: str, token: str, redirect_to: str | None = No
     if config.site_url:
         return f"{config.site_url.rstrip('/')}/auth/callback?{urlencode(query)}"
     base = (config.public_url or "").rstrip("/")
-    return f"{base}/auth/v1/links/{config.env}/{kind}?{urlencode(query)}"
+    return f"{base}/auth/v1/links/{kind}?{urlencode(query)}"

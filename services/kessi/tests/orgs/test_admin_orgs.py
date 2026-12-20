@@ -4,7 +4,7 @@ import pytest
 
 from tests.support.compat import ServiceError
 
-BASE = "/admin/v1/envs/development"
+BASE = "/admin/v1"
 
 
 async def _user(akz, email):

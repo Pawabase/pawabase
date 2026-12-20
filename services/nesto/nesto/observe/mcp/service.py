@@ -22,7 +22,7 @@ from nesto.observe.mcp.tools import BY_NAME, TOOLS, call_tool, tool_views, usabl
 
 log = logging.getLogger("pawabase.mcp")
 
-#: Told about each finished tool call: ``(tool, env, arguments, error or None)``.
+#: Told about each finished tool call: ``(tool, arguments, error or None)``.
 Recorder = Callable[[str, str, dict[str, Any], str | None], Awaitable[None]]
 
 
@@ -70,36 +70,23 @@ class ManagementClient:
 
 def make_session(
     client: ServiceClient,
-    default_env: str,
     context: PlatformContext | None = None,
     record: Recorder | None = None,
 ) -> MCPSession:
-    """A session over *client*. A *context* pins a secret key to its own environment and its scopes."""
-    restrict_env = context.env if context is not None else None
+    """A session over *client*. A *context* holds a secret key to its scopes."""
     scopes = context.scopes if context is not None else ()
     management = ManagementClient(client, context)
 
     def allowed(name: str) -> bool:
-        if restrict_env and name == "create_environment":
-            return False
-        return usable(BY_NAME[name], scopes, default_env)
+        return usable(BY_NAME[name], scopes)
 
     visible = [item for item in TOOLS if allowed(item.name)]
-
-    def check_env(env: Any) -> None:
-        if restrict_env and env not in (None, restrict_env):
-            raise ToolError(f"this API key manages environment {restrict_env!r}, not {env!r}")
 
     async def run(name: str, arguments: dict[str, Any]) -> Any:
         if name not in BY_NAME:
             raise KeyError(name)
-        # A pinned key's calls are its environment's history, including the ones it aimed elsewhere and was refused.
-        env = restrict_env or arguments.get("env") or default_env
         error: str | None = None
         try:
-            check_env(arguments.get("env"))
-            if restrict_env and name == "create_environment":
-                raise ToolError("an environment API key cannot create another environment")
             if not allowed(name):
                 item = BY_NAME[name]
                 wanted = (
@@ -108,32 +95,18 @@ def make_session(
                     else "full access"
                 )
                 raise ToolError(f"this API key can't use {name}: it needs {wanted!r}")
-            if restrict_env and name == "request_platform":
-                path = arguments.get("path", "")
-                prefix = f"/envs/{restrict_env}"
-                if (
-                    path != "/envs/{env}"
-                    and not path.startswith("/envs/{env}/")
-                    and path != prefix
-                    and not path.startswith(f"{prefix}/")
-                ):
-                    raise ToolError(
-                        f"an environment API key can only request paths under {prefix}/; use the '{{env}}' placeholder"
-                    )
-            return await call_tool(management, default_env, name, arguments)
+            return await call_tool(management, name, arguments)
         except ToolError as exc:
             error = str(exc)
             raise
         finally:
             if record is not None:
                 try:
-                    await record(name, env, arguments, error)
+                    await record(name, arguments, error)
                 except Exception:  # the audit trail must never turn a finished call into a failure
                     log.exception("could not record MCP tool call %s", name)
 
-    resources = Resources(
-        management, default_env, check_env, lambda path: usable_path(scopes, path)
-    )
+    resources = Resources(management, lambda path: usable_path(scopes, path))
     return MCPSession(tool_views(visible), run, resources=resources, prompts=Prompts())
 
 

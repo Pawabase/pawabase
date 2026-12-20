@@ -1,7 +1,7 @@
-"""Mail for every environment: which provider sends it, the queue it waits in, and what became of it.
+"""Mail for the project: which provider sends it, the queue it waits in, and what became of it.
 
-Each environment brings its own provider, saved in Studio (``PUT /envs/{env}/mail/provider``). One that has not saved any falls back to
-``<ENV>_MAIL_*`` variables, then to the instance's own sender (``NESTO_SENDLY_KEY`` or ``NESTO_MAIL_*``). Without a host, messages are
+The project brings its own provider, saved in Studio (``PUT /mail/v1/manage/mail/provider``). Without one it falls back to
+``PAWABASE_MAIL_*`` variables, then to the instance's own sender (``NESTO_SENDLY_KEY`` or ``NESTO_MAIL_*``). Without a host, messages are
 suppressed (Sillo's ``suppress_send``) and still logged, so development works with no mail server and Studio shows what would have gone out.
 
 The mail log is the queue: a message is written down before anything is sent. ``enqueue`` leaves it for the delivery loop, which claims
@@ -35,7 +35,7 @@ from nesto.delivery import envvars
 from nesto.delivery.mail.models import MailLog, MailTemplate
 from nesto.delivery.mail.sendly import SendlyClient, key_mode
 from nesto.delivery.mail.usage import QuotaExceeded, consume
-from nesto.delivery.state import EnvState, load
+from nesto.delivery.state import State, load
 
 logger = logging.getLogger("nesto.mail")
 
@@ -76,23 +76,23 @@ class MailManager:
         #: Set when a message is queued, so the loop in this process does not wait for its next look.
         self.waiting = asyncio.Event()
 
-    def _text(self, state: EnvState, key: str, fallback: str) -> str:
+    def _text(self, state: State, key: str, fallback: str) -> str:
         """``<ENV>_<KEY>`` from the process environment (secret references resolved), else *fallback*."""
-        return str(state.resolve(envvars.get(state.env_name, key)) or fallback or "")
+        return str(state.resolve(envvars.get(key)) or fallback or "")
 
-    def _stored(self, state: EnvState) -> dict[str, Any]:
+    def _stored(self, state: State) -> dict[str, Any]:
         """The provider saved on the environment in Studio, with secret references resolved; empty when none."""
         raw = self._saved(state)
         return raw if raw.get("host") and raw.get("kind") != "sendly" else {}
 
-    def _saved(self, state: EnvState) -> dict[str, Any]:
+    def _saved(self, state: State) -> dict[str, Any]:
         """Everything saved on the environment's mail provider, with secret references resolved."""
         return {
             key: state.resolve(value)
             for key, value in state.mail.items()
         }
 
-    def sendly_account(self, state: EnvState) -> dict[str, Any]:
+    def sendly_account(self, state: State) -> dict[str, Any]:
         """The environment's own Sendly account (saved in Studio as ``kind: sendly``, or ``<ENV>_SENDLY_KEY``); empty when it has none."""
         saved = self._saved(state)
         if saved.get("kind") == "sendly" and saved.get("api_key"):
@@ -110,13 +110,13 @@ class MailManager:
                 "key": key,
                 "from": self._text(state, "SENDLY_FROM", ""),
                 "reply_to": self._text(state, "MAIL_REPLY_TO", ""),
-                "suppress": envvars.boolean(state.env_name, "MAIL_SUPPRESS", False),
+                "suppress": envvars.boolean("MAIL_SUPPRESS", False),
                 "webhook_secret": self._text(state, "SENDLY_WEBHOOK_SECRET", ""),
                 "source": "environment",
             }
         return {}
 
-    def provider(self, state: EnvState) -> str:
+    def provider(self, state: State) -> str:
         """Who sends this environment's mail: ``sendly`` (the environment's own Sendly account), ``own`` (an SMTP service saved in Studio,
         or ``<ENV>_MAIL_HOST``), ``pawabase`` (the server's own service for environments without one: Sendly when ``NESTO_SENDLY_KEY``
         is set, else the ``NESTO_MAIL_*`` SMTP service; limited by ``max_pawabase_emails_per_month``), or ``none`` (nothing is sent;
@@ -124,14 +124,14 @@ class MailManager:
         saved = self._saved(state)
         if saved.get("kind") == "sendly":
             return "sendly" if self.sendly_account(state) else "none"
-        if saved.get("host") or envvars.get(state.env_name, "MAIL_HOST"):
+        if saved.get("host") or envvars.get("MAIL_HOST"):
             return "own"
         if self.sendly_account(state):
             return "sendly"
         settings = self.nesto.settings
         return "pawabase" if (settings.sendly_key or settings.mail_host) else "none"
 
-    def transport(self, state: EnvState) -> str:
+    def transport(self, state: State) -> str:
         """``sendly`` when this environment's mail goes out through Sendly's API, else ``smtp``."""
         provider = self.provider(state)
         if provider == "sendly" or (provider == "pawabase" and self.nesto.settings.sendly_key):
@@ -149,7 +149,7 @@ class MailManager:
         name, wanted = parseaddr(from_email or "")
         return formataddr((name or own_name, address)), reply_to or wanted or None
 
-    def _config(self, state: EnvState) -> MailConfig:
+    def _config(self, state: State) -> MailConfig:
         """The environment's SMTP service: the provider saved in Studio, else variables.
 
         A host saved on the environment wins. Without one, ``<ENV>_MAIL_*`` beats ``NESTO_MAIL_*``.
@@ -171,11 +171,10 @@ class MailManager:
                 template_directory=None,
             )
         settings = self.nesto.settings
-        name = state.env_name
         host = self._text(state, "MAIL_HOST", settings.mail_host)
-        port = envvars.integer(name, "MAIL_PORT", settings.mail_port or 587)
+        port = envvars.integer("MAIL_PORT", settings.mail_port or 587)
         ssl_default = settings.mail_use_ssl if settings.mail_use_ssl is not None else port == 465
-        use_ssl = envvars.boolean(name, "MAIL_USE_SSL", ssl_default)
+        use_ssl = envvars.boolean("MAIL_USE_SSL", ssl_default)
         tls_default = (
             settings.mail_use_tls
             if settings.mail_use_tls is not None
@@ -187,12 +186,12 @@ class MailManager:
             smtp_username=self._text(state, "MAIL_USERNAME", settings.mail_username) or None,
             smtp_password=self._text(state, "MAIL_PASSWORD", settings.mail_password) or None,
             use_ssl=use_ssl,
-            use_tls=envvars.boolean(name, "MAIL_USE_TLS", tls_default),
+            use_tls=envvars.boolean("MAIL_USE_TLS", tls_default),
             default_from=self._text(state, "MAIL_FROM", settings.mail_from)
             or "no-reply@pawabase.local",
             default_reply_to=self._text(state, "MAIL_REPLY_TO", settings.mail_reply_to) or None,
             suppress_send=not host
-            or envvars.boolean(name, "MAIL_SUPPRESS", settings.mail_suppress),
+            or envvars.boolean("MAIL_SUPPRESS", settings.mail_suppress),
             template_directory=None,
         )
 
@@ -209,14 +208,14 @@ class MailManager:
         ("suppress", "MAIL_SUPPRESS", "mail_suppress"),
     )
 
-    def describe(self, state: EnvState) -> dict[str, Any]:
+    def describe(self, state: State) -> dict[str, Any]:
         """The mail setup an environment actually has, and which variable each part comes from.
 
         Never contains the password: only whether one is set.
         """
         config = self._config(state)
         settings = self.nesto.settings
-        prefix = envvars.prefix_for(state.env_name)
+        prefix = envvars.PREFIX
         stored = self._stored(state)
         host = stored.get("host") or self._text(state, "MAIL_HOST", settings.mail_host)
         effective = {
@@ -230,14 +229,14 @@ class MailManager:
             "reply_to": config.default_reply_to or "",
             "suppress": config.suppress_send and bool(stored.get("suppress"))
             if stored
-            else envvars.boolean(state.env_name, "MAIL_SUPPRESS", settings.mail_suppress),
+            else envvars.boolean("MAIL_SUPPRESS", settings.mail_suppress),
         }
         rows = []
         for name, key, attribute in self.FIELDS:
             default = type(settings).model_fields[attribute].default
             if stored:
                 source = "saved"
-            elif envvars.get(state.env_name, key) is not None:
+            elif envvars.get(key) is not None:
                 source = "environment"
             elif getattr(settings, attribute) != default:
                 source = "deployment"
@@ -294,7 +293,7 @@ class MailManager:
             "environment_prefix": f"{prefix}_MAIL_",
         }
 
-    def sendly_client(self, state: EnvState) -> SendlyClient:
+    def sendly_client(self, state: State) -> SendlyClient:
         """The Sendly account this environment's mail goes through: its own, else Pawabase's."""
         own = self.sendly_account(state)
         settings = self.nesto.settings
@@ -310,11 +309,11 @@ class MailManager:
             )
         return client
 
-    def client(self, state: EnvState) -> MailClient | SendlyClient:
+    def client(self, state: State) -> MailClient | SendlyClient:
         if self.transport(state) == "sendly":
             return self.sendly_client(state)
         config = self._config(state)
-        key = (state.env_name, repr(sorted(vars(config).items())))
+        key = (repr(sorted(vars(config).items())))
         client = self._clients.get(key)
         if client is None:
             client = self._clients[key] = MailClient(config)
@@ -332,9 +331,9 @@ class MailManager:
         )
 
     async def render(
-        self, state: EnvState, template: str, data: Mapping[str, Any]
+        self, state: State, template: str, data: Mapping[str, Any]
     ) -> tuple[str, str | None, str | None]:
-        stored = await MailTemplate.get_or_none(env=state.env_name, name=template)
+        stored = await MailTemplate.get_or_none(name=template)
         if stored is None:
             raise KeyError(f"no mail template {template!r}")
         if getattr(stored, "status", "published") == "draft" and not (stored.html or stored.text):
@@ -345,7 +344,7 @@ class MailManager:
 
     async def _deliver(
         self,
-        state: EnvState,
+        state: State,
         *,
         to: list[str],
         subject: str,
@@ -420,7 +419,7 @@ class MailManager:
 
     async def _compose(
         self,
-        state: EnvState,
+        state: State,
         to: list[str],
         subject: str = "",
         *,
@@ -447,7 +446,6 @@ class MailManager:
             html = html or rendered_html
             text = text or rendered_text
         return {
-            "env": state.env_name,
             "to": to,
             "subject": subject,
             "template": template,
@@ -471,7 +469,7 @@ class MailManager:
         )
 
     async def enqueue(
-        self, state: EnvState, to: list[str], subject: str = "", *, scheduled_at: datetime | None = None, **message: Any
+        self, state: State, to: list[str], subject: str = "", *, scheduled_at: datetime | None = None, **message: Any
     ) -> MailLog:
         """Write a message down for the delivery loop. It is sent after this returns, whatever happens to the caller."""
         entry = await self._compose(state, to, subject, **message)
@@ -484,7 +482,7 @@ class MailManager:
         return row
 
     async def send(
-        self, state: EnvState, to: list[str], subject: str = "", *, scheduled_at: datetime | None = None, **message: Any
+        self, state: State, to: list[str], subject: str = "", *, scheduled_at: datetime | None = None, **message: Any
     ) -> dict[str, Any]:
         """Send a message now and say how it went, or store it to send at *scheduled_at*.
 
@@ -515,12 +513,12 @@ class MailManager:
             "to": to,
         }
 
-    async def _attempt(self, state: EnvState | None, row: MailLog) -> None:
+    async def _attempt(self, state: State | None, row: MailLog) -> None:
         """Deliver a claimed message once and record the outcome: settled, or queued again while attempts are left."""
         permanent = False
         outcome: dict[str, Any]
         try:
-            state = state or await load(self.nesto, row.env)
+            state = state or await load(self.nesto)
             result = await self._deliver(
                 state,
                 to=list(row.to or []),
@@ -553,7 +551,7 @@ class MailManager:
                 seconds=RETRY_DELAY * 2 ** (row.attempts - 1)
             )
         if outcome["status"] == "failed":
-            logger.warning("mail %s of %s failed: %s", row.id, row.env, outcome["error"])
+            logger.warning("mail %s failed: %s", row.id, outcome["error"])
         for key, value in outcome.items():
             setattr(row, key, value)
         # Only while it is still ours: a sender that outlived its lease must not overwrite the one that took over.
@@ -561,7 +559,7 @@ class MailManager:
             **outcome, claimed_until=None
         )
 
-    async def retry(self, state: EnvState, row: MailLog) -> dict[str, Any]:
+    async def retry(self, state: State, row: MailLog) -> dict[str, Any]:
         """Send a logged message again, exactly as it was, as a new log entry pointing back at it."""
         return await self.send(
             state,
@@ -600,7 +598,7 @@ class MailManager:
         return tried
 
     async def test_connection(
-        self, state: EnvState, settings: Mapping[str, Any]
+        self, state: State, settings: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Connect and sign in to an SMTP server without sending anything. A missing password uses the saved one."""
         stored = self._stored(state)
@@ -654,7 +652,7 @@ class MailManager:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
     async def test_sendly(
-        self, state: EnvState, settings: Mapping[str, Any]
+        self, state: State, settings: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Ask Sendly whether a key works, and which domains it can send from, without sending anything. A key left out uses the one
         saved on the environment; ``api_key_secret`` names a secret holding it."""

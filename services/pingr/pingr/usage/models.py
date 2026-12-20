@@ -22,12 +22,11 @@ class UsageCounter(Model):
 
 
 class RealtimeUsageRecord(Model):
-    """One usage rollup per environment per hour: the billing-grade record, since live counters reset on restart."""
+    """One usage rollup per hour: the billing-grade record, since live counters reset on restart."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63)
     #: The start of the hour this row covers, always UTC, always on the hour.
-    hour = fields.DatetimeField(db_index=True)
+    hour = fields.DatetimeField(unique=True, db_index=True)
     peak_connections = fields.IntField(default=0)
     connection_minutes = fields.FloatField(default=0)
     messages_published = fields.BigIntField(default=0)
@@ -37,7 +36,6 @@ class RealtimeUsageRecord(Model):
 
     class Meta:
         table = "pb_realtime_usage_records"
-        unique_together = (("env", "hour"),)
         ordering = ["-hour"]
 
     def describe(self) -> dict[str, object]:

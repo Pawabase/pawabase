@@ -1,4 +1,4 @@
-"""Reading a request: its headers, its API key, the environment it names and the query that goes upstream."""
+"""Reading a request: its headers, its API key and the query that goes upstream."""
 
 from __future__ import annotations
 
@@ -71,14 +71,6 @@ class Request:
                 return value
         return None
 
-    def environment_hint(self) -> str | None:
-        """The environment the caller says the key is for, if it says: optional, since a key names its own."""
-        env = self.headers.get("x-environment")
-        for name, value in self.query:
-            if name == "environment" and value:
-                env = value
-        return env
-
     def project_hint(self) -> str | None:
         """The project the caller says the key is for, if it says: optional, since a key names its own, but held to it when given."""
         project = self.headers.get("x-project-id")
@@ -88,7 +80,7 @@ class Request:
         return project or None
 
     def upstream_query(self) -> str:
-        """The query string sent on: everything except the key itself. The environment hint stays, since upstreams may read it."""
+        """The query string sent on: everything except the key itself."""
         return urlencode([(k, v) for k, v in self.query if k != "apikey"])
 
     def request_id(self, minted: str | None) -> str | None:

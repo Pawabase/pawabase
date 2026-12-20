@@ -28,13 +28,13 @@ def step_for(minutes: int) -> int:
 
 
 async def top_bandwidth(
-    env: str, since: datetime, *, endpoints: int = 8, callers: int = 8
+    since: datetime, *, endpoints: int = 8, callers: int = 8
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The endpoints and the callers that moved the most bytes since *since*."""
 
     async def ranked(columns: list[str], limit: int) -> list[dict[str, Any]]:
         rows = (
-            await RequestLog.filter(env=env, started_at__gte=since.isoformat())
+            await RequestLog.filter(started_at__gte=since.isoformat())
             .annotate(sent=Sum("bytes_out"), received=Sum("bytes_in"), hits=Count("id"))
             .group_by(*columns)
             .values(*columns, "sent", "received", "hits")
@@ -61,7 +61,7 @@ async def top_bandwidth(
     return await ranked(["method", "route"], endpoints), await ranked(["user"], callers)
 
 
-async def report(env: str, minutes: int) -> dict[str, Any]:
+async def report(minutes: int) -> dict[str, Any]:
     """Bandwidth over the last *minutes*: totals, a series, and the heaviest endpoints, callers and single requests."""
     step = timedelta(minutes=step_for(minutes))
     now = datetime.now(UTC)
@@ -77,7 +77,7 @@ async def report(env: str, minutes: int) -> dict[str, Any]:
         {"t": (start + step * i).isoformat(), "bytes_in": 0, "bytes_out": 0} for i in range(count)
     ]
     totals = {"bytes_in": 0, "bytes_out": 0}
-    rows = await MetricCounter.filter(env=env, name=BANDWIDTH_METRIC, window__gte=start).values(
+    rows = await MetricCounter.filter(name=BANDWIDTH_METRIC, window__gte=start).values(
         "window", "tags", "value", "count"
     )
     moved = 0
@@ -92,9 +92,9 @@ async def report(env: str, minutes: int) -> dict[str, Any]:
         if key == "bytes_out":
             moved += row["count"]
 
-    endpoints, callers = await top_bandwidth(env, start, endpoints=25, callers=15)
+    endpoints, callers = await top_bandwidth(start, endpoints=25, callers=15)
     largest = (
-        await RequestLog.filter(env=env, started_at__gte=start.isoformat(), bytes_out__gt=0)
+        await RequestLog.filter(started_at__gte=start.isoformat(), bytes_out__gt=0)
         .order_by("-bytes_out")
         .limit(10)
         .values("request_id", "method", "path", "status", "bytes_out", "bytes_in", "started_at")

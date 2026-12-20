@@ -25,7 +25,6 @@ from hustl.flows import manage as flow_manage
 from hustl.hooks import routes as hook_routes
 from hustl.jobs import internal as job_internal
 from hustl.jobs import routes as job_routes
-from hustl.jobs.environments import PurgeEnvironmentJob
 from hustl.jobs.events import ProcessEventJob
 from hustl.jobs.worker import start_inline_worker
 from hustl.platform import errors
@@ -61,7 +60,7 @@ def create_app(settings: Settings | None = None, *, hustl: Hustl | None = None) 
     )  # fmt: skip
     errors.install(app)
 
-    platform = Router(prefix="/platform/v1", tags=["platform"])
+    platform = Router(prefix="/flows/v1/manage", tags=["manage"])
     for add in PLATFORM:
         add(platform, h)
     internal = Router(prefix="/internal/v1", tags=["internal"])
@@ -75,17 +74,10 @@ def create_app(settings: Settings | None = None, *, hustl: Hustl | None = None) 
     stop = asyncio.Event()
 
     async def handle_event(event: dict[str, Any]) -> None:
-        env = event.get("env") or ""
-        kind = event.get("type") or ""
-        if kind == "environment.deleted" and env:
-            await h.dispatch(PurgeEnvironmentJob, env=env, target=env, source="event")
-            return
-        if kind in ("environment.created", "environment.updated", "database.restored") and env:
-            h.forget(env)
-        if not env or env == "*":
-            return
+        if (event.get("type") or "") == "database.restored":
+            h.forget()
         envelope = PlatformEvent.from_dict(event)
-        await h.dispatch(ProcessEventJob, env=env, target=envelope.name, source="event", event=event)
+        await h.dispatch(ProcessEventJob, target=envelope.name, source="event", event=event)
 
     @app.on_startup
     async def start():

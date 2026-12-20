@@ -12,14 +12,12 @@ class ApiKey(Model):
     """An API key. The plaintext is shown once; only Sillo's SHA-256 hash of it is stored (a publishable key keeps its value too).
 
     Attributes:
-        environments: Names of the environments the key is limited to; empty reaches every environment of the instance.
         scopes: Optional restrictions (``resource:read``, ``storage:*``…).
         allowed_ips: CIDRs the key may be used from; empty is anywhere.
         allowed_routes: Route rules (``GET /rest/v1/*``) the key may call; empty is every route.
     """
 
     id = fields.UUIDField(primary_key=True)
-    environments = AnyJSONField(default=list)
     name = fields.CharField(max_length=200)
     role = fields.CharField(max_length=20, default="publishable")
     prefix = fields.CharField(max_length=24)

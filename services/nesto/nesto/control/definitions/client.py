@@ -11,11 +11,10 @@ from nesto.control.services import ServiceError, Services, services_of
 
 
 class PlatformApi:
-    """``/platform/v1/envs/{env}/…`` as one API, whoever owns the path."""
+    """``/platform/v1/…`` as one API, whoever owns the path."""
 
-    def __init__(self, n: Nesto, env: str) -> None:
+    def __init__(self, n: Nesto) -> None:
         self.n = n
-        self.env = env
         self.services: Services = services_of(n)
 
     async def __aenter__(self) -> PlatformApi:
@@ -29,7 +28,7 @@ class PlatformApi:
             body = {**body, "settings": await self._merged(body["settings"])}
         if body is not None:
             kwargs["json"] = body
-        return await self.services.call(method, f"/platform/v1/envs/{self.env}{'/' if path else ''}{path}", env=self.env, **kwargs)
+        return await self.services.call(method, f"/platform/v1/{path or 'settings'}", **kwargs)
 
     async def _merged(self, patch: dict[str, Any]) -> dict[str, Any]:
         """kessi stores the settings it is given whole, so a patch is checked and laid over what is there first."""

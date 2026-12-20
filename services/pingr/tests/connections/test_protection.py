@@ -109,8 +109,8 @@ def test_a_person_may_hold_only_so_many_connections(make_app):
         ws.close()
 
 
-def test_an_environment_connection_ceiling_applies(make_app):
-    client, settings, _, _ = make_app(max_connections_per_env=1)
+def test_an_instance_connection_ceiling_applies(make_app):
+    client, settings, _, _ = make_app(max_connections=1)
     first = connect(client, settings)
     try:
         second = client.websocket_connect("/realtime/v1/socket", headers=context_query(settings))

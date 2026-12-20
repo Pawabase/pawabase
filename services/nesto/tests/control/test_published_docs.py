@@ -8,7 +8,7 @@ from nesto.control.apidocs import published
 from tests.control.conftest import ServiceError
 from tests.control.test_api_docs_data_plane import ENV, shop  # noqa: F401
 
-REFERENCE = "/docs/v1/development/reference"
+REFERENCE = "/docs/v1/reference"
 
 
 async def settings(api, **values):
@@ -21,7 +21,7 @@ async def test_nothing_is_published_until_it_is_switched_on(shop):  # noqa: F811
     answer = await shop.http.get(REFERENCE)
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert body["environment"] == "development" and body["api_url"]
+    assert body["api_url"]
     assert body["sections"] == list(published.DEFAULT_SECTIONS)
     paths = body["document"]["paths"]
     assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" in paths
@@ -65,7 +65,7 @@ async def test_the_owner_chooses_the_title_the_parts_and_what_is_left_out(shop):
     await settings(shop, api_docs={"hidden": ["GET /items/{id}/card"]})
     paths = (await shop.http.get(REFERENCE)).json()["document"]["paths"]
     assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" not in paths
-    openapi = (await shop.http.get("/docs/v1/development/openapi.json")).json()
+    openapi = (await shop.http.get("/docs/v1/openapi.json")).json()
     assert "/rest/v1/items/{id}/card" not in openapi["paths"]
 
 
@@ -83,8 +83,8 @@ async def test_a_password_locks_it_and_is_stored_only_as_a_hash(shop):  # noqa: 
     right = await shop.http.get(REFERENCE, headers={"x-docs-password": "open sesame"})
     assert right.status_code == 200
     assert "api_docs_password" not in right.text and "scrypt" not in right.text
-    assert (await shop.http.get("/docs/v1/development/openapi.json")).status_code == 401
-    assert (await shop.http.get("/docs/v1/development")).status_code == 401
+    assert (await shop.http.get("/docs/v1/openapi.json")).status_code == 401
+    assert (await shop.http.get("/docs/v1")).status_code == 401
     await settings(shop, api_docs_password=None)
     assert (await shop.http.get(REFERENCE)).status_code == 200
 
@@ -192,7 +192,7 @@ async def test_readers_ask_with_their_own_key_which_is_used_once_and_never_kept(
 
     key = "sk-reader-secret-123"
     monkeypatch.setattr(assistant, "_asked", {})
-    ask, models = "/docs/v1/development/ask", "/docs/v1/development/ask/models"
+    ask, models = "/docs/v1/ask", "/docs/v1/ask/models"
     question = {
         "question": "how do I list items?",
         "provider": "openai",
@@ -213,7 +213,7 @@ async def test_readers_ask_with_their_own_key_which_is_used_once_and_never_kept(
         await shop.http.post(ask, json=question)
     ).status_code == 401  # the password still applies
 
-    offered = (await shop.http.get("/docs/v1/development/ask/providers", headers=unlocked)).json()[
+    offered = (await shop.http.get("/docs/v1/ask/providers", headers=unlocked)).json()[
         "data"
     ]
     assert [p["id"] for p in offered] == list(assistant.READER_PROVIDERS)

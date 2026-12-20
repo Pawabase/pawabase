@@ -2,13 +2,13 @@
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+from tests.conftest import MANAGE
 
 
 @pytest.fixture
 async def store(api):
     await api.studio.post(
-        f"{ENV}/buckets",
+        f"{MANAGE}/buckets",
         json={
             "name": "media",
             "public": True,
@@ -20,17 +20,17 @@ async def store(api):
 
 
 async def listing(api, prefix=""):
-    return await api.studio.get(f"{ENV}/buckets/media/objects", params={"prefix": prefix})
+    return await api.studio.get(f"{MANAGE}/buckets/media/objects", params={"prefix": prefix})
 
 
 async def folder(api, prefix):
-    return await api.studio.post(f"{ENV}/buckets/media/folders", json={"prefix": prefix})
+    return await api.studio.post(f"{MANAGE}/buckets/media/folders", json={"prefix": prefix})
 
 
 async def put_object(api, key, data=b"x", content_type="text/plain"):
     raw = await api.studio.request_raw(
         "PUT",
-        f"{ENV}/buckets/media/object",
+        f"{MANAGE}/buckets/media/object",
         content=data,
         params={"key": key},
         headers={"content-type": content_type},
@@ -40,7 +40,7 @@ async def put_object(api, key, data=b"x", content_type="text/plain"):
 
 
 async def remove_folder(api, prefix):
-    return await api.studio.request_raw("DELETE", f"{ENV}/buckets/media/folders/{prefix}")
+    return await api.studio.request_raw("DELETE", f"{MANAGE}/buckets/media/folders/{prefix}")
 
 
 async def test_a_new_folder_shows_as_a_prefix(store):
@@ -67,7 +67,7 @@ async def test_creating_a_folder_twice_is_harmless(store):
 async def test_a_folder_cannot_shadow_an_object_of_the_same_name(store):
     await put_object(store, "photos")
     clash = await store.studio.request_raw(
-        "POST", f"{ENV}/buckets/media/folders", json={"prefix": "photos"}
+        "POST", f"{MANAGE}/buckets/media/folders", json={"prefix": "photos"}
     )
     assert clash["status"] == 409
 
@@ -103,21 +103,21 @@ async def test_the_marker_is_never_exposed(store):
     root = await listing(store)
     assert all("pawabase.folder" not in f["key"] for f in root["files"])
     details = await store.studio.request_raw(
-        "GET", f"{ENV}/buckets/media/object", params={"key": "docs/pawabase.folder"}
+        "GET", f"{MANAGE}/buckets/media/object", params={"key": "docs/pawabase.folder"}
     )
     assert details["status"] == 404
     public = await store.http.get(
-        "/storage/v1/list/media", headers=store.user_headers("development", user_id="7")
+        "/storage/v1/list/media", headers=store.user_headers(user_id="7")
     )
     assert public.status_code == 200
     body = public.json()
     assert "docs/" in body["prefixes"]
     assert all("pawabase.folder" not in f["key"] for f in body["files"])
-    served = await store.http.get("/storage/v1/files/development/media/docs/pawabase.folder")
+    served = await store.http.get("/storage/v1/files/media/docs/pawabase.folder")
     assert served.status_code == 404
     signed = await store.http.post(
         "/storage/v1/sign/media/docs/pawabase.folder",
         json={"method": "GET"},
-        headers=store.user_headers("development", user_id="7"),
+        headers=store.user_headers(user_id="7"),
     )
     assert signed.status_code == 404

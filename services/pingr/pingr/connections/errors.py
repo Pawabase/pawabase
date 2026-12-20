@@ -32,7 +32,7 @@ class ChannelFull(Exception):
 
 
 class CapacityError(Exception):
-    """A connection that would exceed what its environment or person may hold. ``scope`` is ``env`` or ``identity``."""
+    """A connection that would exceed what the instance or person may hold. ``scope`` is ``instance`` or ``identity``."""
 
     def __init__(self, scope: str, limit: int) -> None:
         super().__init__(f"too many connections for this {scope} (limit {limit})")

@@ -1,4 +1,4 @@
-"""Studio's routes for share links and signed URLs, under ``/platform/v1/envs/{env}/buckets/{bucket}``."""
+"""Studio's routes for share links and signed URLs, under ``/storage/v1/manage/buckets/{bucket}``."""
 
 from __future__ import annotations
 
@@ -34,31 +34,29 @@ class ShareBody(BaseModel):
     label: str = Field(default="", max_length=120)
 
 
-def register_platform(r: Router) -> None:
+def register_manage(r: Router) -> None:
     @r.get(f"{BASE}/shares", tags=["storage"], summary="Share links for a bucket, or for one object with ?key=")
-    async def list_shares(ctx: HttpContext, env: str, bucket: str):
-        manage(ctx, env)
+    async def list_shares(ctx: HttpContext, bucket: str):
+        manage(ctx)
         binx = binx_of(ctx)
-        state = await binx.states.load(env)
-        query = ObjectShare.filter(env=env, bucket=bucket)
+        query = ObjectShare.filter(bucket=bucket)
         if key := ctx.query_params.get("key"):
             query = query.filter(key=key)
         data = []
         for row in await query.order_by("-created_at").limit(200):
             token = shares.reveal(row, binx.box)
-            data.append({**shares.describe(row), "url": binx.storage.share_url(state, token) if token else None})
+            data.append({**shares.describe(row), "url": binx.storage.share_url(token) if token else None})
         return {"data": data}
 
     @r.post(f"{BASE}/shares", tags=["storage"], request_model=ShareBody, summary="Create a temporary share link for one object")
-    async def create_share(ctx: HttpContext, env: str, bucket: str, payload: ShareBody):
-        state, held = await service_bucket(ctx, env, bucket)
+    async def create_share(ctx: HttpContext, bucket: str, payload: ShareBody):
+        _, held = await service_bucket(ctx, bucket)
         binx = binx_of(ctx)
         try:
             info = await held.stat(payload.key)
         except (FileNotFound, UnsafeKey) as exc:
             raise HTTPException(404, "no such object") from exc
         row, token = await shares.create(
-            env,
             bucket,
             info.key,
             expires_in=payload.expires_in,
@@ -67,26 +65,26 @@ def register_platform(r: Router) -> None:
             created_by=actor(ctx) or "",
             box=binx.box,
         )
-        await audit(ctx, "shared", env, f"{bucket}/{info.key}")
-        return {**shares.describe(row), "token": token, "url": binx.storage.share_url(state, token)}
+        await audit(ctx, "shared", f"{bucket}/{info.key}")
+        return {**shares.describe(row), "token": token, "url": binx.storage.share_url(token)}
 
     @r.delete(f"{BASE}/shares/{{share_id}}", tags=["storage"], summary="Revoke a share link")
-    async def revoke_share(ctx: HttpContext, env: str, bucket: str, share_id: str):
-        manage(ctx, env)
-        row = await ObjectShare.get_or_none(id=share_id, env=env, bucket=bucket)
+    async def revoke_share(ctx: HttpContext, bucket: str, share_id: str):
+        manage(ctx)
+        row = await ObjectShare.get_or_none(id=share_id, bucket=bucket)
         if row is None:
             raise HTTPException(404, "no such share link")
         if row.revoked_at is None:
             row.revoked_at = datetime.now(UTC)
             await row.save()
-        await audit(ctx, "unshared", env, f"{bucket}/{row.key}")
+        await audit(ctx, "unshared", f"{bucket}/{row.key}")
         return shares.describe(row)
 
     @r.post(f"{BASE}/sign", tags=["storage"], request_model=SignBody, summary="A signed URL for one object")
-    async def sign(ctx: HttpContext, env: str, bucket: str, payload: SignBody):
-        manage(ctx, env)
+    async def sign(ctx: HttpContext, bucket: str, payload: SignBody):
+        manage(ctx)
         binx = binx_of(ctx)
-        state = await binx.states.load(env)
+        state = await binx.states.load()
         grant = payload.model_dump()
         try:
             url = binx.storage.signed_url(state, bucket, grant.pop("key"), credential=SERVICE, **grant)

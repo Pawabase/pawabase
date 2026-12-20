@@ -11,7 +11,7 @@ from sillo.auth import useAuth
 from sillo.auth.exceptions import AuthenticationFailed, PermissionDenied
 
 if TYPE_CHECKING:
-    from tablo.definitions.state import EnvironmentState
+    from tablo.definitions.state import DataState
 
 PLAN_SCOPE_KEY = "pawabase.plan"
 
@@ -24,7 +24,7 @@ class PlanGate(useAuth):
     a policy changed in kessi counts without the API being compiled again.
     """
 
-    def __init__(self, policy: Any, *, state: EnvironmentState, scope: str) -> None:
+    def __init__(self, policy: Any, *, state: DataState, scope: str) -> None:
         super().__init__(required=False)
         self.policy = policy
         self.state = state

@@ -1,4 +1,4 @@
-"""An environment's secrets: ``/platform/v1/envs/{env}/secrets`` to manage them, ``/env/v1/secrets/{name}/value`` for the services."""
+"""An environment's secrets: ``/platform/v1/secrets`` to manage them, ``/env/v1/secrets/{name}/value`` for the services."""
 
 from __future__ import annotations
 
@@ -55,20 +55,20 @@ def secret_status(secret: Secret) -> dict[str, Any]:
     }
 
 
-async def _secret(env: str, name: str) -> Secret:
-    found = await Secret.get_or_none(env=env, name=name)
+async def _secret(name: str) -> Secret:
+    found = await Secret.get_or_none(name=name)
     if found is None:
         raise HTTPException(status_code=404, detail="no such secret")
     return found
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}/secrets"
+    base = "/secrets"
 
     @r.get(base, tags=["secrets"], summary="List secrets (values are never returned)")
-    async def list_secrets(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        state = await load(nesto_of(ctx), env)
+    async def list_secrets(ctx: HttpContext):
+        manage(ctx)
+        state = await load(nesto_of(ctx))
         return {
             "data": [
                 {
@@ -79,18 +79,18 @@ def register(r: Router) -> None:
                     "updated_by": s.updated_by,
                     **secret_status(s),
                 }
-                for s in await Secret.filter(env=env)
+                for s in await Secret.all()
             ]
         }
 
     @r.put(f"{base}/{{name}}", tags=["secrets"], request_model=SecretPut, summary="Set a secret")
-    async def put_secret(ctx: HttpContext, env: str, name: str, payload: SecretPut):
-        manage(ctx, env)
+    async def put_secret(ctx: HttpContext, name: str, payload: SecretPut):
+        manage(ctx)
         if not SECRET_NAME.match(name):
             raise HTTPException(status_code=422, detail="secret names are UPPER_SNAKE_CASE")
-        existing = await Secret.get_or_none(env=env, name=name)
+        existing = await Secret.get_or_none(name=name)
         defaults: dict[str, Any] = {
-            "ciphertext": box_of(nesto_of(ctx)).seal(payload.value, env),
+            "ciphertext": box_of(nesto_of(ctx)).seal(payload.value),
             "description": payload.description,
             "updated_by": actor(ctx),
         }
@@ -98,57 +98,57 @@ def register(r: Router) -> None:
             defaults.update(previous_ciphertext=existing.ciphertext, version=existing.version + 1, rotated_at=datetime.now(UTC))
         if payload.rotate_every_days is not None:
             defaults["rotate_every_days"] = payload.rotate_every_days
-        await upsert(Secret, env=env, name=name, defaults=defaults)
-        await changed(ctx, env, "secret.set", name)
+        await upsert(Secret, name=name, defaults=defaults)
+        await changed(ctx, "secret.set", name)
         return {"name": name, "reference": f"secret://{name}"}
 
     @r.patch(f"{base}/{{name}}", tags=["secrets"], request_model=SecretSettings, summary="Change a secret's description or rotation reminder")
-    async def secret_settings(ctx: HttpContext, env: str, name: str, payload: SecretSettings):
-        manage(ctx, env)
-        found = await _secret(env, name)
+    async def secret_settings(ctx: HttpContext, name: str, payload: SecretSettings):
+        manage(ctx)
+        found = await _secret(name)
         if payload.description is not None:
             found.description = payload.description
         if payload.rotate_every_days is not None:
             found.rotate_every_days = payload.rotate_every_days or None
         await found.save()
-        await audit(ctx, "secret.updated", env=env, target=name)
+        await audit(ctx, "secret.updated", target=name)
         return {"name": name, **secret_status(found)}
 
     @r.post(f"{base}/{{name}}/rotate", tags=["secrets"], request_model=SecretRotate, summary="Replace a secret's value, keeping the old one for rollback")
-    async def rotate_secret(ctx: HttpContext, env: str, name: str, payload: SecretRotate):
-        manage(ctx, env)
-        found = await _secret(env, name)
+    async def rotate_secret(ctx: HttpContext, name: str, payload: SecretRotate):
+        manage(ctx)
+        found = await _secret(name)
         generated = payload.value is None
         value = payload.value or secrets.token_urlsafe(32)
         found.previous_ciphertext = found.ciphertext
-        found.ciphertext = box_of(nesto_of(ctx)).seal(value, env)
+        found.ciphertext = box_of(nesto_of(ctx)).seal(value)
         found.version += 1
         found.rotated_at = datetime.now(UTC)
         found.updated_by = actor(ctx)
         await found.save()
-        await changed(ctx, env, "secret.rotated", name, {"version": found.version})
+        await changed(ctx, "secret.rotated", name, {"version": found.version})
         # A generated value is shown once, here; a value you supplied you already have.
         return {"name": name, "version": found.version, **({"value": value} if generated else {})}
 
     @r.post(f"{base}/{{name}}/rollback", tags=["secrets"], summary="Put back the value a rotation replaced")
-    async def rollback_secret(ctx: HttpContext, env: str, name: str):
-        manage(ctx, env)
-        found = await Secret.get_or_none(env=env, name=name)
+    async def rollback_secret(ctx: HttpContext, name: str):
+        manage(ctx)
+        found = await Secret.get_or_none(name=name)
         if found is None or not found.previous_ciphertext:
             raise HTTPException(status_code=404, detail="there is no earlier value to go back to")
         found.ciphertext, found.previous_ciphertext = found.previous_ciphertext, found.ciphertext
         found.version += 1
         found.rotated_at = datetime.now(UTC)
         await found.save()
-        await changed(ctx, env, "secret.rolled_back", name, {"version": found.version})
+        await changed(ctx, "secret.rolled_back", name, {"version": found.version})
         return {"name": name, "version": found.version}
 
     @r.delete(f"{base}/{{name}}", tags=["secrets"], summary="Delete a secret")
-    async def delete_secret(ctx: HttpContext, env: str, name: str):
-        manage(ctx, env)
-        if not await Secret.filter(env=env, name=name).delete():
+    async def delete_secret(ctx: HttpContext, name: str):
+        manage(ctx)
+        if not await Secret.filter(name=name).delete():
             raise HTTPException(status_code=404, detail="no such secret")
-        await changed(ctx, env, "secret.deleted", name)
+        await changed(ctx, "secret.deleted", name)
         return no_content()
 
 
@@ -157,8 +157,8 @@ def mount(app: SilloApp) -> None:
 
     @r.get("/secrets/{name}/value", summary="A secret's value, for the instance's services (secret key)")
     async def value(ctx: HttpContext, name: str):
-        context = require_service(ctx)
-        state = await load(nesto_of(ctx), context.env)
+        require_service(ctx)
+        state = await load(nesto_of(ctx))
         if name not in state.secret_values:
             raise HTTPException(status_code=404, detail="no such secret")
         return json({"value": state.secret_values[name]}, headers={"cache-control": "no-store"})

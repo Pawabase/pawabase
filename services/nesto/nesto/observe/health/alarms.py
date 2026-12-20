@@ -52,13 +52,12 @@ async def notify(
     }.get(to_state, f"[{to_state.upper()}] {rule.name}")
     body = (
         f"{headline}\n\n"
-        f"Environment: {rule.env}\n"
         f"{describe(rule, value)}\n"
         + (f"\n{rule.description}\n" if rule.description else "")
         + "\nOpen Studio, Observability, Alarms to see its history or mute it."
     )
     try:
-        await n.observe.mail(rule.env, recipients, headline, body)
+        await n.observe.mail(recipients, headline, body)
     except Exception as exc:  # a mail failure must not stop the alarm from being recorded
         logger.warning("alarm %s could not be mailed: %s", rule.name, exc)
         return False, str(exc)[:300]
@@ -70,7 +69,7 @@ async def evaluate(
 ) -> AlarmEvent | None:
     """Check one rule. Returns the event if its state changed."""
     now = now or datetime.now(UTC)
-    value = await insights.value(n, rule.env, rule.metric, rule.window_minutes)
+    value = await insights.value(n, rule.metric, rule.window_minutes)
     rule.last_checked_at = now
     rule.last_value = value
     previous = rule.state
@@ -97,7 +96,6 @@ async def evaluate(
                 rule.last_notified_at = now
         event = await AlarmEvent.create(
             rule=rule,
-            env=rule.env,
             from_state=previous,
             to_state=target,
             value=value,
@@ -107,7 +105,6 @@ async def evaluate(
         )
         try:
             await n.events.emit(
-                rule.env,
                 "alarm.state_changed",
                 {
                     "alarm": rule.name,
@@ -144,7 +141,7 @@ async def evaluate_all(n: Nesto) -> int:
             await evaluate(n, rule)
             checked += 1
         except Exception:
-            logger.exception("alarm %s/%s could not be checked", rule.env, rule.name)
+            logger.exception("alarm %s could not be checked", rule.name)
     return checked
 
 

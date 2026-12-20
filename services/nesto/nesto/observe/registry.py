@@ -1,48 +1,45 @@
-"""The environments there are, and each one's settings and limits: kessi's registry, read from Redis and asked over HTTP without it."""
+"""The project's settings and limits: kessi keeps them, nesto asks (and holds the answer for a few seconds)."""
 
 from __future__ import annotations
 
-import json
 import logging
+import time
 from typing import Any
-
-from sillo.exceptions import HTTPException
 
 from nesto.container import Nesto
 
 logger = logging.getLogger("nesto.observe")
 
-REGISTRY = "pawabase:environments"
+_TTL = 5.0
 
 
-async def environments(n: Nesto) -> dict[str, dict[str, Any]]:
-    """``{name: {"default": bool, "settings": {…}}}``, by name. Empty when neither Redis nor kessi answers."""
-    if n.redis is not None:
-        try:
-            found = await n.redis.hgetall(REGISTRY)
-            if found:
-                return {name: json.loads(found[name]) for name in sorted(found)}
-        except Exception as exc:  # noqa: BLE001 - Redis away: ask kessi
-            logger.warning("could not read the registry: %s", exc)
+async def project(n: Nesto) -> dict[str, Any]:
+    """``{"project_name", "settings", "auth"}`` from kessi. Empty when kessi does not answer."""
+    held = n.__dict__.get("_project_row")
+    if held is not None and held[0] > time.monotonic():
+        return held[1]
     try:
-        reply = await n.call("kessi", "GET", "/platform/v1/envs", env="")
+        reply = await n.call("kessi", "GET", "/platform/v1/settings")
         reply.raise_for_status()
-        rows = reply.json()["data"]
+        row = reply.json()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("could not ask kessi for the environments: %s", exc)
+        logger.warning("could not ask kessi for the project settings: %s", exc)
         return {}
-    return {row["name"]: {"default": bool(row.get("is_default")), "settings": row.get("settings") or {}} for row in sorted(rows, key=lambda r: r["name"])}
+    n.__dict__["_project_row"] = (time.monotonic() + _TTL, row)
+    return row
 
 
-async def default_environment(n: Nesto) -> str | None:
-    found = await environments(n)
-    return next((name for name, row in found.items() if row.get("default")), next(iter(found), None))
+def forget(n: Nesto) -> None:
+    n.__dict__.pop("_project_row", None)
 
 
-async def limits(n: Nesto, env: str) -> dict[str, Any]:
+async def settings(n: Nesto) -> dict[str, Any]:
+    return (await project(n)).get("settings") or {}
+
+
+async def limits(n: Nesto) -> dict[str, Any]:
     """The project's plan limits. A limit that is absent does not apply."""
-    row = (await environments(n)).get(env) or {}
-    return (row.get("settings") or {}).get("project_limits") or {}
+    return (await settings(n)).get("project_limits") or {}
 
 
 def allowance(limits: dict[str, Any] | None, name: str) -> int:
@@ -52,11 +49,3 @@ def allowance(limits: dict[str, Any] | None, name: str) -> int:
         logger.error("ignoring invalid project limit %s=%r", name, value)
         return 0
     return value
-
-
-async def known(n: Nesto, env: str) -> dict[str, Any]:
-    """The environment's registry row, or 404 as the old server answered. An empty registry (kessi away) refuses nothing."""
-    found = await environments(n)
-    if found and env not in found:
-        raise HTTPException(status_code=404, detail=f"no environment {env!r}")
-    return found.get(env) or {}

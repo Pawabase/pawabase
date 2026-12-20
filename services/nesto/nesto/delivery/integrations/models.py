@@ -17,8 +17,7 @@ class Integration(Model):
     """
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
-    key = fields.CharField(max_length=40)
+    key = fields.CharField(max_length=40, unique=True)
     version = fields.IntField(default=1)
     config = AnyJSONField(default=dict)
     credentials = fields.TextField(null=True)
@@ -26,4 +25,3 @@ class Integration(Model):
 
     class Meta:
         table = "pb_integrations"
-        unique_together = (("env", "key"),)

@@ -1,6 +1,5 @@
 import pytest
 from pydantic import ValidationError
-
 from tablo.definitions.fields import (
     SchemaError,
     compile_model,

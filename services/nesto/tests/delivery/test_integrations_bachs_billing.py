@@ -215,7 +215,7 @@ class FakeBilling(FakeBachs):
             "customer": {
                 "customer_id": "cust_1",
                 "email": "ada@example.com",
-                "metadata": {"user_id": user, "pawabase_env": env} if user else {},
+                "metadata": {"user_id": user, "pawabase_project": "1" if env == "development" else "other"} if user else {},
             },
             "product": {"id": PRODUCT},
             "status": status,
@@ -464,7 +464,7 @@ async def test_a_subscription_checkout_uses_bachs_price_and_the_buyers_customer(
     assert chk["request"]["product_cart"] == [{"product_id": PRODUCT, "quantity": 1}]
     assert "pricing" not in chk["request"]
     customer = api.fake.customers[chk["request"]["customer"]["customer_id"]]
-    assert customer["metadata"] == {"user_id": "u1", "pawabase_env": "development"}
+    assert customer["metadata"] == {"user_id": "u1", "pawabase_project": "1"}
     assert (await read(api, response.json()["reference"])).json()["payment"]["amount"] == "5.00"
 
 

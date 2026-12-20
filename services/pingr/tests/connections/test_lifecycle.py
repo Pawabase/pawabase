@@ -111,11 +111,12 @@ def test_client_publications_reach_flows_without_the_publisher_waiting(make_app)
 def test_the_flow_queue_drops_the_newest_when_full_and_counts_it():
     from pingr.messaging.flows import FlowForwarder, Forwarded
     from pingr.messaging.stats import Stats
+
     from tests.helpers import FakeApi
 
     stats = Stats()
     forwarder = FlowForwarder(FakeApi().emit_event, stats, size=1)
-    item = Forwarded("dev", "c", "e", {}, None)
+    item = Forwarded("c", "e", {}, None)
     assert forwarder.submit(item) is True
     assert forwarder.submit(item) is False
     assert stats.counts["forward_dropped"] == 1 and forwarder.pending == 1
@@ -127,7 +128,7 @@ def test_a_connection_that_ends_twice_frees_its_quota_once(make_app):
     connection = only_connection(realtime)
     ws.close()
     assert wait_for(lambda: not realtime.connections)
-    assert realtime._identity_quota.held("dev:5") == 0
+    assert realtime._identity_quota.held("5") == 0
     # With the one slot freed, the same person can connect again.
     again = connect(client, settings, token(settings, "5"))
     assert connection.id != next(iter(realtime.connections.values())).id

@@ -133,11 +133,11 @@ def test_per_document_permissions_become_lists():
 
 
 def test_mapped_ids_are_stable_ordered_ulids():
-    a, b = keys.mapped_id("dev", "posts", 1), keys.mapped_id("dev", "posts", 2)
+    a, b = keys.mapped_id("posts", 1), keys.mapped_id("posts", 2)
     assert is_ulid(a) and is_ulid(b) and a < b
-    assert keys.mapped_id("dev", "posts", "x") == keys.mapped_id("dev", "posts", "x")
-    assert keys.mapped_id("dev", "posts", "x") != keys.mapped_id("prod", "posts", "x")
-    assert keys.user_id("dev", "ada") == keys.mapped_id("dev", "users", "ada")
+    assert keys.mapped_id("posts", "x") == keys.mapped_id("posts", "x")
+    assert keys.mapped_id("posts", "x") != keys.mapped_id("tags", "x")
+    assert keys.user_id("ada") == keys.mapped_id("users", "ada")
 
 
 def test_md5_and_sha_hashes_check_and_ask_for_an_upgrade():

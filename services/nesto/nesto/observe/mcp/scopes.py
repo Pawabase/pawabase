@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-ENV = "/platform/v1/envs/*/"
+ENV = "/platform/v1/"
 MCP = "/mcp/v1"
 
 

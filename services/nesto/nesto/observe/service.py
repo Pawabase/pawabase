@@ -31,12 +31,12 @@ class Observe:
         await self.requests.drain()
         await self.events.drain()
 
-    async def mail(self, env: str, to: list[str], subject: str, text: str) -> None:
+    async def mail(self, to: list[str], subject: str, text: str) -> None:
         """Send through the environment's mail provider. Raises when it is refused."""
         mail = getattr(self.n, "mail", None)
         if mail is None:
             raise RuntimeError("mail is not set up")
-        await mail.send(await delivery_state.load(self.n, env), to, subject, text=text, source="alerts")
+        await mail.send(await delivery_state.load(self.n), to, subject, text=text, source="alerts")
 
 
 def setup(n: Nesto) -> None:

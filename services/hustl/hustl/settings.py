@@ -16,7 +16,7 @@ class Settings(Config):
     project_ref: str = "local"
     project_name: str = "Pawabase"
     kessi_url: str = "http://kessi:38471"
-    #: Tablo's database: definitions and each environment's tables. Empty keeps the in-memory store tests inject.
+    #: Tablo's database: definitions and the tables. Empty keeps the in-memory store tests inject.
     data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
     tablo_url: str = "http://tablo:29653"
     binx_url: str = "http://binx:35219"
@@ -45,7 +45,7 @@ class Settings(Config):
     outbound_allow_hosts: str = ""
     #: A directory with ``routes.py``, ``policies.py`` and ``transformers.py`` of the operator's own code.
     code_path: str = "code"
-    #: Seconds an environment's settings, tables, schemas and secrets are kept after they were read from their owner.
+    #: Seconds the settings, tables, schemas and secrets are kept after they were read from their owner.
     remote_ttl: float = 30.0
 
     #: Days each log is kept; 0 keeps it for ever. A plan limit of the same name wins.

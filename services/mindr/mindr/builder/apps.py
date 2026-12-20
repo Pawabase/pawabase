@@ -69,11 +69,11 @@ async def _reachable(toolset: Any) -> None:
         await toolset.list_tools()
 
 
-async def gather(platform: Any, env: str, mode: str) -> Apps:
+async def gather(platform: Any, mode: str) -> Apps:
     """Every switched-on connection of the environment, as toolsets for this run."""
     apps = Apps()
-    state = await platform.state(env)
-    for connection in await Connection.filter(env=state.env_name, enabled=True).order_by("name"):
+    state = await platform.state()
+    for connection in await Connection.filter(enabled=True).order_by("name"):
         try:
             if connection.kind == "mcp":
                 toolset: AbstractToolset[Any] = connections.mcp_toolset(platform, state, connection)
@@ -93,7 +93,7 @@ async def gather(platform: Any, env: str, mode: str) -> Apps:
                 continue
         except Exception as error:  # noqa: BLE001 - one app that can't be reached never stops the run
             reason = "it didn't answer in time" if isinstance(error, TimeoutError) else str(error)[:160] or type(error).__name__
-            logger.info("Pawa left out %s in %s: %s", connection.name, env, reason)
+            logger.info("Pawa left out %s in %s: %s", connection.name, reason)
             apps.missing.append(f"{connection.name}: {reason}")
             continue
         apps.toolsets.append(_for_mode(toolset.prefixed(safe_name(connection.name)), mode))

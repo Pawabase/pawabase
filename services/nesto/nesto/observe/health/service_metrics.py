@@ -53,7 +53,7 @@ def _counts(rows: list[Any], mapping: dict[str, str]) -> dict[str, int]:
     return dict(Counter(mapping.get(row.status, row.status) for row in rows))
 
 
-async def service_health(n: Nesto, env: str, minutes: int = 60) -> list[dict[str, Any]]:
+async def service_health(n: Nesto, minutes: int = 60) -> list[dict[str, Any]]:
     """Every service's health over the last *minutes* in *env*. One whose service cannot be reached says so in ``unavailable``."""
     now = datetime.now(UTC)
     since = now - timedelta(minutes=minutes)
@@ -61,8 +61,8 @@ async def service_health(n: Nesto, env: str, minutes: int = 60) -> list[dict[str
 
     async def work(kind: str, waiting: tuple[str, ...]) -> tuple[list[Any], list[Any]]:
         """What was made in the window, and what is waiting however old it is."""
-        recent = await feeds.or_empty(feeds.rows(n, env, kind, since=since), down)
-        held = [await feeds.or_empty(feeds.rows(n, env, kind, status=status), down) for status in waiting]
+        recent = await feeds.or_empty(feeds.rows(n, kind, since=since), down)
+        held = [await feeds.or_empty(feeds.rows(n, kind, status=status), down) for status in waiting]
         return recent, [row for rows in held for row in rows]
 
     def oldest(rows: list[Any]) -> datetime | None:
@@ -77,12 +77,12 @@ async def service_health(n: Nesto, env: str, minutes: int = 60) -> list[dict[str
     deliveries, pending = await work("webhook_deliveries", ("pending", "retrying"))
     out.append(_shape("webhook_deliveries", "Webhook deliveries", _counts(deliveries, {"delivered": "succeeded"}), len(pending), oldest(pending), now))
 
-    events = await feeds.or_empty(feeds.rows(n, env, "events", since=since), down)
+    events = await feeds.or_empty(feeds.rows(n, "events", since=since), down)
     unrouted = [row for row in events if not row.routed_at]
     out.append(_shape("events", "Events", {"succeeded": len(events) - len(unrouted), "pending": len(unrouted)}, len(unrouted), oldest(unrouted), now))
 
-    mail = await MailLog.filter(env=env, created_at__gte=since).only("id", "status")
-    queued_mail = await MailLog.filter(env=env, status__in=["queued", "sending"]).only("id", "created_at").order_by("created_at")
+    mail = await MailLog.filter(created_at__gte=since).only("id", "status")
+    queued_mail = await MailLog.filter(status__in=["queued", "sending"]).only("id", "created_at").order_by("created_at")
     mail_counts = _counts(mail, {"sent": "succeeded", "delivered": "succeeded", "bounced": "failed", "complained": "succeeded"})
     out.append(_shape("mail", "Mail", mail_counts, len(queued_mail), oldest(list(queued_mail)), now))
     for item in out:

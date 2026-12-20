@@ -85,7 +85,7 @@ class AgentError(Exception):
 
 
 async def agent_named(state: Any, name: str) -> Agent:
-    agent = await Agent.get_or_none(env=state.env_name, name=name)
+    agent = await Agent.get_or_none(name=name)
     if agent is None:
         raise AgentError(404, f"no agent {name!r}")
     if not agent.enabled:
@@ -150,12 +150,11 @@ async def start(
         raise AgentError(422, "input can't be empty")
     if depth > MAX_DEPTH:
         raise AgentError(422, "agents are handing work to each other too many levels deep")
-    env = state.env_name
     actor = caller.user_id or str(caller.credential.get("key_id") or "")
     history: list[Any] = []
     if thread:
         last = (
-            await AgentRun.filter(env=env, thread_id=thread, agent=agent.name)
+            await AgentRun.filter(thread_id=thread, agent=agent.name)
             .order_by("-id")
             .first()
         )
@@ -167,7 +166,6 @@ async def start(
             raise AgentError(409, "this thread's last run hasn't finished")
         history = _dump(_history(_load(last.messages)))
     run = await AgentRun.create(
-        env=env,
         agent=agent.name,
         thread_id=thread or new_ulid(),
         parent_run_id=parent,
@@ -180,14 +178,14 @@ async def start(
         depth=depth,
     )
     if background:
-        await platform.dispatch(RUN_JOB, env=env, target=agent.name, source="agent", run=run.id)
+        await platform.dispatch(RUN_JOB, target=agent.name, source="agent", run=run.id)
         return run
     return await _drive(platform, state, run, agent, prompt=input, on_event=on_event, token=caller.token)
 
 
 async def resume(platform: Any, state: Any, run_id: str, *, on_event: ON_EVENT = None) -> AgentRun:
     """Carry on a run a job picked up: one started in the background, or one someone has just decided."""
-    run = await AgentRun.get(id=run_id, env=state.env_name)
+    run = await AgentRun.get(id=run_id)
     if run.status != "running":
         return run
     agent = await agent_named(state, run.agent)
@@ -364,7 +362,6 @@ async def _announce(platform: Any, state: Any, run: AgentRun, name: str) -> None
     """Tell the rest of the system, so a flow can start when an agent finishes or stops to ask."""
     try:
         await platform.events.emit(
-            state.env_name,
             name,
             {
                 "agent": run.agent,
@@ -420,12 +417,11 @@ async def _drive(
     """Run or resume pydantic_ai's agent, then record how it went."""
     limits = limits_of(agent)
     caller = Caller(**(run.caller or {}), token=token)
-    env = state.env_name
     try:
         offer = await agent_tools.build(
             platform, state, agent, caller, ask=_helper(platform, state, run, caller)
         )
-        model = await platform.ai.model(env, agent.model, actor=run.actor, source="agent")
+        model = await platform.ai.model(agent.model, actor=run.actor, source="agent")
     except ToolFailure as error:
         return await _finish(platform, state, run, "failed", error=str(error), on_event=on_event)
     except (GatewayError, ProviderError) as error:
@@ -563,7 +559,7 @@ async def decide(
     await run.save()
     if background:
         await platform.dispatch(
-            RUN_JOB, env=state.env_name, target=agent.name, source="agent", run=run.id
+            RUN_JOB, target=agent.name, source="agent", run=run.id
         )
         return run
     return await _drive(platform, state, run, agent, results=_results_from(run), on_event=on_event)

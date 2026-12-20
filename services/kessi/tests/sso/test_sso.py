@@ -13,14 +13,14 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from kessi.federation.oauth import federation
 from lxml import etree
 
-from kessi.federation.oauth import federation
 from tests.support.compat import ServiceError, peek_claims
 
-ADMIN = "/admin/v1/envs/development"
+ADMIN = "/admin/v1"
 SSO = f"{ADMIN}/sso-connections"
-BASE = "http://gateway.test/auth/v1/saml/development/acme-saml"
+BASE = "http://gateway.test/auth/v1/saml/acme-saml"
 
 
 def identity_provider():
@@ -112,7 +112,7 @@ async def saml_connection(akz, cert, **extra):
 
 async def saml_start(akz):
     redirect = await akz.http.get(
-        "/auth/v1/authorize/development/acme-saml", params={"redirect_to": "https://app.test/cb"}
+        "/auth/v1/authorize/acme-saml", params={"redirect_to": "https://app.test/cb"}
     )
     assert redirect.status_code in (302, 307), redirect.text
     query = parse_qs(urlsplit(redirect.headers["location"]).query)
@@ -122,7 +122,7 @@ async def saml_start(akz):
 
 async def saml_finish(akz, reply, relay):
     return await akz.http.post(
-        "/auth/v1/saml/development/acme-saml/acs", data={"SAMLResponse": reply, "RelayState": relay}
+        "/auth/v1/saml/acme-saml/acs", data={"SAMLResponse": reply, "RelayState": relay}
     )
 
 
@@ -146,7 +146,7 @@ async def test_a_saml_connection_signs_an_organizations_people_in_and_makes_them
     }
     assert made["certificate_expires_at"]
 
-    meta = await akz.http.get("/auth/v1/saml/development/acme-saml/metadata")
+    meta = await akz.http.get("/auth/v1/saml/acme-saml/metadata")
     assert meta.status_code == 200 and f'entityID="{BASE}"' in meta.text
 
     request_id, relay = await saml_start(akz)
@@ -212,7 +212,7 @@ async def test_newcomers_get_the_default_role_and_a_switched_off_connection_sign
     switched = await akz.admin.patch(f"{SSO}/acme-saml", json={"enabled": False})
     assert switched["enabled"] is False and switched["required"] is False
     off = await akz.http.get(
-        "/auth/v1/authorize/development/acme-saml", params={"redirect_to": "https://app.test/cb"}
+        "/auth/v1/authorize/acme-saml", params={"redirect_to": "https://app.test/cb"}
     )
     assert "connection_unavailable" in off.headers["location"]
     lookup = await akz.http.post(
@@ -249,7 +249,7 @@ async def test_an_oidc_connection_is_found_by_discovery_and_by_email(akz):
         # Created off, with the secret never shown back.
         assert made["state"] == "disabled" and made["settings"]["client_secret"] == "••••••"
         assert made["addresses"] == {
-            "redirect_uri": "http://gateway.test/auth/v1/callback/development/acme"
+            "redirect_uri": "http://gateway.test/auth/v1/callback/acme"
         }
         tested = await akz.admin.post(f"{SSO}/acme/test")
         assert tested == {"ok": True, "authorize_endpoint": "https://login.acme.test/authorize"}
@@ -258,7 +258,7 @@ async def test_an_oidc_connection_is_found_by_discovery_and_by_email(akz):
         await akz.admin.patch(
             f"{SSO}/acme", json={"enabled": True, "settings": {"client_secret": "••••••"}}
         )
-        start = await akz.http.get("/auth/v1/authorize/development/acme")
+        start = await akz.http.get("/auth/v1/authorize/acme")
         assert start.status_code in (302, 307)
         assert urlsplit(start.headers["location"]).netloc == "login.acme.test"
 
@@ -271,7 +271,7 @@ async def test_an_oidc_connection_is_found_by_discovery_and_by_email(akz):
             "type": "oidc",
             "organization": {"slug": "acme", "name": "Acme"},
             "required": False,
-            "url": "http://gateway.test/auth/v1/authorize/development/acme",
+            "url": "http://gateway.test/auth/v1/authorize/acme",
         }
         by_org = await akz.http.post(
             "/auth/v1/sso/lookup", json={"organization": "acme"}, headers=akz.headers()
@@ -391,6 +391,6 @@ async def test_a_suspended_organization_signs_nobody_in(akz):
         lookup = await akz.http.post("/auth/v1/sso/lookup", json=body, headers=akz.headers())
         assert lookup.status_code == 404
     start = await akz.http.get(
-        "/auth/v1/authorize/development/acme-saml", params={"redirect_to": "https://app.test/cb"}
+        "/auth/v1/authorize/acme-saml", params={"redirect_to": "https://app.test/cb"}
     )
     assert "connection_unavailable" in start.headers["location"]

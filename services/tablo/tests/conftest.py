@@ -1,11 +1,10 @@
-"""Tablo's tests: a throwaway database in the instance's Postgres (definitions and every environment's data schema), a fake kessi and
+"""Tablo's tests: a throwaway database in the instance's Postgres (definitions and the data schema), a fake kessi and
 a fake Redis. The ``api`` fixture gives the old server's test harness its old names, so the ported tests read as they did."""
 
 from __future__ import annotations
 
 import asyncio
 import os
-import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,13 +16,11 @@ import httpx
 import pytest
 from gatekit.testing import SECRET, FakeKessi
 from sillo.testclient import AsyncTestClient
-
 from tablo.app import create_app
 from tablo.container import Tablo
 from tablo.settings import Settings
 
 os.environ.setdefault("SILLO_ENV_FILE", "")
-ENVS = ["development", "production", "staging"]
 
 
 def _admin_url() -> str | None:
@@ -61,19 +58,20 @@ async def _sql_roles() -> list[str]:
 
 
 class Kessi(FakeKessi):
-    """FakeKessi that also answers the registry (``/platform/v1/envs/{name}``), with settings a test may change."""
+    """FakeKessi that also answers ``GET /platform/v1/settings``, with settings a test may change."""
 
-    def __init__(self, envs: list[str]) -> None:
-        super().__init__(envs)
-        self.settings: dict[str, dict[str, Any]] = {env: {} for env in envs}
+    def __init__(self) -> None:
+        super().__init__()
+        self.instance_settings: dict[str, Any] = {}
+        self.auth: dict[str, Any] = {}
+        self.project_name = "Pawabase"
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        found = re.fullmatch(r"/platform/v1/envs/([^/]+)", request.url.path)
-        if found:
-            name = found.group(1)
-            if name not in self.envs:
-                return httpx.Response(404, json="not found")
-            return httpx.Response(200, json={"name": name, "is_default": name == self.default, "settings": self.settings.get(name, {})})
+        if request.url.path == "/platform/v1/settings":
+            return httpx.Response(
+                200,
+                json={"project_name": self.project_name, "settings": self.instance_settings, "auth": self.auth},
+            )
         return super().handle(request)
 
 
@@ -92,7 +90,7 @@ def database_url():
 
 @pytest.fixture
 def kessi() -> Kessi:
-    return Kessi(list(ENVS))
+    return Kessi()
 
 
 @pytest.fixture
@@ -105,7 +103,7 @@ def outbound():
 def settings(database_url, monkeypatch) -> Settings:
     monkeypatch.setenv("SILLO_ENV_FILE", "")
     return Settings(database_url=database_url, generate_schemas=True, secret="test-secret", public_url="http://gateway.test",
-                    service_key=SECRET, run_workers=False, change_capture=False, env_state_ttl=0)  # fmt: skip
+                    service_key=SECRET, run_workers=False, change_capture=False, state_ttl=0)  # fmt: skip
 
 
 @pytest.fixture
@@ -131,8 +129,7 @@ class Studio:
         self.http = http
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        found = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        headers = {"apikey": SECRET, **({"x-environment": found.group(1)} if found else {}), **kwargs.pop("headers", {})}
+        headers = {"apikey": SECRET, **kwargs.pop("headers", {})}
         response = await self.http.request(method, path, headers=headers, **kwargs)
         try:
             body = response.json()
@@ -168,16 +165,16 @@ class Api:
     kessi: Kessi
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def context_headers(self, env: str, role: str = "anon", scopes=()) -> dict[str, str]:
+    def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
         key = f"pb_{'sk' if role == 'service' else 'pk'}_test_{len(scopes)}_{'_'.join(sorted(scopes)).replace(':', '-').replace('*', 'all')}"
         self.kessi.keys[key] = {"role": role, "key_id": "test", "scopes": list(scopes)}
-        return {"apikey": key, "x-environment": env}
+        return {"apikey": key}
 
-    def user_headers(self, env: str, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
+    def user_headers(self, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
         claims: dict[str, Any] = {"roles": list(roles), "perms": list(perms)}
         if email is not None:
             claims["email"] = email
-        return self.kessi.headers(user_id, env=env, **claims)
+        return self.kessi.headers(user_id, **claims)
 
     @property
     def events(self) -> list[dict[str, Any]]:

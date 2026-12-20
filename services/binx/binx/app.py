@@ -1,6 +1,6 @@
 """Binx, the instance's storage API: ``uvicorn binx.app:app --port 35219``. It keeps no file on the instance.
 
-``/storage/v1`` is for applications (and other services), ``/platform/v1/envs/{env}/buckets`` is for managing buckets and their objects.
+``/storage/v1`` is for applications (and other services), ``/storage/v1/manage/buckets`` is for managing buckets and their objects.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from tortoise import connections
 from binx.buckets import routes as buckets
 from binx.container import STATE_KEY, Binx
 from binx.delivery import routes as delivery
-from binx.lifecycle.environments import follow_events
 from binx.links import admin_routes as links_admin
 from binx.links import routes as links
 from binx.objects import admin_routes as objects_admin
@@ -40,16 +39,16 @@ def create_app(settings: Settings | None = None, *, binx: Binx | None = None) ->
     storage = Router(prefix="/storage/v1", tags=["storage"])
     for feature in (buckets, delivery, objects, links):  # delivery first: /object/public/… before /object/{bucket}/…
         feature.register(storage)
-    platform = Router(prefix="/platform/v1")
+    manage = Router(prefix="/storage/v1/manage")
     for feature in (buckets, objects_admin, links_admin):
-        feature.register_platform(platform)
+        feature.register_manage(manage)
     app.mount_router(storage)
-    app.mount_router(platform)
+    app.mount_router(manage)
 
-    @app.get("/internal/v1/storage/usage", summary="Bytes this environment holds in the object store", tags=["internal"])
+    @app.get("/internal/v1/storage/usage", summary="Bytes this instance holds in the object store", tags=["internal"])
     async def storage_usage(ctx: HttpContext):
-        env = require_service(ctx).env
-        state = await b.states.load(env)
+        require_service(ctx)
+        state = await b.states.load()
         total = 0
         for bucket in state.buckets:
             total += await quotas.bucket_bytes(b.storage.driver(state, bucket))
@@ -62,8 +61,7 @@ def create_app(settings: Settings | None = None, *, binx: Binx | None = None) ->
 
     @app.on_startup
     async def start():
-        if settings.run_workers:
-            tasks.extend((asyncio.create_task(prepare()), asyncio.create_task(follow_events(b))))
+        tasks.append(asyncio.create_task(prepare()))
 
     @app.on_shutdown
     async def stop():

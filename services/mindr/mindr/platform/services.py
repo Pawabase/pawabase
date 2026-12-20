@@ -13,40 +13,47 @@ import httpx
 if TYPE_CHECKING:
     from mindr.container import Mindr
 
-#: The first segment under ``/platform/v1/envs/{env}/`` -> who serves it. Anything else there is nesto's.
-MANAGEMENT = {
-    "kessi": ("", "keys", "policies", "auth"),
-    "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi", "connectors"),
-    "binx": ("buckets",),
-    "pingr": ("realtime-channels", "push"),
-    "hustl": (
-        "routes", "flows", "flow-runs", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
-        "events-graph", "jobs", "failed-jobs", "queues",
-    ),
-    "mindr": ("ai", "agents", "agent-tools", "agent-runs", "connections", "knowledge-bases", "builder"),
-    "tendo": ("backup", "restore", "snapshots", "backup-schedule"),
+#: Where each service keeps its management routes (``CONTRACTS.md``), and what Pawa calls them by.
+MANAGE = {
+    "tablo": "/rest/v1/manage", "binx": "/storage/v1/manage", "pingr": "/realtime/v1/manage", "hustl": "/flows/v1/manage",
+    "mindr": "/ai/v1/manage", "tendo": "/agent/manage", "kessi": "/auth/v1/manage",
 }  # fmt: skip
-_MANAGED_BY = {segment: service for service, segments in MANAGEMENT.items() for segment in segments}
-
-#: ``/platform/v1/<segment>`` with no environment.
-_INSTANCE_WIDE = {"envs": "kessi", "key-scopes": "kessi", "retry-policies": "hustl", "blocks": "hustl", "flows": "hustl", "workers": "hustl"}
-
-#: The first segment of everything outside ``/platform``.
+#: The first segment of a management path -> the prefix that serves it. Anything not named here is nesto's control plane.
+SEGMENTS = {
+    **dict.fromkeys(("keys", "policies", "settings"), "/platform/v1"),
+    **dict.fromkeys(("auth",), "/auth/v1/manage"),
+    **dict.fromkeys(("schemas", "transformers", "resources", "schema", "database", "types", "openapi", "connectors"), "/rest/v1/manage"),
+    **dict.fromkeys(("buckets",), "/storage/v1/manage"),
+    **dict.fromkeys(("realtime-channels", "push"), "/realtime/v1/manage"),
+    **dict.fromkeys(
+        (
+            "routes", "flows", "flow-runs", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
+            "events-graph", "jobs", "failed-jobs", "queues",
+        ),
+        "/flows/v1/manage",
+    ),
+    **dict.fromkeys(("ai", "agents", "agent-tools", "agent-runs", "connections", "knowledge-bases", "builder"), "/ai/v1/manage"),
+    **dict.fromkeys(("backup", "restore", "snapshots", "backup-schedule", "database-backups"), "/agent/manage"),
+    **dict.fromkeys(("logs", "issues", "requests", "metrics", "observability", "audit", "advisor", "cache", "traces"), "/ops/v1/manage"),
+    **dict.fromkeys(("mail", "mail-templates", "secrets", "domains", "integrations", "privacy"), "/mail/v1/manage"),
+}  # fmt: skip
+_CONTROL = "/studio/v1/manage"
+#: The first segment of everything else -> who serves it.
 _DATA = {"rest": "tablo", "storage": "binx", "realtime": "pingr", "push": "pingr", "flows": "hustl", "hooks": "hustl", "ai": "mindr",
-         "auth": "kessi", "admin": "kessi", "access": "kessi"}  # fmt: skip
+         "auth": "kessi", "admin": "kessi", "access": "kessi", "platform": "kessi", "agent": "tendo", "ops": "nesto", "mail": "nesto",
+         "studio": "nesto", "env": "nesto", "internal": "nesto"}  # fmt: skip
+
+
+def managed(path: str) -> str:
+    """The full path of a management route Pawa names by its area (``/resources/posts``)."""
+    first = path.strip("/").split("/", 1)[0].split("?", 1)[0]
+    return SEGMENTS.get(first, _CONTROL) + path
 
 
 def owner(path: str) -> str:
     """The service that serves *path*."""
     segments = [s for s in path.split("?", 1)[0].split("/") if s]
-    if segments[:2] != ["platform", "v1"]:
-        return _DATA.get(segments[0] if segments else "", "nesto")
-    rest = segments[2:]
-    if rest[:1] == ["envs"] and len(rest) > 1:
-        if rest[2:4] == ["database", "backups"]:
-            return "tendo"
-        return _MANAGED_BY.get(rest[2] if len(rest) > 2 else "", "nesto")
-    return _INSTANCE_WIDE.get(rest[0] if rest else "", "nesto")
+    return _DATA.get(segments[0] if segments else "", "nesto")
 
 
 def segment(value: Any) -> str:
@@ -97,12 +104,12 @@ class Services:
         return self._own
 
     async def send(
-        self, method: str, path: str, *, env: str, token: str = "", headers: dict[str, str] | None = None, service: str | None = None, **kwargs: Any
+        self, method: str, path: str, *, token: str = "", headers: dict[str, str] | None = None, service: str | None = None, **kwargs: Any
     ) -> httpx.Response:
         """One call. *token* is a person's access token: it goes along, so the service records (and where it checks, holds it to) them."""
         service = service or owner(path)
         settings = self.platform.settings
-        sent = {"apikey": settings.service_key, "x-environment": env, **({"authorization": f"Bearer {token}"} if token else {}), **(headers or {})}
+        sent = {"apikey": settings.service_key, **({"authorization": f"Bearer {token}"} if token else {}), **(headers or {})}
         if params := kwargs.get("params"):
             kwargs["params"] = {k: v for k, v in params.items() if v is not None}
         try:
@@ -112,12 +119,12 @@ class Services:
         except httpx.HTTPError as error:
             raise ServiceUnavailable(service, str(error) or type(error).__name__) from error
 
-    async def request(self, method: str, path: str, *, env: str, token: str = "", **kwargs: Any) -> Any:
+    async def request(self, method: str, path: str, *, token: str = "", **kwargs: Any) -> Any:
         """The decoded answer. Raises :class:`ServiceError` on an error status."""
-        answer = await self.send(method, path, env=env, token=token, **kwargs)
+        answer = await self.send(method, path, token=token, **kwargs)
         if answer.status_code == 401 and token:
             # The person's token ran out while the work went on. What they may do was decided when it began.
-            answer = await self.send(method, path, env=env, **kwargs)
+            answer = await self.send(method, path, **kwargs)
         if not answer.content:
             body: Any = {}
         else:
@@ -144,8 +151,7 @@ class ServiceClient:
         self.platform = platform
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        env = kwargs.pop("env", None) or _env_of(path) or "development"
-        return await self.platform.services.request(method, path, env=env, **kwargs)
+        return await self.platform.services.request(method, path, **kwargs)
 
     async def get(self, path: str, **kwargs: Any) -> Any:
         return await self.request("GET", path, **kwargs)

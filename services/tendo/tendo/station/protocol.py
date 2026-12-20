@@ -21,7 +21,6 @@ ALLOWED = (
     "project.update",
     "project.bind_database",
     "project.delete",
-    "environment.create",
     "project.status",
 )
 #: How far a timestamp may be from now, in seconds.

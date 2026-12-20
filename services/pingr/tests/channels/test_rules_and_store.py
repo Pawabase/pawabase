@@ -1,12 +1,11 @@
-"""Channel rules, and how an environment's rules are fetched and trusted."""
+"""Channel rules, and how the instance's rules are fetched and trusted."""
 
 import asyncio
 
 import pytest
-from sillo.exceptions import HTTPException
-
 from pingr.channels.rules import ChannelRule, build_config
 from pingr.channels.store import ConfigStore
+
 from tests.helpers import FakeApi, Unavailable
 
 
@@ -70,55 +69,42 @@ def parts():
 
 async def test_rules_are_cached_until_the_ttl(parts):
     api, clock, store = parts
-    await store.get("dev")
-    await store.get("dev")
+    await store.get()
+    await store.get()
     assert api.calls == 1
     clock.now = 11
-    await store.get("dev")
+    await store.get()
     assert api.calls == 2
 
 
 async def test_a_burst_of_askers_costs_one_request(parts):
     api, _, store = parts
-    results = await asyncio.gather(*(store.get("dev") for _ in range(25)))
+    results = await asyncio.gather(*(store.get() for _ in range(25)))
     assert api.calls == 1 and all(r is results[0] for r in results)
 
 
 async def test_when_the_api_is_down_the_last_good_rules_keep_serving_until_the_stale_limit(parts):
     api, clock, store = parts
-    good = await store.get("dev")
+    good = await store.get()
     api.fail = True
     clock.now = 20
-    assert await store.get("dev") is good and store.stale_served == 1
+    assert await store.get() is good and store.stale_served == 1
     clock.now = 500
     with pytest.raises(Unavailable):
-        await store.get("dev")
+        await store.get()
 
 
 async def test_with_no_rules_ever_loaded_an_outage_is_an_error(parts):
     api, _, store = parts
     api.fail = True
     with pytest.raises(Unavailable):
-        await store.get("dev")
-
-
-async def test_an_unknown_environment_is_a_404_remembered_for_a_moment(parts):
-    api, clock, store = parts
-    api.missing = True
-    for _ in range(3):
-        with pytest.raises(HTTPException) as caught:
-            await store.get("nope")
-        assert caught.value.status_code == 404
-    assert api.calls == 1
-    clock.now = 6
-    api.missing = False
-    assert (await store.get("nope")).version == 1
+        await store.get()
 
 
 async def test_invalidate_forces_a_fresh_fetch(parts):
     api, _, store = parts
-    await store.get("dev")
-    store.invalidate("dev")
-    assert store.version("dev") is None
-    await store.get("dev")
+    await store.get()
+    store.invalidate()
+    assert store.version() is None
+    await store.get()
     assert api.calls == 2

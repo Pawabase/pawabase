@@ -12,18 +12,11 @@ SCOPE_QUERY_PARAMS: list[dict[str, Any]] = [
         "schema": {"type": "string"},
         "description": "The project's id, as the x-project-id header does. A key of another project is refused.",
     },
-    {
-        "name": "environment",
-        "in": "query",
-        "required": False,
-        "schema": {"type": "string"},
-        "description": "The environment by its name in the project (production), as the x-environment header does. Left out, the project's default environment; one the key does not reach is refused.",
-    },
 ]
 
 
 def add_apikey_security(spec_dict: dict[str, Any]) -> dict[str, Any]:
-    """Add the apikey security scheme, and the optional environment query param, to every operation in an OpenAPI spec."""
+    """Add the apikey security scheme, to every operation in an OpenAPI spec."""
     spec_dict.setdefault("components", {}).setdefault("securitySchemes", {})
     spec_dict["components"]["securitySchemes"]["apikey"] = {
         "type": "apiKey",
@@ -31,7 +24,7 @@ def add_apikey_security(spec_dict: dict[str, Any]) -> dict[str, Any]:
         "name": "apikey",
         "description": (
             "A key of the project: secret (pb_sk_) or publishable (pb_pk_). Include as: apikey: <your_key>, with "
-            "x-project-id: <project id> and, for an environment other than the project's default, x-environment: <name>."
+            "x-project-id: <project id>."
         ),
     }
     spec_dict["components"]["securitySchemes"].setdefault(

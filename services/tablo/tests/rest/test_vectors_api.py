@@ -5,7 +5,7 @@ import uuid
 import pytest
 from tablo.engine.store import Filter
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 def embed_of(text):
@@ -33,11 +33,11 @@ async def notes(api):
     }
     await api.studio.post(f"{ENV}/resources", json=resource)
     api.table = table
-    api.anon = api.context_headers("development")
+    api.anon = api.context_headers()
     migrated = await api.studio.post(f"{ENV}/resources/notes/migrate")
     api.migrated = migrated
     yield api
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     await source.execute(f'DROP TABLE IF EXISTS "{table}"')
 
 
@@ -132,7 +132,7 @@ async def test_a_bad_similarity_request_is_a_422_not_a_500(notes):
 
 async def test_existing_records_are_embedded_by_a_backfill(notes):
     api = notes
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     store = await state.store("notes")
     await store.create({"title": "Cat", "body": "cat", "embedding": embed_of("Cat cat")})
     await store.create({"title": "Dog", "body": "dog", "embedding": embed_of("Dog dog")})
@@ -147,9 +147,9 @@ async def test_studio_lists_vector_fields_and_searches_by_meaning(notes):
     api = notes
     await add(api, "Cats", "cat cat")
     await add(api, "Dogs", "dog")
-    spec = (await api.platform.state("development")).spec("notes")
+    spec = (await api.platform.state()).spec("notes")
     field = next(f for f in spec.fields if f.get("type") == "vector")
-    store = await (await api.platform.state("development")).store("notes")
+    store = await (await api.platform.state()).store("notes")
     rows, total = await store.list(limit=10, count=True)
     missing, left = await store.list(filters=[Filter(field["name"], "is", "null")], limit=1, count=True)
     listed = [

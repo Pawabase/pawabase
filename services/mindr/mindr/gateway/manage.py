@@ -18,7 +18,7 @@ from mindr.gateway import catalog
 from mindr.gateway.gateway import Gateway, GatewayError
 from mindr.gateway.models import AiModel, AiProvider, AiRequest
 from mindr.gateway.providers import ProviderError
-from mindr.platform.manage import MANAGE, audit, get_environment
+from mindr.platform.manage import MANAGE, audit
 
 NAME = r"^[a-z][a-z0-9_-]{0,62}$"
 _NAME = re.compile(NAME)
@@ -142,31 +142,30 @@ def _check_params(params: dict[str, Any]) -> None:
 
 
 def register(r: Router, platform: Mindr) -> None:
-    base = "/envs/{env}/ai"
+    base = "/ai"
     gateway: Gateway = platform.ai
 
-    async def provider_or_404(env: str, name: str) -> AiProvider:
-        row = await AiProvider.get_or_none(env=env, name=name)
+    async def provider_or_404(name: str) -> AiProvider:
+        row = await AiProvider.get_or_none(name=name)
         if row is None:
             raise HTTPException(status_code=404, detail="no such provider")
         return row
 
-    async def model_or_404(env: str, alias: str) -> AiModel:
-        row = await AiModel.filter(env=env, alias=alias).select_related("provider").first()
+    async def model_or_404(alias: str) -> AiModel:
+        row = await AiModel.filter(alias=alias).select_related("provider").first()
         if row is None:
             raise HTTPException(status_code=404, detail="no such model")
         return row
 
     @r.get(f"{base}/catalog", auth=MANAGE, tags=["ai"], summary="Providers that can be connected")
-    async def providers_catalog(ctx: HttpContext, env: str):
+    async def providers_catalog(ctx: HttpContext):
         return {"data": catalog.describe()}
 
     # ── providers ────────────────────────────────────────────────────────
 
     @r.get(f"{base}/providers", auth=MANAGE, tags=["ai"], summary="Connected providers")
-    async def list_providers(ctx: HttpContext, env: str):
-        await get_environment(env)
-        rows = await AiProvider.filter(env=env)
+    async def list_providers(ctx: HttpContext):
+        rows = await AiProvider.all()
         counts = {str(p.id): await AiModel.filter(provider=p).count() for p in rows}
         return {"data": [_provider_view(p, counts[str(p.id)]) for p in rows]}
 
@@ -177,8 +176,7 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=ProviderBody,
         summary="Connect a provider",
     )
-    async def add_provider(ctx: HttpContext, env: str, body: ProviderBody):
-        await get_environment(env)
+    async def add_provider(ctx: HttpContext, body: ProviderBody):
         info = catalog.PROVIDERS.get(body.kind)
         if info is None:
             raise HTTPException(
@@ -196,17 +194,16 @@ def register(r: Router, platform: Mindr) -> None:
             raise HTTPException(status_code=422, detail="this provider needs an API key")
         try:
             row = await AiProvider.create(
-                env=env,
                 name=body.name,
                 kind=body.kind,
                 base_url=body.base_url.strip().rstrip("/"),
-                key_ciphertext=platform.box.seal(body.key, env) if body.key else "",
+                key_ciphertext=platform.box.seal(body.key) if body.key else "",
             )
         except IntegrityError as error:
             raise HTTPException(
                 status_code=409, detail=f"a provider named {body.name!r} already exists"
             ) from error
-        await audit(ctx, "ai.provider_added", env=env, target=body.name)
+        await audit(ctx, "ai.provider_added", target=body.name)
         return created(_provider_view(row))
 
     @r.patch(
@@ -216,8 +213,8 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=ProviderUpdate,
         summary="Change a provider",
     )
-    async def update_provider(ctx: HttpContext, env: str, name: str, body: ProviderUpdate):
-        row = await provider_or_404(env, name)
+    async def update_provider(ctx: HttpContext, name: str, body: ProviderUpdate):
+        row = await provider_or_404(name)
         if body.base_url is not None:
             if body.base_url and not re.match(r"^https?://[^\s]+$", body.base_url):
                 raise HTTPException(
@@ -225,11 +222,11 @@ def register(r: Router, platform: Mindr) -> None:
                 )
             row.base_url = body.base_url.strip().rstrip("/")
         if body.key:
-            row.key_ciphertext = platform.box.seal(body.key, env)
+            row.key_ciphertext = platform.box.seal(body.key)
         if body.enabled is not None:
             row.enabled = body.enabled
         await row.save()
-        await audit(ctx, "ai.provider_updated", env=env, target=name)
+        await audit(ctx, "ai.provider_updated", target=name)
         return _provider_view(row, await AiModel.filter(provider=row).count())
 
     @r.delete(
@@ -238,10 +235,10 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["ai"],
         summary="Disconnect a provider and its models",
     )
-    async def delete_provider(ctx: HttpContext, env: str, name: str):
-        row = await provider_or_404(env, name)
+    async def delete_provider(ctx: HttpContext, name: str):
+        row = await provider_or_404(name)
         await row.delete()
-        await audit(ctx, "ai.provider_removed", env=env, target=name)
+        await audit(ctx, "ai.provider_removed", target=name)
         return no_content()
 
     @r.get(
@@ -250,8 +247,8 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["ai"],
         summary="The models a connected provider offers (asked live, with the catalog's suggestions as a fallback)",
     )
-    async def provider_models(ctx: HttpContext, env: str, name: str):
-        row = await provider_or_404(env, name)
+    async def provider_models(ctx: HttpContext, name: str):
+        row = await provider_or_404(name)
         suggestions = [
             {
                 "id": m["upstream"],
@@ -274,9 +271,8 @@ def register(r: Router, platform: Mindr) -> None:
     # ── models ───────────────────────────────────────────────────────────
 
     @r.get(f"{base}/models", auth=MANAGE, tags=["ai"], summary="Models this environment exposes")
-    async def list_models(ctx: HttpContext, env: str):
-        await get_environment(env)
-        rows = await AiModel.filter(env=env).select_related("provider")
+    async def list_models(ctx: HttpContext):
+        rows = await AiModel.all().select_related("provider")
         return {"data": [_model_view(m) for m in rows]}
 
     @r.post(
@@ -286,8 +282,8 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=ModelBody,
         summary="Expose a model",
     )
-    async def add_model(ctx: HttpContext, env: str, body: ModelBody):
-        provider = await provider_or_404(env, body.provider)
+    async def add_model(ctx: HttpContext, body: ModelBody):
+        provider = await provider_or_404(body.provider)
         if body.kind not in catalog.KINDS:
             raise HTTPException(status_code=422, detail="kind must be chat or embedding")
         if body.kind not in catalog.PROVIDERS[provider.kind]["kinds"]:
@@ -309,7 +305,6 @@ def register(r: Router, platform: Mindr) -> None:
             body.dimensions = suggested
         try:
             row = await AiModel.create(
-                env=env,
                 provider=provider,
                 alias=body.alias,
                 upstream=body.upstream,
@@ -327,7 +322,7 @@ def register(r: Router, platform: Mindr) -> None:
             raise HTTPException(
                 status_code=409, detail=f"a model named {body.alias!r} already exists"
             ) from error
-        await audit(ctx, "ai.model_added", env=env, target=body.alias)
+        await audit(ctx, "ai.model_added", target=body.alias)
         return created(_model_view(row, provider))
 
     @r.patch(
@@ -337,11 +332,11 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=ModelUpdate,
         summary="Change a model",
     )
-    async def update_model(ctx: HttpContext, env: str, alias: str, body: ModelUpdate):
-        row = await model_or_404(env, alias)
+    async def update_model(ctx: HttpContext, alias: str, body: ModelUpdate):
+        row = await model_or_404(alias)
         given = body.model_fields_set
         if body.provider is not None:
-            provider = await provider_or_404(env, body.provider)
+            provider = await provider_or_404(body.provider)
             if row.kind not in catalog.PROVIDERS[provider.kind]["kinds"]:
                 raise HTTPException(
                     status_code=422, detail=f"{provider.name} does not offer {row.kind} models"
@@ -362,14 +357,14 @@ def register(r: Router, platform: Mindr) -> None:
                 raise HTTPException(status_code=422, detail="a model cannot fall back to itself")
             row.fallback = body.fallback or None
         await row.save()
-        await audit(ctx, "ai.model_updated", env=env, target=alias)
-        return _model_view(await model_or_404(env, alias))
+        await audit(ctx, "ai.model_updated", target=alias)
+        return _model_view(await model_or_404(alias))
 
     @r.delete(f"{base}/models/{{alias}}", auth=MANAGE, tags=["ai"], summary="Stop exposing a model")
-    async def delete_model(ctx: HttpContext, env: str, alias: str):
-        row = await model_or_404(env, alias)
+    async def delete_model(ctx: HttpContext, alias: str):
+        row = await model_or_404(alias)
         await row.delete()
-        await audit(ctx, "ai.model_removed", env=env, target=alias)
+        await audit(ctx, "ai.model_removed", target=alias)
         return no_content()
 
     @r.post(
@@ -379,14 +374,14 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=TryBody,
         summary="Send one request to a model (the playground)",
     )
-    async def try_model(ctx: HttpContext, env: str, alias: str, body: TryBody):
-        row = await model_or_404(env, alias)
+    async def try_model(ctx: HttpContext, alias: str, body: TryBody):
+        row = await model_or_404(alias)
         started = time.perf_counter()
         try:
             if row.kind == "embedding":
                 texts = body.input or ["Pawabase"]
                 vectors, usage = await gateway.embed(
-                    env, alias, texts, actor="studio", source="studio"
+                    alias, texts, actor="studio", source="studio"
                 )
                 return {
                     "kind": "embedding",
@@ -399,7 +394,6 @@ def register(r: Router, platform: Mindr) -> None:
                 {"role": "user", "content": "Reply with the single word: ready"}
             ]
             result = await gateway.chat(
-                env,
                 alias,
                 {
                     "messages": messages,
@@ -426,9 +420,8 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["ai"],
         summary="Vector fields and how many records have one",
     )
-    async def vectors(ctx: HttpContext, env: str):
-        await get_environment(env)
-        state = await platform.state(env)
+    async def vectors(ctx: HttpContext):
+        state = await platform.state()
         tables = await state.tables()
         out = []
         for name, spec in tables.specs.items():
@@ -439,9 +432,9 @@ def register(r: Router, platform: Mindr) -> None:
             total = None
             try:
                 if platform.data is not None:
-                    page = await platform.data.list(env, name, limit=1)
+                    page = await platform.data.list(name, limit=1)
                 else:
-                    page = await platform.services.request("GET", f"/rest/v1/{name}", env=env, params={"per_page": 1}, service="tablo")
+                    page = await platform.services.request("GET", f"/rest/v1/{name}", params={"per_page": 1}, service="tablo")
                 total = page.get("total") if isinstance(page, dict) else None
             except Exception:  # the table has not been created yet
                 total = None
@@ -450,11 +443,11 @@ def register(r: Router, platform: Mindr) -> None:
                 if total is not None:
                     try:
                         if platform.data is not None:
-                            empty = await platform.data.list(env, name, limit=10_000)
+                            empty = await platform.data.list(name, limit=10_000)
                             missing = sum(1 for row in empty.get("data") or [] if row.get(field["name"]) is None)
                         else:
                             empty = await platform.services.request(
-                                "GET", f"/rest/v1/{name}", env=env, params={"per_page": 1, f"filter[{field['name']}]": "is.null"}, service="tablo"
+                                "GET", f"/rest/v1/{name}", params={"per_page": 1, f"filter[{field['name']}]": "is.null"}, service="tablo"
                             )
                             missing = empty.get("total") if isinstance(empty, dict) else None
                     except Exception:
@@ -478,7 +471,7 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=SearchBody,
         summary="Search a resource by meaning (what Studio's vector search tab uses)",
     )
-    async def search(ctx: HttpContext, env: str, resource: str, body: SearchBody):
+    async def search(ctx: HttpContext, resource: str, body: SearchBody):
         from mindr.platform.services import ServiceError
 
         if (body.text is None) == (body.vector is None):
@@ -488,18 +481,17 @@ def register(r: Router, platform: Mindr) -> None:
             if vector is None and body.text:
                 from mindr.gateway import embedding
 
-                spec = (await (await platform.state(env)).tables()).specs.get(resource)
+                spec = (await (await platform.state()).tables()).specs.get(resource)
                 fields = embedding.embedded_fields(spec) if spec is not None else []
                 model = (fields[0].get("embed") or {}).get("model") if fields else "embed"
-                vector = (await embedding.embed_texts(platform, env, model, [body.text], source="query"))[0]
+                vector = (await embedding.embed_texts(platform, model, [body.text], source="query"))[0]
             if platform.data is not None:
-                found = {"data": await platform.data.search(env, resource, query=body.text, vector=vector, field=body.field, limit=body.limit)}
+                found = {"data": await platform.data.search(resource, query=body.text, vector=vector, field=body.field, limit=body.limit)}
             else:
                 found = await platform.services.request(
                     "POST",
                     "/internal/v1/search",
-                    env=env,
-                    json={"env": env, "resource": resource, "query": body.text, "vector": vector, "field": body.field, "limit": body.limit},
+                    json={"resource": resource, "query": body.text, "vector": vector, "field": body.field, "limit": body.limit},
                     service="tablo",
                 )
         except ServiceError as error:
@@ -513,13 +505,13 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["ai"],
         summary="Embed the records of a resource that have no vector yet",
     )
-    async def backfill(ctx: HttpContext, env: str, resource: str):
+    async def backfill(ctx: HttpContext, resource: str):
         """One batch per call (up to 200 records): call again while ``embedded`` is above zero."""
         from mindr.gateway import embedding
         from mindr.platform.services import ServiceError
 
         limit = max(1, min(int(ctx.query_params.get("limit", 100)), 200))
-        state = await platform.state(env)
+        state = await platform.state()
         tables = await state.tables()
         spec = tables.specs.get(resource)
         if spec is None:
@@ -533,13 +525,12 @@ def register(r: Router, platform: Mindr) -> None:
         for field in fields:
             try:
                 if platform.data is not None:
-                    page = await platform.data.list(env, resource, limit=limit)
+                    page = await platform.data.list(resource, limit=limit)
                     page["data"] = [row for row in page.get("data") or [] if row.get(field["name"]) is None]
                 else:
                     page = await platform.services.request(
                         "GET",
                         f"/rest/v1/{resource}",
-                        env=env,
                         params={"per_page": limit, f"filter[{field['name']}]": "is.null"},
                         service="tablo",
                     )
@@ -554,25 +545,24 @@ def register(r: Router, platform: Mindr) -> None:
                     skipped += 1
             if jobs:
                 vectors = await embedding.embed_texts(
-                    platform, env, field["embed"]["model"], [t for _, t in jobs], source="backfill"
+                    platform, field["embed"]["model"], [t for _, t in jobs], source="backfill"
                 )
                 for (record_id, _), vector in zip(jobs, vectors, strict=True):
                     embedding.check_width(field, vector)
                     if platform.data is not None:
-                        await platform.data.update(env, resource, record_id, {field["name"]: vector})
+                        await platform.data.update(resource, record_id, {field["name"]: vector})
                     else:
                         await platform.services.request(
-                            "PATCH", f"/rest/v1/{resource}/{record_id}", env=env, json={field["name"]: vector}, service="tablo"
+                            "PATCH", f"/rest/v1/{resource}/{record_id}", json={field["name"]: vector}, service="tablo"
                         )
                 embedded += len(jobs)
             if platform.data is not None:
-                left = await platform.data.list(env, resource, limit=10_000)
+                left = await platform.data.list(resource, limit=10_000)
                 remaining += sum(1 for row in left.get("data") or [] if row.get(field["name"]) is None)
             else:
                 left = await platform.services.request(
                     "GET",
                     f"/rest/v1/{resource}",
-                    env=env,
                     params={"per_page": 1, f"filter[{field['name']}]": "is.null"},
                     service="tablo",
                 )
@@ -582,10 +572,10 @@ def register(r: Router, platform: Mindr) -> None:
     # ── usage ────────────────────────────────────────────────────────────
 
     @r.get(f"{base}/usage", auth=MANAGE, tags=["ai"], summary="What the gateway did over a period")
-    async def usage(ctx: HttpContext, env: str):
+    async def usage(ctx: HttpContext):
         days = max(1, min(int(ctx.query_params.get("days", 7)), 90))
         since = datetime.now(UTC) - timedelta(days=days)
-        rows = AiRequest.filter(env=env, created_at__gte=since)
+        rows = AiRequest.filter(created_at__gte=since)
         totals = await rows.annotate(
             calls=Count("id"),
             tin=Sum("input_tokens"),
@@ -593,7 +583,7 @@ def register(r: Router, platform: Mindr) -> None:
             cost_sum=Sum("cost"),
             ms=Avg("latency_ms"),
         ).values("calls", "tin", "tout", "cost_sum", "ms")
-        failed = await AiRequest.filter(env=env, created_at__gte=since, ok=False).count()
+        failed = await AiRequest.filter(created_at__gte=since, ok=False).count()
         per_model = (
             await rows.annotate(
                 calls=Count("id"),
@@ -628,9 +618,9 @@ def register(r: Router, platform: Mindr) -> None:
         }
 
     @r.get(f"{base}/requests", auth=MANAGE, tags=["ai"], summary="Recent gateway calls")
-    async def requests(ctx: HttpContext, env: str):
+    async def requests(ctx: HttpContext):
         limit = max(1, min(int(ctx.query_params.get("limit", 50)), 200))
-        query = AiRequest.filter(env=env)
+        query = AiRequest.all()
         if ctx.query_params.get("alias"):
             query = query.filter(alias=ctx.query_params["alias"])
         if ctx.query_params.get("failed") == "true":

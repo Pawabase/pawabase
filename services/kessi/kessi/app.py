@@ -1,7 +1,7 @@
 """Kessi, the instance's identity service: ``uvicorn kessi.app:app --port 38471``.
 
 Four routers carry every route: ``/auth/v1`` for people (with a publishable or secret key), ``/admin/v1`` for managing people
-(secret key), ``/platform/v1`` for environments and keys, and ``/internal/v1`` for the other services' gates. Each feature module adds its routes to them through its ``register`` function, in the order below.
+(secret key), ``/platform/v1`` for keys, policies and settings, and ``/internal/v1`` for the other services' gates. Each feature module adds its routes to them through its ``register`` function, in the order below.
 """
 
 from __future__ import annotations
@@ -16,9 +16,11 @@ from kessi.access.policies import routes as policies_routes
 from kessi.container import STATE_KEY, Kessi
 from kessi.control.admin import routes as admin_routes
 from kessi.control.directory import routes as directory_routes
-from kessi.control.environments import routes as environments_routes
 from kessi.control.gate.middleware import gate
+from kessi.control.settings import routes as settings_routes
+from kessi.control.settings import service as instance_settings
 from kessi.credentials.api_keys import routes as api_keys_routes
+from kessi.credentials.api_keys import service as api_keys
 from kessi.credentials.token_profiles import routes as token_profiles_routes
 from kessi.federation.oauth import routes as oauth_routes
 from kessi.federation.sso import admin_routes as sso_admin_routes
@@ -37,7 +39,7 @@ VERSION = "1.0.0"
 #: Every module that owns tables. Tortoise needs them all at start.
 MODEL_MODULES = (
     "kessi.security.signing.models",
-    "kessi.control.environments.models",
+    "kessi.control.settings.models",
     "kessi.credentials.api_keys.models",
     "kessi.identity.accounts.models",
     "kessi.access.rbac.models",
@@ -51,8 +53,7 @@ MODEL_MODULES = (
     "kessi.access.orgs.models",
     "kessi.access.policies.models",
     "kessi.federation.sso.models",
-    "kessi.identity.privacy.models",
-)
+    "kessi.identity.privacy.models")
 
 #: What each router carries, in registration order (the old server's order).
 PUBLIC = (
@@ -67,17 +68,15 @@ PUBLIC = (
     oauth_routes.register,
     mfa_routes.register,
     orgs_routes.register,
-    directory_routes.register,
-)
-#: Administration of people, served twice: ``/admin/v1/envs/{env}/…`` and ``/platform/v1/envs/{env}/auth/…``.
+    directory_routes.register)
+#: Administration of people, served twice: ``/admin/v1/…`` and ``/auth/v1/manage/…``.
 ADMINISTRATION = (
     token_profiles_routes.register_admin,
     org_admin_routes.register_admin,
     sso_admin_routes.register_admin,
     admin_routes.register_admin,
-    directory_routes.register_admin,
-)
-PLATFORM = (environments_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
+    directory_routes.register_admin)
+PLATFORM = (settings_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
 INTERNAL = (api_keys_routes.register_internal,)
 
 
@@ -97,10 +96,11 @@ def create_app(settings: Settings | None = None, *, kessi: Kessi | None = None) 
     for add in PUBLIC:
         add(public)
     admin = Router(prefix="/admin/v1", tags=["admin"])
+    manage = Router(prefix="/auth/v1/manage", tags=["manage"])
     platform = Router(prefix="/platform/v1", tags=["platform"])
     for add in ADMINISTRATION:
-        add(admin, prefix="/envs/{env}", tag="admin", internal=True)
-        add(platform, prefix="/envs/{env}/auth", tag="user administration", internal=False)
+        add(admin, prefix="", tag="admin", internal=True)
+        add(manage, prefix="", tag="user administration", internal=False)
     for add in PLATFORM:
         add(platform)
     internal = Router(prefix="/internal/v1", tags=["internal"])
@@ -108,7 +108,7 @@ def create_app(settings: Settings | None = None, *, kessi: Kessi | None = None) 
         add(internal)
     access = Router(prefix="/access/v1", tags=["internal"])
     policies_routes.register_access(access)
-    for router in (access, internal, platform, admin, public):
+    for router in (access, internal, platform, admin, manage, public):
         app.mount_router(router)
 
     @app.get("/.well-known/jwks.json", summary="The public keys every token is signed with", tags=["auth"])
@@ -122,6 +122,11 @@ def create_app(settings: Settings | None = None, *, kessi: Kessi | None = None) 
         except Exception:  # noqa: BLE001 - any failure means not ready
             return json({"status": "unavailable", "service": "kessi"}, status_code=503)
         return {"status": "ok", "service": "kessi", "version": VERSION, "hashing": k.hasher.stats()}
+
+    @app.on_startup
+    async def ready():
+        await instance_settings.row()
+        await api_keys.ensure_default_keys(k, created_by="platform")
 
     @app.on_shutdown
     async def close():

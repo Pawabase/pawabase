@@ -26,7 +26,6 @@ SCHEMA = """
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS pb_knowledge_chunks (
     id BIGSERIAL PRIMARY KEY,
-    env VARCHAR(63) NOT NULL,
     knowledge_base VARCHAR(128) NOT NULL,
     document_id VARCHAR(26) NOT NULL,
     title TEXT NOT NULL DEFAULT '',
@@ -35,7 +34,7 @@ CREATE TABLE IF NOT EXISTS pb_knowledge_chunks (
     owner_id VARCHAR(128) NOT NULL DEFAULT '',
     embedding vector NOT NULL
 );
-CREATE INDEX IF NOT EXISTS pb_knowledge_chunks_base ON pb_knowledge_chunks (env, knowledge_base);
+CREATE INDEX IF NOT EXISTS pb_knowledge_chunks_base ON pb_knowledge_chunks (knowledge_base);
 CREATE INDEX IF NOT EXISTS pb_knowledge_chunks_document ON pb_knowledge_chunks (document_id);
 """
 
@@ -48,7 +47,7 @@ class KnowledgeError(Exception):
 
 
 async def find(state: Any, name: str) -> KnowledgeBase:
-    base = await KnowledgeBase.get_or_none(env=state.env_name, name=name)
+    base = await KnowledgeBase.get_or_none(name=name)
     if base is None:
         raise KnowledgeError(404, f"no knowledge base {name!r}")
     return base
@@ -69,7 +68,7 @@ def _vector(values: list[float]) -> str:
 
 async def add_document(
     platform: Any,
-    env: str,
+    
     base: KnowledgeBase,
     *,
     text: str,
@@ -90,7 +89,7 @@ async def add_document(
     document = None
     if source_ref:
         document = await KnowledgeDocument.get_or_none(
-            env=env, knowledge_base=base.name, source_ref=source_ref, owner_id=owner_id
+            knowledge_base=base.name, source_ref=source_ref, owner_id=owner_id
         )
     if document is not None and document.content_hash == digest and document.status == "ready":
         return document
@@ -100,7 +99,6 @@ async def add_document(
     }  # fmt: skip
     if document is None:
         document = await KnowledgeDocument.create(
-            env=env,
             knowledge_base=base.name,
             source_ref=source_ref[:1000],
             owner_id=owner_id,
@@ -112,7 +110,6 @@ async def add_document(
         await document.save()
     await platform.dispatch(
         INGEST,
-        env=env,
         target=f"{base.name}/{document.id}",
         source="knowledge",
         document=document.id,
@@ -124,12 +121,12 @@ async def _clear(document_id: str) -> None:
     await _db().execute_query("DELETE FROM pb_knowledge_chunks WHERE document_id = $1", [document_id])
 
 
-async def ingest(platform: Any, env: str, document_id: str) -> KnowledgeDocument | None:
+async def ingest(platform: Any, document_id: str) -> KnowledgeDocument | None:
     """Split a document and embed it. A failure is recorded on the document for whoever is looking at it, and raised so the job can retry."""
-    document = await KnowledgeDocument.get_or_none(id=document_id, env=env)
+    document = await KnowledgeDocument.get_or_none(id=document_id)
     if document is None:
         return None
-    state = await platform.state(env)
+    state = await platform.state()
     base = await find(state, document.knowledge_base)
     document.status, document.error = "processing", ""
     await document.save(update_fields=["status", "error"])
@@ -139,7 +136,6 @@ async def ingest(platform: Any, env: str, document_id: str) -> KnowledgeDocument
         for start in range(0, len(chunks), EMBED_BATCH):
             vectors += await embed_texts(
                 platform,
-                env,
                 base.embedding_model,
                 chunks[start : start + EMBED_BATCH],
                 source="backfill",
@@ -148,9 +144,9 @@ async def ingest(platform: Any, env: str, document_id: str) -> KnowledgeDocument
         await _clear(document.id)
         for position, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
             await _db().execute_query(
-                "INSERT INTO pb_knowledge_chunks (env, knowledge_base, document_id, title, content, position, owner_id, embedding)"
-                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector)",
-                [env, base.name, document.id, document.title, chunk, position, document.owner_id, _vector(vector)],
+                "INSERT INTO pb_knowledge_chunks (knowledge_base, document_id, title, content, position, owner_id, embedding)"
+                " VALUES ($1, $2, $3, $4, $5, $6, $7::vector)",
+                [base.name, document.id, document.title, chunk, position, document.owner_id, _vector(vector)],
             )
     except Exception as error:
         document.status, document.error = (
@@ -164,20 +160,20 @@ async def ingest(platform: Any, env: str, document_id: str) -> KnowledgeDocument
     return document
 
 
-async def delete_document(platform: Any, env: str, base: KnowledgeBase, document: KnowledgeDocument) -> None:
+async def delete_document(platform: Any, base: KnowledgeBase, document: KnowledgeDocument) -> None:
     await _clear(document.id)
     await document.delete()
 
 
-async def forget_base(platform: Any, env: str, base: KnowledgeBase) -> None:
+async def forget_base(platform: Any, base: KnowledgeBase) -> None:
     """Everything a knowledge base left behind: its documents and their chunks."""
-    await KnowledgeDocument.filter(env=env, knowledge_base=base.name).delete()
-    await _db().execute_query("DELETE FROM pb_knowledge_chunks WHERE env = $1 AND knowledge_base = $2", [env, base.name])
+    await KnowledgeDocument.filter(knowledge_base=base.name).delete()
+    await _db().execute_query("DELETE FROM pb_knowledge_chunks WHERE knowledge_base = $1", [base.name])
 
 
 async def search(
     platform: Any,
-    env: str,
+    
     base: KnowledgeBase,
     query: str,
     *,
@@ -189,12 +185,12 @@ async def search(
     if not query:
         raise KnowledgeError(422, "search for something")
     limit = max(1, min(int(limit), 20))
-    (vector,) = await embed_texts(platform, env, base.embedding_model, [query], source="query")
+    (vector,) = await embed_texts(platform, base.embedding_model, [query], source="query")
     wide = limit * 4
     # In the query, not afterwards: someone else's private documents can't crowd out this caller's results.
-    where, args = "env = $1 AND knowledge_base = $2", [env, base.name]
+    where, args = "knowledge_base = $1", [base.name]
     if owner is not None:
-        where += " AND owner_id IN ('', $3)"
+        where += " AND owner_id IN ('', $2)"
         args.append(owner)
     n = len(args)
     columns = "id, document_id, title, content, position"
@@ -222,7 +218,7 @@ async def search(
     documents = {
         d.id: d
         for d in await KnowledgeDocument.filter(
-            env=env, id__in=[e["row"]["document_id"] for e in best]
+            id__in=[e["row"]["document_id"] for e in best]
         )
     }
     out = []
@@ -243,7 +239,7 @@ async def search(
 
 async def sync_notion(
     platform: Any,
-    env: str,
+    
     base: KnowledgeBase,
     connection: Any,
     *,
@@ -251,13 +247,13 @@ async def sync_notion(
     created_by: str = "",
 ) -> dict[str, int]:
     """Bring in the Notion pages the integration can see. A page that hasn't changed since last time isn't read again."""
-    state = await platform.state(env)
+    state = await platform.state()
     await state.unlock(connection)
     pages = await connections.notion_search(platform, state, connection, "", limit)
     added = skipped = failed = 0
     for page in pages:
         known = await KnowledgeDocument.get_or_none(
-            env=env, knowledge_base=base.name, source_ref=page["id"], owner_id=""
+            knowledge_base=base.name, source_ref=page["id"], owner_id=""
         )
         if (
             known is not None
@@ -272,7 +268,7 @@ async def sync_notion(
                 skipped += 1
                 continue
             await add_document(
-                platform, env, base, text=text, title=page["title"], source="notion", source_ref=page["id"],
+                platform, base, text=text, title=page["title"], source="notion", source_ref=page["id"],
                 metadata={"url": page["url"], "last_edited": page["last_edited"]}, created_by=created_by,
             )  # fmt: skip
             added += 1

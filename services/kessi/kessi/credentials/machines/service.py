@@ -27,7 +27,7 @@ from kessi.access.orgs import access as org_access
 from kessi.access.orgs.models import Organization
 from kessi.access.rbac.models import Role
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.machines.models import Machine, MachineKey
 from kessi.identity.sessions import tokens
 
@@ -75,24 +75,22 @@ async def create(
     permissions: list[str] | None = None,
     org: str | None = None,
     app_metadata: dict[str, Any] | None = None,
-    created_by: str = "admin",
-) -> Machine:
+    created_by: str = "admin") -> Machine:
     """Make a machine. Raises ``ValueError`` when the directory's rules refuse it."""
     policy = config.policy("machines")
     if not policy["enabled"]:
         raise ValueError("machine identities are not turned on for this environment")
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
-    held = await Machine.filter(env=config.env).count()
+    held = await Machine.all().count()
     if held >= policy["max_machines"]:
         raise ValueError(
             f"this environment can have at most {policy['max_machines']} machines; delete one first"
         )
-    if org and await Organization.get_or_none(env=config.env, slug=org) is None:
+    if org and await Organization.get_or_none(slug=org) is None:
         raise ValueError("no such organization")
     try:
         return await Machine.create(
-            env=config.env,
             name=name,
             kind=kind,
             description=description,
@@ -100,8 +98,7 @@ async def create(
             permissions=_clean_names(permissions),
             org=org,
             app_metadata=app_metadata or {},
-            created_by=created_by,
-        )
+            created_by=created_by)
     except IntegrityError as exc:
         raise ValueError(f"a machine named {name!r} already exists") from exc
 
@@ -117,8 +114,7 @@ async def update(
     org: str | None = None,
     clear_org: bool = False,
     app_metadata: dict[str, Any] | None = None,
-    disabled: bool | None = None,
-) -> Machine:
+    disabled: bool | None = None) -> Machine:
     """Change what is given. ``roles`` and ``permissions`` replace the existing lists; ``disabled`` blocks every key at once."""
     if name is not None:
         machine.name = name
@@ -131,7 +127,7 @@ async def update(
     if clear_org:
         machine.org = None
     elif org is not None:
-        if await Organization.get_or_none(env=config.env, slug=org) is None:
+        if await Organization.get_or_none(slug=org) is None:
             raise ValueError("no such organization")
         machine.org = org
     if app_metadata is not None:
@@ -148,7 +144,7 @@ async def update(
 async def permissions_of(machine: Machine) -> list[str]:
     """The machine's own permissions plus those of each of its roles."""
     found = set(machine.permissions or [])
-    for permissions in await Role.filter(env=machine.env, name__in=list(machine.roles or [])).values_list("permissions", flat=True):
+    for permissions in await Role.filter(name__in=list(machine.roles or [])).values_list("permissions", flat=True):
         found.update(permissions or [])
     return sorted(found)
 
@@ -181,8 +177,7 @@ async def create_key(
     *,
     name: str = "",
     scopes: list[str] | None = None,
-    expires_in_days: int | None = None,
-) -> tuple[str, MachineKey]:
+    expires_in_days: int | None = None) -> tuple[str, MachineKey]:
     """Make a key for *machine*. Returns the plaintext (shown once) and the row. Raises ``ValueError`` when the directory's rules refuse it."""
     policy = config.policy("machines")
     if not policy["enabled"]:
@@ -208,8 +203,7 @@ async def create_key(
         prefix=full[:12],
         key_hash=digest,
         scopes=_clean_names(scopes),
-        expires_at=datetime.now(UTC) + timedelta(days=days) if days else None,
-    )
+        expires_at=datetime.now(UTC) + timedelta(days=days) if days else None)
     return full, row
 
 
@@ -241,7 +235,7 @@ def key_view(row: MachineKey) -> dict[str, Any]:
 
 
 async def authenticate(
-    raw: str, *, env: str, config: AuthConfig, ip: str | None = None, machine_id: str | None = None
+    raw: str, *, config: AuthConfig, ip: str | None = None, machine_id: str | None = None
 ) -> tuple[Machine, MachineKey]:
     """The machine and key for *raw*. Raises :class:`MachineRefused` with one message for every reason, so a caller learns nothing about why."""
     row = await MachineKey.filter(key_hash=hash_api_key(raw)).select_related("machine").first()
@@ -254,8 +248,7 @@ async def authenticate(
         raise MachineRefused("invalid credentials")
     machine = row.machine
     if (
-        machine.env != env
-        or machine.disabled_at is not None
+        machine.disabled_at is not None
         or machine.deleted_at is not None
         or (machine_id is not None and str(machine.id) != machine_id)
     ):
@@ -276,7 +269,7 @@ async def token_for(
     permissions = _narrow(await permissions_of(machine), key.scopes or [])
     if scope:
         permissions = _narrow(permissions, scope)
-    org_claims = await org_access.machine_claims(machine.env, machine.org)
+    org_claims = await org_access.machine_claims(machine.org)
     claims: dict[str, Any] = {
         "aal": "aal1",
         "email": None,
@@ -297,14 +290,14 @@ async def token_for(
             }
         )
     token = await tokens.access_token(
-        k, env=machine.env, subject=str(machine.id), jti=secrets.token_hex(12), family=f"{SESSION_PREFIX}{key.id}", ttl=ttl, claims=claims
+        k, subject=str(machine.id), jti=secrets.token_hex(12), family=f"{SESSION_PREFIX}{key.id}", ttl=ttl, claims=claims
     )
     return token, permissions
 
 
-async def mint(k: Kessi, raw: str, *, env: str, config: AuthConfig, ip: str | None = None) -> str:
+async def mint(k: Kessi, raw: str, *, config: AuthConfig, ip: str | None = None) -> str:
     """The short-lived access token a bearer key stands for. Raises :class:`MachineRefused`."""
-    machine, key = await authenticate(raw, env=env, config=config, ip=ip)
+    machine, key = await authenticate(raw, config=config, ip=ip)
     token, _ = await token_for(k, machine, key, ttl=EDGE_TOKEN_TTL)
     return token
 
@@ -314,16 +307,14 @@ async def client_credentials(
     client_id: str,
     client_secret: str,
     *,
-    env: str,
     config: AuthConfig,
     ip: str | None = None,
-    scope: str | None = None,
-) -> dict[str, Any]:
+    scope: str | None = None) -> dict[str, Any]:
     """The OAuth ``client_credentials`` grant: exchange a machine's id and key for an access token. Raises :class:`MachineRefused`."""
     if not looks_like_key(client_secret):
         raise MachineRefused("invalid credentials")
     machine, key = await authenticate(
-        client_secret, env=env, config=config, ip=ip, machine_id=client_id
+        client_secret, config=config, ip=ip, machine_id=client_id
     )
     ttl = config.policy("machines")["token_minutes"] * 60
     wanted = [s for s in (scope or "").split() if s]

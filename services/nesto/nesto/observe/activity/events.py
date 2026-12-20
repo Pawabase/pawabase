@@ -1,4 +1,4 @@
-"""What nesto does with the instance's events: write the audit log, count what happened, and forget an environment that was deleted.
+"""What nesto does with the instance's events: write the audit log, count what happened.
 
 Reading an event twice changes nothing: both tables keep its id.
 """
@@ -20,19 +20,10 @@ from tortoise.exceptions import IntegrityError
 from nesto.container import Nesto
 from nesto.observe.activity.models import ActivityEvent, AuditEntry
 from nesto.observe.common import aware
-from nesto.observe.dashboards.models import Dashboard
-from nesto.observe.health.models import AlarmEvent, AlarmRule
-from nesto.observe.issues.models import Issue, IssueOccurrence, IssueSettings
-from nesto.observe.requests.models import MetricCounter, RequestLog
-from nesto.observe.status.models import StatusIncident, StatusPage, StatusSample
 
 logger = logging.getLogger("nesto.activity")
 
 GROUP = "nesto-observe"
-#: Everything observe keeps about an environment. The audit log stays: it says who deleted it.
-OF_AN_ENVIRONMENT = (
-    RequestLog, MetricCounter, ActivityEvent, IssueOccurrence, Issue, IssueSettings, AlarmEvent, AlarmRule, StatusSample, StatusIncident, StatusPage, Dashboard,
-)  # fmt: skip
 #: Definitions: a change to one is management (the audit log has it), not something the application did.
 DEFINITIONS = frozenset(
     {
@@ -53,30 +44,22 @@ def counts(event: dict[str, Any]) -> bool:
 
 async def handle(event: dict[str, Any]) -> None:
     kind, data = str(event.get("type") or ""), event.get("data") or {}
-    env = event.get("env") if event.get("env") not in (None, "", "*") else None
     actor = str(event["actor"])[:255] if event.get("actor") else None
     try:
         if kind == "audit.recorded":
             if await AuditEntry.filter(event_id=event["id"]).exists():
                 return
             await AuditEntry.create(
-                event_id=event["id"], env=env, actor=actor, action=str(data.get("action") or "")[:100], target=str(data.get("target") or "")[:255],
+                event_id=event["id"], actor=actor, action=str(data.get("action") or "")[:100], target=str(data.get("target") or "")[:255],
                 details=data.get("details") or {},
             )  # fmt: skip
-        elif env and counts(event) and not await ActivityEvent.filter(event_id=event["id"]).exists():
+        elif counts(event) and not await ActivityEvent.filter(event_id=event["id"]).exists():
             await ActivityEvent.create(
-                event_id=event["id"], env=env, name=kind[:200], source=str(event.get("source") or "")[:32], actor=actor,
+                event_id=event["id"], name=kind[:200], source=str(event.get("source") or "")[:32], actor=actor,
                 occurred_at=aware(event.get("time")) or datetime.now(UTC),
             )  # fmt: skip
     except IntegrityError:  # another process wrote it meanwhile
         return
-    if kind == "environment.deleted" and (name := data.get("environment") or data.get("name") or env):
-        await forget(name)
-
-
-async def forget(env: str) -> None:
-    for model in OF_AN_ENVIRONMENT:
-        await model.filter(env=env).delete()
 
 
 class EventReader:

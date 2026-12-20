@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from gatekit import actor, manage, require_service
+from gatekit import actor, manage
 from pydantic import BaseModel, ConfigDict, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
@@ -30,7 +30,7 @@ CATALOG = [
             "built_in": [
                 "POST /rest/v1/bachs/payments",
                 "GET /rest/v1/bachs/payments/{reference}",
-                f"/hooks/v1/{{env}}/{bachs.HOOK_SLUG}",
+                f"/hooks/v1/{bachs.HOOK_SLUG}",
             ],
         },
     },
@@ -46,15 +46,15 @@ CATALOG = [
         ],
         "installs": {
             "tables": [],
-            "built_in": ["Mail > Delivery uses Sendly", "/hooks/v1/{env}/sendly"],
+            "built_in": ["Mail > Delivery uses Sendly", "/hooks/v1/sendly/own"],
         },
     },
 ]
 
 
-async def sendly_status(n: Any, env: str) -> dict[str, Any]:
+async def sendly_status(n: Any) -> dict[str, Any]:
     """Sendly is the mail provider, so it is "installed" when this environment's mail goes through its own Sendly account."""
-    state = await load(n, env)
+    state = await load(n)
     own = n.mail.sendly_account(state)
     connected = n.mail.provider(state) == "sendly"
     mode = key_mode(own.get("key")) if own else None
@@ -218,25 +218,15 @@ def register(r: Router) -> None:
     @r.get(
         "/integrations",
         tags=["integrations"],
-        summary="The integrations that can be installed",
-    )
-    async def catalog(ctx: HttpContext):
-        """Every integration Pawabase can install, with what each needs and what installing adds."""
-        require_service(ctx)
-        return {"data": CATALOG}
-
-    @r.get(
-        "/envs/{env}/integrations",
-        tags=["integrations"],
         summary="Every integration, and where each stands in this environment",
     )
-    async def environment_integrations(ctx: HttpContext, env: str):
+    async def environment_integrations(ctx: HttpContext):
         """Each integration with its summary, kind and tags, and whether it is installed and connected in this environment."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         rows = []
         for entry in CATALOG:
-            where = await STATUS[entry["key"]](n, env)
+            where = await STATUS[entry["key"]](n)
             rows.append(
                 {
                     **{k: entry[k] for k in ("key", "name", "category", "summary", "docs", "tags")},
@@ -248,43 +238,42 @@ def register(r: Router) -> None:
         return {"data": rows}
 
     @r.get(
-        "/envs/{env}/integrations/bachs",
+        "/integrations/bachs",
         tags=["integrations"],
         summary="Where Bachs stands in this environment",
     )
-    async def bachs_status(ctx: HttpContext, env: str):
+    async def bachs_status(ctx: HttpContext):
         """Whether Bachs is connected (and with a sandbox or live key), whether it is installed, whether its webhook is receiving deliveries, and the project's settings."""
-        manage(ctx, env)
-        return await service.status(nesto_of(ctx), env)
+        manage(ctx)
+        return await service.status(nesto_of(ctx))
 
     @r.post(
-        "/envs/{env}/integrations/bachs/check",
+        "/integrations/bachs/check",
         tags=["integrations"],
         request_model=Connect,
         summary="Check a Bachs key without installing anything",
     )
-    async def bachs_check(ctx: HttpContext, env: str, payload: Connect):
+    async def bachs_check(ctx: HttpContext, payload: Connect):
         """Ask Bachs whether this key works and has the payments scopes. Nothing is stored or installed."""
-        manage(ctx, env)
+        manage(ctx)
         try:
             return await service.check_key(nesto_of(ctx), payload.api_key)
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.post(
-        "/envs/{env}/integrations/bachs/install",
+        "/integrations/bachs/install",
         tags=["integrations"],
         request_model=Install,
         summary="Install Bachs payments: the project's tables, Pawabase's built-in endpoints and the webhook",
     )
-    async def bachs_install(ctx: HttpContext, env: str, payload: Install):
+    async def bachs_install(ctx: HttpContext, payload: Install):
         """Check the key, then add the two tables (or reuse yours, if you already have usable ones) and connect the webhook. The payment logic is Pawabase's own; no flow, route or hook is created. Refuses, changing nothing, if a table of that name exists but can't be used as it is."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         try:
             result = await service.install(
                 n,
-                env,
                 api_key=payload.api_key,
                 public_url=payload.public_url,
                 webhook_secret=payload.webhook_secret,
@@ -295,142 +284,138 @@ def register(r: Router) -> None:
         await audit(
             ctx,
             "integration.installed",
-            env=env,
             target=bachs.KEY,
             details={"mode": result["mode"], "webhook": result["webhook"]["status"]},
         )
-        return created({**result, "status": await service.status(n, env, payload.public_url)})
+        return created({**result, "status": await service.status(n, payload.public_url)})
 
     @r.delete(
-        "/envs/{env}/integrations/bachs",
+        "/integrations/bachs",
         tags=["integrations"],
         summary="Disconnect Bachs, keeping every payment",
     )
-    async def bachs_uninstall(ctx: HttpContext, env: str):
+    async def bachs_uninstall(ctx: HttpContext):
         """Stop serving payments and refuse Bachs's webhook. The two tables and every payment in them are kept."""
-        manage(ctx, env)
+        manage(ctx)
         try:
-            await service.uninstall(env)
+            await service.uninstall()
         except IntegrationError as exc:
             raise _problem(exc) from exc
-        await audit(ctx, "integration.removed", env=env, target=bachs.KEY)
+        await audit(ctx, "integration.removed", target=bachs.KEY)
         return no_content()
 
     @r.post(
-        "/envs/{env}/integrations/bachs/webhook",
+        "/integrations/bachs/webhook",
         tags=["integrations"],
         request_model=Webhook,
         summary="Connect Bachs's webhook: create the endpoint there, or paste its signing secret",
     )
-    async def bachs_webhook(ctx: HttpContext, env: str, payload: Webhook):
+    async def bachs_webhook(ctx: HttpContext, payload: Webhook):
         """Connect the webhook: create the endpoint at Bachs, or store the signing secret you made there."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         try:
             if payload.secret:
-                await service.set_signing_secret(n, env, payload.secret)
+                await service.set_signing_secret(n, payload.secret)
                 result: dict[str, Any] = {
                     "status": "connected",
-                    "url": service.hook_url(n, env, payload.public_url),
+                    "url": service.hook_url(n, payload.public_url),
                 }
             else:
-                result = await service.register_webhook(n, env, public_url=payload.public_url)
+                result = await service.register_webhook(n, public_url=payload.public_url)
         except IntegrationError as exc:
             raise _problem(exc) from exc
         await audit(
             ctx,
             "integration.webhook",
-            env=env,
             target=bachs.KEY,
             details={"status": result["status"]},
         )
-        return {**result, "integration": await service.status(n, env, payload.public_url)}
+        return {**result, "integration": await service.status(n, payload.public_url)}
 
     @r.post(
-        "/envs/{env}/integrations/bachs/key",
+        "/integrations/bachs/key",
         tags=["integrations"],
         request_model=Connect,
         summary="Replace the Bachs key (for example sandbox to live)",
     )
-    async def bachs_key(ctx: HttpContext, env: str, payload: Connect):
+    async def bachs_key(ctx: HttpContext, payload: Connect):
         """Check the new key with Bachs and, only if it is accepted, store it. Payments already started keep working: they are settled with whichever key is current."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         try:
-            mode = await service.replace_key(n, env, payload.api_key)
+            mode = await service.replace_key(n, payload.api_key)
         except IntegrationError as exc:
             raise _problem(exc) from exc
         await audit(
             ctx,
             "integration.key_replaced",
-            env=env,
             target=bachs.KEY,
             details={"mode": mode["mode"]},
         )
-        return {"mode": mode["mode"], "integration": await service.status(n, env)}
+        return {"mode": mode["mode"], "integration": await service.status(n)}
 
     @r.put(
-        "/envs/{env}/integrations/bachs/settings",
+        "/integrations/bachs/settings",
         tags=["integrations"],
         request_model=Settings,
         summary="Change the project's rules for Bachs payments",
     )
-    async def bachs_settings(ctx: HttpContext, env: str, payload: Settings):
+    async def bachs_settings(ctx: HttpContext, payload: Settings):
         """Limits, accepted currencies, allowed redirect hosts, checkout expiry, whether an email is required, and the project's own before-start flow. Anything left out stays as it was."""
-        manage(ctx, env)
+        manage(ctx)
         try:
-            saved = await service.save_settings(nesto_of(ctx), env, payload.model_dump(exclude_unset=True))
+            saved = await service.save_settings(nesto_of(ctx), payload.model_dump(exclude_unset=True))
         except IntegrationError as exc:
             raise _problem(exc) from exc
-        await audit(ctx, "integration.settings", env=env, target=bachs.KEY)
+        await audit(ctx, "integration.settings", target=bachs.KEY)
         return {"settings": saved}
 
     @r.post(
-        "/envs/{env}/integrations/bachs/update",
+        "/integrations/bachs/update",
         tags=["integrations"],
         summary="Update the Bachs integration to the latest release",
     )
-    async def bachs_update(ctx: HttpContext, env: str):
+    async def bachs_update(ctx: HttpContext):
         """Applies the newer release to your tables, only when you ask. The status shows what it changes first; your rows are kept."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         try:
-            result = await service.update(n, env)
+            result = await service.update(n)
         except IntegrationError as exc:
             raise _problem(exc) from exc
         await audit(
             ctx,
             "integration.updated",
-            env=env,
             target=bachs.KEY,
             details={"version": result["version"]},
         )
         return result
 
     @r.post(
-        "/envs/{env}/integrations/bachs/payments/{reference}/check",
+        "/integrations/bachs/payments/{reference}/check",
         tags=["integrations"],
         summary="Ask Bachs about one payment now",
     )
-    async def bachs_check_payment(ctx: HttpContext, env: str, reference: str):
+    async def bachs_check_payment(ctx: HttpContext, reference: str):
         """Settle one payment by asking Bachs, the same check that runs when its webhook arrives. A payment that is not Bachs's, or is already paid, is left as it is."""
-        manage(ctx, env)
+        manage(ctx)
         try:
-            return await service.check_payment(nesto_of(ctx), env, reference)
+            return await service.check_payment(nesto_of(ctx), reference)
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.post(
-        "/envs/{env}/integrations/bachs/test-payment",
+        "/integrations/bachs/test-payment",
         tags=["integrations"],
         request_model=TestPayment,
         summary="Start a real (sandbox, if the key is a sandbox key) payment to try the whole path",
     )
-    async def bachs_test(ctx: HttpContext, env: str, payload: TestPayment):
+    async def bachs_test(ctx: HttpContext, payload: TestPayment):
         """Start a payment through the built-in path, the way your app will, and return its checkout link. Your before-start flow, if you set one, is asked too."""
-        manage(ctx, env)
+        manage(ctx)
         try:
-            result = await service.test_payment(nesto_of(ctx), env, payload.model_dump())
+            result = await service.test_payment(nesto_of(ctx), payload.model_dump())
         except IntegrationError as exc:
             raise _problem(exc) from exc
         return created(result)
@@ -438,133 +423,132 @@ def register(r: Router) -> None:
     # ── billing: refunds, subscriptions and payouts ──
 
     @r.post(
-        "/envs/{env}/integrations/bachs/billing",
+        "/integrations/bachs/billing",
         tags=["integrations"],
         summary="Turn on Bachs billing: refunds, subscriptions and payouts",
     )
-    async def bachs_billing(ctx: HttpContext, env: str):
+    async def bachs_billing(ctx: HttpContext):
         """Brings the integration to the latest release, adds the subscriptions and payouts tables, and subscribes the webhook to the billing events. Nothing is removed and no row is changed."""
-        manage(ctx, env)
+        manage(ctx)
         n = nesto_of(ctx)
         try:
-            result = await service.enable_billing(n, env)
+            result = await service.enable_billing(n)
         except IntegrationError as exc:
             raise _problem(exc) from exc
-        await audit(ctx, "integration.billing", env=env, target=bachs.KEY)
-        return created({**result, "status": await service.status(n, env)})
+        await audit(ctx, "integration.billing", target=bachs.KEY)
+        return created({**result, "status": await service.status(n)})
 
     @r.post(
-        "/envs/{env}/integrations/bachs/payments/{reference}/refund",
+        "/integrations/bachs/payments/{reference}/refund",
         tags=["integrations"],
         request_model=Refund,
         summary="Refund a paid payment, in full or in part",
     )
-    async def bachs_refund(ctx: HttpContext, env: str, reference: str, payload: Refund):
+    async def bachs_refund(ctx: HttpContext, reference: str, payload: Refund):
         """One refund a payment. Bachs finishes it in the background; `bachs.refund.paid` or `bachs.refund.failed` tells your flows how it went."""
-        manage(ctx, env)
+        manage(ctx)
         try:
             result = await service.refund_payment(
-                nesto_of(ctx), env, reference, payload.model_dump(exclude_unset=True)
+                nesto_of(ctx), reference, payload.model_dump(exclude_unset=True)
             )
         except IntegrationError as exc:
             raise _problem(exc) from exc
-        await audit(ctx, "integration.refund", env=env, target=bachs.KEY, details={"reference": reference})
+        await audit(ctx, "integration.refund", target=bachs.KEY, details={"reference": reference})
         return created(result)
 
     @r.get(
-        "/envs/{env}/integrations/bachs/products",
+        "/integrations/bachs/products",
         tags=["integrations"],
         summary="The Bachs catalogue subscriptions are sold from",
     )
-    async def bachs_products(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def bachs_products(ctx: HttpContext):
+        manage(ctx)
         try:
-            return await service.list_products(nesto_of(ctx), env)
+            return await service.list_products(nesto_of(ctx))
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.post(
-        "/envs/{env}/integrations/bachs/products",
+        "/integrations/bachs/products",
         tags=["integrations"],
         request_model=NewProduct,
         summary="Create a product (a recurring one, with an interval, is a subscription plan)",
     )
-    async def bachs_product_create(ctx: HttpContext, env: str, payload: NewProduct):
-        manage(ctx, env)
+    async def bachs_product_create(ctx: HttpContext, payload: NewProduct):
+        manage(ctx)
         try:
-            result = await service.create_product(nesto_of(ctx), env, payload.model_dump())
+            result = await service.create_product(nesto_of(ctx), payload.model_dump())
         except IntegrationError as exc:
             raise _problem(exc) from exc
-        await audit(ctx, "integration.product", env=env, target=bachs.KEY)
+        await audit(ctx, "integration.product", target=bachs.KEY)
         return created(result)
 
     @r.post(
-        "/envs/{env}/integrations/bachs/products/{product_id}/archive",
+        "/integrations/bachs/products/{product_id}/archive",
         tags=["integrations"],
         summary="Archive a product so it can no longer be sold",
     )
-    async def bachs_product_archive(ctx: HttpContext, env: str, product_id: str):
-        manage(ctx, env)
+    async def bachs_product_archive(ctx: HttpContext, product_id: str):
+        manage(ctx)
         try:
-            return await service.archive_product(nesto_of(ctx), env, product_id)
+            return await service.archive_product(nesto_of(ctx), product_id)
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.get(
-        "/envs/{env}/integrations/bachs/balances",
+        "/integrations/bachs/balances",
         tags=["integrations"],
         summary="What is in the Bachs balance, by currency",
     )
-    async def bachs_balances(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def bachs_balances(ctx: HttpContext):
+        manage(ctx)
         try:
-            return await service.get_balances(nesto_of(ctx), env)
+            return await service.get_balances(nesto_of(ctx))
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.get(
-        "/envs/{env}/integrations/bachs/payout-destinations",
+        "/integrations/bachs/payout-destinations",
         tags=["integrations"],
         summary="The saved places money can be paid out to",
     )
-    async def bachs_destinations(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def bachs_destinations(ctx: HttpContext):
+        manage(ctx)
         try:
-            return await service.list_destinations(nesto_of(ctx), env)
+            return await service.list_destinations(nesto_of(ctx))
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.get(
-        "/envs/{env}/integrations/bachs/payouts",
+        "/integrations/bachs/payouts",
         tags=["integrations"],
         summary="Payouts sent from Pawabase",
     )
-    async def bachs_payouts(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def bachs_payouts(ctx: HttpContext):
+        manage(ctx)
         try:
-            return await service.payouts(nesto_of(ctx), env)
+            return await service.payouts(nesto_of(ctx))
         except IntegrationError as exc:
             raise _problem(exc) from exc
 
     @r.post(
-        "/envs/{env}/integrations/bachs/payouts",
+        "/integrations/bachs/payouts",
         tags=["integrations"],
         request_model=Payout,
         summary="Send money out of the Bachs balance to a saved destination",
     )
-    async def bachs_payout(ctx: HttpContext, env: str, payload: Payout):
+    async def bachs_payout(ctx: HttpContext, payload: Payout):
         """Money leaves your balance. Refused unless `allow_payouts` is on, and held to `max_payout_amount` when it is set."""
-        manage(ctx, env)
+        manage(ctx)
         try:
             result = await service.send_payout(
-                nesto_of(ctx), env, payload.model_dump(exclude_unset=True), actor(ctx)
+                nesto_of(ctx), payload.model_dump(exclude_unset=True), actor(ctx)
             )
         except IntegrationError as exc:
             raise _problem(exc) from exc
         await audit(
             ctx,
             "integration.payout",
-            env=env,
             target=bachs.KEY,
             details={"amount": payload.amount, "destination": payload.destination},
         )

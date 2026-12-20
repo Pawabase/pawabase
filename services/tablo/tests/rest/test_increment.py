@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 SECTIONS = {
     "name": "sections",
@@ -32,7 +32,7 @@ async def make_section(api, **fields):
 async def test_a_hundred_runs_at_once_all_count(sections):
     api = sections
     section = await make_section(api)
-    store = await (await api.platform.state("development")).store("sections")
+    store = await (await api.platform.state()).store("sections")
     await asyncio.gather(*[store.increment(section["id"], {"enrolled": 1}) for _ in range(100)])
     after = await store.get(section["id"])
     assert after["enrolled"] == 100 and after["title"] == "Algebra"
@@ -42,7 +42,7 @@ async def test_store_increment_adds_subtracts_starts_from_empty_and_refuses_what
     sections,
 ):
     api = sections
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     store = await state.store("sections")
     section = await make_section(api, enrolled=5)
     record = await store.increment(section["id"], {"enrolled": -2, "rating": 1.5})

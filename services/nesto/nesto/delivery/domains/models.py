@@ -8,7 +8,6 @@ from nesto.platform.fields import Stamped
 class Domain(Stamped):
     """A hostname an environment answers on, once the owner has shown they control it."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     hostname = fields.CharField(max_length=253, unique=True)
     token = fields.CharField(max_length=64)
     #: ``pending``, ``verified`` or ``failed``.

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from nesto.observe import registry
 from nesto.observe.requests.models import RequestLog
 from tests.observe.conftest import JobRun
 
@@ -20,7 +21,6 @@ async def test_failing_requests_and_jobs_are_reported(api):
         await RequestLog.create(
             request_id=f"r{i}",
             service="api",
-            env="development",
             method="GET",
             path="/rest/v1/orders",
             status=500 if i < 10 else 200,
@@ -29,7 +29,6 @@ async def test_failing_requests_and_jobs_are_reported(api):
     for i in range(10):
         await JobRun.create(
             id=f"job{i}",
-            env="development",
             queue="default",
             job="SendMail",
             status="failed" if i < 5 else "completed",
@@ -55,11 +54,8 @@ async def test_installation_processes_are_not_findings(api):
 
 
 async def test_limits_close_to_full_are_reported(api, monkeypatch):
-    import json
-
-    raw = json.loads(await api.nesto.redis.hget("pawabase:environments", "development"))
-    raw.setdefault("settings", {})["limits"] = {"MAX_API_KEYS_PER_ENVIRONMENT": 2}
-    await api.nesto.redis.hset("pawabase:environments", "development", json.dumps(raw))
+    api.world.project["settings"]["limits"] = {"MAX_API_KEYS_PER_ENVIRONMENT": 2}
+    registry.forget(api.nesto)
     api.world.keys["development"] = [{"id": "k1", "name": "a"}, {"id": "k2", "name": "b"}]
     active = len(api.world.keys["development"])
     report = await api.studio.get(f"{ENV}/advisor")

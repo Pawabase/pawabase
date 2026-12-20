@@ -11,6 +11,7 @@ from tortoise.context import _current_context
 from nesto.app import create_app
 from nesto.control.services import owner
 from tests.control.fake import FakeInstance, transport
+from tests.paths import current
 
 NESTO_PREFIXES = (
     "/platform/v1/runtime",
@@ -46,7 +47,7 @@ def env_in(path: str) -> str | None:
 
 def nesto_owns(path: str) -> bool:
     clean = path.split("?", 1)[0]
-    if clean.startswith("/rest/"):
+    if clean.startswith("/rest/") and not clean.startswith("/rest/v1/manage"):
         return False
     if clean.startswith(NESTO_PREFIXES) or clean in ("/platform/v1/runtime", "/platform/v1/usage", "/platform/v1/code"):
         return True
@@ -60,11 +61,10 @@ class Http:
     async def request(self, method: str, path: str, **kwargs: Any):
         extra = kwargs.pop("headers", {})
         headers = {**self.headers, **extra}
-        named = env_in(path)
-        if named and "x-environment" not in extra:
-            headers["x-environment"] = named
-        if nesto_owns(path) or path.startswith("/rest/"):
-            if path.startswith("/rest/"):
+        path = current(path)
+        data = path.startswith("/rest/") and not path.startswith("/rest/v1/manage")
+        if nesto_owns(path) or data:
+            if data:
                 return await self._rest(method, path, headers, **kwargs)
             return await self.client.request(method, path, headers=headers, **kwargs)
         import httpx
@@ -99,7 +99,7 @@ class Http:
             table = parts[2] if len(parts) > 2 else ""
             if table not in resources:
                 return httpx.Response(404, json={"detail": "not found"})
-            live = self.fake._table_rest(method, path.replace(f"/rest/{version}", "/rest/v1", 1), env, kwargs.get("json"))
+            live = self.fake._table_rest(method, path.replace(f"/rest/{version}", "/rest/v1", 1), kwargs.get("json"))
             if live.status_code >= 400:
                 return live
             if live.status_code == 200:
@@ -109,7 +109,7 @@ class Http:
                     payload["data"] = [{k: v for k, v in row.items() if k in fields} for row in payload["data"]]
                     return httpx.Response(200, json=payload)
             return live
-        return self.fake._rest(method, path, env, kwargs.get("json"), headers)
+        return self.fake._rest(method, path, kwargs.get("json"), headers)
 
     async def get(self, path: str, **kwargs: Any):
         return await self.request("GET", path, **kwargs)
@@ -162,11 +162,11 @@ class Api:
         self.nesto, self.kessi, self.http, self.fake = nesto, kessi, http, fake
         self.studio = Studio(http)
 
-    def context_headers(self, env: str, role: str = "anon") -> dict[str, str]:
-        return self.kessi.headers(secret=role == "service", env=env)
+    def context_headers(self, role: str = "anon") -> dict[str, str]:
+        return self.kessi.headers(secret=role == "service")
 
-    def user_headers(self, env: str, user_id: str, roles: list[str] | None = None) -> dict[str, str]:
-        return self.kessi.headers(user_id, env=env, roles=roles or [])
+    def user_headers(self, user_id: str, roles: list[str] | None = None) -> dict[str, str]:
+        return self.kessi.headers(user_id, roles=roles or [])
 
     async def drain(self, timeout: float = 60) -> None:
         for job in list(self.fake.jobs):
@@ -251,16 +251,6 @@ async def api(nesto, kessi, fake):
 
 @pytest.fixture
 async def studio(nesto, kessi, fake):
-    fake.envs["development"]["project_id"] = THEIRS
-    for name, project, default in (
-        ("main", MINE, True),
-        ("mine-staging", MINE, False),
-        ("staging", MINE, False),
-        ("other-prod", THEIRS, False),
-    ):
-        fake.ensure(name)
-        fake.envs[name]["project_id"] = project
-        fake.envs[name]["is_default"] = default
     async with AsyncTestClient(create_app(nesto.settings, nesto=nesto)) as client:
         token = _current_context.set(nesto.db._root_context)
         try:

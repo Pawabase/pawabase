@@ -9,8 +9,8 @@ from sillo import HttpContext, Router, created
 from sillo.exceptions import HTTPException
 
 from kessi.container import kessi_of, route_limit
-from kessi.control.environments.config import AuthConfig
 from kessi.control.gate.deps import config_for, signed_in_user
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.accounts.service import find_by_email, normalise_email
 from kessi.identity.links import service as links
@@ -49,13 +49,12 @@ def register(r: Router) -> None:
     @r.post(
         "/passkeys/register/options",
         middleware=limits,
-        summary="Begin adding a passkey to the signed-in account",
-    )
+        summary="Begin adding a passkey to the signed-in account")
     async def register_options(ctx: HttpContext):
         config = await config_for(ctx)
         enabled(config)
         user, _ = await signed_in_user(ctx)
-        existing = await Passkey.filter(user=user, env=config.env)
+        existing = await Passkey.filter(user=user)
         options, challenge = passkeys.registration_options(config, user, existing)
         return {"ticket": await start(ctx, config, "register", challenge, user), "options": options}
 
@@ -63,8 +62,7 @@ def register(r: Router) -> None:
         "/passkeys/register/verify",
         request_model=NewPasskey,
         middleware=limits,
-        summary="Finish adding a passkey",
-    )
+        summary="Finish adding a passkey")
     async def register_verify(ctx: HttpContext, payload: NewPasskey):
         config = await config_for(ctx)
         enabled(config)
@@ -74,43 +72,38 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=400, detail="the link is invalid or has expired")
         verified = passkeys.verify_registration(config, payload.credential, row.data["challenge"])
         credential_id = passkeys.b64u(verified.credential_id)
-        if await Passkey.filter(env=config.env, credential_id=credential_id).exists():
+        if await Passkey.filter(credential_id=credential_id).exists():
             raise HTTPException(status_code=409, detail="this passkey is already registered")
         passkey = await Passkey.create(
             user=user,
-            env=config.env,
             credential_id=credential_id,
             public_key=passkeys.b64u(verified.credential_public_key),
             sign_count=verified.sign_count,
             transports=(payload.credential.get("response") or {}).get("transports") or [],
             device_type=str(getattr(verified.credential_device_type, "value", "single_device")),
             backed_up=bool(verified.credential_backed_up),
-            name=(payload.name or "Passkey").strip() or "Passkey",
-        )
-        await log_event(config.env, "passkey_added", user=user, ctx=ctx)
-        await kessi_of(ctx).emit(
-            config.env,
-            "user.passkey_added",
+            name=(payload.name or "Passkey").strip() or "Passkey")
+        await log_event("passkey_added", user=user, ctx=ctx)
+        await kessi_of(ctx).emit("user.passkey_added",
             {"user_id": str(user.id), "passkey_id": str(passkey.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created({"passkey": passkeys.view(passkey)})
 
     @r.get("/passkeys", summary="The signed-in account's passkeys")
     async def list_passkeys(ctx: HttpContext):
-        config = await config_for(ctx)
+        await config_for(ctx)
         user, _ = await signed_in_user(ctx)
-        rows = await Passkey.filter(user=user, env=config.env).order_by("created_at")
+        rows = await Passkey.filter(user=user).order_by("created_at")
         return {"data": [passkeys.view(row) for row in rows]}
 
     @r.delete("/passkeys/{passkey_id}", summary="Remove a passkey")
     async def remove_passkey(ctx: HttpContext, passkey_id: str):
-        config = await config_for(ctx)
+        await config_for(ctx)
         user, _ = await signed_in_user(ctx)
-        deleted = await Passkey.filter(id=passkey_id, user=user, env=config.env).delete()
+        deleted = await Passkey.filter(id=passkey_id, user=user).delete()
         if not deleted:
             raise HTTPException(status_code=404, detail="no such passkey")
-        await log_event(config.env, "passkey_removed", user=user, ctx=ctx)
+        await log_event("passkey_removed", user=user, ctx=ctx)
         return {"deleted": True}
 
     # ── signing in ───────────────────────────────────────────────────────
@@ -119,16 +112,15 @@ def register(r: Router) -> None:
         "/passkeys/authenticate/options",
         request_model=SignInOptions,
         middleware=limits,
-        summary="Begin signing in with a passkey",
-    )
+        summary="Begin signing in with a passkey")
     async def authenticate_options(ctx: HttpContext, payload: SignInOptions):
         config = await config_for(ctx)
         enabled(config)
         allow: list[Passkey] = []
         if payload.email:
-            user = await find_by_email(config.env, normalise_email(payload.email))
+            user = await find_by_email(normalise_email(payload.email))
             if user is not None:
-                allow = await Passkey.filter(user=user, env=config.env)
+                allow = await Passkey.filter(user=user)
         # Without an address the device offers whichever passkey it holds here; with one, only that account's.
         # An address with no passkeys gets the open prompt too, so the answer does not say whether it has an account.
         options, challenge = passkeys.authentication_options(config, allow or None)
@@ -138,8 +130,7 @@ def register(r: Router) -> None:
         "/passkeys/authenticate/verify",
         request_model=Ticket,
         middleware=limits,
-        summary="Sign in with a passkey",
-    )
+        summary="Sign in with a passkey")
     async def authenticate_verify(ctx: HttpContext, payload: Ticket):
         config = await config_for(ctx)
         user = await passkeys.sign_in(kessi_of(ctx), config, payload.ticket, payload.credential, ctx)

@@ -196,20 +196,14 @@ def _empty_jobs(minutes: int) -> dict[str, Any]:
     }
 
 
-async def request_stats(t: Tendo, minutes: int) -> dict[str, dict[str, Any]]:
-    found = await _nesto(t, "/internal/v1/metrics/requests", minutes=minutes)
-    return dict(found.get("environments") or {})
+async def request_stats(t: Tendo, minutes: int) -> dict[str, Any]:
+    """``{requests, server_errors, client_errors}`` for the window, from nesto."""
+    return dict(await _nesto(t, "/internal/v1/metrics/requests", minutes=minutes))
 
 
-async def errors(t: Tendo, minutes: int, *, env: str | None = None) -> dict[str, Any]:
-    found = await _nesto(t, "/internal/v1/metrics/requests", minutes=minutes, **({"env": env} if env else {}))
-    environments = found.get("environments") or {}
-    if env:
-        row = environments.get(env) or {}
-        total, failed = int(row.get("requests") or 0), int(row.get("server_errors") or 0)
-    else:
-        total = sum(int(r.get("requests") or 0) for r in environments.values())
-        failed = sum(int(r.get("server_errors") or 0) for r in environments.values())
+async def errors(t: Tendo, minutes: int) -> dict[str, Any]:
+    found = await request_stats(t, minutes)
+    total, failed = int(found.get("requests") or 0), int(found.get("server_errors") or 0)
     return {
         "window_minutes": minutes,
         "requests": total,
@@ -240,35 +234,27 @@ async def jobs(t: Tendo, minutes: int) -> dict[str, Any]:
 
 
 async def projects_metrics(t: Tendo, minutes: int, *, ref: str | None = None) -> list[dict[str, Any]]:
-    """This instance's one project: state, environments, database use, requests and error rate, failed jobs."""
+    """This instance's one project: state, database use, requests and error rate, failed jobs."""
     project = await projects.current(t)
     if ref and ref not in (project.id, project.slug):
         return []
-    environments = []
-    try:
-        environments = [e["name"] for e in await t.services.environments()]
-    except ServiceError:
-        pass
     traffic = await request_stats(t, minutes)
-    stats = [traffic[e] for e in environments if e in traffic]
-    counts = {k: sum(int(r.get(k) or 0) for r in stats) for k in ("requests", "server_errors", "client_errors")}
+    counts = {k: int(traffic.get(k) or 0) for k in ("requests", "server_errors", "client_errors")}
     sizes = await database_sizes(t)
     job_report = await jobs(t, minutes)
-    failed_by_env = job_report.get("failed_by_env") or {}
     archived = bool((project.details or {}).get("archive"))
     return [{
         "id": project.id,
         "slug": project.slug,
         "name": project.name,
         "status": "paused" if archived else "ready",
-        "environments": len(environments),
         "database": {"status": "ready", "bytes": sum(sizes.values()) or None, "last_error": None, "sizes": sizes},
         "storage_bytes": 0,
         "requests": counts["requests"],
         "server_errors": counts["server_errors"],
         "client_errors": counts["client_errors"],
         "error_rate": rate(counts["server_errors"], counts["requests"]),
-        "failed_jobs": sum(int(failed_by_env.get(e, 0)) for e in environments) or int((job_report.get("jobs") or {}).get("by_status", {}).get("failed") or 0),
+        "failed_jobs": int((job_report.get("jobs") or {}).get("by_status", {}).get("failed") or 0),
         "limits": project.limits or {},
     }]
 
@@ -311,7 +297,6 @@ async def overview(t: Tendo, minutes: int) -> dict[str, Any]:
             "total": len(per_project),
             "by_status": by_status,
             "failed": [p["slug"] for p in per_project if p["status"] == "failed"],
-            "environments": sum(p["environments"] for p in per_project),
         },
         "usage": {
             "database_bytes": sum(sizes.values()),

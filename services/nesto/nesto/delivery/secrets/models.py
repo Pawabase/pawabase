@@ -8,8 +8,7 @@ from nesto.platform.fields import Stamped
 class Secret(Stamped):
     """An encrypted configuration value. The management API never returns its plaintext."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=128)
+    name = fields.CharField(max_length=128, unique=True)
     ciphertext = fields.TextField()
     description = fields.TextField(default="")
     updated_by = fields.CharField(max_length=255, null=True)
@@ -22,5 +21,4 @@ class Secret(Stamped):
 
     class Meta:
         table = "pb_secrets"
-        unique_together = (("env", "name"),)
         ordering = ["name"]

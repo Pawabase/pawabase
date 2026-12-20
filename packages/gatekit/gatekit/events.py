@@ -1,4 +1,4 @@
-"""The instance's event stream: CloudEvents on the Redis stream ``pawabase:events``, with ``env`` and ``actor`` beside the standard fields."""
+"""The instance's event stream: CloudEvents on the Redis stream ``pawabase:events``, with ``actor`` beside the standard fields."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class EventBus:
         self.redis = redis
         self.memory: list[dict[str, Any]] = []
 
-    async def emit(self, env: str, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str = "", id: str | None = None) -> dict[str, Any]:
+    async def emit(self, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str = "", id: str | None = None) -> dict[str, Any]:
         event = {
             "specversion": "1.0",
             "id": id or secrets.token_hex(13),
@@ -36,7 +36,6 @@ class EventBus:
             "subject": subject,
             "time": datetime.now(UTC).isoformat(),
             "datacontenttype": "application/json",
-            "env": env,
             "actor": actor,
             "data": data,
         }
@@ -49,10 +48,9 @@ class EventBus:
                 logger.warning("could not publish %s: %s", type_, exc)
         return event
 
-
-    async def audit(self, env: str | None, action: str, *, target: str = "", actor: str | None = None, details: dict[str, Any] | None = None) -> None:
+    async def audit(self, action: str, *, target: str = "", actor: str | None = None, details: dict[str, Any] | None = None) -> None:
         """Someone managed something (``buckets.created``): nesto keeps these as the audit log."""
-        await self.emit(env or "*", "audit.recorded", {"action": action, "target": target, "details": details or {}}, actor=actor, subject=target)
+        await self.emit("audit.recorded", {"action": action, "target": target, "details": details or {}}, actor=actor, subject=target)
 
 
 async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dict[str, Any]], Awaitable[None]], *, claim_after_ms: int = 60_000) -> None:

@@ -161,13 +161,5 @@ async def restore(t: Tendo, record: DatabaseBackup, *, actor: str = "system", dr
         project, "restore", f"Restored the backup from {record.started_at:%Y-%m-%d %H:%M} UTC; history kept", level="ok", backup_id=record.id,
         actor=actor, detail={"safety_backup": report["safety_backup_id"], "history_tables_kept": len(report["history_kept"])},
     )  # fmt: skip
-    for environment in await _environments(t):
-        await t.events.emit(environment, "database.restored", {"environment": environment, "backup_id": record.id}, actor=actor)
+    await t.events.emit("database.restored", {"backup_id": record.id}, actor=actor)
     return report
-
-
-async def _environments(t: Tendo) -> list[str]:
-    try:
-        return [e["name"] for e in await t.services.environments()]
-    except Exception:  # noqa: BLE001 - kessi may still be starting after its database came back
-        return []

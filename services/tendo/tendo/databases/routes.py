@@ -1,7 +1,6 @@
 """The instance's database backups in Studio: the list, taking one, restoring one, the schedule and the log.
 
-The backups are one set of every service's database (``databases.service``). An environment's page shows those of the project, because
-the databases hold all of its environments.
+The backups are one set of every service's database (``databases.service``). Studio shows them on the project's page.
 """
 
 from __future__ import annotations
@@ -53,10 +52,10 @@ class ScheduleBody(BaseModel):
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}/database-backups"
+    base = "/database-backups"
 
-    async def project_of(ctx: HttpContext, env: str) -> tuple[Tendo, Project]:
-        manage(ctx, env)
+    async def project_of(ctx: HttpContext) -> tuple[Tendo, Project]:
+        manage(ctx)
         t = tendo_of(ctx)
         return t, await projects.current(t)
 
@@ -71,8 +70,8 @@ def register(r: Router) -> None:
         return row
 
     @r.get(base, tags=["backups"], summary="A project's database backups, the schedule and whether it can be restored")
-    async def list_backups(ctx: HttpContext, env: str):
-        t, project = await project_of(ctx, env)
+    async def list_backups(ctx: HttpContext):
+        t, project = await project_of(ctx)
         rows = await DatabaseBackup.filter(project_id=project.id).exclude(status="deleted").order_by("-started_at").limit(200)
         return {
             "data": [service.view(row) | {"checked": row.verify_status} for row in rows],
@@ -84,8 +83,8 @@ def register(r: Router) -> None:
         }
 
     @r.post(base, tags=["backups"], request_model=TakeBody, summary="Back up the database now")
-    async def take(ctx: HttpContext, env: str, payload: TakeBody):
-        t, project = await project_of(ctx, env)
+    async def take(ctx: HttpContext, payload: TakeBody):
+        t, project = await project_of(ctx)
         need_on(t)
         if not allowance(project)["allowed"]:
             raise HTTPException(status_code=402, detail=NOT_INCLUDED)
@@ -93,17 +92,17 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=409, detail="A backup or restore is already running.")
         who = actor(ctx) or "Studio"
         t.spawn(lambda: service.take(t, trigger="manual", note=payload.note, actor=who))
-        await t.events.audit(env, "database-backup.started", target=project.id, actor=actor(ctx))
+        await t.events.audit("database-backup.started", target=project.id, actor=actor(ctx))
         return {"started": True}
 
     @r.get(f"{base}/log", tags=["backups"], summary="What happened to the backups: taken, failed, restored, removed")
-    async def log(ctx: HttpContext, env: str):
-        t, project = await project_of(ctx, env)
+    async def log(ctx: HttpContext):
+        t, project = await project_of(ctx)
         return {"data": await service.log_listing(project.id), "busy": t.busy}
 
     @r.put(f"{base}/schedule", tags=["backups"], request_model=ScheduleBody, summary="When backups are taken and how long they are kept")
-    async def save_schedule(ctx: HttpContext, env: str, payload: ScheduleBody):
-        t, project = await project_of(ctx, env)
+    async def save_schedule(ctx: HttpContext, payload: ScheduleBody):
+        t, project = await project_of(ctx)
         try:
             clean = clean_schedule(t.settings, payload.model_dump(), project)
         except BackupError as error:
@@ -114,28 +113,28 @@ def register(r: Router) -> None:
             project, "schedule", f"Schedule set: {schedule_line(clean)}, keeping {clean['keep_last']} and {clean['keep_days']} days",
             actor=actor(ctx) or "Studio",
         )  # fmt: skip
-        await t.events.audit(env, "database-backup.schedule", target=project.id, actor=actor(ctx), details=clean)
+        await t.events.audit("database-backup.schedule", target=project.id, actor=actor(ctx), details=clean)
         return schedule_of(t.settings, project)
 
     @r.patch(f"{base}/{{backup_id}}", tags=["backups"], request_model=PinBody, summary="Keep a backup, or stop keeping it")
-    async def pin(ctx: HttpContext, env: str, backup_id: str, payload: PinBody):
-        _, project = await project_of(ctx, env)
+    async def pin(ctx: HttpContext, backup_id: str, payload: PinBody):
+        _, project = await project_of(ctx)
         row = await find(project, backup_id)
         row.pinned = payload.pinned
         await row.save(update_fields=["pinned"])
         return service.view(row)
 
     @r.delete(f"{base}/{{backup_id}}", tags=["backups"], summary="Delete a backup")
-    async def remove(ctx: HttpContext, env: str, backup_id: str):
-        t, project = await project_of(ctx, env)
+    async def remove(ctx: HttpContext, backup_id: str):
+        t, project = await project_of(ctx)
         row = await find(project, backup_id)
         await service.delete(t, row, actor=actor(ctx) or "Studio")
-        await t.events.audit(env, "database-backup.deleted", target=backup_id, actor=actor(ctx))
+        await t.events.audit("database-backup.deleted", target=backup_id, actor=actor(ctx))
         return no_content()
 
     @r.post(f"{base}/{{backup_id}}/check", tags=["backups"], summary="Read a backup back and check it")
-    async def check(ctx: HttpContext, env: str, backup_id: str):
-        t, project = await project_of(ctx, env)
+    async def check(ctx: HttpContext, backup_id: str):
+        t, project = await project_of(ctx)
         need_on(t)
         return await service.verify(t, await find(project, backup_id), actor=actor(ctx) or "Studio")
 
@@ -143,8 +142,8 @@ def register(r: Router) -> None:
         f"{base}/{{backup_id}}/restore", tags=["backups"], request_model=RestoreBody,
         summary="Restore the database from a backup, leaving the logs as they are",
     )  # fmt: skip
-    async def restore(ctx: HttpContext, env: str, backup_id: str, payload: RestoreBody):
-        t, project = await project_of(ctx, env)
+    async def restore(ctx: HttpContext, backup_id: str, payload: RestoreBody):
+        t, project = await project_of(ctx)
         need_on(t)
         row = await find(project, backup_id)
         if payload.dry_run:
@@ -152,11 +151,11 @@ def register(r: Router) -> None:
                 return await restoring.restore(t, row, dry_run=True, actor=actor(ctx) or "Studio")
             except BackupError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
-        if payload.confirm != env:
-            raise HTTPException(status_code=422, detail=f"Type the environment's name ({env}) to confirm.")
+        if payload.confirm != t.settings.project_ref:
+            raise HTTPException(status_code=422, detail=f"Type the project's name ({t.settings.project_ref}) to confirm.")
         if t.busy:
             raise HTTPException(status_code=409, detail="A backup or restore is already running.")
         who = actor(ctx) or "Studio"
         t.spawn(lambda: restoring.restore(t, row, actor=who, safety_backup=payload.safety_backup))
-        await t.events.audit(env, "database-backup.restore", target=backup_id, actor=actor(ctx))
-        return {"started": True, "environment": env}
+        await t.events.audit("database-backup.restore", target=backup_id, actor=actor(ctx))
+        return {"started": True}

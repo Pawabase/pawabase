@@ -49,7 +49,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         credential = credential_context(ctx)
         try:
             rule = await realtime.authorize(
-                context.env,
                 payload.channel,
                 "publish",
                 auth=auth,
@@ -58,7 +57,7 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             )
             if not credential.get("is_service"):
                 caller = auth.get("user_id") or context.key_id or "anonymous"
-                realtime.check_publish_rate(context.env, payload.channel, str(caller), rule)
+                realtime.check_publish_rate(payload.channel, str(caller), rule)
             event = check_event(payload.event)
         except ChannelRateLimited as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
@@ -67,7 +66,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         except PayloadTooLarge as exc:
             raise too_large(exc) from exc
         return await realtime.publish(
-            context.env,
             payload.channel,
             event,
             payload.payload,
@@ -77,10 +75,9 @@ def register(app: SilloApp, realtime: Realtime) -> None:
 
     @router.get("/channels/{channel}/presence", summary="Who is present on a channel")
     async def presence(ctx: HttpContext, channel: str):
-        context = require_context(ctx)
+        require_context(ctx)
         try:
             await realtime.authorize(
-                context.env,
                 channel,
                 "subscribe",
                 auth=policy_auth(principal_of(ctx)),
@@ -88,14 +85,13 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             )
         except PermissionError as exc:
             raise refusal(exc) from exc
-        return {"channel": channel, "members": realtime.presence_members(context.env, channel)}
+        return {"channel": channel, "members": realtime.presence_members(channel)}
 
     @router.get("/channels/{channel}/history", summary="Recent messages on a channel")
     async def history(ctx: HttpContext, channel: str):
-        context = require_context(ctx)
+        require_context(ctx)
         try:
             rule = await realtime.authorize(
-                context.env,
                 channel,
                 "subscribe",
                 auth=policy_auth(principal_of(ctx)),
@@ -107,7 +103,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         return {
             "channel": channel,
             "messages": await realtime.history(
-                context.env,
                 channel,
                 limit,
                 auth=policy_auth(principal_of(ctx)),

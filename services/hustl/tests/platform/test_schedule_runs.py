@@ -8,12 +8,12 @@ from hustl.schedules import scheduler as scheduler_module
 from hustl.schedules.models import Schedule, ScheduleRun
 from hustl.schedules.scheduler import PlatformScheduler
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 
 async def schedule(name="tick"):
     return await Schedule.create(
-        env="development", name=name, cron="* * * * *", target_type="flow", target="f"
+        name=name, cron="* * * * *", target_type="flow", target="f"
     )
 
 
@@ -29,14 +29,14 @@ async def spec_of(scheduler, row):
 
 
 async def limit_flow_runs(api, allowed: int, used: int) -> None:
-    api.kessi.settings["development"] = {
-        **api.kessi.settings.get("development", {}),
+    api.kessi.settings = {
+        **api.kessi.settings,
         "project_limits": {"max_flow_runs_per_month": allowed},
     }
     month = period()
     await UsageCounter.filter(project_id=api.settings.project_ref, metric="flow_runs", period=month).delete()
     await UsageCounter.create(project_id=api.settings.project_ref, metric="flow_runs", period=month, value=used)
-    api.platform.forget("development")
+    api.platform.forget()
 
 
 async def test_a_schedule_over_the_month_s_flow_runs_is_skipped_not_failed(api, monkeypatch):
@@ -46,8 +46,8 @@ async def test_a_schedule_over_the_month_s_flow_runs_is_skipped_not_failed(api, 
         sent.append(kwargs)
         return f"job-{len(sent)}"
 
-    async def emit_event(env, name, payload=None, **kwargs):
-        events.append((env, name, payload))
+    async def emit_event(name, payload=None, **kwargs):
+        events.append((name, payload))
 
     monkeypatch.setattr(api.platform, "dispatch", dispatch)
     monkeypatch.setattr(api.platform, "emit_event", emit_event)
@@ -61,12 +61,12 @@ async def test_a_schedule_over_the_month_s_flow_runs_is_skipped_not_failed(api, 
     assert sent == []  # nothing queued to fail
     assert (await Schedule.get(id=row.id)).last_status == "limit"
     assert [r.status for r in await ScheduleRun.filter(schedule="tick")] == ["limit", "limit"]
-    assert [name for _, name, _ in events] == [
+    assert [name for name, _ in events] == [
         "schedule.limit_reached"
     ]  # once a month, not every minute
-    assert events[0][2]["allowed"] == 5
+    assert events[0][1]["allowed"] == 5
 
-    report = await advise(api.platform, "development")
+    report = await advise(api.platform)
     titles = [f["title"] for f in report["findings"]]
     assert "1 schedule skipping runs" in titles and "Flow runs this month limit reached" in titles
 
@@ -86,7 +86,6 @@ async def test_the_run_history_says_how_each_firing_ended(api, monkeypatch):
     await scheduler.fire(spec, manual=True)
     await JobRun.create(
         id="job-ok",
-        env="development",
         queue="flows",
         job="RunFlowJob",
         source="schedule",
@@ -96,7 +95,6 @@ async def test_the_run_history_says_how_each_firing_ended(api, monkeypatch):
     )
     await FlowRun.create(
         id="fr-1",
-        env="development",
         flow="f",
         trigger="schedule",
         status="succeeded",
@@ -105,7 +103,6 @@ async def test_the_run_history_says_how_each_firing_ended(api, monkeypatch):
     )
     await JobRun.create(
         id="busy",
-        env="development",
         queue="flows",
         job="RunFlowJob",
         source="schedule",
@@ -141,16 +138,16 @@ async def test_the_history_keeps_only_the_newest_runs(api, monkeypatch):
     spec = await spec_of(scheduler, row)
     for _ in range(5):
         await scheduler.fire(spec, manual=True)
-    assert await ScheduleRun.filter(env="development", schedule="tick").count() == 3
+    assert await ScheduleRun.filter(schedule="tick").count() == 3
 
 
-async def advise(platform, env):
+async def advise(platform):
     """Nesto owns the advisor. The titles stay; this reads hustl's schedules and monthly flow-run count."""
     findings = []
-    skipping = await Schedule.filter(env=env, last_status="limit").count()
+    skipping = await Schedule.filter(last_status="limit").count()
     if skipping:
         findings.append({"title": f"{skipping} schedule{'s' if skipping != 1 else ''} skipping runs"})
-    state = await platform.state(env)
+    state = await platform.state()
     allowed = state.limit("max_flow_runs_per_month")
     if allowed:
         row = await UsageCounter.get_or_none(project_id=state.project_id, metric="flow_runs", period=period())

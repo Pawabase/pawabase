@@ -67,7 +67,7 @@ Python: from pawabase import Pawabase
   pb.auth.sign_up(email=..., password=...); pb.auth.sign_in_with_password(email=..., password=...)
   pb.storage.from_("bucket").upload("path/file.png", data, content_type="image/png")
   pb.routes.post("/orders/ID/pay", **body); pb.flows.invoke("name", **input)
-HTTP: headers apikey, x-project-id, x-environment; Authorization: Bearer <token> for a signed-in person.
+HTTP: headers apikey, x-project-id; Authorization: Bearer <token> for a signed-in person.
   Tables at /rest/v1/<table>[/<id>]; list takes filter[col]=op.value, sort=-col, per_page, page."""
 
 
@@ -251,10 +251,10 @@ def _refused(kind: str, error: ServiceError) -> HTTPException:
     return HTTPException(status_code=502, detail=f"{name} couldn't answer just now. Try again in a moment.")
 
 
-async def models(n: Any, env: str, kind: str, key: str) -> list[dict[str, str]]:
+async def models(n: Any, kind: str, key: str) -> list[dict[str, str]]:
     """The chat models the reader's key can use: also the check that the key works. mindr talks to the provider."""
     try:
-        found = await services_of(n).call("POST", "/internal/v1/reader/models", env=env, service="mindr", json={"kind": kind, "key": key})
+        found = await services_of(n).call("POST", "/internal/v1/reader/models", service="mindr", json={"kind": kind, "key": key})
     except ServiceError as error:
         raise _refused(kind, error) from None
     return [{"id": m["id"], "label": m.get("label") or m["id"]} for m in found.get("data") or [] if m.get("kind", "chat") == "chat"]
@@ -263,7 +263,7 @@ async def models(n: Any, env: str, kind: str, key: str) -> list[dict[str, str]]:
 async def ask(
     n: Any,
     *,
-    env: str,
+    
     ai: dict[str, Any],
     reference: dict[str, Any],
     question: str,
@@ -277,12 +277,12 @@ async def ask(
     if not ai.get("enabled"):
         raise HTTPException(status_code=404, detail="This reference has no assistant.")
     _limit(
-        f"env:{env}",
+        "project",
         ai.get("per_hour") or 60,
         "The assistant has answered as many questions as it may this hour. Try again later.",
     )
     _limit(
-        f"who:{env}:{address}",
+        f"who:{address}",
         min(PER_ADDRESS_HOUR, ai.get("per_hour") or 60),
         "You've asked a lot this hour. Try again in a while.",
     )
@@ -300,7 +300,7 @@ async def ask(
         "params": {"temperature": 0.2, "max_tokens": 1200},
     }
     try:
-        result = await services_of(n).call("POST", "/internal/v1/reader/chat", env=env, service="mindr", json=body)
+        result = await services_of(n).call("POST", "/internal/v1/reader/chat", service="mindr", json=body)
     except ServiceError as error:
         raise _refused(kind, error) from None
     return {"answer": str(result.get("output") or "")}

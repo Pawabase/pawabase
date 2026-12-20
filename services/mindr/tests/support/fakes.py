@@ -19,6 +19,10 @@ def _json(request: httpx.Request) -> Any:
         return {}
 
 
+#: The fake keeps one set of definitions; its tables are keyed by this name.
+ENV = "instance"
+
+
 class FakeInstance:
     """Answers tablo, hustl, nesto, binx, pingr and kessi's registry from memory."""
 
@@ -37,23 +41,18 @@ class FakeInstance:
         self.http: Any = None
 
     def env_of(self, request: httpx.Request) -> str:
-        return request.headers.get("x-environment") or "development"
+        return ENV
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         env = self.env_of(request)
-        if path.startswith("/platform/v1/envs/") and path.count("/") == 4:
+        if path == "/platform/v1/settings":
             return self.kessi.handle(request)
-        if path == "/platform/v1/envs" and request.method == "POST":
-            body = _json(request)
-            name = body.get("name")
-            if name and name not in self.kessi.envs:
-                self.kessi.envs.append(name)
-                self.kessi.settings[name] = {}
-                self.kessi.policies[name] = {}
-            return httpx.Response(201, json={"name": name})
-        if path == "/platform/v1/blocks":
+        if path == "/flows/v1/manage/blocks":
             return httpx.Response(200, json={"data": []})
+        managed = re.fullmatch(r"/(?:rest/v1|flows/v1|storage/v1|mail/v1|ops/v1|studio/v1|realtime/v1|agent)/manage(/.*)?", path)
+        if managed:
+            return await self._manage(request, env, managed.group(1) or "/", _json(request))
         if path.startswith("/internal/v1/search"):
             return self._search(env, _json(request))
         if path.startswith("/internal/v1/sql"):
@@ -66,9 +65,6 @@ class FakeInstance:
             return await self._run_flow(env, path.rsplit("/", 1)[-1], _json(request), data_plane=True)
         if path.startswith("/rest/"):
             return self._rest(request, env, path)
-        managed = re.fullmatch(r"/platform/v1/envs/([^/]+)(/.*)?", path)
-        if managed:
-            return await self._manage(request, managed.group(1), managed.group(2) or "/", _json(request))
         if path.startswith("/mail/"):
             return httpx.Response(201, json={"id": "m1", "status": "queued"})
         return httpx.Response(404, json={"detail": "not found"})
@@ -98,8 +94,7 @@ class FakeInstance:
             rows = []
             if self.mindr is not None:
                 for event in self.mindr.events.memory:
-                    if event.get("env") == env:
-                        rows.append({**event, "name": event.get("type") or event.get("name")})
+                    rows.append({**event, "name": event.get("type") or event.get("name")})
             rows.extend(self.events.get(env, []))
             name = request.url.params.get("name")
             if name:
@@ -329,7 +324,7 @@ class FakeInstance:
             store = self.objects.setdefault(env, {}).setdefault(bucket, {})
             if request.method == "PUT":
                 store[key] = request.content or b""
-                url = f"http://gateway.test/storage/v1/files/{env}/{bucket}/{key}"
+                url = f"http://gateway.test/storage/v1/files/{bucket}/{key}"
                 return httpx.Response(200, json={"url": url, "key": key})
             if request.method == "GET":
                 data = store.get(key)
@@ -348,7 +343,7 @@ class FakeInstance:
         return httpx.Response(200, json={"data": []})
 
     async def _mindr(self, method: str, path: str, env: str, **kwargs: Any) -> Any:
-        headers = {"apikey": "pb_sk_test_secret", "x-environment": env, **kwargs.pop("headers", {})}
+        headers = {"apikey": "pb_sk_test_secret", **kwargs.pop("headers", {})}
         response = await self.http.request(method, path, headers=headers, **kwargs)
         try:
             body = response.json()
@@ -395,13 +390,13 @@ class FakeInstance:
                 value = await self._walk(env, (child or {}).get("definition") or {}, incoming) if child else None
             elif block == "ai.agent" and self.http is not None:
                 ran = await self._mindr(
-                    "POST", f"/platform/v1/envs/{env}/agents/{config.get('agent')}/runs", env,
+                    "POST", f"/ai/v1/manage/agents/{config.get('agent')}/runs", env,
                     json={"input": self._fill(str(config.get("input") or ""), incoming) or "Hi"},
                 )
                 value = ran
             elif block == "ai.knowledge.add" and self.http is not None:
                 value = await self._mindr(
-                    "POST", f"/platform/v1/envs/{env}/knowledge-bases/{config.get('base')}/documents", env,
+                    "POST", f"/ai/v1/manage/knowledge-bases/{config.get('base')}/documents", env,
                     json={
                         "text": self._fill(str(config.get("text") or ""), incoming),
                         "title": self._fill(str(config.get("title") or ""), incoming),
@@ -410,7 +405,7 @@ class FakeInstance:
                 )
             elif block == "ai.knowledge.search" and self.http is not None:
                 found = await self._mindr(
-                    "POST", f"/platform/v1/envs/{env}/knowledge-bases/{config.get('base')}/search", env,
+                    "POST", f"/ai/v1/manage/knowledge-bases/{config.get('base')}/search", env,
                     json={"query": self._fill(str(config.get("query") or ""), incoming)},
                 )
                 value = {"results": found.get("data") if isinstance(found, dict) else []}

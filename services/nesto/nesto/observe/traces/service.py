@@ -20,7 +20,7 @@ from tortoise.functions import Count
 
 from nesto.container import Nesto
 from nesto.delivery.mail.models import MailLog
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.feeds import Row
 from nesto.observe.requests.models import RequestLog
 
@@ -109,21 +109,6 @@ def failing_span(spans: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     return (leaves or failed)[-1]
 
 
-def _belongs(name: str, project: str, project_ref: str) -> bool:
-    """Whether environment *name* is *project*'s. Old names were ``{slug}-{environment}``; this instance's own names have no slug."""
-    if name == project or name.startswith(f"{project}-"):
-        return True
-    return project == project_ref and "-" not in name
-
-
-async def _envs(n: Nesto, env: str | None = None, project: str | None = None) -> list[str]:
-    """The environments to look in: the one named, or all of them, or those of one project."""
-    names = [env] if env else list(await registry.environments(n))
-    if project:
-        names = [name for name in names if _belongs(name, project, n.settings.project_ref)]
-    return names
-
-
 # ── the feed ─────────────────────────────────────────────────────────────
 
 
@@ -137,7 +122,6 @@ def _request_failure(row: dict[str, Any]) -> dict[str, Any]:
         "id": f"request:{row['id']}",
         "at": _iso(row["started_at"]),
         "service": "api",
-        "env": row["env"],
         "title": f"{row['method']} {row.get('route') or row['path']}",
         "status": row["status"],
         "kind": kind or f"HTTP {row['status']}",
@@ -154,7 +138,6 @@ def _job_failure(row: dict[str, Any]) -> dict[str, Any]:
         "id": f"job:{row['id']}",
         "at": _iso(row.get("finished_at") or row["created_at"]),
         "service": "jobs",
-        "env": row["env"],
         "title": f"{row['job']} → {row['target']}" if row.get("target") else row["job"],
         "status": row["status"],
         "kind": kind or "JobFailed",
@@ -174,7 +157,6 @@ def _flow_failure(row: dict[str, Any]) -> dict[str, Any]:
         "id": f"flow:{row['id']}",
         "at": _iso(row["created_at"]),
         "service": "flows",
-        "env": row["env"],
         "title": f"flow {row['flow']}",
         "status": row["status"],
         "kind": kind or "FlowFailed",
@@ -193,7 +175,6 @@ def _webhook_failure(row: dict[str, Any]) -> dict[str, Any]:
         "id": f"webhook:{row['id']}",
         "at": _iso(row["created_at"]),
         "service": "webhooks",
-        "env": row["env"],
         "title": f"{row['event']} → {row.get('endpoint') or 'webhook'}",
         "status": row["status"],
         "kind": kind or (f"HTTP {status}" if status else "DeliveryFailed"),
@@ -212,7 +193,6 @@ def _mail_failure(row: dict[str, Any]) -> dict[str, Any]:
         "id": f"mail:{row['id']}",
         "at": _iso(row["created_at"]),
         "service": "mail",
-        "env": row["env"],
         "title": f"mail to {', '.join(map(str, to[:2]))}{' …' if len(to) > 2 else ''}: {row.get('subject') or row.get('template') or ''}".strip(),
         "status": row["status"],
         "kind": kind or "MailFailed",
@@ -234,27 +214,27 @@ SHAPE = {
 }
 
 
-REQUEST_COLUMNS = ("id", "request_id", "env", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms", "updated_at")
-MAIL_COLUMNS = ("id", "env", "to", "subject", "template", "status", "error", "source", "attempts", "created_at", "updated_at")
+REQUEST_COLUMNS = ("id", "request_id", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms", "updated_at")
+MAIL_COLUMNS = ("id", "to", "subject", "template", "status", "error", "source", "attempts", "created_at", "updated_at")
 
 
-async def with_addresses(n: Nesto, env: str, deliveries: list[Row]) -> list[Row]:
+async def with_addresses(n: Nesto, deliveries: list[Row]) -> list[Row]:
     """Deliveries with their webhook's URL (``url``)."""
     if any(not row.url for row in deliveries):
-        urls = {hook.name: hook.url for hook in await feeds.or_empty(feeds.rows(n, env, "webhooks"), set())}
+        urls = {hook.name: hook.url for hook in await feeds.or_empty(feeds.rows(n, "webhooks"), set())}
         for row in deliveries:
             row["url"] = row.url or urls.get(row.endpoint)
     return deliveries
 
 
-async def failed_work(n: Nesto, env: str, down: set[str], *, since: datetime | None = None, updated_since: datetime | None = None) -> dict[str, list[Row]]:
+async def failed_work(n: Nesto, down: set[str], *, since: datetime | None = None, updated_since: datetime | None = None) -> dict[str, list[Row]]:
     """hustl's failed jobs, flow runs and deliveries. A job whose flow run failed is left out: the run names the step that broke."""
     when = {"since": since, "updated_since": updated_since}
-    flows = await feeds.or_empty(feeds.rows(n, env, "flow_runs", status="failed", **when), down)
-    jobs = await feeds.or_empty(feeds.rows(n, env, "jobs", status="failed", **when), down)
-    hooks = await feeds.or_empty(feeds.rows(n, env, "webhook_deliveries", status="failed", **when), down)
+    flows = await feeds.or_empty(feeds.rows(n, "flow_runs", status="failed", **when), down)
+    jobs = await feeds.or_empty(feeds.rows(n, "jobs", status="failed", **when), down)
+    hooks = await feeds.or_empty(feeds.rows(n, "webhook_deliveries", status="failed", **when), down)
     ran_flows = {run.job_id for run in flows if run.job_id}
-    return {"jobs": [job for job in jobs if job.id not in ran_flows], "flows": flows, "webhooks": await with_addresses(n, env, hooks)}
+    return {"jobs": [job for job in jobs if job.id not in ran_flows], "flows": flows, "webhooks": await with_addresses(n, hooks)}
 
 
 async def failures(
@@ -262,16 +242,14 @@ async def failures(
     *,
     minutes: int = 60,
     after: str | None = None,
-    env: str | None = None,
-    project: str | None = None,
     services: list[str] | None = None,
     query: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
     """Everything that failed in the window, newest first, from every part of the platform.
 
-    ``after`` (an ``at`` from an earlier answer) returns only what failed since: what a live view polls with. ``env`` is one environment,
-    ``project`` every environment of one project; ``services`` picks among :data:`SERVICES`; ``query`` keeps failures whose message or title
+    ``after`` (an ``at`` from an earlier answer) returns only what failed since: what a live view polls with.
+    ``services`` picks among :data:`SERVICES`; ``query`` keeps failures whose message or title
     contains it. Failures of a queued flow job are shown once, as the flow run (it says which step broke). ``unavailable`` names services
     that could not be read.
     """
@@ -282,12 +260,11 @@ async def failures(
     newer = _when(after)
     if newer is not None and newer > since:
         since = newer
-    envs = await _envs(n, env, project)
     found: list[dict[str, Any]] = []
     counts = dict.fromkeys(SERVICES, 0)
     down: set[str] = set()
-    requests = RequestLog.filter(env__in=envs, status__gte=500, started_at__gt=since.astimezone(UTC).isoformat())
-    mails = MailLog.filter(env__in=envs, status="failed", created_at__gt=since)
+    requests = RequestLog.filter(status__gte=500, started_at__gt=since.astimezone(UTC).isoformat())
+    mails = MailLog.filter(status="failed", created_at__gt=since)
     counts["api"], counts["mail"] = await requests.count(), await mails.count()
     if query:
         requests, mails = requests.filter(error__icontains=query), mails.filter(error__icontains=query)
@@ -295,14 +272,13 @@ async def failures(
         found += [_request_failure(r) for r in await requests.order_by("-started_at").limit(limit).values(*REQUEST_COLUMNS)]
     if "mail" in wanted:
         found += [_mail_failure(r) for r in await mails.order_by("-created_at").limit(limit).values(*MAIL_COLUMNS)]
-    for name in envs:
-        work = await failed_work(n, name, down, since=since)
-        for service, rows in work.items():
-            counts[service] += len(rows)
-            if service not in wanted:
-                continue
-            kept = [row for row in rows if not query or query.lower() in str(row.error or "").lower()][:limit]
-            found += [SHAPE[service](row) for row in (await feeds.in_full(n, name, kept) if service == "flows" else kept)]
+    work = await failed_work(n, down, since=since)
+    for service, rows in work.items():
+        counts[service] += len(rows)
+        if service not in wanted:
+            continue
+        kept = [row for row in rows if not query or query.lower() in str(row.error or "").lower()][:limit]
+        found += [SHAPE[service](row) for row in (await feeds.in_full(n, kept) if service == "flows" else kept)]
     found.sort(key=lambda f: f["at"] or "", reverse=True)
     found = found[:limit]
     for item in found:
@@ -310,27 +286,25 @@ async def failures(
     return {"data": found, "window_minutes": minutes, "counts": counts, "unavailable": sorted(down)}
 
 
-async def top(n: Nesto, *, minutes: int = 60, env: str | None = None, project: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
-    """The failures that repeat most in the window, grouped by service, environment and what failed: where to look first."""
+async def top(n: Nesto, *, minutes: int = 60, limit: int = 10) -> list[dict[str, Any]]:
+    """The failures that repeat most in the window, grouped by service and what failed: where to look first."""
     since = datetime.now(UTC) - timedelta(minutes=max(1, min(int(minutes or 60), MAX_MINUTES)))
-    envs = await _envs(n, env, project)
-    groups: dict[tuple[str, str, str], int] = {}
+    groups: dict[tuple[str, str], int] = {}
     for row in (
-        await RequestLog.filter(env__in=envs, status__gte=500, started_at__gt=since.isoformat())
+        await RequestLog.filter(status__gte=500, started_at__gt=since.isoformat())
         .annotate(n=Count("id"))
-        .group_by("env", "route", "status")
-        .values("env", "route", "status", "n")
+        .group_by("route", "status")
+        .values("route", "status", "n")
     ):
-        groups[("api", row["env"], f"{row['route']} → {row['status']}")] = int(row["n"])
+        groups[("api", f"{row['route']} → {row['status']}")] = int(row["n"])
     down: set[str] = set()
-    for name in envs:
-        work = await failed_work(n, name, down, since=since)
-        for service, what in (("flows", lambda r: f"flow {r.flow}"), ("jobs", lambda r: f"{r.job} → {r.target}")):
-            for row in work[service]:
-                key = (service, name, what(row))
-                groups[key] = groups.get(key, 0) + 1
+    work = await failed_work(n, down, since=since)
+    for service, what in (("flows", lambda r: f"flow {r.flow}"), ("jobs", lambda r: f"{r.job} → {r.target}")):
+        for row in work[service]:
+            key = (service, what(row))
+            groups[key] = groups.get(key, 0) + 1
     ranked = sorted(groups.items(), key=lambda item: item[1], reverse=True)[:limit]
-    return [{"service": s, "env": e, "what": w, "count": c, "project": n.settings.project_ref} for (s, e, w), c in ranked]
+    return [{"service": s, "what": w, "count": c, "project": n.settings.project_ref} for (s, w), c in ranked]
 
 
 # ── one trace ────────────────────────────────────────────────────────────
@@ -356,14 +330,13 @@ def _node(
     error: dict[str, Any] | None = None,
     detail: dict[str, Any] | None = None,
     children: list[dict[str, Any]] | None = None,
-    env: str | None = None,
+    
 ) -> dict[str, Any]:
     return {
         "id": id,
         "service": service,
         "name": name,
         "status": status,
-        "env": env,
         "start": _iso(start),
         "duration_ms": duration_ms,
         "error": error,
@@ -401,7 +374,6 @@ def _request_node(row: RequestLog) -> dict[str, Any]:
     return _node(
         id=f"request:{row.id}",
         service="api",
-        env=row.env,
         name=f"{row.method} {row.route or row.path}",
         status="failed" if row.status >= 500 else ("refused" if row.status >= 400 else "ok"),
         start=start,
@@ -441,7 +413,6 @@ def _flow_node(row: Row) -> dict[str, Any]:
     return _node(
         id=f"flow:{row.id}",
         service="flows",
-        env=row.env,
         name=f"flow {row.flow}",
         status=row.status,
         start=_when(row.created_at),
@@ -466,7 +437,6 @@ def _job_node(row: Row) -> dict[str, Any]:
     return _node(
         id=f"job:{row.id}",
         service="jobs",
-        env=row.env,
         name=f"{row.job} → {row.target}" if row.target else row.job,
         status=row.status,
         start=_when(row.created_at),
@@ -497,7 +467,6 @@ def _event_node(row: Row) -> dict[str, Any]:
     return _node(
         id=f"event:{row.event_id}",
         service="events",
-        env=row.env,
         name=f"event {row.name}",
         status="ok",
         start=_when(row.occurred_at),
@@ -515,7 +484,6 @@ def _delivery_node(row: Row) -> dict[str, Any]:
     return _node(
         id=f"webhook:{row.id}",
         service="webhooks",
-        env=row.env,
         name=f"{row.event} → {row.endpoint or 'webhook'}",
         status=row.status,
         start=_when(row.created_at),
@@ -541,7 +509,6 @@ def _mail_node(row: MailLog) -> dict[str, Any]:
     return _node(
         id=f"mail:{row.id}",
         service="mail",
-        env=row.env,
         name=f"mail: {row.subject or row.template or ''}".strip(),
         status=row.status,
         start=_when(row.created_at),
@@ -560,8 +527,8 @@ def _mail_node(row: MailLog) -> dict[str, Any]:
 class _Story:
     """Everything connected to one reference, gathered from one environment."""
 
-    def __init__(self, n: Nesto, env: str) -> None:
-        self.n, self.env = n, env
+    def __init__(self, n: Nesto) -> None:
+        self.n = n
         self.request_id: str | None = None
         self.requests: list[RequestLog] = []
         self.mails: list[MailLog] = []
@@ -577,25 +544,25 @@ class _Story:
         if not key:
             return None
         try:
-            return await feeds.one(self.n, self.env, kind, key)
+            return await feeds.one(self.n, kind, key)
         except feeds.SourceDown as exc:
             self.down.add(exc.service)
             return None
 
     async def some(self, kind: str, **fields: Any) -> list[Row]:
-        return await feeds.or_empty(feeds.rows(self.n, self.env, kind, cap=MAX_PER_KIND, **fields), self.down)
+        return await feeds.or_empty(feeds.rows(self.n, kind, cap=MAX_PER_KIND, **fields), self.down)
 
     async def find(self, ref: str) -> bool:
         """Read what *ref* names, and the request it started from (none when it was not started by a request)."""
         kind, _, value = ref.partition(":") if ":" in ref else ("", "", ref)
         if kind == "request":
-            row = await RequestLog.get_or_none(id=value, env=self.env)
+            row = await RequestLog.get_or_none(id=value)
             self.request_id = row.request_id if row else None
             return row is not None
         if kind == "mail":
-            self.mails = await MailLog.filter(id=value, env=self.env)
+            self.mails = await MailLog.filter(id=value)
             return bool(self.mails)
-        if not kind and await RequestLog.filter(request_id=value, env=self.env).exists():
+        if not kind and await RequestLog.filter(request_id=value).exists():
             self.request_id = value
             return True
         if kind in ("job", "") and (job := await self.one("jobs", value)):
@@ -613,7 +580,7 @@ class _Story:
             self.request_id = event.request_id
             return True
         if kind == "webhook":
-            delivery = next((row for row in await feeds.or_empty(feeds.rows(self.n, self.env, "webhook_deliveries"), self.down) if row.id == value), None)
+            delivery = next((row for row in await feeds.or_empty(feeds.rows(self.n, "webhook_deliveries"), self.down) if row.id == value), None)
             if delivery is None:
                 return False
             self.keep("webhook_deliveries", [delivery])
@@ -631,7 +598,7 @@ class _Story:
     async def gather(self) -> None:
         """Follow the shared ids: the request to its events, jobs and runs, a job to its run, an event to its deliveries."""
         if self.request_id:
-            self.requests = await RequestLog.filter(request_id=self.request_id, env=self.env).order_by("started_at").limit(MAX_PER_KIND)
+            self.requests = await RequestLog.filter(request_id=self.request_id).order_by("started_at").limit(MAX_PER_KIND)
             for kind in ("events", "jobs", "flow_runs"):
                 self.keep(kind, await self.some(kind, request_id=self.request_id))
         began = self.began()
@@ -645,9 +612,9 @@ class _Story:
                 self.keep("jobs", [await self.one("jobs", flow.job_id)])
         if events := tuple(self.rows["events"]):
             self.keep("webhook_deliveries", await self.some("webhook_deliveries", event_id=events if len(events) > 1 else events[0], since=began))
-        full = await feeds.in_full(self.n, self.env, list(self.rows["flow_runs"].values()))
+        full = await feeds.in_full(self.n, list(self.rows["flow_runs"].values()))
         self.rows["flow_runs"] = {run.id: run for run in full}
-        await with_addresses(self.n, self.env, list(self.rows["webhook_deliveries"].values()))
+        await with_addresses(self.n, list(self.rows["webhook_deliveries"].values()))
 
     def began(self) -> datetime | None:
         """Before anything found so far: what follows from it is not older, so nothing older is read."""
@@ -656,22 +623,16 @@ class _Story:
         return earliest - timedelta(minutes=5) if earliest else None
 
 
-async def trace(n: Nesto, ref: str, *, env: str | None = None) -> dict[str, Any]:
+async def trace(n: Nesto, ref: str) -> dict[str, Any]:
     """Everything connected to ``ref``, as a timeline. Raises :class:`TraceNotFound` when nothing matches.
 
     The answer is ``{"id", "request_id", "started_at", "duration_ms", "status", "failed", "envs", "projects", "nodes"}``: ``nodes`` are the
     request(s), events, jobs, flow runs, deliveries and mail involved, each with its start, duration, status, error (kind, message, the step,
-    a traceback when one was kept), detail and children (a request's spans, a flow's steps), ordered by when they started. ``env`` is where
-    to look; without it every environment is tried.
+    a traceback when one was kept), detail and children (a request's spans, a flow's steps), ordered by when they started.
     """
     ref = (ref or "").strip()
-    story = None
-    for name in await _envs(n, env) if ref else []:
-        story = _Story(n, name)
-        if await story.find(ref):
-            break
-        story = None
-    if story is None:
+    story = _Story(n)
+    if not ref or not await story.find(ref):
         raise TraceNotFound(ref)
     await story.gather()
     request_id = story.request_id
@@ -696,7 +657,6 @@ async def trace(n: Nesto, ref: str, *, env: str | None = None) -> dict[str, Any]
     began = min(starts) if starts else None
     for item in nodes:
         _offsets(item, began)
-    envs = sorted({n["env"] for n in nodes if n.get("env")})
     failed = [n for n in nodes if n["status"] in ("failed", "error") or n["error"]]
     return {
         "id": ref,
@@ -708,7 +668,6 @@ async def trace(n: Nesto, ref: str, *, env: str | None = None) -> dict[str, Any]
             {"id": n["id"], "service": n["service"], "name": n["name"], "error": n["error"]}
             for n in failed
         ],
-        "envs": envs,
         "projects": [project],
         "unavailable": sorted(story.down),
         "nodes": nodes,

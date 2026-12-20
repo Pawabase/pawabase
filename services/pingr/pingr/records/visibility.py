@@ -12,7 +12,6 @@ PREFIX = "resource:"
 
 async def visible_message(
     platform: Any,
-    env: str,
     channel: str,
     message: Mapping[str, Any],
     auth: Mapping[str, Any],
@@ -23,7 +22,7 @@ async def visible_message(
 
     *rows* caches the current row across the subscribers of one message, so a change costs one read, not one per subscriber.
     """
-    state = await platform.state(env)
+    state = await platform.state()
     name = channel.removeprefix(PREFIX)
     resource = state.resources.get(name)
     payload = message.get("payload")
@@ -36,14 +35,14 @@ async def visible_message(
     if not read and not credential.get("is_service"):
         return None
     policy = (read or {}).get("policy") or "authenticated"
-    context = {"auth": dict(auth), "credential": dict(credential), "env": env, "settings": state.settings, "record": record, "input": None}
+    context = {"auth": dict(auth), "credential": dict(credential), "settings": state.settings, "record": record, "input": None}
     if not await state.engine.check(policy, context):
         return None
     # History cannot resurrect access revoked by a later ownership change.
     if payload.get("change") != "deleted":
         key = record.get(resource.primary_key)
         if key not in rows:
-            rows[key] = await platform.row(env, resource, key)
+            rows[key] = await platform.row(resource, key)
         current = rows[key]
         if current is None or not await state.engine.check(policy, {**context, "record": current}):
             return None

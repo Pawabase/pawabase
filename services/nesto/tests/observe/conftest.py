@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -15,8 +16,12 @@ from sillo.testclient import AsyncTestClient
 from tortoise.context import _current_context
 
 from nesto.app import create_app
+from nesto.observe import registry
 from nesto.observe.mcp.client import ServiceError
 from nesto.observe.mcp.routing import owner
+from tests.paths import for_nesto
+
+env = "development"
 
 
 class World:
@@ -35,12 +40,13 @@ class World:
         self.buckets: dict[str, list[dict[str, Any]]] = {}
         self.policies: dict[str, list[dict[str, Any]]] = {}
         self.workers: list[dict[str, Any]] = []
+        self.project: dict[str, Any] = {"project_name": "Pawabase", "settings": {}, "auth": {}}
         self.down: set[str] = set()
         self.broken: set[str] = set()
         self.storage_bytes: dict[str, int] = {}
         self.storage_driver = "s3"
 
-    def rows(self, kind: str, env: str) -> list[dict[str, Any]]:
+    def rows(self, kind: str) -> list[dict[str, Any]]:
         return getattr(self, kind).setdefault(env, [])
 
 
@@ -65,8 +71,24 @@ def _params(request: httpx.Request) -> dict[str, str]:
     return {key: values[-1] for key, values in parse_qs(urlparse(str(request.url)).query).items()}
 
 
+_MANAGE = re.compile(r"^/(rest/v1|flows/v1|storage/v1|realtime/v1|ai/v1|agent|auth/v1)/manage(/.*)?$")
+
+
+def _legacy(path: str) -> str:
+    """A management path as this stand-in reads it: ``/flows/v1/manage/x`` is ``/platform/v1/envs/development/x``."""
+    kept = re.match(r"^/platform/v1/(keys|key-scopes|policies)(/.*)?$", path)
+    if kept:
+        return f"/platform/v1/envs/development/{kept.group(1)}{kept.group(2) or ''}"
+    found = _MANAGE.match(path)
+    if found and (found.group(2) or "") == "/workers":
+        return "/platform/v1/workers"
+    if found:
+        return ("/admin/v1/envs/development" if found.group(1) == "auth/v1" and (found.group(2) or "").startswith("/users") else "/platform/v1/envs/development") + (found.group(2) or "")
+    return path
+
+
 def handle(request: httpx.Request) -> httpx.Response:
-    path = request.url.path
+    path = _legacy(request.url.path)
     env = request.headers.get("x-environment") or "development"
     host = (request.url.host or "").split(":")[0]
     service = {"kessi": "kessi", "tablo": "tablo", "binx": "binx", "pingr": "pingr", "hustl": "hustl", "mindr": "mindr", "tendo": "tendo"}.get(host, owner(path))
@@ -85,6 +107,10 @@ def handle(request: httpx.Request) -> httpx.Response:
         return _json(200, {"columns": ["pg_database_size"], "rows": [[4096]], "row_count": 1})
     if path.startswith("/internal/v1/cache"):
         return _json(200, {"backend": "none", "stats": {}, "invalidated": 0})
+    if path == "/platform/v1/settings":
+        if method == "PATCH":
+            WORLD.project["settings"].update(body.get("settings") or {})
+        return _json(200, WORLD.project)
     if path == "/platform/v1/workers":
         return _json(200, {"data": WORLD.workers})
     if path == "/platform/v1/envs" and method == "GET":
@@ -242,10 +268,9 @@ class _Store:
         self.kind = kind
 
     async def create(self, **fields: Any) -> SimpleNamespace:
-        env = fields.get("env") or "development"
         fields.setdefault("created_at", datetime.now(UTC))
         fields.setdefault("updated_at", datetime.now(UTC))
-        WORLD.rows(self.kind, env).append(fields)
+        WORLD.rows(self.kind).append(fields)
         return SimpleNamespace(**fields)
 
     def filter(self, **fields: Any) -> _Query:
@@ -290,10 +315,8 @@ async def remember(api: Any, records: list[dict[str, Any]]) -> None:
 
 async def plan(api: Any, **limits: Any) -> None:
     """Write a project's plan limits into the registry, as kessi would."""
-    raw = await api.nesto.redis.hget("pawabase:environments", "development")
-    row = json.loads(raw) if raw else {"default": True, "settings": {}}
-    row.setdefault("settings", {})["project_limits"] = limits
-    await api.nesto.redis.hset("pawabase:environments", "development", json.dumps(row))
+    WORLD.project["settings"]["project_limits"] = limits
+    registry.forget(api.nesto)
 
 
 class Reply:
@@ -313,6 +336,7 @@ class Http:
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         headers = {**self.default_headers, **kwargs.pop("headers", {})}
+        path = for_nesto(path)
         target = urlparse(path).path
         if owner(target) != "nesto" and (target.startswith("/platform/v1") or target.startswith("/admin/v1") or target.startswith("/rest") or target.startswith("/storage")):
             request = httpx.Request(method, "http://elsewhere" + path, headers=headers, json=kwargs.get("json"), content=kwargs.get("content"), params=kwargs.get("params"))
@@ -383,22 +407,21 @@ class Api:
         self.studio = Studio(http, kessi.headers(secret=True))
         self.world = WORLD
 
-    def context_headers(self, env: str, role: str = "anon", scopes=()) -> dict[str, str]:
+    def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
         key = SECRET if role == "service" else PUBLISHABLE
         held = dict(self.kessi.keys.get(key) or {})
         if scopes:
             held["scopes"] = list(scopes)
         if role == "service":
             held["role"] = "service"
-        held["environments"] = [env]
         self.kessi.keys[key] = held
         answers = getattr(self.nesto.kit, "_answers", None)
         if answers is not None:
             answers.clear()
-        return self.kessi.headers(secret=(role == "service"), env=env)
+        return self.kessi.headers(secret=(role == "service"))
 
-    def user_headers(self, env: str, user_id: str = "1", **claims: Any) -> dict[str, str]:
-        return self.kessi.headers(user=user_id, env=env, **claims)
+    def user_headers(self, user_id: str = "1", **claims: Any) -> dict[str, str]:
+        return self.kessi.headers(user=user_id, **claims)
 
     async def drain(self, timeout: float = 5.0) -> None:
         await self.nesto.observe.fresh()

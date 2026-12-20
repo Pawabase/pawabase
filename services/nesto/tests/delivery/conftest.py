@@ -12,8 +12,11 @@ from tortoise.context import _current_context
 
 from nesto.app import create_app
 from nesto.delivery.state import load
+from tests.paths import for_nesto
 
 from .fakes import FakeInstance
+
+env = "development"
 
 
 class ServiceError(Exception):
@@ -70,6 +73,7 @@ class Http:
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         headers = {**self.default_headers, **kwargs.pop("headers", {})}
         owner = _elsewhere(path)
+        path = for_nesto(path)
         if owner:
             url = ("http://tablo:29653" if owner == "tablo" else "http://hustl:46093") + path
             request = httpx.Request(method, url, headers=headers, json=kwargs.get("json"), content=kwargs.get("content"), params=kwargs.get("params"))
@@ -123,24 +127,24 @@ class Studio:
 
 
 class Source:
-    def __init__(self, tablo: Any, env: str) -> None:
-        self.tablo, self.env = tablo, env
+    def __init__(self, tablo: Any) -> None:
+        self.tablo = tablo
 
     async def fetch(self, sql: str) -> list[dict[str, Any]]:
-        cursor = self.tablo._conn(self.env).execute(sql)
+        cursor = self.tablo._conn().execute(sql)
         return [{key: row[key] for key in row.keys()} for row in cursor.fetchall()]
 
     async def execute(self, sql: str) -> None:
-        self.tablo._conn(self.env).execute(sql)
-        self.tablo._conn(self.env).commit()
+        self.tablo._conn().execute(sql)
+        self.tablo._conn().commit()
 
 
 class EnvView:
-    def __init__(self, instance: FakeInstance, env: str) -> None:
-        self.instance, self.env = instance, env
+    def __init__(self, instance: FakeInstance) -> None:
+        self.instance = instance
 
     async def source(self) -> Source:
-        return Source(self.instance.tablo, self.env)
+        return Source(self.instance.tablo)
 
     async def store(self, name: str) -> Any:
         return self
@@ -165,8 +169,8 @@ class Platform:
             self.instance.bachs = handler
         self.nesto.http = httpx.AsyncClient(timeout=15, transport=httpx.MockTransport(self.instance.handle))
 
-    async def state(self, env: str) -> EnvView:
-        return EnvView(self.instance, env)
+    async def state(self) -> EnvView:
+        return EnvView(self.instance)
 
 
 class Api:
@@ -178,15 +182,15 @@ class Api:
         self.fake = None
 
     async def state(self, env: str = "development") -> Any:
-        return await load(self.nesto, env)
+        return await load(self.nesto)
 
     def user_headers(self, env: str = "development", user: str = "ada", **claims: Any) -> dict[str, str]:
         if "user_id" in claims:
             user = str(claims.pop("user_id"))
-        return self.kessi.headers(user=user, env=env, **claims)
+        return self.kessi.headers(user=user, **claims)
 
-    def context_headers(self, env: str, role: str = "anon", scopes=()) -> dict[str, str]:
-        return self.kessi.headers(env=env)
+    def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
+        return self.kessi.headers()
 
     async def drain(self, timeout: float = 5.0) -> None:
         return None
@@ -207,8 +211,8 @@ async def api(nesto, kessi, instance):
     nesto.settings.delivery_cache_ttl = 0
     original = nesto.events.emit
 
-    async def emit(env, type_, data, **kwargs):
-        event = await original(env, type_, data, **kwargs)
+    async def emit(type_, data, **kwargs):
+        event = await original(type_, data, **kwargs)
         instance.hustl.remember(event)
         return event
 

@@ -49,19 +49,17 @@ def mount(app: SilloApp) -> None:
         except ValueError:
             return json_response(rpc_error(None, PARSE_ERROR, "invalid JSON"), status_code=400)
         context = current_context(ctx)
-        default_env = context.env if context else "development"
         key = ctx.headers.get("apikey") or n.settings.service_key
         client = ServiceClient(
-            n, key=key, env=default_env, authorization=ctx.headers.get("authorization"), app=ctx.base_app,
+            n, key=key, authorization=ctx.headers.get("authorization"), app=ctx.base_app,
         )
 
-        async def record(tool: str, env: str, arguments: dict, error: str | None) -> None:
-            await audit(ctx, "mcp.tool", env=env, target=tool, details=tool_call_details(arguments, error))
+        async def record(tool: str, arguments: dict, error: str | None) -> None:
+            await audit(ctx, "mcp.tool", target=tool, details=tool_call_details(arguments, error))
             await n.observe.events.drain()
 
         try:
-            pinned = context if context is not None and len(context.environments) == 1 else None
-            session = make_session(client, default_env, context=pinned, record=record)
+            session = make_session(client, context=context, record=record)
             response = await session.handle(message)
         finally:
             await client.close()

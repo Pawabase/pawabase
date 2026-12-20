@@ -44,7 +44,7 @@ def refusal(status: int, message: str) -> HTTPException:
     return HTTPException(status_code=kept, detail=f"could not embed this record: {message}")
 
 
-async def embed_texts(platform: Tablo, env: str, alias: str, texts: list[str], *, source: str = "embed") -> list[list[float]]:
+async def embed_texts(platform: Tablo, alias: str, texts: list[str], *, source: str = "embed") -> list[list[float]]:
     """Tablo stores and searches vectors. Turning text into a vector is the caller's, or mindr's."""
     raise refusal(422, "send a vector; tablo does not embed text")
 
@@ -62,7 +62,6 @@ def check_width(field: Mapping[str, Any], vector: list[float]) -> None:
 
 async def fill(
     platform: Tablo,
-    env: str,
     spec: ResourceSpec,
     data: MutableMapping[str, Any],
     *,
@@ -72,10 +71,10 @@ async def fill(
     return data
 
 
-async def backfill(platform: Tablo, env: str, resource: str, *, limit: int = 100) -> dict[str, int]:
+async def backfill(platform: Tablo, resource: str, *, limit: int = 100) -> dict[str, int]:
     """Embed one batch of records that have no vector yet. Call again while ``embedded`` is above zero."""
     limit = max(1, min(int(limit), 200))
-    state = await platform.state(env)
+    state = await platform.state()
     store = await state.store(resource)
     fields = embedded_fields(store.spec)
     if not fields:
@@ -92,7 +91,7 @@ async def backfill(platform: Tablo, env: str, resource: str, *, limit: int = 100
                 skipped += 1
         if jobs:
             vectors = await embed_texts(
-                platform, env, field["embed"]["model"], [t for _, t in jobs], source="backfill"
+                platform, field["embed"]["model"], [t for _, t in jobs], source="backfill"
             )
             for (record_id, _), vector in zip(jobs, vectors, strict=True):
                 check_width(field, vector)

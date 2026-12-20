@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import uuid
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from typing import Any
 
 import asyncpg
 import fakeredis.aioredis as fakeredis
+import httpx
 import pytest
 from gatekit.testing import SECRET, FakeKessi
 from sillo import SilloApp
@@ -21,10 +21,10 @@ os.environ.setdefault("SILLO_ENV_FILE", "")
 
 from binx.app import create_app  # noqa: E402
 from binx.container import Binx  # noqa: E402
-from binx.platform.registry import KEY  # noqa: E402
 from binx.settings import Settings  # noqa: E402
 
 PUBLIC = "http://gateway.test"
+MANAGE = "/storage/v1/manage"
 
 
 def _admin_url() -> str | None:
@@ -63,6 +63,22 @@ class ServiceError(Exception):
         super().__init__(f"{status}: {body}")
         self.status = status
         self.body = body
+
+
+class Kessi(FakeKessi):
+    """FakeKessi plus ``GET /platform/v1/settings``, which binx reads for plan limits."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.instance: dict[str, Any] = {"project_name": "test", "settings": {}, "auth": {}}
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/platform/v1/settings":
+            self.calls.append(request.url.path)
+            if self.down:
+                return httpx.Response(503)
+            return httpx.Response(200, json=self.instance)
+        return super().handle(request)
 
 
 class Studio:
@@ -105,29 +121,22 @@ class Api:
     http: AsyncTestClient
     studio: Studio
     binx: Binx
-    kessi: FakeKessi
+    kessi: Kessi
 
     @property
     def settings(self) -> Settings:
         return self.binx.settings
 
-    def context_headers(self, env: str, role: str = "anon") -> dict[str, str]:
-        return self.kessi.headers(secret=role == "service", env=env)
+    def context_headers(self, role: str = "anon") -> dict[str, str]:
+        return self.kessi.headers(secret=role == "service")
 
-    def user_headers(self, env: str, user_id: str = "1", **claims: Any) -> dict[str, str]:
-        headers = self.kessi.headers(user=user_id, env=env, **claims)
+    def user_headers(self, user_id: str = "1", **claims: Any) -> dict[str, str]:
+        headers = self.kessi.headers(user=user_id, **claims)
         return {**headers, "Authorization": headers.pop("authorization")}
 
-    async def environments(self, *names: str, **settings: Any) -> None:
-        """Rewrite the registry kessi publishes: these environments, each with *settings*."""
-        rows = {name: json.dumps({"default": name == names[0], "settings": settings}) for name in names}
-        await self.binx.redis.delete(KEY)
-        if rows:
-            await self.binx.redis.hset(KEY, mapping=rows)
-        self.binx.registry.forget()
-
     async def plan(self, **limits: int) -> None:
-        await self.environments("development", "staging", project_limits=limits)
+        self.kessi.instance.setdefault("auth", {})["project_limits"] = limits
+        self.binx.instance.forget()
 
     async def db(self, work: Any) -> Any:
         return await self.binx.in_db(work)
@@ -144,15 +153,15 @@ def overrides() -> dict[str, Any]:
 
 @pytest.fixture
 def outbound():
-    """``httpx`` transport for binx's calls to nesto."""
+    """``httpx`` transport for binx's outbound calls."""
     return None
 
 
 @pytest.fixture
 async def api(database_url, overrides, outbound):
-    kessi = FakeKessi(envs=["development", "staging"])
+    kessi = Kessi()
     redis = fakeredis.FakeRedis(decode_responses=True)
-    values = {"backend": "memory", "service_key": SECRET, "secret": "a-secret-for-tests-only", "public_url": PUBLIC, "run_workers": False}
+    values = {"backend": "memory", "service_key": SECRET, "secret": "a-secret-for-tests-only", "public_url": PUBLIC}
     settings = Settings(database_url=database_url, generate_schemas=True, **values | overrides)
     binx = Binx(settings, kit=kessi.kit(redis=redis), redis=redis, transport=outbound)
     app = create_app(settings, binx=binx)
@@ -160,7 +169,6 @@ async def api(database_url, overrides, outbound):
     await app._startup()
     http = AsyncTestClient(app, base_url="http://api.test")
     held = Api(app=app, http=http, studio=Studio(http, kessi), binx=binx, kessi=kessi)
-    await held.environments("development", "staging")
     try:
         yield held
     finally:

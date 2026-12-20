@@ -15,7 +15,6 @@ class JobRun(Model):
     """
 
     id = fields.CharField(max_length=64, primary_key=True)
-    env = fields.CharField(max_length=63)
     queue = fields.CharField(max_length=128, db_index=True)
     job = fields.CharField(max_length=128)
     target = fields.CharField(max_length=255, default="")
@@ -37,7 +36,7 @@ class JobRun(Model):
 
     class Meta:
         table = "pb_job_runs"
-        unique_together = (("env", "dedupe_key"),)
+        unique_together = (("dedupe_key",),)
         ordering = ["-created_at"]
 
 
@@ -81,7 +80,6 @@ class QueuedJob(Model):
     """
 
     id = fields.CharField(max_length=64, primary_key=True)
-    env = fields.CharField(max_length=63)
     queue = fields.CharField(max_length=128)
     job = fields.CharField(max_length=128)
     params = AnyJSONField(default=dict)
@@ -92,4 +90,4 @@ class QueuedJob(Model):
 
     class Meta:
         table = "pb_job_queue"
-        indexes = (("queue", "available_at"), ("env", "queue"))
+        indexes = (("queue", "available_at"),)

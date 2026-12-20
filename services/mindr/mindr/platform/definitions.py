@@ -1,6 +1,6 @@
 """CRUD for the definition kinds mindr owns: connections, knowledge bases and agents.
 
-Each kind gets the same five routes under ``/platform/v1/envs/{env}/<kind>``: list, create, get, replace, delete.
+Each kind gets the same five routes under ``/ai/v1/manage/<kind>``: list, create, get, replace, delete.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from mindr.gateway.models import AiModel, AiProvider
 from mindr.gateway.providers import IMAGE_KINDS
 from mindr.knowledge import service as knowledge
 from mindr.knowledge.models import KnowledgeBase, KnowledgeDocument
-from mindr.platform.manage import MANAGE, changed, dump, get_environment
+from mindr.platform.manage import MANAGE, changed, dump
 
 NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"
 
@@ -74,7 +74,7 @@ class AgentConnectionBody(BaseModel):
     enabled: bool = True
 
 
-async def _check_tool(platform, env, state, engine, spec: dict[str, Any], where: str, model_kind: str = "") -> None:
+async def _check_tool(platform, state, engine, spec: dict[str, Any], where: str, model_kind: str = "") -> None:
     kind = spec.get("kind")
     if spec.get("approval") not in (None, "auto", "ask"):
         raise _invalid(f"{where}: approval must be auto or ask")
@@ -92,7 +92,7 @@ async def _check_tool(platform, env, state, engine, spec: dict[str, Any], where:
     elif kind == "web_search" and spec.get("provider") in ("model", "duckduckgo"):
         pass
     elif kind in ("web_search", "notion", "mcp"):
-        connection = await Connection.get_or_none(env=env, name=spec.get("connection"))
+        connection = await Connection.get_or_none(name=spec.get("connection"))
         if connection is None:
             raise _invalid(f"{where}: no connection {spec.get('connection')!r}")
         if connection.kind != kind:
@@ -101,13 +101,13 @@ async def _check_tool(platform, env, state, engine, spec: dict[str, Any], where:
         if unknown:
             raise _invalid(f"{where}: Notion can't {', '.join(sorted(unknown))}")
     elif kind == "agent":
-        if not await Agent.filter(env=env, name=spec.get("agent")).exists():
+        if not await Agent.filter(name=spec.get("agent")).exists():
             raise _invalid(f"{where}: no agent {spec.get('agent')!r}")
     elif kind == "code":
         if model_kind not in CODE_PROVIDERS:
             raise _invalid(f"{where}: running code needs an Anthropic or Google model; this agent's model can't")
     elif kind == "image":
-        provider = await AiProvider.get_or_none(env=env, name=spec.get("provider"))
+        provider = await AiProvider.get_or_none(name=spec.get("provider"))
         if provider is None:
             raise _invalid(f"{where}: no provider {spec.get('provider')!r}")
         if provider.kind not in IMAGE_KINDS:
@@ -115,23 +115,23 @@ async def _check_tool(platform, env, state, engine, spec: dict[str, Any], where:
         if not str(spec.get("model") or "").strip():
             raise _invalid(f"{where}: name the image model, such as gpt-image-1")
     elif kind == "x_search":
-        found = await AiModel.filter(env=env, alias=spec.get("model"), kind="chat").select_related("provider").first()
+        found = await AiModel.filter(alias=spec.get("model"), kind="chat").select_related("provider").first()
         if found is None or found.provider.kind != "xai":
             raise _invalid(f"{where}: searching X needs an xAI model; add one under Models")
     elif kind not in ("web_fetch", "tool_search"):
         raise _invalid(f"{where}: unknown tool kind {kind!r}")
 
 
-async def validate_agent(platform, env, body: AgentBody) -> dict[str, Any]:
-    state = await platform.state(env)
-    chat = await AiModel.filter(env=env, alias=body.model, kind="chat").select_related("provider").first()
+async def validate_agent(platform, body: AgentBody) -> dict[str, Any]:
+    state = await platform.state()
+    chat = await AiModel.filter(alias=body.model, kind="chat").select_related("provider").first()
     if chat is None:
         raise _invalid(f"no chat model {body.model!r}")
     _check_policy_ref(state.engine, body.policy, "policy")
     _check_policy_ref(state.engine, body.approval_policy, "approval_policy")
     for index, spec in enumerate(body.tools):
-        await _check_tool(platform, env, state, state.engine, spec, f"tool {index + 1}", chat.provider.kind)
-    known = {b.name for b in await KnowledgeBase.filter(env=env)}
+        await _check_tool(platform, state, state.engine, spec, f"tool {index + 1}", chat.provider.kind)
+    known = {b.name for b in await KnowledgeBase.all()}
     missing = sorted(set(body.knowledge) - known)
     if missing:
         raise _invalid(f"no knowledge base {missing[0]!r}")
@@ -142,20 +142,20 @@ async def validate_agent(platform, env, body: AgentBody) -> dict[str, Any]:
     return body.model_dump()
 
 
-async def validate_knowledge_base(platform, env, body: KnowledgeBaseBody) -> dict[str, Any]:
-    state = await platform.state(env)
-    if not await AiModel.filter(env=env, alias=body.embedding_model, kind="embedding").exists():
+async def validate_knowledge_base(platform, body: KnowledgeBaseBody) -> dict[str, Any]:
+    state = await platform.state()
+    if not await AiModel.filter(alias=body.embedding_model, kind="embedding").exists():
         raise _invalid(f"no embedding model {body.embedding_model!r}")
     _check_policy_ref(state.engine, body.policy, "policy")
     if body.chunk_overlap >= body.chunk_size:
         raise _invalid("chunk_overlap must be smaller than chunk_size")
-    existing = await KnowledgeBase.get_or_none(env=env, name=body.name)
-    if existing is not None and existing.embedding_model != body.embedding_model and await KnowledgeDocument.filter(env=env, knowledge_base=body.name).exists():
+    existing = await KnowledgeBase.get_or_none(name=body.name)
+    if existing is not None and existing.embedding_model != body.embedding_model and await KnowledgeDocument.filter(knowledge_base=body.name).exists():
         raise _invalid("this base's documents were embedded with another model; make a new base to change it")
     return body.model_dump()
 
 
-async def validate_connection(platform, env, body: AgentConnectionBody) -> dict[str, Any]:
+async def validate_connection(platform, body: AgentConnectionBody) -> dict[str, Any]:
     if body.kind == "web_search" and body.config.get("provider") not in SEARCH_PROVIDERS:
         raise _invalid(f"choose a search provider: {', '.join(SEARCH_PROVIDERS)}")
     keyless = body.kind == "web_search" and body.config.get("provider") in KEYLESS_SEARCH
@@ -175,8 +175,8 @@ async def validate_connection(platform, env, body: AgentConnectionBody) -> dict[
     return body.model_dump()
 
 
-async def forget_knowledge_base(platform, env, item: KnowledgeBase) -> None:
-    await knowledge.forget_base(platform, env, item)
+async def forget_knowledge_base(platform, item: KnowledgeBase) -> None:
+    await knowledge.forget_base(platform, item)
 
 
 KINDS: list[dict[str, Any]] = [
@@ -193,48 +193,43 @@ def _register(r: Router, platform: Mindr, kind: dict[str, Any]) -> None:
     view: Callable[[Any], dict[str, Any]] = kind.get("view", dump)
     validate: Callable[..., Awaitable[dict[str, Any]]] = kind["validate"]
     tag = path.replace("-", " ")
-    base = f"/envs/{{env}}/{path}"
+    base = f"/{path}"
 
-    async def lookup(env: str, key: str):
-        item = await model.get_or_none(env=env, name=key)
+    async def lookup(key: str):
+        item = await model.get_or_none(name=key)
         if item is None:
             raise HTTPException(status_code=404, detail=f"no {path[:-1]} {key!r}")
         return item
 
-    async def list_items(ctx: HttpContext, env: str):
-        await get_environment(env)
-        return {"data": [view(item) for item in await model.filter(env=env)]}
+    async def list_items(ctx: HttpContext):
+        return {"data": [view(item) for item in await model.all()]}
 
-    async def create_item(ctx: HttpContext, env: str, payload):
-        await get_environment(env)
-        data = await validate(platform, env, payload)
-        if await model.filter(env=env, name=data["name"]).exists():
+    async def create_item(ctx: HttpContext, payload):
+        data = await validate(platform, payload)
+        if await model.filter(name=data["name"]).exists():
             raise HTTPException(status_code=409, detail=f"{path[:-1]} already exists")
-        item = await model.create(env=env, **data)
-        await changed(ctx, env, f"{path}.created", item.name)
+        item = await model.create(**data)
+        await changed(ctx, f"{path}.created", item.name)
         return created(view(item))
 
-    async def get_item(ctx: HttpContext, env: str, key: str):
-        await get_environment(env)
-        return view(await lookup(env, key))
+    async def get_item(ctx: HttpContext, key: str):
+        return view(await lookup(key))
 
-    async def replace_item(ctx: HttpContext, env: str, key: str, payload):
-        await get_environment(env)
-        item = await lookup(env, key)
-        data = await validate(platform, env, payload)
+    async def replace_item(ctx: HttpContext, key: str, payload):
+        item = await lookup(key)
+        data = await validate(platform, payload)
         for field, value in data.items():
             setattr(item, field, value)
         await item.save()
-        await changed(ctx, env, f"{path}.updated", key)
+        await changed(ctx, f"{path}.updated", key)
         return view(item)
 
-    async def delete_item(ctx: HttpContext, env: str, key: str):
-        await get_environment(env)
-        item = await lookup(env, key)
+    async def delete_item(ctx: HttpContext, key: str):
+        item = await lookup(key)
         if kind.get("on_delete"):
-            await kind["on_delete"](platform, env, item)
+            await kind["on_delete"](platform, item)
         await item.delete()
-        await changed(ctx, env, f"{path}.deleted", key)
+        await changed(ctx, f"{path}.deleted", key)
         return no_content()
 
     r.get(base, handler=list_items, auth=MANAGE, tags=[tag], name=f"{path}.list", summary=f"List {tag}")

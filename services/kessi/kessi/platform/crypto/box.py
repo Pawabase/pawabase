@@ -1,7 +1,7 @@
 """Secrets derived from the instance secret: encryption at rest and signed, timed links.
 
 One instance secret is set when the instance is made. Every key kessi needs is derived from it with a label, so a leaked link key
-cannot decrypt TOTP secrets and one environment's links cannot be replayed in another.
+cannot decrypt TOTP secrets.
 """
 
 from __future__ import annotations
@@ -43,12 +43,12 @@ class Keys:
         self.box = SecretBox(secret, "box")
         self.signing_box = SecretBox(secret, "signing-keys")
 
-    def env_secret(self, env: str, purpose: str) -> str:
-        return derive(self.secret, f"{env}:{purpose}")
+    def purpose_secret(self, purpose: str) -> str:
+        return derive(self.secret, purpose)
 
-    def serializer(self, env: str, purpose: str) -> URLSafeTimedSerializer:
-        """A timed signer for one purpose in one environment (links, OAuth state)."""
-        return URLSafeTimedSerializer(self.env_secret(env, "links"), salt=f"kessi:{purpose}")
+    def serializer(self, purpose: str) -> URLSafeTimedSerializer:
+        """A timed signer for one purpose (links, OAuth state)."""
+        return URLSafeTimedSerializer(self.purpose_secret("links"), salt=f"kessi:{purpose}")
 
-    def mac(self, env: str, purpose: str, message: str) -> str:
-        return hmac.new(self.env_secret(env, purpose).encode(), message.encode(), hashlib.sha256).hexdigest()
+    def mac(self, purpose: str, message: str) -> str:
+        return hmac.new(self.purpose_secret(purpose).encode(), message.encode(), hashlib.sha256).hexdigest()

@@ -15,7 +15,7 @@ from nesto.delivery.mail.models import MailLog
 from nesto.delivery.mail.provider import save_provider
 from nesto.delivery.mail.sendly import SendlyClient
 from nesto.delivery.mail.service import MailManager
-from nesto.delivery.state import EnvState
+from nesto.delivery.state import State
 from nesto.settings import Settings
 
 from .conftest import ServiceError
@@ -34,7 +34,7 @@ def manager(**settings):
 
 
 def environment(mail=None, **secrets):
-    return EnvState("development", mail=mail or {}, secret_values=secrets)
+    return State(mail=mail or {}, secret_values=secrets)
 
 
 def test_an_environment_with_nothing_set_up_uses_pawabases_sendly_account():
@@ -182,7 +182,7 @@ async def test_a_refused_send_is_logged_as_failed_with_a_readable_reason(api, mo
     state = await api.state("development")
     with pytest.raises(RuntimeError, match="no credit left"):
         await api.mail.send(state, ["a@example.com"], "Hi", text="x")
-    row = await MailLog.filter(env="development").first()
+    row = await MailLog.all().first()
     assert row.status == "failed" and "Buy credit" in row.error
 
 
@@ -232,9 +232,8 @@ def event(kind, message_id, event_id, recipient="ada@example.com", detail=None):
     }
 
 
-async def logged(sendly_message_id="m-1", status="sent", env="development"):
+async def logged(sendly_message_id="m-1", status="sent"):
     return await MailLog.create(
-        env=env,
         to=["ada@example.com"],
         subject="Hi",
         status=status,
@@ -308,22 +307,17 @@ async def test_a_forged_or_stale_delivery_is_refused_and_changes_nothing(api):
 
 async def test_an_environment_with_its_own_sendly_account_uses_its_own_webhook_secret(api):
     row = await logged("m-own")
-    other = await logged("m-other", env="production")
     await save_provider(
         api.nesto,
-        "development",
         {"kind": "sendly", "api_key": OWN_KEY, "webhook_secret": "whsec-own"},
     )
-    path = "/hooks/v1/development/sendly"
+    path = "/hooks/v1/sendly/own"
     body, headers = signed(event("message.delivered", "m-own", "evt-7"), secret="whsec-own")
     assert (await post(api, body, headers, path)).status_code == 200
     assert (await MailLog.get(id=row.id)).status == "delivered"
-    # Pawabase's secret does not open an environment's own endpoint, and an environment cannot touch another's mail.
+    # Pawabase's secret does not open the project's own endpoint.
     body, headers = signed(event("message.delivered", "m-own", "evt-8"))
     assert (await post(api, body, headers, path)).status_code == 401
-    body, headers = signed(event("message.bounced", "m-other", "evt-9"), secret="whsec-own")
-    await post(api, body, headers, path)
-    assert (await MailLog.get(id=other.id)).status == "sent"
 
 
 async def test_the_platform_endpoint_is_off_until_a_secret_is_set(api):
@@ -344,6 +338,6 @@ async def test_sendly_is_listed_under_integrations_and_becomes_installed_with_th
     before = row(await api.studio.get(f"{ENV}/integrations"))
     assert before["name"] == "Sendly"
     assert (before["installed"], before["connected"], before["mode"]) == (False, False, None)
-    await save_provider(api.nesto, "development", {"kind": "sendly", "api_key": OWN_KEY})
+    await save_provider(api.nesto, {"kind": "sendly", "api_key": OWN_KEY})
     after = row(await api.studio.get(f"{ENV}/integrations"))
     assert (after["installed"], after["connected"], after["mode"]) == (True, True, "live")

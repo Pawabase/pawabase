@@ -22,8 +22,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hustl.container import EnvState as EnvironmentState
     from hustl.container import Hustl as Platform
+    from hustl.container import State
 
 import fnmatch
 import logging
@@ -31,7 +31,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sillo.exceptions import HTTPException
 from tortoise.exceptions import IntegrityError
 from vetto.engine import evaluate
 
@@ -44,7 +43,7 @@ from hustl.platform.templating import render
 logger = logging.getLogger("pawabase.events")
 
 
-def flow_event_entries(state: EnvironmentState, event: PlatformEvent) -> list[tuple[str, str]]:
+def flow_event_entries(state: State, event: PlatformEvent) -> list[tuple[str, str]]:
     """``(flow, trigger node)`` pairs whose event or resource trigger matches."""
     matches = []
     for flow in state.flows.values():
@@ -108,11 +107,7 @@ class EventProcessor:
         if payload.get("resource") and payload.get("events") is False:
             return []  # tablo said this change is for pingr, not for flows
         async with self.platform.event_lock(event.id):
-            try:
-                state = await self.platform.state(event.env)
-            except HTTPException:
-                logger.warning("event %s for unknown environment %s", event.name, event.env)
-                return []
+            state = await self.platform.state()
             log = await EventLog.get_or_none(event_id=event.id)
             if log is not None and log.routed_at is not None:
                 return list(log.consumers or [])  # at-least-once delivery: already handled
@@ -120,7 +115,6 @@ class EventProcessor:
                 try:
                     log = await EventLog.create(
                         event_id=event.id,
-                        env=event.env,
                         name=event.name,
                         source=event.source,
                         actor=event.actor,
@@ -153,7 +147,7 @@ class EventProcessor:
 
     async def route(
         self,
-        state: EnvironmentState,
+        state: State,
         event: PlatformEvent,
         *,
         done: dict[str, dict[str, Any]] | None = None,
@@ -194,7 +188,6 @@ class EventProcessor:
                     subscription.target,
                     lambda s=subscription: platform.dispatch(
                         RunFlowJob,
-                        env=state.env_name,
                         target=s.target,
                         source="event",
                         flow=s.target,
@@ -220,7 +213,6 @@ class EventProcessor:
                 flow_name,
                 lambda f=flow_name, n=node_id: platform.dispatch(
                     RunFlowJob,
-                    env=state.env_name,
                     target=f,
                     source="event",
                     flow=f,

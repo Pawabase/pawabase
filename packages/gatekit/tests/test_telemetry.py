@@ -5,7 +5,6 @@ import logging
 import time
 
 import pytest
-
 from gatekit import telemetry
 from gatekit.telemetry import MAX_LOGS, MAX_SPANS, RequestLogHandler, span
 

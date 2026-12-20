@@ -94,7 +94,6 @@ class CheckPolicy(Block):
         context = {
             "auth": run.state.get("auth") or {},
             "credential": run.state.get("credential") or {"is_service": False},
-            "env": run.state.get("env"),
             "record": config.get("record"),
             "input": config.get("input"),
         }
@@ -549,7 +548,7 @@ class StorageDelete(Block):
 
 
 class SendMail(Block):
-    """Sends an email with the environment's mail settings."""
+    """Sends an email with the project's mail settings."""
 
     key = "mail.send"
     title = "Send email"

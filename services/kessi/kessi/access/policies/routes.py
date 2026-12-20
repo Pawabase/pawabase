@@ -1,4 +1,4 @@
-"""Managing named policies (``/platform/v1/envs/{env}/policies``), and reading them for the other services' gates (``/access/v1``).
+"""Managing named policies (``/platform/v1/policies``), and reading them for the other services' gates (``/access/v1``).
 
 Conditions are written in ``vetto.engine``'s language, the old server's. Services evaluate them; kessi only keeps them and announces a
 change by raising ``pawabase:policy_version``.
@@ -44,63 +44,60 @@ def checked(body: PolicyBody) -> dict[str, Any]:
     return body.model_dump()
 
 
-async def _changed(ctx: HttpContext, env: str, action: str, name: str) -> None:
+async def _changed(ctx: HttpContext, action: str, name: str) -> None:
     k = kessi_of(ctx)
     await k.events.bump_policy_version()
-    await k.emit(env, f"policies.{action}", {"name": name})
+    await k.emit(f"policies.{action}", {"name": name})
 
 
-async def _lookup(env: str, name: str) -> PolicyDef:
-    row = await PolicyDef.get_or_none(env=env, name=name)
+async def _lookup(name: str) -> PolicyDef:
+    row = await PolicyDef.get_or_none(name=name)
     if row is None:
         raise HTTPException(status_code=404, detail=f"no policy {name!r}")
     return row
 
 
 def register_platform(r: Router) -> None:
-    base = "/envs/{env}/policies"
+    @r.get("/policies", tags=["policies"], summary="List policies")
+    async def list_policies(ctx: HttpContext):
+        await reach(ctx)
+        return {"data": [view(row) for row in await PolicyDef.all()]}
 
-    @r.get(base, tags=["policies"], summary="List policies")
-    async def list_policies(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        return {"data": [view(row) for row in await PolicyDef.filter(env=env)]}
-
-    @r.post(base, tags=["policies"], request_model=PolicyBody, summary="Create policy")
-    async def create_policy(ctx: HttpContext, env: str, payload: PolicyBody):
-        await reach(ctx, env)
+    @r.post("/policies", tags=["policies"], request_model=PolicyBody, summary="Create policy")
+    async def create_policy(ctx: HttpContext, payload: PolicyBody):
+        await reach(ctx)
         data = checked(payload)
-        if await PolicyDef.filter(env=env, name=payload.name).exists():
+        if await PolicyDef.filter(name=payload.name).exists():
             raise HTTPException(status_code=409, detail="policy already exists")
-        row = await PolicyDef.create(env=env, **data)
-        await _changed(ctx, env, "created", row.name)
+        row = await PolicyDef.create(**data)
+        await _changed(ctx, "created", row.name)
         return created(view(row))
 
-    @r.get(base + "/{key}", tags=["policies"], summary="Get policy")
-    async def get_policy(ctx: HttpContext, env: str, key: str):
-        await reach(ctx, env)
-        return view(await _lookup(env, key))
+    @r.get("/policies/{key}", tags=["policies"], summary="Get policy")
+    async def get_policy(ctx: HttpContext, key: str):
+        await reach(ctx)
+        return view(await _lookup(key))
 
-    @r.put(base + "/{key}", tags=["policies"], request_model=PolicyBody, summary="Replace policy")
-    async def replace_policy(ctx: HttpContext, env: str, key: str, payload: PolicyBody):
-        await reach(ctx, env)
-        row = await _lookup(env, key)
+    @r.put("/policies/{key}", tags=["policies"], request_model=PolicyBody, summary="Replace policy")
+    async def replace_policy(ctx: HttpContext, key: str, payload: PolicyBody):
+        await reach(ctx)
+        row = await _lookup(key)
         for field, value in checked(payload).items():
             setattr(row, field, value)
         await row.save()
-        await _changed(ctx, env, "updated", key)
+        await _changed(ctx, "updated", key)
         return view(row)
 
-    @r.delete(base + "/{key}", tags=["policies"], summary="Delete policy")
-    async def delete_policy(ctx: HttpContext, env: str, key: str):
-        await reach(ctx, env)
-        await (await _lookup(env, key)).delete()
-        await _changed(ctx, env, "deleted", key)
+    @r.delete("/policies/{key}", tags=["policies"], summary="Delete policy")
+    async def delete_policy(ctx: HttpContext, key: str):
+        await reach(ctx)
+        await (await _lookup(key)).delete()
+        await _changed(ctx, "deleted", key)
         return no_content()
 
 
 def register_access(r: Router) -> None:
-    @r.get("/policies", summary="The named policies of ?env=, for another service's gate", exclude_from_schema=True)
+    @r.get("/policies", summary="The named policies, for another service's gate", exclude_from_schema=True)
     async def for_services(ctx: HttpContext):
-        env = ctx.query_params.get("env") or require_service(ctx).env
-        await reach(ctx, env)
-        return {"data": [{"name": p.name, "description": p.description, "condition": p.condition} for p in await PolicyDef.filter(env=env)]}
+        require_service(ctx)
+        return {"data": [{"name": p.name, "description": p.description, "condition": p.condition} for p in await PolicyDef.all()]}

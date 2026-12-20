@@ -23,7 +23,6 @@ from typing import Any
 from sillo.events import EventEmitter
 from sillo_wire import Hub
 
-from pingr.channels.names import room_name, split_room
 from pingr.messaging.stats import Stats
 from pingr.presence.registry import PresenceRegistry
 
@@ -81,7 +80,7 @@ class Fanout:
     # ── sending ──────────────────────────────────────────────────────────
 
     async def publish(
-        self, env: str, channel: str, event: str, payload: Any, *, sender: str | None
+        self, channel: str, event: str, payload: Any, *, sender: str | None
     ) -> dict[str, Any]:
         message = {
             "type": "message",
@@ -92,11 +91,11 @@ class Fanout:
             "from": sender,
             "sent_at": datetime.now(UTC).isoformat(),
         }
-        self.stats.published(env, channel)
-        await self._send({"kind": "message", "room": room_name(env, channel), "message": message})
+        self.stats.published(channel)
+        await self._send({"kind": "message", "room": channel, "message": message})
         return {"id": message["id"], "channel": channel, "event": event}
 
-    async def deliver_stored(self, env: str, channel: str, row: Any) -> dict[str, Any]:
+    async def deliver_stored(self, channel: str, row: Any) -> dict[str, Any]:
         """Broadcast an already-persisted :class:`RealtimeMessage` row — the durable-channel counterpart of
         :meth:`publish`, reusing the row's own id instead of minting a fresh one, since this message already has
         a durable identity."""
@@ -109,13 +108,12 @@ class Fanout:
             "from": row.sender,
             "sent_at": row.created_at.isoformat() if row.created_at else None,
         }
-        self.stats.published(env, channel)
-        await self._send({"kind": "message", "room": room_name(env, channel), "message": message})
+        self.stats.published(channel)
+        await self._send({"kind": "message", "room": channel, "message": message})
         return {"id": message["id"], "channel": channel, "event": row.event}
 
     async def presence_diff(
         self,
-        env: str,
         channel: str,
         *,
         joins: list[dict[str, Any]] | None = None,
@@ -127,7 +125,7 @@ class Fanout:
             "joins": joins or [],
             "leaves": leaves or [],
         }
-        await self._send({"kind": "presence", "room": room_name(env, channel), "message": message})
+        await self._send({"kind": "presence", "room": channel, "message": message})
 
     async def _send(self, envelope: dict[str, Any]) -> None:
         await self.emitter.emit_async(self.channel, {**envelope, "origin": self.instance})
@@ -153,14 +151,14 @@ class Fanout:
         message = envelope.get("message")
         if not room or not isinstance(message, dict):
             return
-        env, channel = split_room(room)
+        channel = str(room)
         if kind == "presence":
             # This instance already applied its own change when it made it; a replay of it would be a no-op anyway.
             if origin != self.instance:
                 self.presence.apply(
                     room, message.get("joins") or [], message.get("leaves") or [], origin
                 )
-            self.stats.bump("presence_diffs", env=env)
+            self.stats.bump("presence_diffs")
             await self.hub.broadcast(room, message)
             return
         if channel.startswith("resource:"):
@@ -168,11 +166,10 @@ class Fanout:
             if self.resource_delivery is None:
                 logger.error("resource delivery authorization is not configured")
                 return
-            report = await self.resource_delivery(env, channel, message)
+            report = await self.resource_delivery(channel, message)
         else:
             report = await self.hub.broadcast(room, message)
         self.stats.delivery(
-            env,
             channel,
             message.get("event"),
             report.delivered,

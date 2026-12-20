@@ -21,7 +21,6 @@ logger = logging.getLogger("pawabase.realtime.flows")
 
 @dataclass(frozen=True)
 class Forwarded:
-    env: str
     channel: str
     event: str
     payload: Any
@@ -58,7 +57,7 @@ class FlowForwarder:
         try:
             self._queue.put_nowait(item)
         except asyncio.QueueFull:
-            self.stats.bump("forward_dropped", env=item.env)
+            self.stats.bump("forward_dropped")
             return False
         return True
 
@@ -67,7 +66,6 @@ class FlowForwarder:
             item = await self._queue.get()
             try:
                 await self.emit(
-                    item.env,
                     "realtime.message",
                     {
                         "channel": item.channel,
@@ -77,9 +75,9 @@ class FlowForwarder:
                     },
                     actor=item.user_id,
                 )
-                self.stats.bump("forwarded", env=item.env)
+                self.stats.bump("forwarded")
             except Exception as exc:
-                self.stats.bump("forward_failed", env=item.env)
-                self.stats.error(item.env, item.channel, "forward", str(exc))
+                self.stats.bump("forward_failed")
+                self.stats.error(item.channel, "forward", str(exc))
             finally:
                 self._queue.task_done()

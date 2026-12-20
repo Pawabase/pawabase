@@ -3,11 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from tablo.capture import cdc
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 ORDERS = {
     "name": "orders",
@@ -38,7 +38,7 @@ async def orders(api):
     await api.studio.post(f"{ENV}/resources", json=ORDERS)
     await api.studio.post(f"{ENV}/resources/orders/migrate")
     api.platform.events.memory.clear()
-    api.source = await (await api.platform.state("development")).source()
+    api.source = await (await api.platform.state()).source()
     api.capture = cdc.ChangeCapture(api.platform)
     return api
 
@@ -96,7 +96,7 @@ async def test_a_change_is_delivered_once(orders):
 
 
 async def test_an_api_write_is_announced_by_capture_not_twice(orders):
-    anon = orders.context_headers("development")
+    anon = orders.context_headers()
     response = await orders.http.post("/rest/v1/orders", json={"customer": "Lin"}, headers=anon)
     assert response.status_code == 201
     assert announced(orders) == []  # the API leaves it to capture
@@ -165,23 +165,23 @@ async def test_the_outbox_cannot_be_dropped_from_studio(orders):
     assert caught.value.status == 403
 
 
-async def test_a_paused_or_archived_environment_is_not_read(orders):
-    assert "development" in await orders.capture.environments()
-    orders.kessi.settings["development"] = {
-        **(orders.kessi.settings.get("development") or {}),
+async def test_a_paused_instance_is_not_read(orders):
+    assert await orders.capture.capturing()
+    orders.kessi.instance_settings = {
+        **orders.kessi.instance_settings,
         "maintenance": {"enabled": True, "paused": True},
     }
-    orders.platform.registry.forget("development")
-    orders.capture._envs = (0.0, [])
-    assert "development" not in await orders.capture.environments()
+    orders.platform.instance.forget()
+    orders.capture._captured = (0.0, False)
+    assert not await orders.capture.capturing()
 
 
-async def test_a_failing_environment_is_logged_once_a_minute(orders, monkeypatch, caplog):
-    async def broken(env):
+async def test_a_failing_pass_is_logged_once_a_minute(orders, monkeypatch, caplog):
+    async def broken():
         raise ConnectionRefusedError("no database")
 
     monkeypatch.setattr(orders.capture, "drain", broken)
     with caplog.at_level("ERROR", logger="pawabase.cdc"):
         for _ in range(5):
             await orders.capture.tick()
-    assert sum("could not read development" in r.getMessage() for r in caplog.records) == 1
+    assert sum("could not read" in r.getMessage() for r in caplog.records) == 1

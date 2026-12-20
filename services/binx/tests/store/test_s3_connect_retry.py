@@ -2,7 +2,6 @@
 
 import httpx
 import pytest
-
 from binx.store import s3
 from binx.store.s3 import S3Driver, StorageUnreachable
 

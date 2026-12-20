@@ -18,7 +18,6 @@ class Device(Stamped):
     user = fields.ForeignKeyField(
         "models.User", related_name="devices", on_delete=fields.CASCADE
     )
-    env = fields.CharField(max_length=63, db_index=True)
     key = fields.CharField(max_length=64, db_index=True)
     label = fields.CharField(max_length=120, default="")
     user_agent = fields.CharField(max_length=512, null=True)
@@ -31,4 +30,4 @@ class Device(Stamped):
 
     class Meta:
         table = "akz_devices"
-        unique_together = (("user", "key"),)
+        unique_together = (("user", "key"))

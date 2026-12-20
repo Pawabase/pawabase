@@ -74,37 +74,36 @@ class ResourceDef:
 
 @dataclass
 class IntegrationState:
-    """An environment as the integrations see it: its tables, its flows and its installed integrations."""
+    """The project as the integrations see it: its tables, its flows and its installed integrations."""
 
-    env_name: str
     platform: Nesto
     resources: dict[str, ResourceDef] = field(default_factory=dict)
     flows: set[str] = field(default_factory=set)
     integrations: dict[str, Integration] = field(default_factory=dict)
 
 
-async def call(n: Nesto, service: str, method: str, path: str, env: str, **kwargs: Any) -> Any:
+async def call(n: Nesto, service: str, method: str, path: str, **kwargs: Any) -> Any:
     """A call to another service; its JSON answer, or :class:`ServiceError`."""
-    response = await n.call(service, method, path, env=env, **kwargs)
+    response = await n.call(service, method, path, **kwargs)
     body = response.json() if response.content else None
     if response.status_code >= 400:
         raise ServiceError(response.status_code, body)
     return body
 
 
-async def definitions(n: Nesto, service: str, env: str, kind: str) -> list[dict[str, Any]]:
-    found = await call(n, service, "GET", f"/platform/v1/envs/{env}/{kind}", env)
+async def definitions(n: Nesto, service: str, kind: str) -> list[dict[str, Any]]:
+    found = await call(n, service, "GET", f"/platform/v1/{kind}")
     return list(found.get("data") or []) if isinstance(found, dict) else list(found or [])
 
 
-async def resources(n: Nesto, env: str) -> dict[str, ResourceDef]:
-    return {item["name"]: ResourceDef.of(item) for item in await definitions(n, "tablo", env, "resources")}
+async def resources(n: Nesto) -> dict[str, ResourceDef]:
+    return {item["name"]: ResourceDef.of(item) for item in await definitions(n, "tablo", "resources")}
 
 
-async def load_state(n: Nesto, env: str) -> IntegrationState:
-    flows = {item["name"] for item in await definitions(n, "hustl", env, "flows")}
-    installed = {row.key: row for row in await Integration.filter(env=env)}
-    return IntegrationState(env, n, await resources(n, env), flows, installed)
+async def load_state(n: Nesto) -> IntegrationState:
+    flows = {item["name"] for item in await definitions(n, "hustl", "flows")}
+    installed = {row.key: row for row in await Integration.all()}
+    return IntegrationState(n, await resources(n), flows, installed)
 
 
 def _jsonable(value: Any) -> Any:
@@ -113,12 +112,12 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-async def sql(n: Nesto, env: str, statement: str, params: list[Any], *, write: bool = False) -> list[dict[str, Any]]:
+async def sql(n: Nesto, statement: str, params: list[Any], *, write: bool = False) -> list[dict[str, Any]]:
     try:
         if n.data is not None:
-            found = await n.data.sql(env, statement, [_jsonable(v) for v in params], write=write)
+            found = await n.data.sql(statement, [_jsonable(v) for v in params], write=write)
         else:
-            found = await call(n, "tablo", "POST", "/internal/v1/sql", env, json={"env": env, "sql": statement, "params": [_jsonable(v) for v in params], "write": write})
+            found = await call(n, "tablo", "POST", "/internal/v1/sql", json={"sql": statement, "params": [_jsonable(v) for v in params], "write": write})
     except DataUnavailable as exc:
         raise RowError(str(exc)) from exc
     except ServiceError as exc:
@@ -141,10 +140,6 @@ class Runtime:
         self.state = state
         self.auth = auth
         self.request_id = request_id
-
-    @property
-    def env(self) -> str:
-        return self.state.env_name
 
     def _value(self, resource: ResourceDef, name: str, value: Any) -> Any:
         kind = next((f.get("type") for f in resource.fields_ if f.get("name") == name), None)
@@ -178,7 +173,7 @@ class Runtime:
         params: list[Any] = []
         where = self._where(resource, filters or {}, params)
         order = "created_at DESC, id DESC" if resource.timestamps else "id DESC"
-        rows = await sql(self.platform, self.env, f"SELECT *, count(*) OVER () AS __total FROM {_quote(resource.table)}{where} ORDER BY {order} LIMIT {int(limit)}", params)
+        rows = await sql(self.platform, f"SELECT *, count(*) OVER () AS __total FROM {_quote(resource.table)}{where} ORDER BY {order} LIMIT {int(limit)}", params)
         total = int(rows[0]["__total"]) if rows else 0
         return {"data": [self._row(resource, {k: v for k, v in row.items() if k != "__total"}) for row in rows], "total": total}
 
@@ -195,7 +190,7 @@ class Runtime:
         columns = ", ".join(_quote(k) for k in values)
         params = [self._value(resource, k, v) for k, v in values.items()]
         marks = ", ".join(f"${i}" for i in range(1, len(params) + 1))
-        rows = await sql(self.platform, self.env, f"INSERT INTO {_quote(resource.table)} ({columns}) VALUES ({marks}) RETURNING *", params, write=True)
+        rows = await sql(self.platform, f"INSERT INTO {_quote(resource.table)} ({columns}) VALUES ({marks}) RETURNING *", params, write=True)
         row = self._row(resource, rows[0])
         await self.after_write(name, "created", row)
         return row
@@ -209,7 +204,7 @@ class Runtime:
         params = [self._value(resource, k, v) for k, v in changes.items()]
         sets = ", ".join(f"{_quote(k)} = ${i}" for i, k in enumerate(changes, 1))
         where = self._where(resource, {"id": id, **(expected or {})}, params)
-        rows = await sql(self.platform, self.env, f"UPDATE {_quote(resource.table)} SET {sets}{where} RETURNING *", params, write=True)
+        rows = await sql(self.platform, f"UPDATE {_quote(resource.table)} SET {sets}{where} RETURNING *", params, write=True)
         return self._row(resource, rows[0]) if rows else None
 
     async def resource_update(self, name: str, id: Any, changes: dict[str, Any]) -> dict[str, Any]:
@@ -225,11 +220,11 @@ class Runtime:
         if not (resource.events or resource.realtime):
             return
         data = {"resource": name, "change": change, "record": public_record(resource, row), "events": resource.events, "realtime": resource.realtime}
-        await self.platform.events.emit(self.env, f"{name}.{change}", data, actor=self.auth.get("user_id"), subject=str(row.get("id") or ""))
+        await self.platform.events.emit(f"{name}.{change}", data, actor=self.auth.get("user_id"), subject=str(row.get("id") or ""))
 
     async def call_flow(self, name: str, payload: dict[str, Any]) -> Any:
         try:
-            found = await call(self.platform, "hustl", "POST", f"/flows/v1/{name}", self.env, json=payload)
+            found = await call(self.platform, "hustl", "POST", f"/flows/v1/{name}", json=payload)
         except ServiceError as exc:
             body = exc.body if isinstance(exc.body, dict) else {}
             raise FlowError(str(body.get("message") or body.get("detail") or exc), exc.status, str(body.get("error") or "flow_failed")) from exc
@@ -242,7 +237,7 @@ class Runtime:
         return found
 
     async def emit(self, name: str, payload: dict[str, Any]) -> None:
-        await self.platform.events.emit(self.env, name, payload, actor=self.auth.get("user_id"))
+        await self.platform.events.emit(name, payload, actor=self.auth.get("user_id"))
 
     async def http_request(self, method: str, url: str, *, headers: dict[str, str] | None = None, json: Any = None, timeout: float = 30.0, retries: int = 0) -> dict[str, Any]:
         return await request_with_retries(

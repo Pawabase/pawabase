@@ -59,11 +59,9 @@ PROMPTS = [
         "Turn an app idea into resources, relations and access rules, then build them.",
         [
             ("app", "What the app does, in a sentence or two.", True),
-            ("env", "The environment to build in.", False),
         ],
         """\
 Design the data for this app in Pawabase: {app}
-Environment: {env}
 
 1. Read pawabase://guide, then call list_resources to see what already exists.
 2. Propose the resources (tables) with their fields, the relations between them and who may
@@ -78,10 +76,9 @@ Environment: {env}
         "Review who can reach a resource and tighten its access with policies.",
         [
             ("resource", "The resource to secure.", True),
-            ("env", "The environment it lives in.", False),
         ],
         """\
-Review access to the {resource} resource in Pawabase (environment: {env}).
+Review access to the {resource} resource in Pawabase.
 
 1. get_resource {resource} and list_policies; list_roles to see who exists.
 2. For each operation (list, read, create, update, delete), tell me who can do it today, in
@@ -95,11 +92,9 @@ Review access to the {resource} resource in Pawabase (environment: {env}).
         "Describe an automation in plain words and get a working flow.",
         [
             ("goal", "What should happen, and when.", True),
-            ("env", "The environment to build in.", False),
         ],
         """\
 Build a Pawabase flow that does this: {goal}
-Environment: {env}
 
 1. list_flows and list_resources so the flow fits what exists; list_mail_templates if it
    sends email.
@@ -113,10 +108,9 @@ Environment: {env}
         "Find what's failing, why, and what to change.",
         [
             ("since", "How far back to look, e.g. 'the last hour' or 'today'.", False),
-            ("env", "The environment to look at.", False),
         ],
         """\
-Something may be failing in Pawabase (environment: {env}, looking back: {since}).
+Something may be failing in Pawabase (looking back: {since}).
 
 1. list_errors for failures grouped by cause, list_alarms for anything firing.
 2. Follow the worst ones: list_requests and get_request for API failures, list_flow_runs and
@@ -126,35 +120,18 @@ Something may be failing in Pawabase (environment: {env}, looking back: {since})
    anything until I say so.""",
     ),
     Prompt(
-        "review_environment",
-        "Review an environment",
+        "review_project",
+        "Review the project",
         "A plain-words health check: what's there, what's risky and what to do next.",
-        [("env", "The environment to review.", False)],
+        [],
         """\
-Review this Pawabase environment: {env}
+Review this Pawabase project
 
 1. get_overview, then get_advice.
 2. list_resources, list_policies and list_api_keys: flag tables anyone can write, keys with
    more access than they need and definitions nothing uses.
 3. list_errors and list_alarms for the last week.
 4. Give me a short report: what's fine, what's risky, and the three changes worth making first.""",
-    ),
-    Prompt(
-        "ship_changes",
-        "Ship to another environment",
-        "Plan a promotion, show what it changes, and run it once you agree.",
-        [
-            ("to", "The environment to ship to, e.g. 'production'.", True),
-            ("env", "The environment to ship from.", False),
-        ],
-        """\
-Ship my changes from {env} to {to} in Pawabase.
-
-1. create_snapshot on {to} first, so there's a way back.
-2. promote_environment with dry_run true and walk me through the plan: what's new, what
-   changes and which tables get new columns.
-3. Only when I say go, run it with dry_run false and confirm set to {to}.
-4. Afterwards, get_overview on {to} and list_errors to check nothing broke.""",
     ),
 ]
 BY_NAME = {prompt.name: prompt for prompt in PROMPTS}

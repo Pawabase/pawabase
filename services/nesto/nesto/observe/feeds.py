@@ -48,9 +48,8 @@ class Row(dict):
         return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in self.items()}
 
 
-def _row(data: dict[str, Any], env: str) -> Row:
+def _row(data: dict[str, Any]) -> Row:
     row = Row(data)
-    row["env"] = row.get("env") or env
     if row.get("status") == "completed":
         row["status"] = "succeeded"
     for name in TIMES:
@@ -60,10 +59,10 @@ def _row(data: dict[str, Any], env: str) -> Row:
     return row
 
 
-async def ask(n: Nesto, service: str, path: str, *, env: str, missing: Any = None, method: str = "GET", **kwargs: Any) -> Any:
+async def ask(n: Nesto, service: str, path: str, *, missing: Any = None, method: str = "GET", **kwargs: Any) -> Any:
     """A service's JSON answer. A 404 answers *missing* when one is given; anything else that is not a success raises :class:`SourceDown`."""
     try:
-        reply = await n.call(service, method, path, env=env, **kwargs)
+        reply = await n.call(service, method, path, **kwargs)
         if reply.status_code == 404 and missing is not None:
             return missing
         if reply.status_code >= 400:
@@ -82,7 +81,7 @@ def _wanted(row: Row, since: datetime | None, updated_since: datetime | None, fi
 
 
 async def rows(
-    n: Nesto, env: str, kind: str, *, since: datetime | None = None, updated_since: datetime | None = None, cap: int = ROW_CAP, include: str = "", **fields: Any
+    n: Nesto, kind: str, *, since: datetime | None = None, updated_since: datetime | None = None, cap: int = ROW_CAP, include: str = "", **fields: Any
 ) -> list[Row]:
     """Rows of *kind* in *env*, newest first. *fields* keeps those with that value (or one of a tuple of values); ``None`` keeps all."""
     floor = since or (updated_since - LONGEST_LIFE if updated_since else None)
@@ -93,8 +92,8 @@ async def rows(
     found: list[Row] = []
     offset = 0
     while len(found) < cap and offset < ROW_CAP:
-        answer = await ask(n, "hustl", f"/platform/v1/envs/{env}/{PATHS[kind]}", env=env, params={**params, "limit": str(PAGE), "offset": str(offset)})
-        page = [_row(item, env) for item in answer.get("data") or []]
+        answer = await ask(n, "hustl", f"/platform/v1/{PATHS[kind]}", params={**params, "limit": str(PAGE), "offset": str(offset)})
+        page = [_row(item) for item in answer.get("data") or []]
         found += [row for row in page if _wanted(row, since, updated_since, fields)]
         offset += len(page)
         if len(page) < PAGE or (floor and page[-1].created_at and page[-1].created_at < floor):
@@ -102,13 +101,13 @@ async def rows(
     return found[:cap]
 
 
-async def one(n: Nesto, env: str, kind: str, key: str) -> Row | None:
+async def one(n: Nesto, kind: str, key: str) -> Row | None:
     """One row in full (a run with its steps and logs), or ``None``."""
-    answer = await ask(n, "hustl", f"/platform/v1/envs/{env}/{PATHS[kind]}/{key}", env=env, missing=False)
-    return _row(answer, env) if answer else None
+    answer = await ask(n, "hustl", f"/platform/v1/{PATHS[kind]}/{key}", missing=False)
+    return _row(answer) if answer else None
 
 
-async def in_full(n: Nesto, env: str, runs: list[Row]) -> list[Row]:
+async def in_full(n: Nesto, runs: list[Row]) -> list[Row]:
     """Flow runs with their steps and logs, asked for one by one where the list left them out."""
     gate = asyncio.Semaphore(TOGETHER)
 
@@ -117,21 +116,21 @@ async def in_full(n: Nesto, env: str, runs: list[Row]) -> list[Row]:
             return run
         async with gate:
             try:
-                return await one(n, env, "flow_runs", run.id) or run
+                return await one(n, "flow_runs", run.id) or run
             except SourceDown:
                 return run
 
     return list(await asyncio.gather(*(fill(run) for run in runs)))
 
 
-async def workers(n: Nesto, env: str = "") -> list[Row]:
+async def workers(n: Nesto) -> list[Row]:
     """Queue workers and schedulers, as hustl last saw them, each with ``alive``."""
-    answer = await ask(n, "hustl", "/platform/v1/workers", env=env)
-    return [_row(item, env) for item in answer.get("data") or []]
+    answer = await ask(n, "hustl", "/platform/v1/workers")
+    return [_row(item) for item in answer.get("data") or []]
 
 
-async def queue_depths(n: Nesto, env: str) -> dict[str, int]:
-    answer = await ask(n, "hustl", f"/platform/v1/envs/{env}/queues", env=env)
+async def queue_depths(n: Nesto) -> dict[str, int]:
+    answer = await ask(n, "hustl", "/platform/v1/queues")
     return {item.get("queue") or item.get("name"): int(item.get("depth") or 0) for item in answer.get("data") or []}
 
 

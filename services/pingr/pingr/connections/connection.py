@@ -19,7 +19,6 @@ class Connection:
     """A connected client, for delivery, inspection and presence."""
 
     peer: Peer
-    env: str
     user_id: str | None
     role: str
     auth: dict[str, Any]
@@ -55,7 +54,6 @@ class Connection:
     def describe(self) -> dict[str, Any]:
         return {
             "id": self.id,
-            "env": self.env,
             "user_id": self.user_id,
             "role": self.role,
             "ip": self.ip,

@@ -1,4 +1,4 @@
-"""Inbound webhooks (``/hooks/v1/{env}/{slug}``)."""
+"""Inbound webhooks (``/hooks/v1/{slug}``)."""
 
 from __future__ import annotations
 
@@ -26,11 +26,11 @@ MAX_HOOK_BYTES = 1024 * 1024
 def register(app: Any, platform: Hustl) -> None:
     r = Router(prefix="/hooks/v1", tags=["webhooks"])
 
-    @r.post("/{env}/{slug}", summary="Receive an inbound webhook")
-    async def receive(ctx: HttpContext, env: str, slug: str):
+    @r.post("/{slug}", summary="Receive an inbound webhook")
+    async def receive(ctx: HttpContext, slug: str):
         if slug == "sendly":
             raise HTTPException(status_code=404, detail="Not found")
-        state = await platform.state(env)
+        state = await platform.state()
         hook = state.inbound_hooks.get(slug)
         if hook is None or not hook.enabled:
             raise HTTPException(status_code=404, detail="Not found")
@@ -39,13 +39,13 @@ def register(app: Any, platform: Hustl) -> None:
         ip = client_ip(ctx)
 
         async def refuse(status: int, detail: str):
-            await inbound.record(env, hook, status="rejected", http_status=status, headers=headers, body=body, error=detail, ip=ip)
+            await inbound.record(hook, status="rejected", http_status=status, headers=headers, body=body, error=detail, ip=ip)
             raise HTTPException(status_code=status, detail=detail)
 
         if len(body) > MAX_HOOK_BYTES:
             await refuse(413, "payload too large")
         if hook.verification != "none":
-            secret = platform.box.open(hook.secret_ciphertext or "", env)
+            secret = platform.box.open(hook.secret_ciphertext or "")
             provided = headers.get(hook.signature_header.lower(), "")
             if not provided:
                 await refuse(401, f"no signature: the {hook.signature_header} header was missing")
@@ -65,15 +65,15 @@ def register(app: Any, platform: Hustl) -> None:
         await InboundHook.filter(id=hook.id).update(received=hook.received + 1, last_received_at=datetime.now(UTC))
         given = inbound.envelope(slug, dict(ctx.headers.items()), body, hook.signature_header)
         try:
-            result = await inbound.start(platform, state, env, hook, given)
+            result = await inbound.start(platform, state, hook, given)
         except Exception as exc:
             status = getattr(exc, "status_code", None) or getattr(exc, "status", None) or 500
             await inbound.record(
-                env, hook, status="failed", http_status=int(status), headers=headers, body=body,
+                hook, status="failed", http_status=int(status), headers=headers, body=body,
                 error=getattr(exc, "detail", None) or getattr(exc, "message", None) or str(exc), ip=ip,
             )
             raise
-        await inbound.record(env, hook, status="accepted", http_status=202, headers=headers, body=body, result=result, ip=ip)
+        await inbound.record(hook, status="accepted", http_status=202, headers=headers, body=body, result=result, ip=ip)
         return accepted({"accepted": True, **result})
 
     app.mount_router(r)

@@ -261,7 +261,7 @@ def render(data: bytes, options: Options, output: str, cfg: dict[str, Any]) -> b
 class Variants:
     """A bounded in-memory cache of rendered variants, per process.
 
-    Keys carry the environment, bucket, key, object version (ETag) and the exact options, so replacing an object or asking for a
+    Keys carry the bucket, key, object version (ETag) and the exact options, so replacing an object or asking for a
     different size never reuses an entry. The caller checks the object's read policy before every lookup: this cache holds bytes,
     never decisions.
     """
@@ -273,7 +273,7 @@ class Variants:
         self._size = 0
         self.hits = 0
         self.misses = 0
-        self._gates: dict[tuple[str, str], tuple[int, asyncio.Semaphore]] = {}
+        self._gates: dict[str, tuple[int, asyncio.Semaphore]] = {}
 
     def get(self, key: tuple) -> bytes | None:
         value = self._items.get(key)
@@ -295,24 +295,24 @@ class Variants:
             _, evicted = self._items.popitem(last=False)
             self._size -= len(evicted)
 
-    def purge(self, env: str, bucket: str, key: str | None = None) -> None:
+    def purge(self, bucket: str, key: str | None = None) -> None:
         """Drop variants of one object (or of a whole bucket) when it is replaced or deleted."""
         for item in [
             k
             for k in self._items
-            if k[0] == env and k[1] == bucket and (key is None or k[2] == key)
+            if k[0] == bucket and (key is None or k[1] == key)
         ]:
             self._size -= len(self._items.pop(item))
 
-    def gate(self, env: str, bucket: str, limit: int) -> asyncio.Semaphore:
-        held = self._gates.get((env, bucket))
+    def gate(self, bucket: str, limit: int) -> asyncio.Semaphore:
+        held = self._gates.get(bucket)
         if held is None or held[0] != limit:
-            held = self._gates[(env, bucket)] = (limit, asyncio.Semaphore(limit))
+            held = self._gates[bucket] = (limit, asyncio.Semaphore(limit))
         return held[1]
 
     async def produce(
         self,
-        scope: tuple[str, str, str],
+        scope: tuple[str, str],
         version: str,
         source: Any,
         options: Options,
@@ -322,7 +322,7 @@ class Variants:
         """The variant: from the cache, or rendered once under the bucket's concurrency and time limits.
 
         Args:
-            scope: ``(env, bucket, key)``.
+            scope: ``(bucket, key)``.
             version: The object's ETag, so a replaced object never serves the old variant.
             source: An async callable returning the original's bytes (bounded by ``max_source_bytes``).
         """
@@ -330,7 +330,7 @@ class Variants:
         cached = self.get(key)
         if cached is not None:
             return cached
-        gate = self.gate(scope[0], scope[1], cfg["max_concurrent"])
+        gate = self.gate(scope[0], cfg["max_concurrent"])
         try:
             await asyncio.wait_for(gate.acquire(), cfg["timeout_seconds"])
         except TimeoutError:

@@ -1,16 +1,17 @@
-"""Where an environment's resource tables live."""
+"""Where the instance's resource tables live."""
 
 from __future__ import annotations
 
-import hashlib
 import re
 
+#: Resource tables live in this schema, apart from the platform's own tables in ``public``.
+DATA_SCHEMA = "pb"
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
 
-def data_schema_name(env: str) -> str:
-    """The Postgres schema an environment's resource tables live in."""
-    return f"pb_{hashlib.sha256(env.encode()).hexdigest()[:12]}"
+def data_schema_name() -> str:
+    """The Postgres schema the instance's resource tables live in (tablo creates it)."""
+    return DATA_SCHEMA
 
 
 def ident(name: str) -> str:

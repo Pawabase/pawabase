@@ -4,7 +4,7 @@ from tablo.database.copy import copy_resource
 from tablo.engine.source import DataSource
 from tablo.engine.store import ResourceSpec
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 async def test_rows_are_copied_with_their_types_and_a_second_run_changes_nothing(api, tmp_path):
@@ -31,7 +31,7 @@ async def test_rows_are_copied_with_their_types_and_a_second_run_changes_nothing
                 "placed": "2026-10-01T10:00:00+00:00",
             },
         )
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     source = await state.source()
     spec = state.specs["orders"]
 

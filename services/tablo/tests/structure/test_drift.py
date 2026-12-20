@@ -1,10 +1,9 @@
 """Drift: tables that no longer match their definitions are noticed, announced, and (when safe) migrated."""
 
 import pytest
-
 from tablo.structure import drift
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 @pytest.fixture
@@ -17,7 +16,7 @@ async def books(api):
             "operations": {"list": {"enabled": True, "policy": "public"}},
         },
     )
-    drift.forget("development")
+    drift.forget()
     return api
 
 
@@ -27,16 +26,16 @@ async def test_a_table_that_is_not_there_yet_is_reported_and_announced(books):
 
 
 async def test_healing_runs_the_safe_migrations_and_leaves_nothing_to_announce(books):
-    result = await drift.heal(books.platform, "development", actor="restore", origin="restore")
+    result = await drift.heal(books.platform, actor="restore", origin="restore")
     assert result["migrated"] == ["books"] and result["in_sync"] == 1 and result["review"] == []
-    assert (await drift.scan(books.platform, "development", fresh=True))["drifted"] == 0
+    assert (await drift.scan(books.platform, fresh=True))["drifted"] == 0
 
 
 async def test_a_change_made_in_the_database_is_noticed_as_outside_change(books):
-    await drift.heal(books.platform, "development", actor="test", origin="studio")
-    state = await books.platform.state("development")
+    await drift.heal(books.platform, actor="test", origin="studio")
+    state = await books.platform.state()
     source = await state.source()
     await source.execute('ALTER TABLE "books" ADD COLUMN "shelf" text')
-    drift.forget("development")
-    seen = await drift.scan(books.platform, "development")
+    drift.forget()
+    seen = await drift.scan(books.platform)
     assert seen["external"] == ["books"]

@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from gatekit import PawabaseError, require_service
+from gatekit import require_service
 from jinja2 import TemplateError
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, created
@@ -21,8 +21,6 @@ from nesto.delivery.state import load
 
 
 class ServiceSend(BaseModel):
-    #: The environment it is sent for; the key's own when left out.
-    env: str | None = None
     to: str | list[str]
     cc: list[str] = Field(default_factory=list)
     bcc: list[str] = Field(default_factory=list)
@@ -39,7 +37,7 @@ class ServiceSend(BaseModel):
     scheduled_at: datetime | None = None
 
 
-async def delivered(ctx: HttpContext, secret: str, env: str | None) -> dict[str, Any]:
+async def delivered(ctx: HttpContext, secret: str) -> dict[str, Any]:
     """A Sendly event: delivered, bounced, complained. Signed with the account's webhook secret; applied once to the mail it names."""
     if not secret:
         raise HTTPException(status_code=404, detail="Not found")
@@ -52,17 +50,17 @@ async def delivered(ctx: HttpContext, secret: str, env: str | None) -> dict[str,
         raise HTTPException(status_code=400, detail="the body is not JSON") from exc
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="the body is not an event")
-    return {"received": True, **await sendly_events.apply(event, env=env)}
+    return {"received": True, **await sendly_events.apply(event)}
 
 
 async def platform_hook(ctx: HttpContext) -> dict[str, Any]:
-    return await delivered(ctx, nesto_of(ctx).settings.sendly_webhook_secret, None)
+    return await delivered(ctx, nesto_of(ctx).settings.sendly_webhook_secret)
 
 
-async def environment_hook(ctx: HttpContext, env: str) -> dict[str, Any]:
+async def environment_hook(ctx: HttpContext) -> dict[str, Any]:
     """The environment's own Sendly account, signed with that environment's secret."""
     n = nesto_of(ctx)
-    return await delivered(ctx, n.mail.sendly_account(await load(n, env)).get("webhook_secret", ""), env)
+    return await delivered(ctx, n.mail.sendly_account(await load(n)).get("webhook_secret", ""))
 
 
 def mount(app: SilloApp) -> None:
@@ -70,15 +68,12 @@ def mount(app: SilloApp) -> None:
 
     @r.post("/send", request_model=ServiceSend, summary="Queue a message (secret key)")
     async def send(ctx: HttpContext, payload: ServiceSend):
-        context = require_service(ctx)
-        env = payload.env or context.env
-        if not context.reaches(env):
-            raise PawabaseError(f"This key does not reach the environment {env!r}.", status=403, code="forbidden")
+        require_service(ctx)
         n = nesto_of(ctx)
         at = payload.scheduled_at
         try:
             row = await n.mail.enqueue(
-                await load(n, env),
+                await load(n),
                 [payload.to] if isinstance(payload.to, str) else payload.to,
                 payload.subject or "",
                 text=payload.text,
@@ -103,7 +98,7 @@ def mount(app: SilloApp) -> None:
 
     @r.get("/templates/{name}", summary="A template's published version (secret key)")
     async def template(ctx: HttpContext, name: str):
-        row = await MailTemplate.get_or_none(env=require_service(ctx).env, name=name)
+        row = await MailTemplate.get_or_none(name=name)
         if row is None:
             raise HTTPException(status_code=404, detail=f"no mail template {name!r}")
         return {"name": row.name, "status": row.status, "subject": row.subject, "html": row.html, "text": row.text}
@@ -112,8 +107,8 @@ def mount(app: SilloApp) -> None:
     async def sendly(ctx: HttpContext):
         return await platform_hook(ctx)
 
-    @r.post("/hooks/{env}/sendly", summary="Receive delivery events from an environment's own Sendly account")
-    async def own_sendly(ctx: HttpContext, env: str):
-        return await environment_hook(ctx, env)
+    @r.post("/hooks/sendly/own", summary="Receive delivery events from the project's own Sendly account")
+    async def own_sendly(ctx: HttpContext):
+        return await environment_hook(ctx)
 
     app.mount_router(r)

@@ -12,8 +12,8 @@ from sillo import HttpContext
 
 from binx.buckets.state import States
 from binx.platform.crypto import SecretBox
-from binx.platform.registry import Registry
 from binx.platform.secrets import Secrets
+from binx.platform.settings import InstanceSettings
 from binx.settings import Settings
 from binx.store.manager import StorageManager
 
@@ -29,8 +29,8 @@ class Binx:
         #: Outbound calls to other services. Tests swap the transport.
         self.http = httpx.AsyncClient(timeout=10, transport=transport)
         self.box = SecretBox(settings.secret)
-        self.registry = Registry(self.kit, self.redis, settings.project_ref)
-        self.states = States(self.kit, self.redis, self.registry, Secrets())
+        self.instance = InstanceSettings(self.kit)
+        self.states = States(self.kit, self.redis, self.instance, Secrets(), settings)
         self.storage = StorageManager(self)
         #: The database manager, set when the app is built. Work outside a request runs in ``in_db``.
         self.db: Any = None

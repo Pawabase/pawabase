@@ -1,11 +1,11 @@
 """SQL that changes the database's structure comes back with what it means and how to put it right."""
 
 import pytest
-
 from tablo.structure.ddl import parse
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 def test_statements_are_read_for_the_tables_they_touch():

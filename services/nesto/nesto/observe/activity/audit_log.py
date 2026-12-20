@@ -19,10 +19,8 @@ EXPORT_LIMIT = 100_000
 
 
 def query(params: Mapping[str, str]) -> Any:
-    """Entries matching ``env``, ``action`` (exact, or ``prefix.*``), ``actor``, ``target``, ``since`` and ``until`` (ISO times)."""
+    """Entries matching ``action`` (exact, or ``prefix.*``), ``actor``, ``target``, ``since`` and ``until`` (ISO times)."""
     rows = AuditEntry.all()
-    if params.get("env"):
-        rows = rows.filter(env=params["env"])
     action = params.get("action") or ""
     if action.endswith("*"):
         rows = rows.filter(action__startswith=action[:-1])
@@ -44,7 +42,6 @@ def _row(entry: AuditEntry) -> dict[str, Any]:
     return {
         "id": entry.id,
         "at": entry.created_at.isoformat() if entry.created_at else None,
-        "env": entry.env,
         "actor": entry.actor,
         "action": entry.action,
         "target": entry.target,
@@ -58,7 +55,7 @@ async def export(params: Mapping[str, str], fmt: str) -> tuple[str, str]:
     if fmt == "csv":
         out = io.StringIO()
         writer = csv.DictWriter(
-            out, fieldnames=["id", "at", "env", "actor", "action", "target", "details"]
+            out, fieldnames=["id", "at", "actor", "action", "target", "details"]
         )
         writer.writeheader()
         for entry in entries:

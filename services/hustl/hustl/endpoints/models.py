@@ -27,5 +27,5 @@ class RouteDef(Definition):
 
     class Meta:
         table = "pb_routes"
-        unique_together = (("env", "method", "path"),)
+        unique_together = (("method", "path"),)
         ordering = ["path"]

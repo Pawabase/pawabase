@@ -5,8 +5,8 @@ they reach: the edge checks every request against the catalog below, so a route 
 is everything.
 
 Application scopes (``data``, ``storage``, ``auth``, ``flows``, ``realtime``) work on the paths an app's clients use. Management scopes
-(``users``, ``webhooks``, ``keys``…) work on the environment's management API, which only a secret key reaches; ``admin`` is all of it,
-including the project-wide routes (creating environments, promoting) that no narrower scope covers.
+(``users``, ``webhooks``, ``keys``…) work on the management API, which only a secret key reaches; ``admin`` is all of it,
+including the installation-wide routes that no narrower scope covers.
 """
 
 from __future__ import annotations
@@ -16,8 +16,18 @@ from dataclasses import dataclass
 from typing import Any
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-ENV = "/platform/v1/envs/*/"
 MCP = "/mcp/v1"
+AUTH_MANAGE = "/auth/v1/manage/"
+ADMIN = "/admin/v1/"
+REST_MANAGE = "/rest/v1/manage/"
+STORAGE_MANAGE = "/storage/v1/manage/"
+REALTIME_MANAGE = "/realtime/v1/manage/"
+FLOWS_MANAGE = "/flows/v1/manage/"
+AI_MANAGE = "/ai/v1/manage/"
+OPS_MANAGE = "/ops/v1/manage/"
+MAIL_MANAGE = "/mail/v1/manage/"
+STUDIO_MANAGE = "/studio/v1/manage/"
+AGENT_MANAGE = "/agent/manage/"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,10 +44,10 @@ class Family:
     write: str = ""
 
 
-def _env(*segments: str) -> tuple[str, ...]:
+def _under(prefix: str, *segments: str) -> tuple[str, ...]:
     out: list[str] = []
     for segment in segments:
-        out += [f"{ENV}{segment}", f"{ENV}{segment}/*"]
+        out += [f"{prefix}{segment}", f"{prefix}{segment}/*"]
     return tuple(out)
 
 
@@ -47,297 +57,290 @@ FAMILIES: tuple[Family, ...] = (
         "Your app",
         "Data",
         "Rows of your resources and your custom routes.",
-        ("/rest/*",),
+        ("/rest/*"),
         read="Read rows",
-        write="Create, change and delete rows",
-    ),
+        write="Create, change and delete rows"),
     Family(
         "storage",
         "Your app",
         "Files",
         "Objects in your buckets.",
-        ("/storage/v1/*",),
+        ("/storage/v1/*"),
         read="Download and list files",
-        write="Upload, replace and delete files",
-    ),
+        write="Upload, replace and delete files"),
     Family(
         "auth",
         "Your app",
         "Sign-in",
         "Your app's own users signing up and in.",
-        ("/auth/v1/*",),
+        ("/auth/v1/*"),
         read="Read the signed-in user",
-        write="Sign up, sign in, change a profile",
-    ),
+        write="Sign up, sign in, change a profile"),
     Family(
         "flows",
         "Your app",
         "Flows",
         "Running your flows over HTTP.",
-        ("/flows/v1/*",),
+        ("/flows/v1/*"),
         read="Read a run's result",
-        write="Start a flow",
-    ),
+        write="Start a flow"),
     Family(
         "ai",
         "Your app",
         "AI models",
         "Chat and embedding models behind your AI gateway.",
-        ("/ai/v1/*",),
+        ("/ai/v1/*"),
         read="List models",
-        write="Run chat and embedding requests",
-    ),
+        write="Run chat and embedding requests"),
     Family(
         "realtime",
         "Your app",
         "Realtime",
         "Live channels.",
-        ("/realtime/v1/*",),
+        ("/realtime/v1/*"),
         read="Listen to channels",
-        write="Publish messages",
-    ),
+        write="Publish messages"),
     Family(
         "users",
         "People",
         "Users",
         "The people who sign in to your app.",
-        _env(
-            "auth/users",
-            "auth/orgs",
-            "auth/sessions",
-            "auth/identities",
-            "auth/events",
-            "auth/api-keys",
-            "auth/machines",
-            "auth/devices",
-            "auth/invitations",
-            "auth/stats",
-            "auth/privacy",
-            # Bot protection's activity, the key check and unblocking an address (identity/captcha.py).
-            "auth/captcha",
-        ),
+        (
+            *_under(
+                AUTH_MANAGE,
+                "users",
+                "orgs",
+                "sessions",
+                "identities",
+                "events",
+                "api-keys",
+                "machines",
+                "devices",
+                "invitations",
+                "stats",
+                "privacy",
+                "captcha"),
+            *_under(
+                ADMIN,
+                "users",
+                "orgs",
+                "sessions",
+                "identities",
+                "events",
+                "api-keys",
+                "machines",
+                "devices",
+                "invitations",
+                "stats",
+                "privacy",
+                "captcha")),
         True,
         "List and read users",
-        "Create, edit, disable and delete users",
-    ),
+        "Create, edit, disable and delete users"),
     Family(
         "roles",
         "People",
         "Roles and permissions",
         "What each role may do, including the roles every organization has and the permissions they can grant. Giving a role to a user needs the Users area.",
-        _env("auth/roles", "auth/org-roles", "auth/org-permissions"),
+        (*_under(AUTH_MANAGE, "roles", "org-roles", "org-permissions"), *_under(ADMIN, "roles", "org-roles", "org-permissions")),
         True,
         "List roles and permissions",
-        "Create, change and delete roles",
-    ),
+        "Create, change and delete roles"),
     Family(
         "resources",
         "Data",
         "Tables, policies and routes",
         "The shape of your data and API: tables, schemas, policies and custom routes.",
-        _env(
-            "resources",
-            "schema",
-            "schemas",
-            "types",
-            "policies",
-            "routes",
-        ),
+        (*_under(REST_MANAGE, "resources", "schema", "schemas", "types", "routes"), "/platform/v1/policies", "/platform/v1/policies/*"),
         True,
         "Read tables, policies and routes",
-        "Create and change them, and migrate tables",
-    ),
+        "Create and change them, and migrate tables"),
     Family(
         "database",
         "Data",
         "Database",
         "The SQL console and its tools.",
-        _env("database", "cache"),
+        (*_under(REST_MANAGE, "database"), *_under(OPS_MANAGE, "cache")),
         True,
         "Browse the database",
-        "Run changes against it",
-    ),
+        "Run changes against it"),
     Family(
         "buckets",
         "Data",
         "Buckets",
         "Storage buckets and their rules.",
-        _env("buckets"),
+        _under(STORAGE_MANAGE, "buckets"),
         True,
         "List buckets",
-        "Create, change and delete buckets",
-    ),
+        "Create, change and delete buckets"),
     Family(
         "backups",
         "Data",
         "Backups",
         "Snapshots and restores.",
-        _env("snapshots", "backup", "backup-schedule", "restore", "database-backups"),
+        _under(AGENT_MANAGE, "snapshots", "backup", "backup-schedule", "restore", "database-backups"),
         True,
         "List backups",
-        "Take backups and restore",
-    ),
+        "Take backups and restore"),
     Family(
         "agents",
         "Automation",
         "AI agents",
         "Agents, their knowledge bases and connections, and the runs they leave.",
-        _env("agents", "agent-runs", "agent-tools", "knowledge-bases", "connections"),
+        _under(AI_MANAGE, "agents", "agent-runs", "agent-tools", "knowledge-bases", "connections"),
         True,
         "See agents, knowledge and runs",
-        "Build agents, add documents and run them",
-    ),
+        "Build agents, add documents and run them"),
     Family(
         "aimodels",
         "Automation",
         "AI gateway",
         "Providers, models and usage of your AI gateway.",
-        _env("ai"),
+        _under(AI_MANAGE, "ai"),
         True,
         "See providers, models and usage",
-        "Connect providers, expose models and try them",
-    ),
+        "Connect providers, expose models and try them"),
     Family(
         "webhooks",
         "Automation",
         "Webhooks",
         "Outbound and inbound webhooks, their deliveries and the calls they received.",
-        _env("webhooks", "inbound-hooks", "webhook-deliveries", "inbound-calls", "subscriptions"),
+        _under(FLOWS_MANAGE, "webhooks", "inbound-hooks", "webhook-deliveries", "inbound-calls", "subscriptions"),
         True,
         "List webhooks and deliveries",
-        "Create, change and delete webhooks",
-    ),
+        "Create, change and delete webhooks"),
     Family(
         "events",
         "Automation",
         "Events and jobs",
         "Events, schedules and background jobs.",
-        _env("events", "events-graph", "schedules", "jobs", "failed-jobs", "queues"),
+        _under(FLOWS_MANAGE, "events", "events-graph", "schedules", "jobs", "failed-jobs", "queues"),
         True,
         "Read events, schedules and jobs",
-        "Send events, schedule and retry jobs",
-    ),
+        "Send events, schedule and retry jobs"),
     Family(
         "code",
         "Automation",
         "Code",
-        "The whole environment as .pwa code. Deploying can change anything in it, whatever else the key may do.",
-        _env("code"),
+        "The whole instance as .pwa code. Deploying can change anything in it, whatever else the key may do.",
+        _under(STUDIO_MANAGE, "code"),
         True,
-        "Read the environment as code",
-        "Check and deploy code: full control of the environment",
-    ),
+        "Read the instance as code",
+        "Check and deploy code: full control of the instance"),
     Family(
         "flowdefs",
         "Automation",
         "Flow definitions",
         "The flows themselves and their runs.",
-        (*_env("flows", "flow-runs"), "/platform/v1/blocks", "/platform/v1/flows/validate"),
+        (*_under(FLOWS_MANAGE, "flows", "flow-runs"), "/platform/v1/blocks", "/platform/v1/flows/validate"),
         True,
         "Read flows, runs and the block catalogue",
-        "Create, edit and run flows",
-    ),
+        "Create, edit and run flows"),
     Family(
         "mail",
         "Automation",
         "Mail",
         "Sending email and reading the mail log.",
-        _env("mail"),
+        _under(MAIL_MANAGE, "mail"),
         True,
         "Read the mail log",
-        "Send mail",
-    ),
+        "Send mail"),
     Family(
         "templates",
         "Automation",
         "Mail templates",
         "The email templates flows send.",
-        _env("mail-templates"),
+        _under(MAIL_MANAGE, "mail-templates"),
         True,
         "Read templates",
-        "Create, edit and delete templates",
-    ),
+        "Create, edit and delete templates"),
     Family(
         "channels",
         "Automation",
         "Realtime channels",
         "Channel rules and connections.",
-        _env("realtime-channels"),
+        _under(REALTIME_MANAGE, "realtime-channels"),
         True,
         "Read channel rules",
-        "Change channel rules",
-    ),
+        "Change channel rules"),
     Family(
         "keys",
         "Security",
         "API keys",
         "Making and revoking keys.",
-        _env("keys"),
+        ("/platform/v1/keys", "/platform/v1/keys/*"),
         True,
         "List keys",
-        "Create, rotate and revoke keys",
-    ),
+        "Create, rotate and revoke keys"),
     Family(
         "secrets",
         "Security",
         "Secrets and settings",
-        "Environment secrets and configuration.",
-        _env("secrets", "configuration"),
+        "Instance secrets and configuration.",
+        (*_under(MAIL_MANAGE, "secrets"), *_under(OPS_MANAGE, "configuration")),
         True,
         "Read settings",
-        "Change secrets and settings",
-    ),
+        "Change secrets and settings"),
     Family(
         "firewall",
         "Security",
         "Custom domains",
-        "Hostnames this environment answers on.",
-        _env("domains"),
+        "Hostnames this instance answers on.",
+        _under(MAIL_MANAGE, "domains"),
         True,
         "Read domains",
-        "Change domains",
-    ),
+        "Change domains"),
     Family(
         "monitoring",
         "Monitoring",
         "Monitoring",
         "Logs, requests, metrics, alarms and usage.",
-        _env(
-            "observability",
-            "logs",
-            "requests",
-            "metrics",
-            "metric-series",
-            "metric-catalog",
-            "alarms",
-            "alarm-events",
-            "incidents",
-            "service-health",
-            "analytics",
-            "advisor",
-            "overview",
-            "status-page",
-            "plan-usage",
-            "dashboards",
-            "openapi",
-            "status",
-            "mcp",
-        ),
+        (
+            *_under(
+                OPS_MANAGE,
+                "observability",
+                "logs",
+                "requests",
+                "metrics",
+                "metric-series",
+                "metric-catalog",
+                "alarms",
+                "alarm-events",
+                "incidents",
+                "service-health",
+                "analytics",
+                "advisor",
+                "overview",
+                "status-page",
+                "plan-usage",
+                "dashboards",
+                "status",
+                "mcp"),
+            *_under(REST_MANAGE, "openapi")),
         True,
         "Read logs, metrics and usage",
-        "Manage alarms and dashboards",
-    ),
+        "Manage alarms and dashboards"),
     Family(
         "admin",
         "Administration",
         "Everything",
-        "The whole management API, including project-wide routes: environments, promotion and the audit log.",
-        ("/platform/v1/*",),
+        "The whole management API, including installation-wide routes and the audit log.",
+        (
+            "/platform/v1/*",
+            "/auth/v1/manage/*",
+            "/admin/v1/*",
+            "/rest/v1/manage/*",
+            "/storage/v1/manage/*",
+            "/realtime/v1/manage/*",
+            "/flows/v1/manage/*",
+            "/ai/v1/manage/*",
+            "/ops/v1/manage/*",
+            "/mail/v1/manage/*",
+            "/studio/v1/manage/*",
+            "/agent/manage/*"),
         True,
         "Read anything",
-        "Change anything",
-    ),
-)
+        "Change anything"))
 BY_ID = {family.id: family for family in FAMILIES}
 
 #: Names older keys carry, kept working with the rules they always meant.
@@ -455,8 +458,7 @@ PRESETS: tuple[dict[str, Any], ...] = (
         "label": "Administrator",
         "description": "Manage the whole infrastructure.",
         "scopes": ["admin:*"],
-    },
-)
+    })
 
 
 def scope_ids() -> list[str]:
@@ -476,7 +478,7 @@ def validate(scopes: list[str], *, role: str) -> list[str]:
             raise ValueError(f"unknown scope {scope!r}; the key-scopes list names every scope")
         family = scope.split(":", 1)[0]
         if role != "secret" and family in BY_ID and BY_ID[family].management:
-            raise ValueError(f"{scope!r} manages the environment, so only a secret key can hold it")
+            raise ValueError(f"{scope!r} is a management scope, so only a secret key can hold it")
         if scope not in clean:
             clean.append(scope)
     return clean

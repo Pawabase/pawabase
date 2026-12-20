@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 ORDERS = f"{ENV}/resources/orders"
 FIELDS = [
     ("tenant", "string"),
@@ -151,7 +151,7 @@ async def test_removing_a_declaration_drops_the_index_only_when_confirmed(orders
 async def test_a_hand_made_index_is_listed_left_alone_and_droppable_on_the_record(orders):
     api = orders
     # made on the database itself: the SQL editor no longer creates anything
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     await source.execute("CREATE INDEX hand_made ON orders (status, number)")
     index = (await listed(api))["hand_made"]
     assert (

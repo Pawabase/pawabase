@@ -15,7 +15,7 @@ from sillo.hashing import validate_password
 from kessi.access.orgs.models import Membership
 from kessi.access.rbac import service as rbac
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts import quotas, signup_form
 from kessi.identity.accounts.models import Identity, PasswordHistory, User
 from kessi.platform.crypto.passwords import unusable, usable
@@ -53,8 +53,7 @@ def check_password_policy(config: AuthConfig, password: str, *, email: str = "",
         ("upper", re.search(r"[A-Z]", value), "an uppercase letter"),
         ("lower", re.search(r"[a-z]", value), "a lowercase letter"),
         ("digit", re.search(r"\d", value), "a number"),
-        ("symbol", re.search(r"[^A-Za-z0-9]", value), "a symbol"),
-    ):
+        ("symbol", re.search(r"[^A-Za-z0-9]", value), "a symbol")):
         if rules.get(rule) and not found:
             problems.append(f"Password must contain {text}.")
     if policy["min_unique"] and len(set(value)) < policy["min_unique"]:
@@ -100,7 +99,7 @@ async def set_password(k: Kessi, config: AuthConfig, user: User, password: str) 
     if policy["breach_check"] and await is_breached(k, password):
         raise policy_refusal(["That password has appeared in a data breach. Choose another."])
     if keep and usable(user.password):
-        await PasswordHistory.create(user=user, env=config.env, password_hash=user.password)
+        await PasswordHistory.create(user=user, password_hash=user.password)
         stale = await PasswordHistory.filter(user=user).order_by("-id").offset(keep)
         if stale:
             await PasswordHistory.filter(id__in=[row.id for row in stale]).delete()
@@ -114,35 +113,35 @@ def password_expired(config: AuthConfig, user: User) -> bool:
     return bool(days and changed and changed + timedelta(days=days) < utcnow())
 
 
-async def find_by_email(env: str, email: str) -> User | None:
-    return await User.filter(env=env, email=email.lower(), deleted_at=None).first()
+async def find_by_email(email: str) -> User | None:
+    return await User.filter(email=email.lower(), deleted_at=None).first()
 
 
 async def find_by_identifier(config: AuthConfig, value: str) -> User | None:
     """The person a sign-in names: an email, or a username or phone number when the environment allows those."""
     value = (value or "").strip()
     if "@" in value:
-        return await find_by_email(config.env, normalise_email(value))
+        return await find_by_email(normalise_email(value))
     allowed = signup_form.sign_in_with(config.signup_form)
     if "phone" in allowed and signup_form.PHONE.match(value):
-        found = await User.filter(env=config.env, phone=signup_form.normalise_phone(value), deleted_at=None).first()
+        found = await User.filter(phone=signup_form.normalise_phone(value), deleted_at=None).first()
         if found is not None:
             return found
     if "username" in allowed:
-        return await User.filter(env=config.env, username=value.lower(), deleted_at=None).first()
+        return await User.filter(username=value.lower(), deleted_at=None).first()
     return None
 
 
-async def get_user(env: str, user_id: Any) -> User | None:
+async def get_user(user_id: Any) -> User | None:
     if not is_ulid(user_id):
         return None
-    return await User.filter(id=str(user_id).upper(), env=env, deleted_at=None).first()
+    return await User.filter(id=str(user_id).upper(), deleted_at=None).first()
 
 
-async def unique_username(env: str, wanted: str | None, email: str) -> str:
+async def unique_username(wanted: str | None, email: str) -> str:
     base = re.sub(r"[^a-z0-9_.-]", "", (wanted or email.split("@", 1)[0]).lower())[:40] or "user"
     candidate = base
-    while await User.filter(env=env, username=candidate).exists():
+    while await User.filter(username=candidate).exists():
         candidate = f"{base}{secrets.randbelow(10_000)}"
     return candidate
 
@@ -164,32 +163,29 @@ async def create_account(
     app_metadata: dict[str, Any] | None = None,
     verified: bool = False,
     enforce_restrictions: bool = True,
-    grant_default_roles: bool = True,
-) -> User:
+    grant_default_roles: bool = True) -> User:
     email = normalise_email(email)
     if enforce_restrictions and (refusal := config.email_refused(email)):
         raise HTTPException(status_code=403, detail=refusal)
-    if await find_by_email(config.env, email):
+    if await find_by_email(email):
         raise HTTPException(status_code=409, detail="an account with this email already exists")
-    if username and await User.filter(env=config.env, username=username.lower()).exists():
+    if username and await User.filter(username=username.lower()).exists():
         raise HTTPException(status_code=409, detail="that username is taken")
-    if phone and await User.filter(env=config.env, phone=phone, deleted_at=None).exists():
+    if phone and await User.filter(phone=phone, deleted_at=None).exists():
         raise HTTPException(status_code=409, detail="an account with this phone number already exists")
     max_users = k.max_users(config)
-    if max_users and await User.filter(env=config.env, deleted_at=None).count() >= max_users:
+    if max_users and await User.filter(deleted_at=None).count() >= max_users:
         raise HTTPException(status_code=403, detail="the environment user limit has been reached")
     await quotas.check_users(config)
     user = User(
-        env=config.env,
         email=email,
-        username=await unique_username(config.env, username, email),
+        username=await unique_username(username, email),
         name=name,
         phone=phone,
         user_metadata=user_metadata or {},
         app_metadata=app_metadata or {},
         email_verified_at=utcnow() if verified else None,
-        password=unusable(),
-    )
+        password=unusable())
     if password:
         check_password_policy(config, password, email=email, username=user.username, name=name)
         if config.policy("passwords")["breach_check"] and await is_breached(k, password):

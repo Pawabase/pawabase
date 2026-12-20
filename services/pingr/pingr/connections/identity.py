@@ -27,7 +27,7 @@ def anonymous() -> Identity:
     return Identity(policy_auth(None), None, None)
 
 
-async def identify(kit: Kit, token: str | None, env: str) -> Identity:
+async def identify(kit: Kit, token: str | None, ip: str | None = None) -> Identity:
     """The :class:`Identity` a token proves, or anonymous when there is no token. Raises :class:`TokenInvalid`.
 
     A socket takes access tokens only, as it always did: a personal or machine key is exchanged for one first.
@@ -36,6 +36,6 @@ async def identify(kit: Kit, token: str | None, env: str) -> Identity:
         return anonymous()
     if token.startswith(EXCHANGED):
         raise TokenInvalid("invalid_token", "The access token isn't valid.")
-    principal = await kit.principal(token, env)
+    principal = await kit.principal(token, ip)
     exp = principal.claims.get("exp")
     return Identity(principal.as_policy_context(), principal.identity, float(exp) if isinstance(exp, (int, float)) else None)

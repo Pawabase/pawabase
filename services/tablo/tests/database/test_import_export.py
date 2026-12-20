@@ -1,6 +1,6 @@
 """Exporting a resource's records and importing rows into it, from Studio."""
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 async def _notes(api):

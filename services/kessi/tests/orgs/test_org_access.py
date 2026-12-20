@@ -1,11 +1,11 @@
 """Organizations with roles of their own: permissions, the catalog, teams that grant roles, domains, seats, security, activity."""
 
 import pytest
-
 from kessi.access.orgs import access as org_access
+
 from tests.support.compat import ServiceError, peek_claims
 
-ADMIN = "/admin/v1/envs/development"
+ADMIN = "/admin/v1"
 PASSWORD = "correct-horse-1"
 
 

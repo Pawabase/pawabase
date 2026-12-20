@@ -9,18 +9,18 @@ from tendo.snapshots import service as snapshots
 from tendo.snapshots.models import BackupSchedule, BackupSnapshot
 from tests.conftest import plan
 
-ENV = "/platform/v1/envs/development"
+ENV = "/agent/manage"
 
 
 async def _note_resource(api):
-    api.owners.defs["development"]["resources"] = {
+    api.owners.defs["resources"] = {
         "notes": {
             "name": "notes",
             "fields": [{"name": "text", "type": "string", "required": True}],
             "operations": {"create": {"enabled": True, "policy": "public"}},
         }
     }
-    api.owners.rows["development"]["notes"] = []
+    api.owners.rows["notes"] = []
 
 
 async def test_a_snapshot_is_stored_checked_and_downloadable(api):
@@ -45,7 +45,7 @@ async def test_a_snapshot_is_stored_checked_and_downloadable(api):
 
 async def test_a_damaged_snapshot_is_caught_by_verify_and_refused_by_restore(api):
     snap = await api.studio.post(f"{ENV}/snapshots", json={"include": ["definitions"]})
-    driver = snapshots._driver(api.platform, "development")
+    driver = snapshots._driver(api.platform)
 
     async def garbage():
         yield b"not what was stored"
@@ -61,7 +61,7 @@ async def test_a_damaged_snapshot_is_caught_by_verify_and_refused_by_restore(api
 async def test_restore_takes_a_safety_snapshot_first_and_undoes_changes(api):
     await _note_resource(api)
     snap = await api.studio.post(f"{ENV}/snapshots", json={"include": ["definitions"]})
-    api.owners.defs["development"]["resources"].pop("notes", None)
+    api.owners.defs["resources"].pop("notes", None)
 
     dry = await api.studio.post(f"{ENV}/snapshots/{snap['id']}/restore", json={"dry_run": True})
     assert dry["dry_run"] is True and dry["would_restore"] == ["definitions"]
@@ -70,7 +70,7 @@ async def test_restore_takes_a_safety_snapshot_first_and_undoes_changes(api):
     report = await api.studio.post(f"{ENV}/snapshots/{snap['id']}/restore", json={})
     safety = await BackupSnapshot.get(id=report["safety_snapshot"])
     assert safety.trigger == "before-restore" and safety.status == "complete"
-    names = list(api.owners.defs["development"].get("resources") or {})
+    names = list(api.owners.defs.get("resources") or {})
     assert "notes" in names
 
 
@@ -87,10 +87,10 @@ async def test_retention_removes_old_scheduled_snapshots_but_not_pinned_or_manua
         json={"enabled": True, "keep_last": 2, "keep_days": 0, "include": ["settings"]},
     )
     made = [
-        await snapshots.take(api.platform, "development", include=["settings"], trigger="scheduled")
+        await snapshots.take(api.platform, include=["settings"], trigger="scheduled")
         for _ in range(4)
     ]
-    manual = await snapshots.take(api.platform, "development", include=["settings"])
+    manual = await snapshots.take(api.platform, include=["settings"])
     await BackupSnapshot.filter(id=made[0].id).update(pinned=True)
 
     removed = await snapshots.prune(api.platform, await BackupSchedule.get(id=schedule["id"]))
@@ -100,7 +100,7 @@ async def test_retention_removes_old_scheduled_snapshots_but_not_pinned_or_manua
 
 
 async def test_a_schedule_is_due_once_per_slot(api):
-    schedule = BackupSchedule(env="development", enabled=True, frequency="daily", hour=3)
+    schedule = BackupSchedule(enabled=True, frequency="daily", hour=3)
     day = datetime(2026, 10, 10, 14, 0, tzinfo=UTC)
     assert snapshots.latest_slot(schedule, day) == datetime(2026, 10, 10, 3, tzinfo=UTC)
     assert snapshots.latest_slot(schedule, day.replace(hour=2)) == datetime(2026, 10, 9, 3, tzinfo=UTC)
@@ -109,11 +109,11 @@ async def test_a_schedule_is_due_once_per_slot(api):
     assert not snapshots.is_due(schedule, day)
     schedule.last_run_at = day - timedelta(days=1)
     assert snapshots.is_due(schedule, day)
-    weekly = BackupSchedule(env="development", enabled=True, frequency="weekly", hour=3, weekday=0)
+    weekly = BackupSchedule(enabled=True, frequency="weekly", hour=3, weekday=0)
     assert snapshots.latest_slot(weekly, day).weekday() == 0
-    hourly = BackupSchedule(env="development", enabled=True, frequency="hourly")
+    hourly = BackupSchedule(enabled=True, frequency="hourly")
     assert snapshots.latest_slot(hourly, day) == day
-    assert not snapshots.is_due(BackupSchedule(env="development", enabled=False), day)
+    assert not snapshots.is_due(BackupSchedule(enabled=False), day)
 
 
 async def test_run_due_takes_the_snapshot_and_records_it(api):
@@ -123,17 +123,17 @@ async def test_run_due_takes_the_snapshot_and_records_it(api):
     )
     assert await snapshots.run_due(api.platform) == 1
     assert await snapshots.run_due(api.platform) == 0
-    row = await BackupSnapshot.get(env="development")
+    row = await BackupSnapshot.first()
     assert row.trigger == "scheduled" and row.status == "complete"
-    assert (await BackupSchedule.get(env="development")).last_status == "complete"
+    assert (await BackupSchedule.first()).last_status == "complete"
 
 
 async def test_a_snapshot_is_read_back_as_it_is_taken_and_the_answer_is_kept(api):
-    row = await snapshots.take(api.platform, "development", include=["settings"])
+    row = await snapshots.take(api.platform, include=["settings"])
     assert row.status == "complete" and row.verified_ok is True and row.verified_at is not None
     stored = await BackupSnapshot.get(id=row.id)
     assert stored.verified_ok is True and stored.verify_error is None
-    driver = snapshots._driver(api.platform, "development")
+    driver = snapshots._driver(api.platform)
 
     async def garbage():
         yield b"not what was stored"
@@ -150,50 +150,49 @@ async def test_a_file_that_cannot_be_read_back_is_a_failed_snapshot(api, monkeyp
         raise snapshots.SnapshotError("the stored file could not be read: disk gone")
 
     monkeypatch.setattr(snapshots, "read", unreadable)
-    row = await snapshots.take(api.platform, "development", include=["settings"])
+    row = await snapshots.take(api.platform, include=["settings"])
     assert row.status == "failed" and "could not be read back" in row.error
     assert row.verified_ok is False
 
 
 async def test_a_failed_scheduled_run_never_costs_the_backup_it_would_have_replaced(api, monkeypatch):
     await plan(api, max_backups=1)
-    first = await snapshots.take(api.platform, "development", include=["settings"])
+    first = await snapshots.take(api.platform, include=["settings"])
 
-    async def broken(platform, environment, parts):
+    async def broken(platform, parts):
         raise backups.BackupError("the database went away")
 
     monkeypatch.setattr(snapshots.backups, "create_backup", broken)
-    failed = await snapshots.take(api.platform, "development", include=["settings"], trigger="scheduled")
+    failed = await snapshots.take(api.platform, include=["settings"], trigger="scheduled")
     assert failed.status == "failed"
-    kept = {r.id for r in await BackupSnapshot.filter(env="development", status="complete")}
+    kept = {r.id for r in await BackupSnapshot.filter(status="complete")}
     assert kept == {first.id}, "the older backup is still there"
 
 
 async def test_backups_announce_themselves_to_flows_and_webhooks(api, monkeypatch):
     sent = []
 
-    async def capture(env, name, payload, *, actor=None):
-        sent.append((env, name, payload))
+    async def capture(name, payload, *, actor=None):
+        sent.append((name, payload))
         return "e"
 
     monkeypatch.setattr(api.platform.events, "emit", capture)
-    done = await snapshots.take(api.platform, "development", include=["settings"])
+    done = await snapshots.take(api.platform, include=["settings"])
 
-    async def broken(platform, environment, parts):
+    async def broken(platform, parts):
         raise backups.BackupError("no")
 
     monkeypatch.setattr(snapshots.backups, "create_backup", broken)
-    failed = await snapshots.take(api.platform, "development", include=["settings"])
-    assert [(n, p["snapshot_id"]) for _, n, p in sent] == [
+    failed = await snapshots.take(api.platform, include=["settings"])
+    assert [(n, p["snapshot_id"]) for n, p in sent] == [
         ("backup.completed", done.id),
         ("backup.failed", failed.id),
     ]
-    assert sent[1][2]["error"] == "no"
+    assert sent[1][1]["error"] == "no"
 
 
 def _row(status="complete", *, age_hours=1.0, verified=True):
     return BackupSnapshot(
-        env="development",
         status=status,
         created_at=datetime.now(UTC) - timedelta(hours=age_hours),
         verified_ok=verified,
@@ -204,8 +203,8 @@ def _row(status="complete", *, age_hours=1.0, verified=True):
 
 async def test_health_says_in_plain_words_whether_this_can_be_restored(api):
     now = datetime.now(UTC)
-    off = BackupSchedule(env="development", enabled=False)
-    daily = BackupSchedule(env="development", enabled=True, frequency="daily", hour=3, last_status="complete")
+    off = BackupSchedule(enabled=False)
+    daily = BackupSchedule(enabled=True, frequency="daily", hour=3, last_status="complete")
 
     assert snapshots.health(off, [], now)["status"] == "none"
     assert snapshots.health(off, [_row(age_hours=300)], now)["status"] == "off"
@@ -215,7 +214,7 @@ async def test_health_says_in_plain_words_whether_this_can_be_restored(api):
     assert snapshots.health(daily, [_row(age_hours=80)], now)["status"] == "overdue"
     assert snapshots.health(daily, [], now)["status"] == "overdue"
     assert snapshots.health(daily, [_row(verified=False)], now)["status"] == "damaged"
-    failing = BackupSchedule(env="development", enabled=True, frequency="daily", last_status="failed")
+    failing = BackupSchedule(enabled=True, frequency="daily", last_status="failed")
     result = snapshots.health(failing, [_row("failed"), _row(age_hours=20)], now)
     assert result["status"] == "failing" and "boom" in result["message"] and result["recent_failures"] == 1
     assert snapshots.health(off, [_row("failed")], now)["status"] == "none"
@@ -223,7 +222,7 @@ async def test_health_says_in_plain_words_whether_this_can_be_restored(api):
 
 async def test_the_listing_carries_health_and_a_restore_preview_shows_what_is_there_now(api):
     await _note_resource(api)
-    snap = await snapshots.take(api.platform, "development", include=["definitions", "data"])
+    snap = await snapshots.take(api.platform, include=["definitions", "data"])
     listing = await api.studio.get(f"{ENV}/snapshots")
     assert listing["health"]["status"] == "off" and listing["health"]["last_good_id"] == snap.id
     assert listing["data"][0]["verified_ok"] is True

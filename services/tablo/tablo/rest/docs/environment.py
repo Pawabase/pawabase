@@ -11,11 +11,11 @@ from tablo.rest.docs.scope import add_apikey_security
 if TYPE_CHECKING:
     from sillo import SilloApp
 
-    from tablo.definitions.state import EnvironmentState
+    from tablo.definitions.state import DataState
 
 
 def environment_document(
-    compiled: SilloApp, state: EnvironmentState, prefix: str
+    compiled: SilloApp, state: DataState, prefix: str
 ) -> dict[str, Any]:
     """Sillo's document for *compiled* with the API key scheme, examples and every possible response added."""
     spec = json.loads(compiled.build_openapi(prefix))

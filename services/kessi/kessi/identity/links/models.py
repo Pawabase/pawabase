@@ -14,7 +14,6 @@ class OneTimeToken(Stamped):
     carries this row's id; the row makes it single-use.
     """
 
-    env = fields.CharField(max_length=63)
     purpose = fields.CharField(max_length=32)
     user = fields.ForeignKeyField(
         "models.User", related_name="tokens", null=True, on_delete=fields.CASCADE

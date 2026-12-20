@@ -86,7 +86,7 @@ def _summary(totals: dict[str, float]) -> dict[str, Any]:
 
 async def environment_analytics(
     n: Nesto,
-    env: str,
+    
     range_name: str = DEFAULT_RANGE,
     window: tuple[datetime, datetime] | None = None,
 ) -> dict[str, Any]:
@@ -132,7 +132,7 @@ async def environment_analytics(
         return None, None
 
     latency: list[float] = [0.0] * count
-    rows = await MetricCounter.filter(env=env, name=REQUESTS_METRIC, window__gte=since).values(
+    rows = await MetricCounter.filter(name=REQUESTS_METRIC, window__gte=since).values(
         "window", "tags", "value", "count"
     )
     for row in rows:
@@ -151,7 +151,7 @@ async def environment_analytics(
             if "status=4xx" in row["tags"]:
                 bucket["client_errors"] += row["count"]
             latency[series.index(bucket)] += row["value"]
-    traffic = await MetricCounter.filter(env=env, name=BANDWIDTH_METRIC, window__gte=since).values(
+    traffic = await MetricCounter.filter(name=BANDWIDTH_METRIC, window__gte=since).values(
         "window", "tags", "value"
     )
     for row in traffic:
@@ -166,7 +166,7 @@ async def environment_analytics(
         if bucket["requests"]:
             bucket["latency_ms"] = round(latency[index] / bucket["requests"], 1)
 
-    for moment in await ActivityEvent.filter(env=env, occurred_at__gte=since).values_list(
+    for moment in await ActivityEvent.filter(occurred_at__gte=since).values_list(
         "occurred_at", flat=True
     ):
         bucket, totals = place(moment)
@@ -176,7 +176,7 @@ async def environment_analytics(
             bucket["events"] += 1
 
     down: set[str] = set()
-    runs = await feeds.or_empty(feeds.rows(n, env, "flow_runs", since=since), down)
+    runs = await feeds.or_empty(feeds.rows(n, "flow_runs", since=since), down)
     for run in runs:
         bucket, totals = place(run.created_at)
         failed = run.status == "failed"
@@ -188,7 +188,7 @@ async def environment_analytics(
             bucket["flow_failures"] += failed
 
     top_events = (
-        await ActivityEvent.filter(env=env, occurred_at__gte=start)
+        await ActivityEvent.filter(occurred_at__gte=start)
         .annotate(total=Count("id"))
         .group_by("name")
         .order_by("-total")

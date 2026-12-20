@@ -44,11 +44,11 @@ async def test_each_subscriber_sees_only_rows_it_may_read(notes):
     assert all("secret" not in r for r in records(ada))  # write-only fields never go out
 
     history = await api.realtime.history(
-        "development", "resource:notes", auth=bob.auth, credential=bob.credential
+        "resource:notes", auth=bob.auth, credential=bob.credential
     )
     assert [m["payload"]["record"]["text"] for m in history] == ["bob's"]
     # Without an identity there is no history for a resource channel at all.
-    assert await api.realtime.history("development", "resource:notes") == []
+    assert await api.realtime.history("resource:notes") == []
 
 
 async def test_history_does_not_outlive_lost_access(notes):
@@ -58,7 +58,7 @@ async def test_history_does_not_outlive_lost_access(notes):
     # The row is handed to someone else: Ada's earlier notification must not be replayed to her.
     note["owner_id"] = "2"
     history = await api.realtime.history(
-        "development", "resource:notes", auth=ada.auth, credential=ada.credential
+        "resource:notes", auth=ada.auth, credential=ada.credential
     )
     assert history == []
 
@@ -68,5 +68,5 @@ async def test_clients_cannot_publish_on_resource_channels(notes):
     ada = await subscriber(api, "1")
     with pytest.raises(PermissionError):
         await api.realtime.authorize(
-            "development", "resource:notes", "publish", auth=ada.auth, credential=ada.credential
+            "resource:notes", "publish", auth=ada.auth, credential=ada.credential
         )

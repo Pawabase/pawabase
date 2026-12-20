@@ -248,13 +248,12 @@ async def _planned(api, slug: str, plan: dict | None, saved: dict | None = None)
     project.slug = slug
     project.limits = plan or {}
     await project.save()
-    for env in api.owners.envs.values():
-        settings = dict(env.get("settings") or {})
-        if plan:
-            settings["project_limits"] = plan
-        else:
-            settings.pop("project_limits", None)
-        env["settings"] = settings
+    settings = dict(api.owners.project.get("settings") or {})
+    if plan:
+        settings["project_limits"] = plan
+    else:
+        settings.pop("project_limits", None)
+    api.owners.project["settings"] = settings
     return project
 
 

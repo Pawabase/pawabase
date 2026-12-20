@@ -57,8 +57,8 @@ def _next_status(current: str, wanted: str) -> str:
     return wanted
 
 
-async def apply(event: dict[str, Any], *, env: str | None = None) -> dict[str, Any]:
-    """Record one Sendly event on the mail it concerns. ``env`` limits the search to one environment (its own Sendly account)."""
+async def apply(event: dict[str, Any]) -> dict[str, Any]:
+    """Record one Sendly event on the mail it concerns."""
     kind = str(event.get("type") or "")
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     if kind not in STATUS and kind not in NOTED:
@@ -67,8 +67,6 @@ async def apply(event: dict[str, Any], *, env: str | None = None) -> dict[str, A
     if not message_id:
         return {"applied": False, "reason": "no message id"}
     query = MailLog.filter(message_id=message_id)
-    if env:
-        query = query.filter(env=env)
     row = await query.first()
     if row is None:
         # Sent a moment ago and not logged yet, or sent by something else on the same account: nothing to update.

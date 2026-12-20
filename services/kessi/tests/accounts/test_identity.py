@@ -39,7 +39,7 @@ def google(akz):
 async def test_google_sign_in_creates_and_reuses_an_account(google):
     akz = google
     start = await akz.http.get(
-        "/auth/v1/authorize/development/google?redirect_to=https://app.example.com/after"
+        "/auth/v1/authorize/google?redirect_to=https://app.example.com/after"
     )
     assert start.status_code in (302, 307), start.text
     location = urlparse(start.headers["location"])
@@ -47,7 +47,7 @@ async def test_google_sign_in_creates_and_reuses_an_account(google):
     state = parse_qs(location.query)["state"][0]
     cookie = start.cookies
     finished = await akz.http.get(
-        f"/auth/v1/callback/development/google?code=abc&state={state}", cookies=cookie
+        f"/auth/v1/callback/google?code=abc&state={state}", cookies=cookie
     )
     assert finished.status_code in (302, 307), finished.text
     fragment = parse_qs(urlparse(finished.headers["location"]).fragment)
@@ -55,7 +55,6 @@ async def test_google_sign_in_creates_and_reuses_an_account(google):
     claims = verify_user_token(
         fragment["access_token"][0],
         akz.settings.jwt_master_secret,
-        env="development",
     )
     me = (
         await akz.http.get("/auth/v1/user", headers=akz.headers(token=fragment["access_token"][0]))
@@ -69,14 +68,14 @@ async def test_google_sign_in_creates_and_reuses_an_account(google):
 
     # A tampered state is refused, and redirect targets outside the allowlist are refused.
     bad = await akz.http.get(
-        f"/auth/v1/callback/development/google?code=abc&state={state}x", cookies=cookie
+        f"/auth/v1/callback/google?code=abc&state={state}x", cookies=cookie
     )
     assert "error=state_mismatch" in bad.headers.get("location", "")
     evil = await akz.http.get(
-        "/auth/v1/authorize/development/google?redirect_to=https://evil.example.com"
+        "/auth/v1/authorize/google?redirect_to=https://evil.example.com"
     )
     assert evil.status_code == 400
-    disabled = await akz.http.get("/auth/v1/authorize/development/github")
+    disabled = await akz.http.get("/auth/v1/authorize/github")
     assert disabled.status_code == 404
 
 
@@ -127,7 +126,7 @@ async def test_admin_roles_and_claims(akz):
     body = await akz.signup()
     user_id = body["user"]["id"]
     await akz.admin.put(
-        "/admin/v1/envs/development/roles",
+        "/admin/v1/roles",
         json={
             "name": "editor",
             "description": "Edits posts",
@@ -135,7 +134,7 @@ async def test_admin_roles_and_claims(akz):
         },
     )
     updated = await akz.admin.patch(
-        f"/admin/v1/envs/development/users/{user_id}",
+        f"/admin/v1/users/{user_id}",
         json={"roles": ["editor"], "app_metadata": {"plan": "pro"}},
     )
     assert updated["roles"] == ["editor"] and sorted(updated["permissions"]) == [
@@ -150,28 +149,25 @@ async def test_admin_roles_and_claims(akz):
         )
     ).json()
     claims = verify_user_token(
-        signed_in["access_token"], akz.settings.jwt_master_secret, env="development"
+        signed_in["access_token"], akz.settings.jwt_master_secret
     )
     assert claims["roles"] == ["editor"] and "posts.write" in claims["perms"]
-    # Roles are per environment.
-    prod_roles = await akz.admin.get("/admin/v1/envs/production/roles")
-    assert prod_roles["data"] == []
 
-    listing = await akz.admin.get("/admin/v1/envs/development/users?search=ada")
+    listing = await akz.admin.get("/admin/v1/users?search=ada")
     assert listing["total"] == 1 and listing["data"][0]["app_metadata"] == {"plan": "pro"}
-    await akz.admin.patch(f"/admin/v1/envs/development/users/{user_id}", json={"disabled": True})
+    await akz.admin.patch(f"/admin/v1/users/{user_id}", json={"disabled": True})
     refused = await akz.http.post(
         "/auth/v1/token",
         json={"email": "ada@example.com", "password": "correct-horse-1"},
         headers=akz.headers(),
     )
     assert refused.status_code == 403
-    stats = await akz.admin.get("/admin/v1/envs/development/stats")
+    stats = await akz.admin.get("/admin/v1/stats")
     assert stats["users"] == 1 and stats["disabled"] == 1
-    events = await akz.admin.get("/admin/v1/envs/development/events?failed=true")
+    events = await akz.admin.get("/admin/v1/events?failed=true")
     assert events["data"][0]["reason"] == "disabled"
 
-    await akz.admin.delete(f"/admin/v1/envs/development/users/{user_id}")
+    await akz.admin.delete(f"/admin/v1/users/{user_id}")
     again = await akz.http.post(
         "/auth/v1/signup",
         json={"email": "ada@example.com", "password": "correct-horse-1"},
@@ -183,27 +179,22 @@ async def test_admin_roles_and_claims(akz):
 async def test_admin_requires_a_service_token(akz):
     body = await akz.signup()
     response = await akz.http.get(
-        "/admin/v1/envs/development/users",
+        "/admin/v1/users",
         headers=akz.headers(token=body["access_token"]),
     )
     assert response.status_code == 401
     with pytest.raises(ServiceError) as missing:
-        await akz.admin.get("/admin/v1/envs/nope/users/1")
+        await akz.admin.get("/admin/v1/users/1")
     assert missing.value.status == 404
 
 
 async def test_there_are_no_platform_operators_and_tokens_name_no_project(akz):
     body = await akz.signup("ada@example.com")
     claims = verify_user_token(
-        body["access_token"], akz.settings.jwt_master_secret, env="development"
+        body["access_token"], akz.settings.jwt_master_secret
     )
-    assert "prj" not in claims and claims["env"] == "development"
+    assert "prj" not in claims and "env" not in claims
     assert claims["iss"] == "pawabase:akountz"
-    # A token is only good in the environment it was issued for.
-    from tests.support.compat import TokenInvalid
-
-    with pytest.raises(TokenInvalid):
-        verify_user_token(body["access_token"], akz.settings.jwt_master_secret, env="production")
     # No operator account is created at startup any more.
     from kessi.identity.accounts.models import User as AuthUser
 
@@ -311,7 +302,7 @@ async def test_organization_scoped_tokens_and_app_claims(akz):
 
     # app_metadata is admin-controlled and becomes the "app" claim; user_metadata stays "meta".
     await akz.admin.patch(
-        f"/admin/v1/envs/development/users/{owner['user']['id']}",
+        f"/admin/v1/users/{owner['user']['id']}",
         json={"app_metadata": {"family_id": "f-12"}},
     )
     await akz.http.patch("/auth/v1/user", json={"data": {"family_id": "forged"}}, headers=owner_h)

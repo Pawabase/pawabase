@@ -212,19 +212,19 @@ def checked(body: MailTemplateBody) -> dict[str, Any]:
     return body.model_dump()
 
 
-async def flows_of(n: Nesto, env: str) -> list[dict[str, Any]]:
+async def flows_of(n: Nesto) -> list[dict[str, Any]]:
     """The environment's flows, from hustl. Only to say which ones send a template, so hustl being away is no failure."""
     try:
-        response = await n.call("hustl", "GET", f"/platform/v1/envs/{env}/flows", env=env)
+        response = await n.call("hustl", "GET", "/platform/v1/flows")
         response.raise_for_status()
         return response.json().get("data") or []
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("could not read the flows of %s: %s", env, exc)
+        logger.warning("could not read the flows: %s", exc)
         return []
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     # ── setup ────────────────────────────────────────────────────────────
 
@@ -233,9 +233,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="The mail setup this environment has, and which variable each part comes from",
     )
-    async def mail_config(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        return mail_of(ctx).describe(await load(nesto_of(ctx), env))
+    async def mail_config(ctx: HttpContext):
+        manage(ctx)
+        return mail_of(ctx).describe(await load(nesto_of(ctx)))
 
     @r.post(
         f"{base}/mail/connection",
@@ -243,25 +243,25 @@ def register(r: Router) -> None:
         request_model=ConnectionBody,
         summary="Connect and sign in to an SMTP server, or check a Sendly key, without sending",
     )
-    async def mail_connection(ctx: HttpContext, env: str, payload: ConnectionBody):
-        manage(ctx, env)
+    async def mail_connection(ctx: HttpContext, payload: ConnectionBody):
+        manage(ctx)
         if payload.provider == "sendly":
             return await mail_of(ctx).test_sendly(
-                await load(nesto_of(ctx), env), payload.model_dump(exclude_none=True)
+                await load(nesto_of(ctx)), payload.model_dump(exclude_none=True)
             )
         if not payload.host.strip():
             raise HTTPException(status_code=422, detail="a host is required")
         try:
             return await mail_of(ctx).test_connection(
-                await load(nesto_of(ctx), env), payload.model_dump(exclude_none=True)
+                await load(nesto_of(ctx)), payload.model_dump(exclude_none=True)
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @r.get(f"{base}/mail/provider", tags=["mail"], summary="The provider saved for this environment; secrets are masked")
-    async def get_provider(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        return {"provider": provider_view(await load(nesto_of(ctx), env))}
+    async def get_provider(ctx: HttpContext):
+        manage(ctx)
+        return {"provider": provider_view(await load(nesto_of(ctx)))}
 
     @r.put(
         f"{base}/mail/provider",
@@ -269,18 +269,18 @@ def register(r: Router) -> None:
         request_model=ProviderBody,
         summary="Save the environment's own mail provider (SMTP or Sendly)",
     )
-    async def put_provider(ctx: HttpContext, env: str, payload: ProviderBody):
-        manage(ctx, env)
+    async def put_provider(ctx: HttpContext, payload: ProviderBody):
+        manage(ctx)
         n = nesto_of(ctx)
-        await save_provider(n, env, payload.model_dump(by_alias=True, exclude_none=True))
-        await changed(ctx, env, "mail.provider.updated", env)
-        return {"provider": provider_view(await load(n, env))}
+        await save_provider(n, payload.model_dump(by_alias=True, exclude_none=True))
+        await changed(ctx, "mail.provider.updated")
+        return {"provider": provider_view(await load(n))}
 
     @r.delete(f"{base}/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
-    async def delete_provider(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        await remove_provider(nesto_of(ctx), env)
-        await changed(ctx, env, "mail.provider.removed", env)
+    async def delete_provider(ctx: HttpContext):
+        manage(ctx)
+        await remove_provider(nesto_of(ctx))
+        await changed(ctx, "mail.provider.removed")
         return no_content()
 
     # ── sent mail ────────────────────────────────────────────────────────
@@ -290,10 +290,10 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Messages sent, scheduled or suppressed",
     )
-    async def mail_log(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def mail_log(ctx: HttpContext):
+        manage(ctx)
         limit, offset = page_params(ctx, default=100)
-        query = MailLog.filter(env=env)
+        query = MailLog.all()
         params = ctx.query_params
         if params.get("status") and params["status"] != "all":
             query = query.filter(status=params["status"])
@@ -319,9 +319,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="One message, with what it carried",
     )
-    async def mail_message(ctx: HttpContext, env: str, id: str):
-        manage(ctx, env)
-        row = await MailLog.get_or_none(env=env, id=id)
+    async def mail_message(ctx: HttpContext, id: str):
+        manage(ctx)
+        row = await MailLog.get_or_none(id=id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such message")
         data = dump(row, exclude=QUEUE)
@@ -329,7 +329,7 @@ def register(r: Router) -> None:
             {k: v for k, v in a.items() if k != "content"} for a in row.attachments or []
         ]
         data["retries"] = [
-            _summary(r) for r in await MailLog.filter(env=env, retry_of=row.id).order_by("id")
+            _summary(r) for r in await MailLog.filter(retry_of=row.id).order_by("id")
         ]
         return data
 
@@ -338,9 +338,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Send a logged message again",
     )
-    async def mail_retry(ctx: HttpContext, env: str, id: str):
-        manage(ctx, env)
-        row = await MailLog.get_or_none(env=env, id=id)
+    async def mail_retry(ctx: HttpContext, id: str):
+        manage(ctx)
+        row = await MailLog.get_or_none(id=id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such message")
         if row.html is None and row.text is None:
@@ -349,7 +349,7 @@ def register(r: Router) -> None:
                 detail="this message was logged before Studio kept message content, so it cannot be resent",
             )
         try:
-            return await mail_of(ctx).retry(await load(nesto_of(ctx), env), row)
+            return await mail_of(ctx).retry(await load(nesto_of(ctx)), row)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
 
@@ -358,9 +358,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Cancel a scheduled message",
     )
-    async def mail_cancel(ctx: HttpContext, env: str, id: str):
-        manage(ctx, env)
-        if not await MailLog.filter(env=env, id=id, status__in=("scheduled", "queued")).update(status="canceled"):
+    async def mail_cancel(ctx: HttpContext, id: str):
+        manage(ctx)
+        if not await MailLog.filter(id=id, status__in=("scheduled", "queued")).update(status="canceled"):
             raise HTTPException(
                 status_code=409, detail="only a message still waiting to be sent can be canceled"
             )
@@ -371,14 +371,14 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Totals, a daily series and recent errors",
     )
-    async def mail_stats(ctx: HttpContext, env: str):
-        manage(ctx, env)
+    async def mail_stats(ctx: HttpContext):
+        manage(ctx)
         try:
             days = max(1, min(int(ctx.query_params.get("days", 30)), 365))
         except ValueError:
             days = 30
         since = datetime.now(UTC) - timedelta(days=days)
-        rows = await MailLog.filter(env=env, created_at__gte=since).only(
+        rows = await MailLog.filter(created_at__gte=since).only(
             "id", "status", "template", "created_at", "error", "subject", "to"
         )
         totals = Counter(row.status for row in rows)
@@ -419,13 +419,13 @@ def register(r: Router) -> None:
                 }
                 for row in errors
             ],
-            "scheduled": await MailLog.filter(env=env, status="scheduled").count(),
+            "scheduled": await MailLog.filter(status="scheduled").count(),
         }
 
     # ── sending ──────────────────────────────────────────────────────────
 
-    async def _send(ctx: HttpContext, env: str, body: SendBody | MailTestBody, source: str, **extra):
-        state = await load(nesto_of(ctx), env)
+    async def _send(ctx: HttpContext, body: SendBody | MailTestBody, source: str, **extra):
+        state = await load(nesto_of(ctx))
         try:
             return await mail_of(ctx).send(
                 state,
@@ -452,9 +452,9 @@ def register(r: Router) -> None:
         request_model=MailTestBody,
         summary="Send a message now",
     )
-    async def mail_test(ctx: HttpContext, env: str, payload: MailTestBody):
-        manage(ctx, env)
-        return await _send(ctx, env, payload, "studio")
+    async def mail_test(ctx: HttpContext, payload: MailTestBody):
+        manage(ctx)
+        return await _send(ctx, payload, "studio")
 
     @r.post(
         f"{base}/mail/send",
@@ -462,14 +462,13 @@ def register(r: Router) -> None:
         request_model=SendBody,
         summary="Compose and send a message, now or at a set time",
     )
-    async def mail_send(ctx: HttpContext, env: str, payload: SendBody):
-        manage(ctx, env)
+    async def mail_send(ctx: HttpContext, payload: SendBody):
+        manage(ctx)
         scheduled = payload.scheduled_at
         if scheduled is not None and scheduled.tzinfo is None:
             scheduled = scheduled.replace(tzinfo=UTC)
         return await _send(
             ctx,
-            env,
             payload,
             "composer",
             reply_to=payload.reply_to,
@@ -485,8 +484,8 @@ def register(r: Router) -> None:
         request_model=RenderBody,
         summary="Render a subject and bodies with sample data, as sending would",
     )
-    async def mail_render(ctx: HttpContext, env: str, payload: RenderBody):
-        manage(ctx, env)
+    async def mail_render(ctx: HttpContext, payload: RenderBody):
+        manage(ctx)
         try:
             subject, html, text = mail_of(ctx).render_source(
                 payload.subject, payload.html, payload.text, payload.data
@@ -498,9 +497,9 @@ def register(r: Router) -> None:
     # ── templates ────────────────────────────────────────────────────────
 
     @r.get(f"{base}/mail-templates", tags=["mail templates"], name="mail-templates.list", summary="List mail templates")
-    async def list_templates(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        return {"data": [dump(item) for item in await MailTemplate.filter(env=env)]}
+    async def list_templates(ctx: HttpContext):
+        manage(ctx)
+        return {"data": [dump(item) for item in await MailTemplate.all()]}
 
     @r.post(
         f"{base}/mail-templates",
@@ -509,25 +508,25 @@ def register(r: Router) -> None:
         request_model=MailTemplateBody,
         summary="Create mail template",
     )
-    async def create_template(ctx: HttpContext, env: str, payload: MailTemplateBody):
-        manage(ctx, env)
+    async def create_template(ctx: HttpContext, payload: MailTemplateBody):
+        manage(ctx)
         data = checked(payload)
-        if await MailTemplate.filter(env=env, name=payload.name).exists():
+        if await MailTemplate.filter(name=payload.name).exists():
             raise HTTPException(status_code=409, detail="mail-template already exists")
-        item = await MailTemplate.create(env=env, **data)
-        await changed(ctx, env, "mail-templates.created", item.name)
+        item = await MailTemplate.create(**data)
+        await changed(ctx, "mail-templates.created", item.name)
         return created(dump(item))
 
-    async def _definition(ctx: HttpContext, env: str, key: str) -> MailTemplate:
-        manage(ctx, env)
-        item = await MailTemplate.get_or_none(env=env, name=key)
+    async def _definition(ctx: HttpContext, key: str) -> MailTemplate:
+        manage(ctx)
+        item = await MailTemplate.get_or_none(name=key)
         if item is None:
             raise HTTPException(status_code=404, detail=f"no mail-template {key!r}")
         return item
 
     @r.get(f"{base}/mail-templates/{{key}}", tags=["mail templates"], name="mail-templates.get", summary="Get mail template")
-    async def get_template(ctx: HttpContext, env: str, key: str):
-        return dump(await _definition(ctx, env, key))
+    async def get_template(ctx: HttpContext, key: str):
+        return dump(await _definition(ctx, key))
 
     @r.put(
         f"{base}/mail-templates/{{key}}",
@@ -536,26 +535,26 @@ def register(r: Router) -> None:
         request_model=MailTemplateBody,
         summary="Replace mail template",
     )
-    async def replace_template(ctx: HttpContext, env: str, key: str, payload: MailTemplateBody):
-        item = await _definition(ctx, env, key)
+    async def replace_template(ctx: HttpContext, key: str, payload: MailTemplateBody):
+        item = await _definition(ctx, key)
         for field, value in checked(payload).items():
             setattr(item, field, value)
         await item.save()
-        await changed(ctx, env, "mail-templates.updated", key)
+        await changed(ctx, "mail-templates.updated", key)
         return dump(item)
 
     @r.delete(f"{base}/mail-templates/{{key}}", tags=["mail templates"], name="mail-templates.delete", summary="Delete mail template")
-    async def delete_template(ctx: HttpContext, env: str, key: str):
-        item = await _definition(ctx, env, key)
+    async def delete_template(ctx: HttpContext, key: str):
+        item = await _definition(ctx, key)
         await item.delete()
-        await changed(ctx, env, "mail-templates.deleted", key)
+        await changed(ctx, "mail-templates.deleted", key)
         return no_content()
 
     # ── templates: publishing, versions, renaming, usage ────────────────
 
-    async def _template(ctx: HttpContext, env: str, name: str) -> MailTemplate:
-        manage(ctx, env)
-        item = await MailTemplate.get_or_none(env=env, name=name)
+    async def _template(ctx: HttpContext, name: str) -> MailTemplate:
+        manage(ctx)
+        item = await MailTemplate.get_or_none(name=name)
         if item is None:
             raise HTTPException(status_code=404, detail=f"no mail template {name!r}")
         return item
@@ -566,8 +565,8 @@ def register(r: Router) -> None:
         request_model=PublishBody,
         summary="Publish a template's draft as a new version",
     )
-    async def publish(ctx: HttpContext, env: str, name: str, payload: PublishBody):
-        item = await _template(ctx, env, name)
+    async def publish(ctx: HttpContext, name: str, payload: PublishBody):
+        item = await _template(ctx, name)
         draft = item.draft or {}
         if draft:
             for field in ("subject", "preheader", "html", "text", "design"):
@@ -581,10 +580,9 @@ def register(r: Router) -> None:
             raise HTTPException(
                 status_code=422, detail="a template needs a body before it can be published"
             )
-        last = await MailTemplateVersion.filter(env=env, template=name).order_by("-number").first()
+        last = await MailTemplateVersion.filter(template=name).order_by("-number").first()
         number = (last.number if last else 0) + 1
         await MailTemplateVersion.create(
-            env=env,
             template=name,
             number=number,
             subject=item.subject,
@@ -598,7 +596,7 @@ def register(r: Router) -> None:
         item.status = "published"
         item.published_at = datetime.now(UTC)
         await item.save()
-        await changed(ctx, env, "mail-templates.published", name, {"version": number})
+        await changed(ctx, "mail-templates.published", name, {"version": number})
         return {**dump(item), "version": number}
 
     @r.get(
@@ -606,9 +604,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Published versions of a template, newest first",
     )
-    async def versions(ctx: HttpContext, env: str, name: str):
-        await _template(ctx, env, name)
-        rows = await MailTemplateVersion.filter(env=env, template=name).order_by("-number")
+    async def versions(ctx: HttpContext, name: str):
+        await _template(ctx, name)
+        rows = await MailTemplateVersion.filter(template=name).order_by("-number")
         return {
             "data": [
                 dump(row, exclude=("design",)) | {"has_design": row.design is not None}
@@ -621,9 +619,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="One published version",
     )
-    async def version(ctx: HttpContext, env: str, name: str, number: int):
-        manage(ctx, env)
-        row = await MailTemplateVersion.get_or_none(env=env, template=name, number=number)
+    async def version(ctx: HttpContext, name: str, number: int):
+        manage(ctx)
+        row = await MailTemplateVersion.get_or_none(template=name, number=number)
         if row is None:
             raise HTTPException(status_code=404, detail="no such version")
         return dump(row)
@@ -633,9 +631,9 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Put an older version back as the draft",
     )
-    async def restore(ctx: HttpContext, env: str, name: str, number: int):
-        item = await _template(ctx, env, name)
-        row = await MailTemplateVersion.get_or_none(env=env, template=name, number=number)
+    async def restore(ctx: HttpContext, name: str, number: int):
+        item = await _template(ctx, name)
+        row = await MailTemplateVersion.get_or_none(template=name, number=number)
         if row is None:
             raise HTTPException(status_code=404, detail="no such version")
         item.draft = {
@@ -648,7 +646,7 @@ def register(r: Router) -> None:
             "restored_from": number,
         }
         await item.save()
-        await changed(ctx, env, "mail-templates.restored", name, {"version": number})
+        await changed(ctx, "mail-templates.restored", name, {"version": number})
         return dump(item)
 
     @r.post(
@@ -657,21 +655,21 @@ def register(r: Router) -> None:
         request_model=RenameBody,
         summary="Rename a template, keeping its versions",
     )
-    async def rename(ctx: HttpContext, env: str, name: str, payload: RenameBody):
-        item = await _template(ctx, env, name)
+    async def rename(ctx: HttpContext, name: str, payload: RenameBody):
+        item = await _template(ctx, name)
         if payload.to == name:
             return dump(item)
-        if await MailTemplate.filter(env=env, name=payload.to).exists():
+        if await MailTemplate.filter(name=payload.to).exists():
             raise HTTPException(
                 status_code=409, detail=f"a template named {payload.to!r} already exists"
             )
         item.name = payload.to
         await item.save()
-        await MailTemplateVersion.filter(env=env, template=name).update(template=payload.to)
-        await changed(ctx, env, "mail-templates.renamed", payload.to, {"from": name})
+        await MailTemplateVersion.filter(template=name).update(template=payload.to)
+        await changed(ctx, "mail-templates.renamed", payload.to, {"from": name})
         flows = [
             flow["name"]
-            for flow in await flows_of(nesto_of(ctx), env)
+            for flow in await flows_of(nesto_of(ctx))
             if _mentions(flow.get("definition"), name)
         ]
         return {**dump(item), "flows_to_update": flows}
@@ -681,13 +679,13 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="How often each template was sent, and which flows send it",
     )
-    async def usage(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        templates = await MailTemplate.filter(env=env).only("id", "name")
-        flows = await flows_of(nesto_of(ctx), env)
+    async def usage(ctx: HttpContext):
+        manage(ctx)
+        templates = await MailTemplate.all().only("id", "name")
+        flows = await flows_of(nesto_of(ctx))
         since = datetime.now(UTC) - timedelta(days=30)
         rows = (
-            await MailLog.filter(env=env, template__not_isnull=True)
+            await MailLog.filter(template__not_isnull=True)
             .only("id", "template", "status", "created_at")
             .order_by("-id")
             .limit(20000)
@@ -721,13 +719,13 @@ def register(r: Router) -> None:
         tags=["mail"],
         summary="Brand styles, palettes, reusable blocks and folders",
     )
-    async def kit(ctx: HttpContext, env: str):
-        manage(ctx, env)
-        row = await MailKit.get_or_none(env=env)
+    async def kit(ctx: HttpContext):
+        manage(ctx)
+        row = await MailKit.first()
         return (
             dump(row)
             if row
-            else {"env": env, "brand": {}, "palettes": [], "blocks": [], "folders": []}
+            else {"brand": {}, "palettes": [], "blocks": [], "folders": []}
         )
 
     @r.put(
@@ -736,14 +734,14 @@ def register(r: Router) -> None:
         request_model=KitBody,
         summary="Save brand styles, palettes, reusable blocks and folders",
     )
-    async def save_kit(ctx: HttpContext, env: str, payload: KitBody):
-        manage(ctx, env)
-        row = await MailKit.get_or_none(env=env)
+    async def save_kit(ctx: HttpContext, payload: KitBody):
+        manage(ctx)
+        row = await MailKit.first()
         if row is None:
-            row = await MailKit.create(env=env, **payload.model_dump())
+            row = await MailKit.create(**payload.model_dump())
         else:
             for field, value in payload.model_dump().items():
                 setattr(row, field, value)
             await row.save()
-        await audit(ctx, "mail.kit.updated", env=env, target=env)
+        await audit(ctx, "mail.kit.updated", target="mail kit")
         return dump(row)

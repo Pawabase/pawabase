@@ -45,7 +45,6 @@ class PolicyStorage:
         update: Any = None,
         delete: Any = None,
         credential: dict[str, Any] | None = None,
-        env: str | None = None,
         signed_reads: bool = True,
         signed_writes: bool = True,
     ) -> None:
@@ -65,7 +64,6 @@ class PolicyStorage:
             if resolved.handler is not None:
                 raise ValueError("storage policies must be JSON conditions")
         self.credential = credential or {"is_service": False, "role": "anon", "scopes": []}
-        self.env = env
         self.signed_reads = signed_reads
         self.signed_writes = signed_writes
 
@@ -83,7 +81,6 @@ class PolicyStorage:
         context = {
             "auth": policy_auth(user),
             "credential": self.credential,
-            "env": self.env,
             "object": {"key": key, "segments": key.split("/"), "action": name},
         }
         return evaluate(policy.condition, context)

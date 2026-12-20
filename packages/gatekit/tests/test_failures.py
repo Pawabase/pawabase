@@ -3,7 +3,6 @@
 import json as library
 
 import pytest
-
 from gatekit.failures import hint_for, locate, report, root_cause
 
 

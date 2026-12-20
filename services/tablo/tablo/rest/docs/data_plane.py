@@ -20,7 +20,7 @@ from tablo.rest.docs import errors as err
 from tablo.rest.docs.examples import DATE, TIMESTAMP, ULID, example_for
 
 if TYPE_CHECKING:
-    from tablo.definitions.state import EnvironmentState
+    from tablo.definitions.state import DataState
 
 REST = re.compile(r"^/rest/v\d+")
 OPERATOR_HELP = {
@@ -408,7 +408,7 @@ def _enrich_schema(spec_doc: dict[str, Any], resource: Any, spec: Any) -> None:
 # ── entry point ──────────────────────────────────────────────────────────────
 
 
-def document_data_plane(spec_doc: dict[str, Any], state: EnvironmentState) -> dict[str, Any]:
+def document_data_plane(spec_doc: dict[str, Any], state: DataState) -> dict[str, Any]:
     """Add examples, parameters and every possible response to a compiled environment document."""
     for path, path_item in list((spec_doc.get("paths") or {}).items()):
         if not isinstance(path_item, dict) or not REST.match(path):

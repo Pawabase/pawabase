@@ -7,16 +7,16 @@ ENV = "/platform/v1/envs/development"
 
 
 async def enabled_environments() -> list[str]:
-    return [row.env for row in await StatusPage.filter(enabled=True)]
+    return ["development" for row in await StatusPage.filter(enabled=True)]
 
 
 async def test_a_page_is_hidden_until_it_is_enabled(api):
     settings = (await api.studio.get(f"{ENV}/status-page"))["settings"]
     assert settings["enabled"] is False and len(settings["components"]) == 4
-    assert await status.build("development") is None  # a page nobody enabled does not exist
+    assert await status.build() is None  # a page nobody enabled does not exist
 
     await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": True, "title": "Acme"})
-    page = await status.build("development")
+    page = await status.build()
     assert page["title"] == "Acme" and page["overall"] == "operational"
     assert await enabled_environments() == ["development"]
 
@@ -25,17 +25,16 @@ async def test_samples_decide_a_components_state_and_uptime(api):
     settings = (await api.studio.get(f"{ENV}/status-page"))["settings"]
     await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": True})
     for ok in (True, True, True):
-        await status.record(
-            "development", [{"component": "auth", "ok": ok}, {"component": "bogus", "ok": ok}]
+        await status.record([{"component": "auth", "ok": ok}, {"component": "bogus", "ok": ok}]
         )
-    page = await status.build("development")
+    page = await status.build()
     auth = next(c for c in page["components"] if c["source"] == "auth")
     assert auth["status"] == "operational" and auth["uptime"] == 100.0 and len(auth["days"]) == 90
 
-    await status.record("development", [{"component": "auth", "ok": False}])
+    await status.record([{"component": "auth", "ok": False}])
     for _ in range(2):
-        await status.record("development", [{"component": "auth", "ok": False}])
-    page = await status.build("development")
+        await status.record([{"component": "auth", "ok": False}])
+    page = await status.build()
     auth = next(c for c in page["components"] if c["source"] == "auth")
     assert auth["status"] == "outage" and page["overall"] == "outage"
 
@@ -52,7 +51,7 @@ async def test_incidents_degrade_components_until_resolved(api):
             "message": "Looking",
         },
     )
-    page = await status.build("development")
+    page = await status.build()
     states = {c["name"]: c["status"] for c in page["components"]}
     assert states["Sign-in"] == "degraded" and states["API"] == "operational"
     assert page["overall"] == "degraded" and page["active"][0]["title"] == "Slow sign-in"
@@ -61,7 +60,7 @@ async def test_incidents_degrade_components_until_resolved(api):
         f"{ENV}/incidents/{incident['id']}/updates",
         json={"status": "resolved", "message": "Fixed"},
     )
-    page = await status.build("development")
+    page = await status.build()
     assert page["overall"] == "operational" and page["active"] == []
     assert page["recent"][0]["updates"][-1]["message"] == "Fixed"
     assert (await api.studio.get(f"{ENV}/incidents"))["data"][0]["resolved_at"]

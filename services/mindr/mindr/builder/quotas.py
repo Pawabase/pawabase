@@ -74,8 +74,8 @@ def builder_allowance(limits: dict[str, Any] | None) -> int | None:
     return value
 
 
-async def _count(env: str, metric: str) -> int:
-    row = await UsageCounter.get_or_none(env=env, metric=metric, period=month()[0])
+async def _count(metric: str) -> int:
+    row = await UsageCounter.get_or_none(metric=metric, period=month()[0])
     return row.value if row else 0
 
 
@@ -84,8 +84,8 @@ async def builder_usage(state: Any) -> dict[str, Any]:
     allowed = builder_allowance(limits)
     used = extra_used = 0
     if allowed is not None:
-        used = await _count(state.env_name, BUILDER_METRIC)
-        extra_used = await _count(state.env_name, EXTRA_METRIC)
+        used = await _count(BUILDER_METRIC)
+        extra_used = await _count(EXTRA_METRIC)
     extra = allowance(limits, EXTRA) if allowed is not None else 0
     left = None if allowed is None else max(0, allowed - used)
     return {
@@ -97,12 +97,12 @@ async def builder_usage(state: Any) -> dict[str, Any]:
     }
 
 
-async def _take(env: str, metric: str, allowed: int) -> bool:
+async def _take(metric: str, allowed: int) -> bool:
     period = month()[0]
     try:
-        row, _ = await UsageCounter.get_or_create(env=env, metric=metric, period=period, defaults={"value": 0})
+        row, _ = await UsageCounter.get_or_create(metric=metric, period=period, defaults={"value": 0})
     except IntegrityError:
-        row = await UsageCounter.get(env=env, metric=metric, period=period)
+        row = await UsageCounter.get(metric=metric, period=period)
     return bool(await UsageCounter.filter(id=row.id, value__lt=allowed).update(value=F("value") + 1))
 
 
@@ -112,10 +112,10 @@ async def use_builder_message(state: Any) -> str | None:
         return None
     if allowed == 0:
         raise BuilderNotIncluded()
-    if await _take(state.env_name, BUILDER_METRIC, allowed):
+    if await _take(BUILDER_METRIC, allowed):
         return "plan"
     extra = allowance(await state.project_limits(), EXTRA)
-    if extra and await _take(state.env_name, EXTRA_METRIC, extra):
+    if extra and await _take(EXTRA_METRIC, extra):
         return "extra"
     raise QuotaExceeded(BUILDER, allowed, allowed)
 
@@ -124,5 +124,5 @@ async def return_builder_message(state: Any, taken: str | None) -> None:
     if not taken:
         return
     await UsageCounter.filter(
-        env=state.env_name, metric=EXTRA_METRIC if taken == "extra" else BUILDER_METRIC, period=month()[0], value__gt=0
+        metric=EXTRA_METRIC if taken == "extra" else BUILDER_METRIC, period=month()[0], value__gt=0
     ).update(value=F("value") - 1)

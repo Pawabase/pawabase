@@ -9,7 +9,6 @@ from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
 from kessi.container import kessi_of, route_limit
-from kessi.control.environments.service import short_name
 from kessi.control.gate.deps import config_for, reach, signed_in_user
 from kessi.credentials.token_profiles import service as profiles
 from kessi.identity.accounts.service import get_user
@@ -29,19 +28,18 @@ class PreviewRequest(BaseModel):
 
 
 def register(r: Router) -> None:
-    @r.get("/token-keys/{env}/jwks", summary="Public keys for integration tokens")
-    async def keys(ctx: HttpContext, env: str):
+    @r.get("/token-keys/jwks", summary="Public keys for integration tokens")
+    async def keys(ctx: HttpContext):
         k = kessi_of(ctx)
-        env = short_name(k.settings.project_ref, env)
-        await k.config(env)
-        return profiles.jwks(k.settings.secret, env)
+        await k.config()
+        return profiles.jwks(k.settings.secret)
 
     @r.post("/token-profiles/issue", request_model=IssueRequest, middleware=[route_limit("akz:integration", 60, 60)], summary="Issue an integration token from a token profile")
     async def issue(ctx: HttpContext, payload: IssueRequest):
         k = kessi_of(ctx)
         user, principal = await signed_in_user(ctx)
         config = await config_for(ctx)
-        session = await SessionInfo.get_or_none(env=config.env, user=user, family=principal.claims.get("sid", ""), revoked_at=None)
+        session = await SessionInfo.get_or_none(user=user, family=principal.claims.get("sid", ""), revoked_at=None)
         active = session is not None and await SessionToken.filter(
             user_id=str(user.id), family=session.family, kind="refresh", revoked=False, consumed_at=None, expires_at__gt=utcnow()
         ).exists()
@@ -56,16 +54,16 @@ def register(r: Router) -> None:
             result = profiles.issue(k.settings.secret, config, profile, context, user_id=user.id, session_id=session.family)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await k.emit(config.env, "token_profile.issued", {"profile": profile.name, "audience": profile.audience}, actor=str(user.id))
+        await k.emit("token_profile.issued", {"profile": profile.name, "audience": profile.audience}, actor=str(user.id))
         return result
 
 
 def register_admin(r: Router, *, prefix: str, tag: str, internal: bool) -> None:
     @r.post(f"{prefix}/token-profiles/preview", tags=[tag], request_model=PreviewRequest, summary="Preview resolved token claims without signing a token")
-    async def preview(ctx: HttpContext, env: str, payload: PreviewRequest):
+    async def preview(ctx: HttpContext, payload: PreviewRequest):
         k = kessi_of(ctx)
-        config = await reach(ctx, env)
-        user = await get_user(env, payload.user_id)
+        config = await reach(ctx)
+        user = await get_user(payload.user_id)
         if user is None or user.is_disabled:
             raise HTTPException(status_code=404, detail="no available user with that ID")
         try:
@@ -84,12 +82,11 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool) -> None:
                 "nbf": now,
                 "exp": now + payload.profile.ttl,
                 "typ": "integration",
-                "env": env,
                 "profile": payload.profile.name,
                 "sid": "preview-session",
                 "jti": "preview-only",
                 "aal": "aal1",
             },
-            "signing": profiles.jwks(k.settings.secret, env),
+            "signing": profiles.jwks(k.settings.secret),
             "notes": ["Preview only; no token was issued.", "MFA assurance and session ID come from the actual session at issuance."],
         }

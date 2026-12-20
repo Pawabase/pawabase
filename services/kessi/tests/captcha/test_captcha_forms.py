@@ -8,11 +8,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from kessi.security.captcha import service as captcha
 
 PASSWORD = "correct-horse-1"
-ADMIN = "/admin/v1/envs/development"
+ADMIN = "/admin/v1"
 BROWSER = {
     "user-agent": "Mozilla/5.0 (Macintosh) Safari/605.1",
     "origin": "https://app.example.com",
@@ -29,7 +28,7 @@ def server(akz):
 
 async def configure(akz, **settings):
     akz.api.auth = {"captcha": settings} if settings else {}
-    await akz.accounts.cache.delete("authcfg:development")
+    await akz.accounts.cache.delete("authcfg")
 
 
 async def earn(akz, action="contact", **headers):
@@ -282,7 +281,7 @@ async def test_with_a_hosted_provider_the_widget_shows_its_check_and_the_pass_sa
         "provider"
     ] == "recaptcha"
     # The built-in puzzle is no way round a provider that is working.
-    puzzle = captcha.issue_challenge(akz.kessi, "development", "contact-us", 10)
+    puzzle = captcha.issue_challenge(akz.kessi, "contact-us", 10)
     refused = await akz.http.post(
         "/auth/v1/captcha/redeem",
         json={"action": "contact-us", "token": captcha.solve(puzzle)},
@@ -329,7 +328,7 @@ async def test_a_form_refused_for_a_blocked_address_is_listed_as_a_refusal(akz):
     await configure(akz, mode="adaptive")
     address = "198.51.100.77"
     store = captcha.store_of(akz.kessi)
-    await store.put(f"development:block:{captcha.address_key(address)}", "1", 300)
+    await store.put(f"block:{captcha.address_key(address)}", "1", 300)
     refused = await akz.http.post(
         "/auth/v1/captcha/redeem",
         json={"action": "contact", "token": "anything"},

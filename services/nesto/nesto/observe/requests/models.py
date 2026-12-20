@@ -12,7 +12,6 @@ class RequestLog(Stamped):
 
     request_id = fields.CharField(max_length=64, db_index=True)
     service = fields.CharField(max_length=32, db_index=True)
-    env = fields.CharField(max_length=63, db_index=True)
     method = fields.CharField(max_length=16)
     path = fields.TextField()
     route = fields.CharField(max_length=512, null=True)
@@ -39,7 +38,6 @@ class RequestLog(Stamped):
 class MetricCounter(Stamped):
     """A per-minute counter written by ``metric.increment`` and platform code."""
 
-    env = fields.CharField(max_length=63)
     name = fields.CharField(max_length=128, db_index=True)
     tags = fields.CharField(max_length=512, default="")
     window = fields.DatetimeField(db_index=True)
@@ -48,5 +46,5 @@ class MetricCounter(Stamped):
 
     class Meta:
         table = "pb_metrics"
-        unique_together = (("env", "name", "tags", "window"),)
+        unique_together = (("name", "tags", "window"),)
         ordering = ["-window"]

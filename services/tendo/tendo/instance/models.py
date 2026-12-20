@@ -15,7 +15,7 @@ class Project(Model):
     name = fields.CharField(max_length=120, default="")
     slug = fields.CharField(max_length=63, default="")
     details = AnyJSONField(default=dict)
-    #: The plan's limits as last read from the registry, where they live (each environment's ``settings.project_limits``).
+    #: The plan's limits as last read from kessi's settings.
     limits = AnyJSONField(default=dict)
 
     class Meta:

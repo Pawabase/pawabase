@@ -2,7 +2,7 @@
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 POSTS = {
     "name": "posts",
@@ -55,9 +55,9 @@ async def acme(api):
 
 async def test_crud_with_owner_policies(acme):
     api = acme
-    ada = api.user_headers("development", user_id="1")
-    bob = api.user_headers("development", user_id="2")
-    anon = api.context_headers("development")
+    ada = api.user_headers(user_id="1")
+    bob = api.user_headers(user_id="2")
+    anon = api.context_headers()
 
     assert (await api.http.get("/rest/v1/posts")).status_code == 401  # no key at all
     refused = await api.http.post("/rest/v1/posts", json={"title": "x"}, headers=anon)
@@ -103,7 +103,7 @@ async def test_crud_with_owner_policies(acme):
     assert bad_filter.status_code == 400
 
     # A secret key (service role) bypasses policies.
-    service = api.context_headers("development", role="service")
+    service = api.context_headers(role="service")
     everything = (await api.http.get("/rest/v1/posts", headers=service)).json()
     assert everything["total"] == 2
 
@@ -122,8 +122,8 @@ async def test_crud_with_owner_policies(acme):
 
 async def test_events_and_cache_invalidation(acme):
     api = acme
-    ada = api.user_headers("development", user_id="1")
-    anon = api.context_headers("development")
+    ada = api.user_headers(user_id="1")
+    anon = api.context_headers()
     await api.http.post("/rest/v1/posts", json={"title": "one", "status": "live"}, headers=ada)
     first = (await api.http.get("/rest/v1/posts", headers=anon)).json()
     await api.http.post("/rest/v1/posts", json={"title": "two", "status": "live"}, headers=ada)
@@ -137,7 +137,7 @@ async def test_events_and_cache_invalidation(acme):
 
 async def test_openapi_and_docs(acme):
     api = acme
-    anon = api.context_headers("development")
+    anon = api.context_headers()
     document = (await api.http.get("/rest/v1/openapi.json", headers=anon)).json()
     assert "/rest/v1/posts" in document["paths"] and "/rest/v1/posts/{id}" in document["paths"]
     create_schema = document["paths"]["/rest/v1/posts"]["post"]["requestBody"]["content"][
@@ -150,7 +150,7 @@ async def test_openapi_and_docs(acme):
 
 async def test_scoped_keys(acme):
     api = acme
-    read_only = api.context_headers("development", role="service", scopes=["resource:read"])
+    read_only = api.context_headers(role="service", scopes=["resource:read"])
     assert (await api.http.get("/rest/v1/posts", headers=read_only)).status_code == 200
     assert (
         await api.http.post("/rest/v1/posts", json={"title": "x"}, headers=read_only)
@@ -165,7 +165,7 @@ async def test_requests_outside_the_startup_context(acme):
     import contextvars
 
     api = acme
-    headers = api.context_headers("development")
+    headers = api.context_headers()
 
     async def request():
         return await api.http.get("/rest/v1/comments", headers=headers)
@@ -179,7 +179,7 @@ async def test_store_applies_declared_defaults(acme):
     """Flows and functions write through the store, not the compiled model,
     and still get the resource's defaults."""
     api = acme
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     store = await state.store("posts")
     row = await store.create({"title": "from a flow", "owner_id": "1"})
     assert (row["status"], row["views"]) == ("draft", 0)
@@ -202,7 +202,7 @@ async def test_each_write_checks_its_own_policy(acme):
     }
     await api.studio.post(f"{ENV}/resources", json=ledger)
     await api.studio.post(f"{ENV}/resources/ledger/migrate")
-    ada = api.user_headers("development", user_id="1")
+    ada = api.user_headers(user_id="1")
 
     created = await api.http.post("/rest/v1/ledger", json={"note": "paid"}, headers=ada)
     assert created.status_code == 201, created.text
@@ -254,7 +254,7 @@ async def test_expand_respects_the_related_resources_read_policy(acme):
     ]
     await api.studio.put(f"{ENV}/resources/posts", json=posts)
 
-    ada = api.user_headers("development", user_id="1")
+    ada = api.user_headers(user_id="1")
     post = (
         await api.http.post("/rest/v1/posts", json={"title": "t", "status": "live"}, headers=ada)
     ).json()
@@ -267,7 +267,7 @@ async def test_expand_respects_the_related_resources_read_policy(acme):
         await api.http.get(f"/rest/v1/posts/{post['id']}?expand=receipts", headers=ada)
     ).json()
     assert expanded["receipts"] == []
-    service = api.context_headers("development", role="service")
+    service = api.context_headers(role="service")
     as_service = (
         await api.http.get(f"/rest/v1/posts/{post['id']}?expand=receipts", headers=service)
     ).json()
@@ -289,8 +289,8 @@ ORDERS = {
 
 async def test_input_policies_see_the_body_on_resources(api):
     """Gates decide before the body is read; `$input` conditions wait for it."""
-    api.kessi.policies["development"]["small"] = {"all": [{"authenticated": True}, {"lte": ["$input.total", 100]}]}
-    api.platform.kit._engines.clear()
+    api.kessi.policies["small"] = {"all": [{"authenticated": True}, {"lte": ["$input.total", 100]}]}
+    api.platform.kit._engine = None
     await api.studio.post(f"{ENV}/resources", json=ORDERS)
     await api.studio.post(f"{ENV}/resources/orders/migrate")
     await api.studio.put(
@@ -300,7 +300,7 @@ async def test_input_policies_see_the_body_on_resources(api):
             "operations": {**ORDERS["operations"], "create": {"enabled": True, "policy": "small"}},
         },
     )
-    ada = api.user_headers("development", user_id="7")
+    ada = api.user_headers(user_id="7")
     assert (
         await api.http.post("/rest/v1/orders", json={"total": 40}, headers=ada)
     ).status_code == 201

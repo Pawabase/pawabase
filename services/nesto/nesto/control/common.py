@@ -13,8 +13,8 @@ from nesto.control.definitions.client import problem_text
 from nesto.control.services import ServiceError
 
 
-async def audit(ctx: HttpContext, action: str, *, env: str | None = None, target: str = "", details: dict[str, Any] | None = None) -> None:
-    await nesto_of(ctx).events.audit(env, action, target=target, actor=actor(ctx), details=details)
+async def audit(ctx: HttpContext, action: str, *, target: str = "", details: dict[str, Any] | None = None) -> None:
+    await nesto_of(ctx).events.audit(action, target=target, actor=actor(ctx), details=details)
 
 
 def service_failed(exc: ServiceError) -> HTTPException:

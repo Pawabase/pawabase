@@ -1,12 +1,12 @@
 """A resource's table against its definition: drift, the history of changes, and rolling them back."""
 
 import pytest
-
 from tablo.engine.store import ResourceSpec
 from tablo.structure import schema as schema_data
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 BOOKS = f"{ENV}/resources/books"
 
 
@@ -285,7 +285,7 @@ async def test_a_change_that_fails_is_undone_and_recorded(books):
     await api.studio.put(
         BOOKS, json=definition(("title", "string"), ("pages", "integer"), ("x", "string"))
     )
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     original = source.execute
 
     async def failing(sql, params=None):
@@ -308,7 +308,7 @@ async def test_changes_made_outside_pawabase_are_noticed_and_can_be_adopted(book
     api = books
     await api.studio.post(f"{BOOKS}/schema/apply", json={})
     assert (await schema(api))["external"] == []
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
 
     await source.execute('ALTER TABLE "books" ADD COLUMN "rating" INTEGER')
     report = await schema(api)
@@ -335,7 +335,7 @@ async def test_changes_made_outside_pawabase_are_noticed_and_can_be_adopted(book
 
 
 async def test_a_table_nobody_defined_can_become_a_resource(api):
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     await source.execute(
         'CREATE TABLE "legacy_orders" ("id" CHAR(26) PRIMARY KEY, "total" REAL, '
         '"paid" INTEGER, "note" TEXT, "created_at" TEXT, "updated_at" TEXT)'
@@ -369,7 +369,7 @@ async def test_a_table_nobody_defined_can_become_a_resource(api):
 
 
 async def test_a_table_keyed_by_integers_is_explained_not_imported(api):
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     await source.execute(
         'CREATE TABLE "old_things" ("id" INTEGER PRIMARY KEY, "name" TEXT)'
     )

@@ -32,11 +32,6 @@ class BackupRequest(BaseModel):
     note: str = Field("", max_length=300)
 
 
-class EnvironmentCreate(BaseModel):
-    slug: str
-    return_keys: bool = False
-
-
 def _minutes(ctx: HttpContext) -> int:
     try:
         return metrics.window_of(int(ctx.query_params.get("minutes", 60)))
@@ -66,7 +61,7 @@ def register(r: Router) -> None:
     async def list_projects(ctx: HttpContext):
         return {"data": [projects.view(await projects.current(tendo_of(ctx)))]}
 
-    @r.get("/projects/{ref}", tags=["projects"], summary="The project, with its environments")
+    @r.get("/projects/{ref}", tags=["projects"], summary="The project")
     async def show_project(ctx: HttpContext, ref: str):
         t = tendo_of(ctx)
         projects.check_ref(t, ref)
@@ -83,13 +78,6 @@ def register(r: Router) -> None:
         t = tendo_of(ctx)
         projects.check_ref(t, ref)
         return await projects.update(t, name=payload.name, limits=payload.limits, owner=payload.owner)
-
-    @r.post("/projects/{ref}/environments", tags=["projects"], request_model=EnvironmentCreate, summary="Add an environment")
-    async def add_environment(ctx: HttpContext, ref: str, payload: EnvironmentCreate):
-        t = tendo_of(ctx)
-        projects.check_ref(t, ref)
-        made = await projects.create_environment(t, payload.slug, keys=payload.return_keys)
-        return json(made, status_code=201 if made.get("created") else 200)
 
     @r.get("/backups", tags=["backups"], summary="This instance's database backups, newest first")
     async def list_backups(ctx: HttpContext):
@@ -186,7 +174,7 @@ def register(r: Router) -> None:
 
     @r.get("/metrics/errors", tags=["metrics"], summary="Error rates and the routes that fail most")
     async def error_metrics(ctx: HttpContext):
-        return await metrics.errors(tendo_of(ctx), _minutes(ctx), env=ctx.query_params.get("env"))
+        return await metrics.errors(tendo_of(ctx), _minutes(ctx))
 
     @r.get("/metrics/jobs", tags=["metrics"], summary="Jobs, flows, webhooks and workers")
     async def job_metrics(ctx: HttpContext):
@@ -200,14 +188,14 @@ def register(r: Router) -> None:
         except ValueError:
             raise AgentError("limit is a whole number", code="invalid") from None
         return await metrics.traces(
-            tendo_of(ctx), "failures", minutes=_minutes(ctx), after=q.get("after"), env=q.get("env"),
+            tendo_of(ctx), "failures", minutes=_minutes(ctx), after=q.get("after"),
             project=q.get("project"), service=q.get("service"), q=q.get("q"), limit=limit,
         ) or {"data": []}
 
     @r.get("/traces/top", tags=["traces"], summary="The failures that repeat most in the window")
     async def trace_top(ctx: HttpContext):
         q = ctx.query_params
-        found = await metrics.traces(tendo_of(ctx), "top", minutes=_minutes(ctx), env=q.get("env"), project=q.get("project"))
+        found = await metrics.traces(tendo_of(ctx), "top", minutes=_minutes(ctx), project=q.get("project"))
         return found if isinstance(found, dict) else {"data": found or []}
 
     @r.get("/traces/{ref}", tags=["traces"], summary="One trace")

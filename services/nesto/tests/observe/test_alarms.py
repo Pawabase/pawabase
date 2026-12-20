@@ -9,7 +9,7 @@ ENV = "/platform/v1/envs/development"
 
 
 async def _failed_job(job_id):
-    await JobRun.create(id=job_id, env="development", queue="default", job="X", status="failed")
+    await JobRun.create(id=job_id, queue="default", job="X", status="failed")
 
 
 async def _alarm(api, **extra):
@@ -29,18 +29,18 @@ async def test_an_alarm_fires_mails_the_recipients_and_recovers(api):
     rule = await _alarm(api)
     first = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert first["alarm"]["state"] == "ok" and first["changed"]["to_state"] == "ok"
-    assert await MailLog.filter(env="development").count() == 0  # the first look is not news
+    assert await MailLog.all().count() == 0  # the first look is not news
 
     await _failed_job("a")
     fired = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert fired["alarm"]["state"] == "alarm" and fired["changed"]["notified"] is True
-    mail = await MailLog.filter(env="development").first()
+    mail = await MailLog.all().first()
     assert mail.to == ["ops@example.com"] and "[ALARM] jobs failing" in mail.subject
 
     await JobRun.filter(id="a").delete()
     healed = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert healed["alarm"]["state"] == "ok"
-    assert await MailLog.filter(env="development").count() == 2
+    assert await MailLog.all().count() == 2
     history = (await api.studio.get(f"{ENV}/alarms/{rule['id']}/events"))["data"]
     assert [e["to_state"] for e in history] == ["ok", "alarm", "ok"]
 
@@ -61,7 +61,7 @@ async def test_a_muted_alarm_changes_state_without_mailing(api):
     result = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert result["alarm"]["state"] == "alarm" and result["alarm"]["muted"] is True
     assert result["changed"]["notified"] is False
-    assert await MailLog.filter(env="development").count() == 0
+    assert await MailLog.all().count() == 0
 
 
 async def test_metric_series_and_the_catalog(api):
@@ -80,7 +80,6 @@ async def test_log_search_reads_flow_logs_and_filters_them(api):
     now = datetime.now(UTC)
     await FlowRun.create(
         id="r1",
-        env="development",
         flow="orders.pay",
         trigger="http",
         status="failed",

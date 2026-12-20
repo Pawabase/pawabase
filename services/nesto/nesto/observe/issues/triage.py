@@ -49,10 +49,10 @@ def _apply(issue: Issue, change: Change, actor: str | None, now: datetime) -> No
         issue.assignee = (change.assignee or "").strip()[:255] or None
 
 
-async def change(env: str, issue_id: str, change: Change, *, actor: str | None = None) -> dict[str, Any] | None:
+async def change(issue_id: str, change: Change, *, actor: str | None = None) -> dict[str, Any] | None:
     """Apply one change. Answers the issue as it is now (``None`` after a delete)."""
     change.check()
-    issue = await get(env, issue_id)
+    issue = await get(issue_id)
     if change.action == "delete":
         await IssueOccurrence.filter(issue_id=issue.id).delete()
         await issue.delete()
@@ -62,12 +62,12 @@ async def change(env: str, issue_id: str, change: Change, *, actor: str | None =
     return views.issue(issue)
 
 
-async def bulk(env: str, ids: list[str], change: Change, *, actor: str | None = None) -> dict[str, int]:
+async def bulk(ids: list[str], change: Change, *, actor: str | None = None) -> dict[str, int]:
     """Apply one change to many issues of an environment. Ids of other environments, or gone, are skipped."""
     change.check()
     if len(ids) > MAX_BULK:
         raise InvalidChange(f"at most {MAX_BULK} issues at a time")
-    issues = await Issue.filter(env=env, id__in=list(dict.fromkeys(ids)))
+    issues = await Issue.filter(id__in=list(dict.fromkeys(ids)))
     if change.action == "delete":
         await IssueOccurrence.filter(issue_id__in=[i.id for i in issues]).delete()
         removed = await Issue.filter(id__in=[i.id for i in issues]).delete()
@@ -96,13 +96,13 @@ def clean_recipients(values: list[str]) -> list[str]:
     return found
 
 
-async def get_settings(env: str) -> dict[str, Any]:
-    row = await IssueSettings.get_or_none(env=env)
-    return views.settings(row or IssueSettings(env=env, recipients=[], notify_new=True, notify_regressions=True))
+async def get_settings() -> dict[str, Any]:
+    row = await IssueSettings.first()
+    return views.settings(row or IssueSettings(recipients=[], notify_new=True, notify_regressions=True))
 
 
-async def update_settings(env: str, values: dict[str, Any]) -> dict[str, Any]:
-    row = await IssueSettings.get_or_none(env=env) or IssueSettings(env=env, recipients=[])
+async def update_settings(values: dict[str, Any]) -> dict[str, Any]:
+    row = await IssueSettings.first() or IssueSettings(recipients=[])
     if "recipients" in values and values["recipients"] is not None:
         row.recipients = clean_recipients(list(values["recipients"]))
     for key in ("notify_new", "notify_regressions"):

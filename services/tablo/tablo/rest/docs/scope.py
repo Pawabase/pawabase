@@ -1,13 +1,7 @@
-"""Documents apikey auth, and the optional project and environment hints, on an
-OpenAPI spec built by Sillo (``compiled.build_openapi(...)``).
+"""Documents apikey auth on an OpenAPI spec built by Sillo (``compiled.build_openapi(...)``).
 
-An API key belongs to a project and reaches all of its environments or only
-some. A request names its project (``x-project-id`` or ``?project=``) and,
-when it is not the project's default, its environment (``x-environment`` or
-``?environment=``) by its name in the project. The gateway refuses a key of
-another project, or one that does not reach the environment named (kessi decides). This module is the single place
-that documents it, so the generated OpenAPI specs can't drift from what the
-gateway enforces.
+A request names its project with an API key. This module is the single place that documents it, so the generated
+OpenAPI specs can't drift from what the gateway enforces.
 """
 
 from __future__ import annotations
@@ -23,19 +17,11 @@ SCOPE_QUERY_PARAMS: list[dict[str, Any]] = [
         "schema": {"type": "string"},
         "description": "The project's id, as the x-project-id header does. A key of another project is refused.",
     },
-    {
-        "name": "environment",
-        "in": "query",
-        "required": False,
-        "schema": {"type": "string"},
-        "description": "The environment by its name in the project (production), as the x-environment header does. Left out, the project's default environment; one the key does not reach is refused.",
-    },
 ]
 
 
 def add_apikey_security(spec_dict: dict[str, Any]) -> dict[str, Any]:
-    """Add the apikey security scheme, and the optional environment query
-    param, to every operation in an OpenAPI spec."""
+    """Add the apikey security scheme to every operation in an OpenAPI spec."""
     if "components" not in spec_dict:
         spec_dict["components"] = {}
     if "securitySchemes" not in spec_dict["components"]:
@@ -47,7 +33,7 @@ def add_apikey_security(spec_dict: dict[str, Any]) -> dict[str, Any]:
         "name": "apikey",
         "description": (
             "A key of the project: secret (pb_sk_) or publishable (pb_pk_). Include as: apikey: <your_key>, with "
-            "x-project-id: <project id> and, for an environment other than the project's default, x-environment: <name>."
+            "x-project-id: <project id>."
         ),
     }
 

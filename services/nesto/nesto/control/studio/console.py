@@ -62,8 +62,8 @@ def _unb64(text: str) -> bytes:
     return urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def issue_ticket(secret: str, *, env: str, nonce: str, ttl: int = TICKET_TTL) -> str:
-    payload = {"env": env, "key_id": TICKET, "nonce": nonce, "exp": int(time.time()) + ttl}
+def issue_ticket(secret: str, *, nonce: str, ttl: int = TICKET_TTL) -> str:
+    payload = {"key_id": TICKET, "nonce": nonce, "exp": int(time.time()) + ttl}
     body = _b64(json.dumps(payload, separators=(",", ":")).encode())
     sig = _b64(hmac.new(secret.encode(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
@@ -145,10 +145,10 @@ def register(app: SilloApp, *, secret: str, server_url: str, prefix: str = "") -
     url = websocket_url(server_url)
     book = TicketBook()
 
-    @app.get(prefix + "/envs/{env}/realtime/ticket", exclude_from_schema=True)
-    async def ticket(ctx: HttpContext, env: str):
+    @app.get(prefix + "/realtime/ticket", exclude_from_schema=True)
+    async def ticket(ctx: HttpContext):
         return JSONResponse(
-            {"ticket": issue_ticket(secret, env=env, nonce=secrets.token_hex(8))},
+            {"ticket": issue_ticket(secret, nonce=secrets.token_hex(8))},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -166,7 +166,7 @@ def register(app: SilloApp, *, secret: str, server_url: str, prefix: str = "") -
         try:
             remote = await websockets.connect(
                 url,
-                additional_headers={"x-environment": str(payload.get("env") or ""), "x-pawabase-console": "studio"},
+                additional_headers={"x-pawabase-console": "studio"},
                 open_timeout=10,
                 max_size=MAX_FRAME,
             )

@@ -25,37 +25,32 @@ from gatekit import PlatformContext, policy_context, require_context
 from sillo.auth import useAuth
 from sillo.auth.exceptions import AuthenticationFailed, PermissionDenied
 
-from hustl.container import EnvState as EnvironmentState
 from hustl.container import Hustl as Platform
-from hustl.container import hustl_of
+from hustl.container import State, hustl_of
 from hustl.endpoints.common import PlanGate
 from hustl.flows.api_runtime import ApiRuntime
 
 
 @dataclass(slots=True)
 class Call:
-    """One authorized request: who is calling, the environment they called, and a runtime that acts for them."""
+    """One authorized request: who is calling, and a runtime that acts for them."""
 
     ctx: Any
     platform: Platform
     context: PlatformContext
-    state: EnvironmentState
+    state: State
     #: The caller as policies see it (``user_id``, ``roles``, and the session's own claims such as an organization).
     auth: dict[str, Any]
     #: The API key's role and scopes (``is_service`` is true for a secret key).
     credential: dict[str, Any]
     runtime: ApiRuntime
 
-    @property
-    def env(self) -> str:
-        return self.state.env_name
-
 
 async def authorize(ctx: Any, policy: Any = "authenticated", *, input: Any = None) -> Call:
     """Check that the caller satisfies *policy* and return the :class:`Call`.
 
     *policy* is anything a resource's operation accepts: ``"public"``, ``"authenticated"``, ``"service"``, the name of one of the
-    environment's policies, ``"role:admin"``, or a condition. Raises the same 401 and 403 the compiled routes do. Pass the request's body
+    policies, ``"role:admin"``, or a condition. Raises the same 401 and 403 the compiled routes do. Pass the request's body
     as *input* when the policy has conditions on ``$input``.
     """
     platform = hustl_of(ctx)

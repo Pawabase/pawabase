@@ -56,20 +56,20 @@ def _when(failure: dict[str, Any]) -> datetime:
     return changed if isinstance(changed, datetime) else datetime.now(UTC)
 
 
-async def _issue_for(env: str, key: str, sample: dict[str, Any], at: datetime) -> tuple[Issue, bool]:
+async def _issue_for(key: str, sample: dict[str, Any], at: datetime) -> tuple[Issue, bool]:
     """The issue for a fingerprint, opened if it is new. Two collectors racing on a new issue end with one."""
-    issue = await Issue.get_or_none(env=env, fingerprint=key)
+    issue = await Issue.get_or_none(fingerprint=key)
     if issue is not None:
         return issue, False
     try:
         issue = await Issue.create(
-            env=env, fingerprint=key, service=sample["service"], kind=str(sample.get("kind") or "Error")[:200],
+            fingerprint=key, service=sample["service"], kind=str(sample.get("kind") or "Error")[:200],
             title=fingerprint.title(sample), culprit=fingerprint.culprit(sample), message=str(sample.get("message") or "")[:MESSAGE_MAX],
             status="unresolved", first_seen=at, last_seen=at, count=0,
         )
         return issue, True
     except IntegrityError:
-        return await Issue.get(env=env, fingerprint=key), False
+        return await Issue.get(fingerprint=key), False
 
 
 async def _add_occurrences(issue: Issue, failures: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -79,7 +79,7 @@ async def _add_occurrences(issue: Issue, failures: list[dict[str, Any]]) -> list
     fresh = [f for f in failures if f["ref"] not in seen]
     rows = [
         IssueOccurrence(
-            issue_id=issue.id, env=issue.env, ref=f["ref"], trace=(str(f.get("trace")) if f.get("trace") else None),
+            issue_id=issue.id, ref=f["ref"], trace=(str(f.get("trace")) if f.get("trace") else None),
             at=_when(f), message=str(f.get("message") or "")[:MESSAGE_MAX], step=(str(f.get("step"))[:STEP_MAX] if f.get("step") else None),
             status=(str(f.get("status")) if f.get("status") is not None else None), duration_ms=f.get("duration_ms"),
         )
@@ -132,18 +132,17 @@ async def _advance(issue: Issue, fresh: list[dict[str, Any]], now: datetime) -> 
 
 
 async def record(failures: list[dict[str, Any]], *, now: datetime | None = None) -> Changes:
-    """Count failures against their issues. Failures without an environment (a webhook whose endpoint is gone) are skipped."""
+    """Count failures against their issues. Failures without a reference are skipped."""
     now = now or datetime.now(UTC)
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for failure in failures:
-        env = failure.get("env")
-        if env and failure.get("ref"):
-            groups[(env, fingerprint.of(failure))].append(failure)
+        if failure.get("ref"):
+            groups[(fingerprint.of(failure))].append(failure)
     changes = Changes()
-    for (env, key), batch in groups.items():
+    for (key), batch in groups.items():
         try:
             async with in_transaction():
-                issue, opened = await _issue_for(env, key, batch[0], min(_when(f) for f in batch))
+                issue, opened = await _issue_for(key, batch[0], min(_when(f) for f in batch))
                 fresh = await _add_occurrences(issue, batch)
                 if not fresh:
                     continue
@@ -154,5 +153,5 @@ async def record(failures: list[dict[str, Any]], *, now: datetime | None = None)
             elif regressed:
                 changes.regressed.append(await Issue.get(id=issue.id))
         except Exception:  # noqa: BLE001 - one issue that cannot be written never stops the rest
-            logger.exception("could not record %d failures for issue %s in %s", len(batch), key, env)
+            logger.exception("could not record %d failures for issue %s in %s", len(batch), key)
     return changes

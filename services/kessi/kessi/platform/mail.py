@@ -1,6 +1,6 @@
 """Sending mail: kessi composes, nesto delivers.
 
-Kessi never talks SMTP. It hands each message to nesto's ``POST /mail/v1/send`` with its own secret key, so an environment's mail
+Kessi never talks SMTP. It hands each message to nesto's ``POST /mail/v1/send`` with its own secret key, so the instance's mail
 provider, templates and log live in one place. A delivery failure never fails the sign-in that caused it; every message is also kept in
 :attr:`Mailer.outbox` (the last 100) for tests and diagnostics.
 """
@@ -24,16 +24,14 @@ class Mailer:
 
     async def send(
         self,
-        env: str,
         *,
         to: str,
         subject: str,
         text: str,
         html: str | None = None,
         template: str | None = None,
-        data: dict[str, Any] | None = None,
-    ) -> None:
-        message = {"env": env, "to": to, "subject": subject, "text": text, "html": html, "template": template, "data": data or {}, "source": "kessi"}
+        data: dict[str, Any] | None = None) -> None:
+        message = {"to": to, "subject": subject, "text": text, "html": html, "template": template, "data": data or {}, "source": "kessi"}
         self.outbox.append(message)
         del self.outbox[:-100]
         if not self.base_url:
@@ -41,7 +39,7 @@ class Mailer:
         body = {k: v for k, v in message.items() if v not in (None, "")}
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=10, transport=self.transport) as client:
-                reply = await client.post("/mail/v1/send", json=body, headers={"apikey": self.key, "x-pawabase-env": env})
+                reply = await client.post("/mail/v1/send", json=body, headers={"apikey": self.key})
             if reply.status_code >= 400:
                 logger.warning("mail to %s refused: %s %s", to, reply.status_code, reply.text[:200])
         except httpx.HTTPError as exc:

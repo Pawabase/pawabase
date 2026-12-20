@@ -107,7 +107,6 @@ def view(session: BuilderSession) -> dict[str, Any]:
         status = "failed"
     return {
         "id": session.id,
-        "env": session.env,
         "title": session.title,
         "mode": session.mode,
         "status": status,
@@ -241,7 +240,7 @@ async def undo(platform: Any, session: BuilderSession, change_id: str) -> dict[s
         raise BuilderError(
             409, "That change can't be undone: it didn't happen, or it was undone already."
         )
-    result = await builder.undo(builder.client(platform), session.env, made)
+    result = await builder.undo(builder.client(platform), made)
     if result["ok"]:
         made["undone"] = now()
         session.changes = [made if c["id"] == change_id else c for c in session.changes]
@@ -277,7 +276,7 @@ async def _run(
     session = await BuilderSession.get(id=session_id)
     made: list[dict[str, Any]] = []
     deps = builder.Deps(
-        client=builder.client(platform), env=session.env, made=made, mode=session.mode
+        client=builder.client(platform), made=made, mode=session.mode
     )
 
     async def handler(_ctx: Any, events: Any) -> None:
@@ -306,7 +305,7 @@ async def _run(
     agent = builder.build(platform, session.mode)
     # The project's app connections, for this run (an app that can't be reached is left out and named).
     try:
-        apps = await builder_apps.gather(platform, session.env, session.mode)
+        apps = await builder_apps.gather(platform, session.mode)
     except Exception as error:  # noqa: BLE001 - Pawa still works on the project without its apps
         logger.warning("builder run %s: apps not gathered: %s", session_id, error)
         apps = builder_apps.Apps()
@@ -431,7 +430,7 @@ async def _run(
 async def _give_back(platform: Any, session: BuilderSession) -> None:
     """Return the message this conversation was charged for, and mark it settled. Never fails the run over it."""
     try:
-        await quotas.return_builder_message(await platform.state(session.env), session.charged)
+        await quotas.return_builder_message(await platform.state(), session.charged)
     except Exception:  # noqa: BLE001 - the refund is a courtesy; the run's own failure is what the person sees
         logger.warning("could not give back the builder message of %s", session.id, exc_info=True)
     session.charged = None

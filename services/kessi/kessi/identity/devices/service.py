@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.devices.models import Device
 from kessi.identity.emails import service as auth_emails
@@ -52,12 +52,10 @@ def describe(agent: str) -> str:
                 (r"Chrome/", "Chrome"),
                 (r"Safari/", "Safari"),
                 (r"curl/", "curl"),
-                (r"python|httpx|requests", "Script"),
-            )
+                (r"python|httpx|requests", "Script"))
             if re.search(pattern, agent or "", re.I)
         ),
-        None,
-    )
+        None)
     system = next(
         (
             name
@@ -66,12 +64,10 @@ def describe(agent: str) -> str:
                 (r"Android", "Android"),
                 (r"iPhone|iPad", "iOS"),
                 (r"Mac OS X", "macOS"),
-                (r"Linux", "Linux"),
-            )
+                (r"Linux", "Linux"))
             if re.search(pattern, agent or "")
         ),
-        None,
-    )
+        None)
     return " on ".join(part for part in (browser, system) if part) or "Unknown device"
 
 
@@ -81,8 +77,7 @@ async def record(
     user: User,
     ctx: Any,
     *,
-    key: str | None = None,
-) -> tuple[Device | None, bool]:
+    key: str | None = None) -> tuple[Device | None, bool]:
     """Note that *user* signed in from this device. Returns ``(device, is_new)``; a new device may send the person an email."""
     policy = config.policy("devices")
     if not policy["track"]:
@@ -104,14 +99,12 @@ async def record(
     else:
         device = await Device.create(
             user=user,
-            env=config.env,
             key=key,
             label=describe(agent or ""),
             user_agent=agent,
             first_ip=ip,
             last_ip=ip,
-            last_seen_at=now,
-        )
+            last_seen_at=now)
     limit = policy["max_per_user"]
     if limit:
         extra = (
@@ -126,8 +119,7 @@ async def record(
             config,
             "new_device",
             user.email,
-            device=f"{device.label} ({ip or 'unknown address'})",
-        )
+            device=f"{device.label} ({ip or 'unknown address'})")
     return device, True
 
 

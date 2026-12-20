@@ -14,7 +14,7 @@ Port **41827**.
 - Channel rules: who may join, publish or read history
 - Limits on connections, channels and messages
 
-Studio manages channel rules under `/platform/v1/envs/{env}/realtime-channels`.
+Studio manages channel rules under `/realtime/v1/manage/realtime-channels`.
 
 ## Run
 

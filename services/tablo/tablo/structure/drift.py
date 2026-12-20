@@ -21,20 +21,21 @@ logger = logging.getLogger("pawabase.drift")
 
 #: How long a reading is kept: the advisor and the sidebar both ask every minute or so, and a reading opens every table.
 TTL = 45.0
-_seen: dict[str, tuple[float, dict[str, Any]]] = {}
+_seen: tuple[float, dict[str, Any]] | None = None
 
 
-def forget(env: str) -> None:
+def forget() -> None:
     """Drop the kept reading, after something that changes tables (a migration, a restore)."""
-    _seen.pop(env, None)
+    global _seen
+    _seen = None
 
 
-async def scan(platform: Any, env: str, *, fresh: bool = False) -> dict[str, Any]:
-    """Every resource of the environment against its table: the names in each state, and a one-line total."""
-    kept = _seen.get(env)
-    if kept and not fresh and time.monotonic() - kept[0] < TTL:
-        return kept[1]
-    state = await platform.state(env)
+async def scan(platform: Any, *, fresh: bool = False) -> dict[str, Any]:
+    """Every resource against its table: the names in each state, and a one-line total."""
+    global _seen
+    if _seen and not fresh and time.monotonic() - _seen[0] < TTL:
+        return _seen[1]
+    state = await platform.state()
     source = await state.source()
     groups: dict[str, list[str]] = {
         "pending": [],
@@ -46,9 +47,9 @@ async def scan(platform: Any, env: str, *, fresh: bool = False) -> dict[str, Any
     unreadable: list[str] = []
     for name in sorted(state.specs):
         try:
-            report = await schema.status(env, source, (await state.store(name)).spec)
+            report = await schema.status(source, (await state.store(name)).spec)
         except Exception as error:  # noqa: BLE001 - one table that can't be read must not hide the rest
-            logger.warning("drift: could not read %s in %s: %s", name, env, error)
+            logger.warning("drift: could not read %s: %s", name, error)
             unreadable.append(name)
             continue
         group = {"no_table": "missing", "dropped": "in_sync"}.get(report["state"], report["state"])
@@ -59,32 +60,32 @@ async def scan(platform: Any, env: str, *, fresh: bool = False) -> dict[str, Any
         "total": len(state.specs),
         "drifted": sum(len(groups[key]) for key in ("pending", "missing", "review", "external")),
     }
-    _seen[env] = (time.monotonic(), result)
+    _seen = (time.monotonic(), result)
     return result
 
 
-async def heal(platform: Any, env: str, *, actor: str, origin: str) -> dict[str, Any]:
+async def heal(platform: Any, *, actor: str, origin: str) -> dict[str, Any]:
     """Run the migrations that are safe (new columns, missing tables, indexes) and say what is left for a person.
 
     Nothing that drops or rewrites is run, and a change made outside Pawabase is only reported: it is the person's to accept or undo.
     """
-    before = await scan(platform, env, fresh=True)
-    state = await platform.state(env)
+    before = await scan(platform, fresh=True)
+    state = await platform.state()
     source = await state.source()
     migrated: list[str] = []
     failed: dict[str, str] = {}
     for name in before["pending"] + before["missing"]:
         try:
             done = await schema.apply(
-                env, source, (await state.store(name)).spec, actor=actor, origin=origin
+                source, (await state.store(name)).spec, actor=actor, origin=origin
             )
         except Exception as error:  # noqa: BLE001 - recorded, and the rest still run
             failed[name] = str(error)[:200]
             continue
         if done is not None:
             migrated.append(name)
-    forget(env)
-    after = await scan(platform, env, fresh=True)
+    forget()
+    after = await scan(platform, fresh=True)
     return {
         "migrated": migrated,
         "failed": failed,

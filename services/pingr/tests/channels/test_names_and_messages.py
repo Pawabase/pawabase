@@ -3,13 +3,10 @@
 import json
 
 import pytest
-
 from pingr.channels.names import (
     ChannelNameError,
     check_channel,
     check_event,
-    room_name,
-    split_room,
 )
 from pingr.connections.protocol import codes
 from pingr.connections.protocol.messages import ProtocolError, parse
@@ -54,10 +51,6 @@ def test_events_default_and_validate():
     for bad in ("a b", "a/b", "x" * 101, 5, "-x"):
         with pytest.raises(ChannelNameError):
             check_event(bad)
-
-
-def test_rooms_split_back_into_environment_and_channel():
-    assert split_room(room_name("prod", "chat:lobby")) == ("prod", "chat:lobby")
 
 
 def test_parse_reads_every_field():

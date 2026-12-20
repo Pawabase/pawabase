@@ -19,7 +19,6 @@ from hustl.platform.http import SERVICE
 
 
 class JobBody(BaseModel):
-    env: str
     kind: str
     payload: dict[str, Any] = Field(default_factory=dict)
     run_at: str | None = None
@@ -36,12 +35,12 @@ class CallbackJob(PawabaseJob):
     timeout = 60.0
 
     async def perform(self) -> Any:
-        platform, _ = await self.environment()
+        platform, _ = await self.runtime()
         callback = self.params["callback"]
         response = await platform.outbound.post(
             callback,
             json={"kind": self.params["kind"], "payload": self.params.get("payload") or {}, "attempt": self.attempt},
-            headers={"apikey": platform.settings.service_key, "x-environment": self.env},
+            headers={"apikey": platform.settings.service_key},
         )
         if response.status_code >= 300:
             raise RuntimeError(f"callback answered {response.status_code}")
@@ -59,23 +58,20 @@ def register(r: Router, platform: Hustl) -> None:
                 raise HTTPException(status_code=422, detail="run_at must be an ISO 8601 timestamp") from exc
             delay = max(0.0, (when - datetime.now(UTC)).total_seconds())
         job_id = await platform.dispatch(
-            CallbackJob, env=payload.env, delay=delay, target=payload.kind, source="internal", dedupe_key=payload.dedupe_key,
+            CallbackJob, delay=delay, target=payload.kind, source="internal", dedupe_key=payload.dedupe_key,
             kind=payload.kind, payload=payload.payload, callback=payload.callback,
         )
         return {"job_id": job_id}
 
     @r.get("/hook-secrets", auth=SERVICE, tags=["internal"], summary="Signing secrets of webhooks and inbound hooks")
     async def hook_secrets(ctx: HttpContext):
-        env = ctx.query_params.get("env") or ""
-        if not env:
-            raise HTTPException(status_code=422, detail="env is required")
         webhooks = {}
-        for endpoint in await WebhookEndpoint.filter(env=env):
-            webhooks[endpoint.name] = platform.box.open(endpoint.secret_ciphertext, env)
+        for endpoint in await WebhookEndpoint.all():
+            webhooks[endpoint.name] = platform.box.open(endpoint.secret_ciphertext)
         hooks = {}
-        for hook in await InboundHook.filter(env=env):
+        for hook in await InboundHook.all():
             if hook.secret_ciphertext:
-                hooks[hook.slug] = platform.box.open(hook.secret_ciphertext, env)
+                hooks[hook.slug] = platform.box.open(hook.secret_ciphertext)
         return {"webhooks": webhooks, "inbound_hooks": hooks}
 
     @r.get("/metrics/jobs", auth=SERVICE, tags=["internal"], summary="Job, flow and webhook numbers")
@@ -98,9 +94,6 @@ def register(r: Router, platform: Hustl) -> None:
         workers = await WorkerHeartbeat.all()
         now = datetime.now(UTC)
         alive = [w for w in workers if w.last_seen and (now - w.last_seen.astimezone(UTC)).total_seconds() < 90]
-        failed_by_env: dict[str, int] = {}
-        for row in await jobs.filter(status="failed"):
-            failed_by_env[row.env] = failed_by_env.get(row.env, 0) + 1
         job_total = sum(job_status.values())
         return {
             "window_minutes": minutes,
@@ -115,5 +108,4 @@ def register(r: Router, platform: Hustl) -> None:
             "flows": {"by_status": flow_status, "failure_rate": rate(flow_status.get("failed", 0), sum(flow_status.values()))},
             "webhooks": {"by_status": hook_status, "failure_rate": rate(hook_status.get("failed", 0), sum(hook_status.values()))},
             "workers": {"alive": len(alive), "known": len(workers), "kinds": sorted({w.kind for w in alive})},
-            "failed_by_env": failed_by_env,
         }

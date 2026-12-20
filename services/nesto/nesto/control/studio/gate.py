@@ -5,7 +5,7 @@ then signs a short-lived token (HS256 with ``PAWABASE_STUDIO_API_SECRET``, ``iss
 claim, at most fifteen minutes). The browser sends it as ``Authorization: Bearer …``; a ``GET`` may carry it as ``?access_token=`` instead,
 for what an ``<img>`` or a download link opens. Nothing is remembered between requests.
 
-Every request is then held to the project's environments by the same allow-list Studio uses (:mod:`.scope`), and fails closed.
+Every request is then held to the project by the same allow-list Studio uses (:mod:`.scope`), and fails closed.
 The realtime socket is the one exception: it carries a single-use ticket, which only a request that passed this gate can get.
 """
 
@@ -76,8 +76,8 @@ def token_of(scope: dict[str, Any]) -> str:
 
 
 def studio_path(path: str) -> str:
-    """The path as the allow-list knows it: Studio's own pages are ``/envs/…``, served here under ``/studio``."""
-    return path[len("/studio") :] if path.startswith("/studio/envs/") else path
+    """The path as the allow-list knows it."""
+    return path
 
 
 class StudioTokenGate:
@@ -93,7 +93,7 @@ class StudioTokenGate:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if not path.startswith("/studio/"):
+        if not path.startswith("/studio/") or path.startswith("/studio/v1/"):
             await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket" and path == SOCKET:
@@ -128,7 +128,6 @@ class StudioTokenGate:
             # The allow-list reads the path from the scope; it sees Studio's own spelling of it.
             view = {**scope, "path": studio_path(path)}
             allowed = await self.scope.guard(view, project)
-            scope["studio_envs"] = view.get("studio_envs", frozenset())
         if not allowed:
             logger.warning(
                 "Studio request outside its project refused: project=%s path=%s", project, path

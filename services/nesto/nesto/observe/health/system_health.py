@@ -94,7 +94,7 @@ class Buckets:
             self.rows[index][key] += amount
 
 
-async def system_report(n: Nesto, env: str, minutes: int) -> dict[str, Any]:
+async def system_report(n: Nesto, minutes: int) -> dict[str, Any]:
     now = datetime.now(UTC)
     step = timedelta(minutes=step_for(minutes))
     end = datetime.fromtimestamp(
@@ -109,14 +109,14 @@ async def system_report(n: Nesto, env: str, minutes: int) -> dict[str, Any]:
     }
 
     down: set[str] = set()
-    traffic = await _traffic(env, start, end, step)
-    jobs = await _jobs(n, env, start, end, step, now, down)
-    workers = await _workers(n, env, down)
-    schedules = await _schedules(n, env, now, down)
-    flows = await _flows(n, env, start, end, step, down)
-    events = await _events(env, start, end, step)
-    webhooks = await _webhooks(n, env, start, end, step, down)
-    mail = await _mail(env, start, end, step)
+    traffic = await _traffic(start, end, step)
+    jobs = await _jobs(n, start, end, step, now, down)
+    workers = await _workers(n, down)
+    schedules = await _schedules(n, now, down)
+    flows = await _flows(n, start, end, step, down)
+    events = await _events(start, end, step)
+    webhooks = await _webhooks(n, start, end, step, down)
+    mail = await _mail(start, end, step)
     report = {
         "window": window,
         "traffic": traffic,
@@ -133,9 +133,9 @@ async def system_report(n: Nesto, env: str, minutes: int) -> dict[str, Any]:
     return report
 
 
-async def _traffic(env: str, start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
+async def _traffic(start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
     """Gateway traffic on the same buckets as everything else, so charts line up."""
-    rows = await MetricCounter.filter(env=env, name=REQUESTS_METRIC, window__gte=start).values(
+    rows = await MetricCounter.filter(name=REQUESTS_METRIC, window__gte=start).values(
         "window", "tags", "value", "count"
     )
     series = Buckets(start, end, step, ("requests", "errors", "client_errors"))
@@ -173,9 +173,9 @@ async def _traffic(env: str, start: datetime, end: datetime, step: timedelta) ->
 
 
 async def _jobs(
-    n: Nesto, env: str, start: datetime, end: datetime, step: timedelta, now: datetime, down: set[str]
+    n: Nesto, start: datetime, end: datetime, step: timedelta, now: datetime, down: set[str]
 ) -> dict[str, Any]:
-    rows = await feeds.or_empty(feeds.rows(n, env, "jobs", since=start, cap=ROW_CAP), down)
+    rows = await feeds.or_empty(feeds.rows(n, "jobs", since=start, cap=ROW_CAP), down)
     series = Buckets(start, end, step, ("succeeded", "failed", "retrying", "queued"))
     by_queue: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"total": 0, "failed": 0, "durations": []}
@@ -214,7 +214,7 @@ async def _jobs(
     oldest = max((now - (aware(a or c) or now) for a, c in waiting), default=timedelta())
     active = [(r["id"], r["job"], r["started_at"]) for r in rows if r["status"] == "active"]
     try:
-        depths = await feeds.queue_depths(n, env)
+        depths = await feeds.queue_depths(n)
     except feeds.SourceDown as exc:
         down.add(exc.service)
         depths = {}
@@ -274,9 +274,9 @@ async def _jobs(
     }
 
 
-async def _workers(n: Nesto, env: str, down: set[str]) -> dict[str, Any]:
+async def _workers(n: Nesto, down: set[str]) -> dict[str, Any]:
     cutoff = datetime.now(UTC) - WORKER_TTL
-    rows = await feeds.or_empty(feeds.workers(n, env), down)
+    rows = await feeds.or_empty(feeds.workers(n), down)
     items = []
     for row in rows:
         seen = aware(row.last_seen)
@@ -298,8 +298,8 @@ async def _workers(n: Nesto, env: str, down: set[str]) -> dict[str, Any]:
     }
 
 
-async def _schedules(n: Nesto, env: str, now: datetime, down: set[str]) -> list[dict[str, Any]]:
-    found = await feeds.or_empty(feeds.rows(n, env, "schedules"), down)
+async def _schedules(n: Nesto, now: datetime, down: set[str]) -> list[dict[str, Any]]:
+    found = await feeds.or_empty(feeds.rows(n, "schedules"), down)
     keys = ("name", "cron", "interval_seconds", "target_type", "target", "enabled", "last_run_at", "last_status", "run_count")
     out = []
     for row in ({key: item.get(key) for key in keys} for item in found):
@@ -315,8 +315,8 @@ async def _schedules(n: Nesto, env: str, now: datetime, down: set[str]) -> list[
     return sorted(out, key=lambda r: r["name"])
 
 
-async def _flows(n: Nesto, env: str, start: datetime, end: datetime, step: timedelta, down: set[str]) -> dict[str, Any]:
-    rows = await feeds.or_empty(feeds.rows(n, env, "flow_runs", since=start, cap=ROW_CAP), down)
+async def _flows(n: Nesto, start: datetime, end: datetime, step: timedelta, down: set[str]) -> dict[str, Any]:
+    rows = await feeds.or_empty(feeds.rows(n, "flow_runs", since=start, cap=ROW_CAP), down)
     series = Buckets(start, end, step, ("succeeded", "failed"))
     by_flow: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"runs": 0, "failed": 0, "durations": []}
@@ -362,9 +362,9 @@ async def _flows(n: Nesto, env: str, start: datetime, end: datetime, step: timed
     }
 
 
-async def _events(env: str, start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
+async def _events(start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
     rows = (
-        await ActivityEvent.filter(env=env, occurred_at__gte=start)
+        await ActivityEvent.filter(occurred_at__gte=start)
         .order_by("-occurred_at")
         .limit(ROW_CAP)
         .values("name", "source", created_at="occurred_at")
@@ -388,8 +388,8 @@ async def _events(env: str, start: datetime, end: datetime, step: timedelta) -> 
     }
 
 
-async def _webhooks(n: Nesto, env: str, start: datetime, end: datetime, step: timedelta, down: set[str]) -> dict[str, Any]:
-    found = await feeds.or_empty(feeds.rows(n, env, "webhook_deliveries", since=start, cap=ROW_CAP), down)
+async def _webhooks(n: Nesto, start: datetime, end: datetime, step: timedelta, down: set[str]) -> dict[str, Any]:
+    found = await feeds.or_empty(feeds.rows(n, "webhook_deliveries", since=start, cap=ROW_CAP), down)
     rows = [{**row, "endpoint__name": row.get("endpoint__name") or row.get("endpoint_name") or row.get("endpoint")} for row in found]
     series = Buckets(start, end, step, ("delivered", "failed", "pending"))
     by_endpoint: dict[str, dict[str, Any]] = defaultdict(
@@ -448,9 +448,9 @@ async def _webhooks(n: Nesto, env: str, start: datetime, end: datetime, step: ti
     }
 
 
-async def _mail(env: str, start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
+async def _mail(start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
     rows = (
-        await MailLog.filter(env=env, created_at__gte=start)
+        await MailLog.filter(created_at__gte=start)
         .order_by("-created_at")
         .limit(ROW_CAP)
         .values("id", "subject", "template", "status", "error", "source", "created_at")

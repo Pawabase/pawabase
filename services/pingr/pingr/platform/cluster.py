@@ -2,7 +2,7 @@
 
 Each process keeps its own connections, caches and counters. What keeps them one service, over Redis:
 
-* :meth:`Cluster.announce` tells the others something changed (an environment's rules), so the next message sees it whichever process
+* :meth:`Cluster.announce` tells the others something changed (the channel rules), so the next message sees it whichever process
   takes it.
 * :meth:`Cluster.gather` asks every process the same question and returns all the answers, for what Studio inspects.
 * :meth:`Cluster.acquire` / :meth:`Cluster.release` count connection limits across every process. A process that dies stops counting as

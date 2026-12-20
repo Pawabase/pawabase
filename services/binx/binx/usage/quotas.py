@@ -1,6 +1,6 @@
 """The plan's storage limits: how many buckets, how many bytes in all, how many bytes in one upload.
 
-An environment's limits are ``project_limits`` in its settings. Zero or absent means unlimited. The stored-bytes gauge is changed by the
+The plan's limits are ``project_limits`` on the instance. Zero or absent means unlimited. The stored-bytes gauge is changed by the
 size difference of every write and delete (:class:`MeteredBucket`) and recounted from the store when it is missing. A refusal is
 :class:`QuotaExceeded`: ``403`` with the code ``quota_exceeded`` and the limit, the allowance and the usage in ``details``.
 """
@@ -50,7 +50,7 @@ def allowance(limits: dict[str, Any] | None, name: str) -> int:
 
 
 async def check_buckets(limits: dict[str, Any]) -> None:
-    """Refuse one more bucket when the project, across its environments, is at its plan's limit."""
+    """Refuse one more bucket when the project is at its plan's limit."""
     allowed = allowance(limits, "max_buckets")
     if allowed and (used := await BucketRecord.all().count()) + 1 > allowed:
         raise QuotaExceeded("max_buckets", allowed, used)
@@ -93,10 +93,9 @@ async def adjust_storage(project_id: str, delta: int) -> None:
 async def recount_storage(binx: Any) -> int:
     """Count every object in every bucket of the project and store the gauge. Returns the total."""
     total = 0
-    for env in sorted(set(await BucketRecord.all().values_list("env", flat=True))):
-        state = await binx.states.load(env)
-        for bucket in state.buckets:
-            total += await bucket_bytes(binx.storage.driver(state, bucket))
+    state = await binx.states.load()
+    for bucket in state.buckets:
+        total += await bucket_bytes(binx.storage.driver(state, bucket))
     row, made = await UsageCounter.get_or_create(project_id=binx.settings.project_ref, metric=STORAGE, period="", defaults={"value": total})
     if not made:
         row.value = total

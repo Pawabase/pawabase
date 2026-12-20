@@ -37,7 +37,7 @@ from tablo.platform.ids import new_ulid
 
 logger = logging.getLogger("pawabase.cdc")
 
-#: Seconds between two log lines for an environment that keeps failing.
+#: Seconds between two log lines while capture keeps failing.
 FAILURE_LOG_EVERY = 60.0
 
 OUTBOX = "pb_changes"
@@ -256,7 +256,7 @@ def record_of(change: Change, field_map: dict[str, Any]) -> dict[str, Any]:
 
 
 async def reconcile(
-    platform: Any, env: str, *, removed: Sequence[str] = (), force: bool = True
+    platform: Any, *, removed: Sequence[str] = (), force: bool = True
 ) -> dict[str, Any]:
     """Make the database's triggers match which resources have ``capture`` on. Returns what it did.
 
@@ -264,7 +264,7 @@ async def reconcile(
     *force* lays triggers down again even where they exist (a definition or table changed); without it only missing ones
     are added, which is what the poller's periodic self-heal wants.
     """
-    state = await platform.state(env)
+    state = await platform.state()
     source = await state.source()
     if not supported(source.dialect):
         return {"supported": False, "dialect": source.dialect, "installed": [], "removed": []}
@@ -283,7 +283,7 @@ async def reconcile(
                 await uninstall(source, spec.table)
                 dropped.append(name)
         except Exception:  # noqa: BLE001 - one table that cannot be captured must not stop the others
-            logger.exception("change capture: could not apply to %s.%s", env, name)
+            logger.exception("change capture: could not apply to %s", name)
     for table in removed:
         with contextlib.suppress(Exception):
             await uninstall(source, table)
@@ -296,13 +296,13 @@ async def reconcile(
     }
 
 
-async def apply(platform: Any, env: str, *, removed: Sequence[str] = ()) -> None:
+async def apply(platform: Any, *, removed: Sequence[str] = ()) -> None:
     """:func:`reconcile` after a definition changed. Never raises: a table that cannot be captured yet (not migrated, say)
     is picked up by the poller's next self-heal, and the definition itself is already saved."""
     try:
-        await reconcile(platform, env, removed=removed)
+        await reconcile(platform, removed=removed)
     except Exception:  # noqa: BLE001
-        logger.exception("change capture: could not apply to %s", env)
+        logger.exception("change capture: could not apply")
     capture = getattr(platform, "capture", None)
     if capture is not None:
         capture.forget()
@@ -331,7 +331,7 @@ async def deliver(platform: Any, state: Any, change: Change) -> bool:
 
 
 class ChangeCapture:
-    """Delivers captured changes. One per server process; any number may run against the same environments."""
+    """Delivers captured changes. One per server process; any number may run against the same database."""
 
     def __init__(self, platform: Any, *, interval: float = 0.5, batch: int = 200) -> None:
         self.platform = platform
@@ -339,10 +339,10 @@ class ChangeCapture:
         self.batch = batch
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
-        self._envs: tuple[float, list[str]] = (0.0, [])
+        self._captured: tuple[float, bool] = (0.0, False)
         self._last_prune = 0.0
         self._last_heal = 0.0
-        self._failing: dict[str, float] = {}  # env -> when its failure was last logged
+        self._failing = 0.0  # when a failure was last logged
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="change-capture")
@@ -354,8 +354,8 @@ class ChangeCapture:
                 await self._task
 
     def forget(self) -> None:
-        """The set of captured environments may have changed: look it up again on the next pass."""
-        self._envs = (0.0, self._envs[1])
+        """Whether anything is captured may have changed: look it up again on the next pass."""
+        self._captured = (0.0, self._captured[1])
         self.kick()
 
     def kick(self) -> None:
@@ -374,51 +374,48 @@ class ChangeCapture:
                 await asyncio.wait_for(self._wake.wait(), timeout=self.interval)
             self._wake.clear()
 
-    async def environments(self) -> list[str]:
-        """Environments that have at least one captured resource (looked up every few seconds, not every beat). A paused
-        environment is left out until it resumes."""
+    async def capturing(self) -> bool:
+        """Whether at least one resource has capture on (looked up every few seconds, not every beat). Paused until maintenance ends."""
         loop = asyncio.get_running_loop()
-        stamp, names = self._envs
+        stamp, held = self._captured
         if loop.time() - stamp > 5:
-            captured = set(await Resource.filter(capture=True).values_list("env", flat=True))
-            names = [env for env in sorted(captured) if not await self._paused(env)]
-            self._envs = (loop.time(), names)
-        return names
+            held = await Resource.filter(capture=True).exists() and not await self._paused()
+            self._captured = (loop.time(), held)
+        return held
 
-    async def _paused(self, env: str) -> bool:
+    async def _paused(self) -> bool:
         try:
-            return (await self.platform.environment(env)).paused
-        except HTTPException:  # deleted: its definitions are on their way out
+            return (await self.platform.settings_of()).paused
+        except HTTPException:
             return True
 
     async def tick(self) -> int:
-        """One pass over every captured environment. Returns how many changes were delivered."""
+        """One pass. Returns how many changes were delivered."""
+        if not await self.capturing():
+            return 0
         total = 0
-        for env in await self.environments():
-            try:
-                total += await self.drain(env)
-                self._failing.pop(env, None)
-            except Exception:  # noqa: BLE001
-                # The same failure every half second says nothing new: log it once a minute per environment.
-                now = asyncio.get_running_loop().time()
-                if now - self._failing.get(env, -FAILURE_LOG_EVERY) >= FAILURE_LOG_EVERY:
-                    self._failing[env] = now
-                    logger.exception("change capture: could not read %s", env)
+        try:
+            total += await self.drain()
+            self._failing = 0.0
+        except Exception:  # noqa: BLE001
+            # The same failure every half second says nothing new: log it once a minute.
+            now = asyncio.get_running_loop().time()
+            if now - self._failing >= FAILURE_LOG_EVERY:
+                self._failing = now
+                logger.exception("change capture: could not read")
         loop = asyncio.get_running_loop()
         if loop.time() - self._last_heal > 30:
             self._last_heal = loop.time()
-            for env in await self.environments():
-                with contextlib.suppress(Exception):
-                    await reconcile(self.platform, env, force=False)
+            with contextlib.suppress(Exception):
+                await reconcile(self.platform, force=False)
         if loop.time() - self._last_prune > 300:
             self._last_prune = loop.time()
-            for env in await self.environments():
-                with contextlib.suppress(Exception):
-                    await prune(await (await self.platform.state(env)).source())
+            with contextlib.suppress(Exception):
+                await prune(await (await self.platform.state()).source())
         return total
 
-    async def drain(self, env: str) -> int:
-        state = await self.platform.state(env)
+    async def drain(self) -> int:
+        state = await self.platform.state()
         source = await state.source()
         if not supported(source.dialect):
             return 0

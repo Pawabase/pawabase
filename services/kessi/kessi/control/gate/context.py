@@ -1,4 +1,4 @@
-"""Which environment a request belongs to, and with what credential."""
+"""The credential a request carries."""
 
 from __future__ import annotations
 
@@ -18,21 +18,14 @@ class PlatformContext:
     """The resolved credential of a request.
 
     Attributes:
-        env: Environment name (``production``).
         role: ``anon`` (publishable key) or ``service`` (secret key, the admin token, or Studio): service bypasses policies.
         key_id: The API key presented, if any.
         scopes: The key's scopes; empty is unrestricted within the role.
-        environments: Every environment the key reaches (``env`` among them).
     """
 
-    env: str
     role: str = "anon"
     key_id: str | None = None
     scopes: tuple[str, ...] = field(default_factory=tuple)
-    environments: tuple[str, ...] = field(default_factory=tuple)
-
-    def reaches(self, env: str) -> bool:
-        return env == self.env or env in self.environments
 
     @property
     def is_service(self) -> bool:

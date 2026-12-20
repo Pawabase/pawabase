@@ -69,7 +69,7 @@ def _problems(error: ValidationError) -> str:
 
 
 def register(r: Router, platform: Tablo) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.post(
         f"{base}/resources/{{name}}/migrate",
@@ -77,24 +77,23 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Create the resource's table, or add what the definition gained",
     )
-    async def migrate(ctx: HttpContext, env: str, name: str):
-        state = await platform.state(env)
+    async def migrate(ctx: HttpContext, name: str):
+        state = await platform.state()
         store = await state.store(name)
         try:
             statements = await schema.apply_safe(
-                env, store.source, store.spec, actor=actor(ctx), origin="studio"
+                store.source, store.spec, actor=actor(ctx), origin="studio"
             )
         except SqlError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await audit(
             ctx,
             "resource.migrated",
-            env=env,
             target=name,
             details={"statements": statements},
         )
         # The table may have just appeared or gained columns; capture triggers read them, so they are laid down again.
-        await cdc.apply(platform, env)
+        await cdc.apply(platform)
         return {"resource": name, "table": store.spec.table, "statements": statements}
 
     @r.get(
@@ -103,8 +102,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Browse records",
     )
-    async def browse(ctx: HttpContext, env: str, name: str):
-        state = await platform.state(env)
+    async def browse(ctx: HttpContext, name: str):
+        state = await platform.state()
         store = await state.store(name)
         q = ctx.query_params
         page = max(1, int(q.get("page", 1)))
@@ -130,8 +129,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Every record of a resource, for a file download",
     )
-    async def export_records(ctx: HttpContext, env: str, name: str):
-        state = await platform.state(env)
+    async def export_records(ctx: HttpContext, name: str):
+        state = await platform.state()
         store = await state.store(name)
         limit = max(1, min(int(ctx.query_params.get("limit", EXPORT_DEFAULT)), EXPORT_MAX))
         rows: list[dict[str, Any]] = []
@@ -164,8 +163,8 @@ def register(r: Router, platform: Tablo) -> None:
         request_model=ImportBody,
         summary="Add or update records from parsed rows",
     )
-    async def import_records(ctx: HttpContext, env: str, name: str, payload: ImportBody):
-        state = await platform.state(env)
+    async def import_records(ctx: HttpContext, name: str, payload: ImportBody):
+        state = await platform.state()
         await quotas.check_database(state)
         store = await state.store(name)
         as_given = restoring(ctx)
@@ -233,8 +232,7 @@ def register(r: Router, platform: Tablo) -> None:
             await audit(
                 ctx,
                 "resource.imported",
-                env=env,
-                target=name,
+                    target=name,
                 details={
                     "created": report["created"],
                     "updated": report["updated"],
@@ -251,8 +249,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Insert a record",
     )
-    async def insert(ctx: HttpContext, env: str, name: str):
-        state = await platform.state(env)
+    async def insert(ctx: HttpContext, name: str):
+        state = await platform.state()
         await quotas.check_database(state)
         store = await state.store(name)
         data = await ctx.json
@@ -269,8 +267,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Update a record",
     )
-    async def modify(ctx: HttpContext, env: str, name: str, record_id: str):
-        state = await platform.state(env)
+    async def modify(ctx: HttpContext, name: str, record_id: str):
+        state = await platform.state()
         store = await state.store(name)
         key: Any = (
             int(record_id) if store.spec.id_type == "integer" and record_id.isdigit() else record_id
@@ -290,8 +288,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="Delete a record",
     )
-    async def remove(ctx: HttpContext, env: str, name: str, record_id: str):
-        state = await platform.state(env)
+    async def remove(ctx: HttpContext, name: str, record_id: str):
+        state = await platform.state()
         store = await state.store(name)
         key: Any = (
             int(record_id) if store.spec.id_type == "integer" and record_id.isdigit() else record_id
@@ -307,13 +305,13 @@ def register(r: Router, platform: Tablo) -> None:
         f"{base}/openapi",
         auth=MANAGE,
         tags=["resources"],
-        summary="The environment's whole compiled OpenAPI document",
+        summary="The compiled OpenAPI document",
     )
-    async def environment_openapi(ctx: HttpContext, env: str):
+    async def environment_openapi(ctx: HttpContext):
         # Studio reads the docs whether or not ``public_docs`` publishes them
         # at /docs/v1; that setting only decides what anonymous callers see.
         version = ctx.query_params.get("version", "v1")
-        state = await platform.state_for_version(env, version)
+        state = await platform.state_for_version(version)
         return environment_document(await state.compiled(), state, f"/rest/{version}")
 
     @r.get(
@@ -322,9 +320,9 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["resources"],
         summary="The resource's compiled routes",
     )
-    async def compiled_routes(ctx: HttpContext, env: str, name: str):
+    async def compiled_routes(ctx: HttpContext, name: str):
         version = ctx.query_params.get("version", "v1")
-        state = await platform.state_for_version(env, version)
+        state = await platform.state_for_version(version)
         document = environment_document(await state.compiled(), state, f"/rest/{version}")
         prefix = f"/rest/{version}/{name}"
         return {
@@ -338,8 +336,8 @@ def register(r: Router, platform: Tablo) -> None:
     # ── database console ─────────────────────────────────────────────────
 
     @r.get(f"{base}/database", auth=MANAGE, tags=["database"], summary="Database overview")
-    async def database_overview(ctx: HttpContext, env: str):
-        state = await platform.state(env)
+    async def database_overview(ctx: HttpContext):
+        state = await platform.state()
         source = await state.source()
         tables = await db_inspect.list_tables(source)
         managed = {spec.table: name for name, spec in state.specs.items()}
@@ -355,8 +353,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["database"],
         summary="Describe a table",
     )
-    async def describe(ctx: HttpContext, env: str, table: str):
-        state = await platform.state(env)
+    async def describe(ctx: HttpContext, table: str):
+        state = await platform.state()
         source = await state.source()
         if table not in await db_inspect.list_tables(source):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
@@ -371,8 +369,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["database"],
         summary="Browse a table",
     )
-    async def table_rows(ctx: HttpContext, env: str, table: str):
-        state = await platform.state(env)
+    async def table_rows(ctx: HttpContext, table: str):
+        state = await platform.state()
         source = await state.source()
         if table not in await db_inspect.list_tables(source):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
@@ -474,8 +472,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["database"],
         summary="Drop a table",
     )
-    async def drop_table(ctx: HttpContext, env: str, table: str):
-        state = await platform.state(env)
+    async def drop_table(ctx: HttpContext, table: str):
+        state = await platform.state()
         source = await state.source()
         if table.startswith(schema.INTERNAL_TABLE_PREFIXES):
             # A parked rollback table is still protected while its resource
@@ -497,7 +495,7 @@ def register(r: Router, platform: Tablo) -> None:
             )
         confined = await developer_source(platform, state)
         await confined.execute(drop_table_sql(source.dialect, table))
-        await audit(ctx, "database.table_dropped", env=env, target=table)
+        await audit(ctx, "database.table_dropped", target=table)
         await platform.cache_invalidate(state, [f"resource:{name}" for name in state.specs])
         return no_content()
 
@@ -508,8 +506,8 @@ def register(r: Router, platform: Tablo) -> None:
         request_model=QueryBody,
         summary="Run SQL",
     )
-    async def run_query(ctx: HttpContext, env: str, payload: QueryBody):
-        state = await platform.state(env)
+    async def run_query(ctx: HttpContext, payload: QueryBody):
+        state = await platform.state()
         source = await state.source()
         validate_statement(payload.sql, source.dialect)
         confined = await developer_source(platform, state)
@@ -543,18 +541,17 @@ def register(r: Router, platform: Tablo) -> None:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"{type(exc).__name__}: {exc}") from exc
         if not read_only:
-            await audit(ctx, "database.write", env=env, details={"sql": payload.sql[:2000]})
+            await audit(ctx, "database.write", details={"sql": payload.sql[:2000]})
             await platform.cache_invalidate(state, [f"resource:{name}" for name in state.specs])
-            warnings = await ddl.advise(env, source, state.specs, payload.sql)
+            warnings = await ddl.advise(source, state.specs, payload.sql)
             if warnings:
                 # The shape of a table changed: a capture trigger that lists its columns must be laid down again.
-                await cdc.apply(platform, env)
+                await cdc.apply(platform)
                 result["warnings"] = warnings
                 await audit(
                     ctx,
                     "database.structure_changed",
-                    env=env,
-                    details={"sql": payload.sql[:500], "warnings": [w["title"] for w in warnings]},
+                            details={"sql": payload.sql[:500], "warnings": [w["title"] for w in warnings]},
                 )
         return result
 
@@ -566,9 +563,8 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["database"],
         summary="Queries saved in the SQL editor",
     )
-    async def saved_queries(ctx: HttpContext, env: str):
-        await platform.environment(env)
-        rows = await SavedQuery.filter(env=env).order_by("name")
+    async def saved_queries(ctx: HttpContext):
+        rows = await SavedQuery.all().order_by("name")
         return {"data": [dump(row) for row in rows]}
 
     @r.post(
@@ -578,14 +574,13 @@ def register(r: Router, platform: Tablo) -> None:
         request_model=SavedQueryBody,
         summary="Save a query in the SQL editor",
     )
-    async def save_query(ctx: HttpContext, env: str, payload: SavedQueryBody):
-        await platform.environment(env)
-        if await SavedQuery.filter(env=env, name=payload.name).exists():
+    async def save_query(ctx: HttpContext, payload: SavedQueryBody):
+        if await SavedQuery.filter(name=payload.name).exists():
             raise HTTPException(
                 status_code=409, detail=f"a saved query is already named {payload.name!r}"
             )
-        row = await SavedQuery.create(env=env, updated_by=actor(ctx), **payload.model_dump())
-        await audit(ctx, "database.query_saved", env=env, target=payload.name)
+        row = await SavedQuery.create(updated_by=actor(ctx), **payload.model_dump())
+        await audit(ctx, "database.query_saved", target=payload.name)
         return created(dump(row))
 
     @r.put(
@@ -595,11 +590,11 @@ def register(r: Router, platform: Tablo) -> None:
         request_model=SavedQueryBody,
         summary="Change a saved query",
     )
-    async def update_query(ctx: HttpContext, env: str, query_id: str, payload: SavedQueryBody):
-        row = await SavedQuery.get_or_none(env=env, id=query_id)
+    async def update_query(ctx: HttpContext, query_id: str, payload: SavedQueryBody):
+        row = await SavedQuery.get_or_none(id=query_id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such saved query")
-        if await SavedQuery.filter(env=env, name=payload.name).exclude(id=query_id).exists():
+        if await SavedQuery.filter(name=payload.name).exclude(id=query_id).exists():
             raise HTTPException(
                 status_code=409, detail=f"a saved query is already named {payload.name!r}"
             )
@@ -618,10 +613,10 @@ def register(r: Router, platform: Tablo) -> None:
         tags=["database"],
         summary="Delete a saved query",
     )
-    async def delete_query(ctx: HttpContext, env: str, query_id: str):
-        row = await SavedQuery.get_or_none(env=env, id=query_id)
+    async def delete_query(ctx: HttpContext, query_id: str):
+        row = await SavedQuery.get_or_none(id=query_id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such saved query")
         await row.delete()
-        await audit(ctx, "database.query_deleted", env=env, target=row.name)
+        await audit(ctx, "database.query_deleted", target=row.name)
         return no_content()

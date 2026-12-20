@@ -50,14 +50,13 @@ Report = Callable[[str, dict[str, Any]], Awaitable[None]]
 class People:
     """Who was moved: the source's ids and, where an account already existed with that email, the id it really has."""
 
-    env: str
     known: set[str] = field(default_factory=set)
-    #: Old id -> Pawabase id, only where it isn't ``keys.user_id(env, old)`` (the account was already there).
+    #: Old id -> Pawabase id, only where it isn't ``keys.user_id(old)`` (the account was already there).
     exceptions: dict[str, str] = field(default_factory=dict)
 
     def id_for(self, old: Any) -> str:
         text = str(old)
-        return self.exceptions.get(text) or keys.user_id(self.env, text)
+        return self.exceptions.get(text) or keys.user_id(text)
 
     def rewrite(self, value: Any) -> Any:
         """A user id moved over; anything else (someone not moved, a value that isn't an id) as it was."""
@@ -71,14 +70,14 @@ class People:
 
 def _username(record: UserRecord) -> str:
     local = re.sub(r"[^a-z0-9_.-]+", "", record.email.split("@", 1)[0].lower())[:40] or "user"
-    return f"{local}-{keys.user_id('u', record.source_id)[-6:].lower()}"
+    return f"{local}-{keys.user_id(record.source_id)[-6:].lower()}"
 
 
 # ── people ───────────────────────────────────────────────────────────────────
 
 
 async def copy_users(
-    n: Any, env: str, source: Source, snapshot: Snapshot, report: Report, people: People
+    n: Any, source: Source, snapshot: Snapshot, report: Report, people: People
 ) -> dict[str, Any]:
     """People go to kessi as an identities backup without ``replace``: matched by email, so an account already there is updated."""
     services = services_of(n)
@@ -88,19 +87,19 @@ async def copy_users(
         document = {
             "format": IDENTITIES_FORMAT,
             "roles": [],
-            "users": [_user_entry(n, env, record) for record in batch],
+            "users": [_user_entry(n, record) for record in batch],
             "orgs": [],
         }
         result = await services.call(
-            "POST", f"/admin/v1/envs/{env}/restore", env=env, service="kessi", json={"identities": _plain(document), "replace": False}
+            "POST", "/admin/v1/restore", service="kessi", json={"identities": _plain(document), "replace": False}
         )
         done["created"] += result["users"]["created"]
         done["updated"] += result["users"]["updated"]
         done["warnings"].extend(result["warnings"][:20])
         for record in batch:
             people.known.add(record.source_id)
-            wanted = keys.user_id(env, record.source_id)
-            real = await _user_id(n, env, record.email)
+            wanted = keys.user_id(record.source_id)
+            real = await _user_id(n, record.email)
             if real and real != wanted:
                 people.exceptions[record.source_id] = real
         seen += len(batch)
@@ -114,8 +113,8 @@ async def copy_users(
     return done
 
 
-async def _user_id(n: Any, env: str, email: str) -> str | None:
-    answer = await services_of(n).call("GET", f"/admin/v1/envs/{env}/users", env=env, service="kessi", params={"search": email, "limit": 5})
+async def _user_id(n: Any, email: str) -> str | None:
+    answer = await services_of(n).call("GET", "/admin/v1/users", service="kessi", params={"search": email, "limit": 5})
     rows = answer.get("data") if isinstance(answer, dict) else answer
     return next((str(row["id"]) for row in rows or [] if str(row.get("email", "")).lower() == email.lower()), None)
 
@@ -124,9 +123,9 @@ def _plain(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
-def _user_entry(n: Any, env: str, record: UserRecord) -> dict[str, Any]:
+def _user_entry(n: Any, record: UserRecord) -> dict[str, Any]:
     return {
-        "id": keys.user_id(env, record.source_id),
+        "id": keys.user_id(record.source_id),
         "email": record.email,
         "username": _username(record),
         "name": record.name,
@@ -156,7 +155,7 @@ def _user_entry(n: Any, env: str, record: UserRecord) -> dict[str, Any]:
     }
 
 
-async def copy_organizations(n: Any, env: str, source: Source, people: People) -> dict[str, Any]:
+async def copy_organizations(n: Any, source: Source, people: People) -> dict[str, Any]:
     """Organizations and their members, through kessi's restore (matched by slug)."""
     orgs = []
     members = 0
@@ -168,7 +167,7 @@ async def copy_organizations(n: Any, env: str, source: Source, people: People) -
         orgs.append({"slug": org.slug, "name": org.name, "metadata": org.metadata, "members": joined, "teams": []})
     if orgs:
         document = {"format": IDENTITIES_FORMAT, "roles": [], "users": [], "orgs": orgs}
-        await services_of(n).call("POST", f"/admin/v1/envs/{env}/restore", env=env, service="kessi", json={"identities": _plain(document), "replace": False})
+        await services_of(n).call("POST", "/admin/v1/restore", service="kessi", json={"identities": _plain(document), "replace": False})
     return {"organizations": len(orgs), "members": members}
 
 
@@ -188,9 +187,8 @@ class RowShaper:
     """Turns a source row into the Pawabase row: keys made, references rewritten, values in the field's type."""
 
     def __init__(
-        self, env: str, table: Table, spec: Spec, tables: dict[str, Table], people: People
+        self, table: Table, spec: Spec, tables: dict[str, Table], people: People
     ) -> None:
-        self.env = env
         self.table = table
         self.spec = spec
         self.tables = tables
@@ -202,7 +200,7 @@ class RowShaper:
             return old
         if self.table.namespace == "users":
             return self.people.id_for(old)
-        return keys.mapped_id(self.env, self.table.namespace, old)
+        return keys.mapped_id(self.table.namespace, old)
 
     def ref(self, column_table: str, value: Any) -> Any:
         value = _ref_id(value)
@@ -213,7 +211,7 @@ class RowShaper:
             return value
         if target.namespace == "users":
             return self.people.id_for(value) if str(value) in self.people.known else value
-        return keys.mapped_id(self.env, target.namespace, value)
+        return keys.mapped_id(target.namespace, value)
 
     def value(self, column: Any, raw: Any) -> Any:
         if raw is None:
@@ -269,12 +267,11 @@ class Spec:
         return cls(definition["name"], key, fields)
 
 
-async def _insert(n: Any, env: str, spec: Spec, rows: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
+async def _insert(n: Any, spec: Spec, rows: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     """Rows through tablo, written as given. A row whose key is already there is skipped, as before."""
     answer = await services_of(n).call(
         "POST",
-        f"/platform/v1/envs/{env}/resources/{spec.name}/import",
-        env=env,
+        f"/platform/v1/resources/{spec.name}/import",
         headers=AS_GIVEN,
         json={"rows": _plain(rows), "mode": "insert", "emit_events": False},
     )
@@ -284,7 +281,7 @@ async def _insert(n: Any, env: str, spec: Spec, rows: list[dict[str, Any]]) -> t
 
 async def copy_table(
     n: Any,
-    env: str,
+    
     source: Source,
     table: Table,
     tables: dict[str, Table],
@@ -292,13 +289,13 @@ async def copy_table(
     report: Report,
 ) -> dict[str, Any]:
     try:
-        definition = await services_of(n).call("GET", f"/platform/v1/envs/{env}/resources/{table.name}", env=env)
+        definition = await services_of(n).call("GET", f"/platform/v1/resources/{table.name}")
     except ServiceError as exc:
         if exc.status == 404:
             return {"table": table.name, "status": "its definition isn't deployed", "copied": 0}
         raise
     spec = Spec.of(definition)
-    shaper = RowShaper(env, table, spec, tables, people)
+    shaper = RowShaper(table, spec, tables, people)
     result: dict[str, Any] = {
         "table": table.name,
         "read": 0,
@@ -316,7 +313,7 @@ async def copy_table(
                 _fail(result, row.get("__key__"), exc)
         for start in range(0, len(shaped), IMPORT_BATCH):
             chunk = shaped[start : start + IMPORT_BATCH]
-            copied, errors = await _insert(n, env, spec, chunk)
+            copied, errors = await _insert(n, spec, chunk)
             result["copied"] += copied
             for error in errors:
                 index = int(error.get("row") or 1) - 1
@@ -338,7 +335,7 @@ def _fail(result: dict[str, Any], key: Any, exc: Exception) -> None:
 
 
 async def copy_bucket(
-    n: Any, env: str, source: Source, bucket: Bucket, people: People, report: Report
+    n: Any, source: Source, bucket: Bucket, people: People, report: Report
 ) -> dict[str, Any]:
     """Files go to binx, each streamed from the source. One already there is skipped."""
     services = services_of(n)
@@ -361,11 +358,11 @@ async def copy_bucket(
                 continue
             path = f"/storage/v1/object/{quote(bucket.name, safe='')}/{quote(key, safe='/')}"
             try:
-                if (await services.send("HEAD", path, env=env, service="binx")).status_code == 200:
+                if (await services.send("HEAD", path, service="binx")).status_code == 200:
                     result["skipped"] += 1
                     continue
                 headers = {"content-type": item.content_type or "application/octet-stream", "x-upsert": "true"}
-                await services.call("PUT", path, env=env, service="binx", headers=headers, content=_stream(source, bucket, item))
+                await services.call("PUT", path, service="binx", headers=headers, content=_stream(source, bucket, item))
                 result["copied"] += 1
             except (SourceError, ServiceError, OSError) as exc:
                 _fail(result, item.key, exc)
@@ -385,8 +382,8 @@ async def apply_secrets(api: Any, secrets: dict[str, str]) -> list[str]:
     """OAuth client secrets: kept as environment secrets and named by the providers (code never holds a credential)."""
     if not secrets:
         return []
-    environment = await api.call("GET", "")
-    auth = dict((environment or {}).get("auth") or {})
+    project = await api.call("GET", "")
+    auth = dict((project or {}).get("auth") or {})
     providers = dict(auth.get("providers") or {})
     done = []
     for provider, value in secrets.items():

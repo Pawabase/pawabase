@@ -65,7 +65,7 @@ class PlatformScheduler:
         #: Whether this process holds the scheduler lease and so fires schedules.
         self.leader = False
         #: Environment -> the month its flow-run limit was last announced (``schedule.limit_reached`` goes out once a month).
-        self._limit_noted: dict[str, str] = {}
+        self._limit_noted = ""
 
     # ── desired state ────────────────────────────────────────────────────
 
@@ -80,7 +80,6 @@ class PlatformScheduler:
             spec = {
                 "kind": "schedule",
                 "id": schedule.id,
-                "env": schedule.env,
                 "cron": schedule.cron,
                 "every": schedule.interval_seconds,
                 "target_type": schedule.target_type,
@@ -89,34 +88,32 @@ class PlatformScheduler:
                 "timezone": schedule.timezone,
                 "overlap": schedule.overlap,
                 "catch_up": schedule.catch_up,
-                "name": f"{schedule.env}/{schedule.name}",
+                "name": schedule.name,
             }
             wanted[_key(spec)] = spec
-        for env_name in await self.platform.environments():
-            try:
-                state = await self.platform.state(env_name)
-            except Exception:  # noqa: BLE001 - an environment that is gone or unreadable fires nothing
+        try:
+            state = await self.platform.state()
+        except Exception:  # noqa: BLE001 - definitions that are unreadable fire nothing
+            return wanted
+        for flow in state.flows.values():
+            if not flow.enabled:
                 continue
-            for flow in state.flows.values():
-                if not flow.enabled:
+            for node in flow.definition.get("nodes", []):
+                data = node.get("data") or {}
+                if data.get("block") != "trigger.schedule":
                     continue
-                for node in flow.definition.get("nodes", []):
-                    data = node.get("data") or {}
-                    if data.get("block") != "trigger.schedule":
-                        continue
-                    config = data.get("config") or {}
-                    if not config.get("cron") and not config.get("every"):
-                        continue
-                    spec = {
-                        "kind": "flow",
-                        "env": env_name,
-                        "cron": config.get("cron"),
-                        "every": config.get("every"),
-                        "flow": flow.name,
-                        "node": node["id"],
-                        "name": f"{env_name}/flow:{flow.name}",
-                    }
-                    wanted[_key(spec)] = spec
+                config = data.get("config") or {}
+                if not config.get("cron") and not config.get("every"):
+                    continue
+                spec = {
+                    "kind": "flow",
+                    "cron": config.get("cron"),
+                    "every": config.get("every"),
+                    "flow": flow.name,
+                    "node": node["id"],
+                    "name": f"flow:{flow.name}",
+                }
+                wanted[_key(spec)] = spec
         return wanted
 
     async def reconcile(self) -> None:
@@ -150,7 +147,6 @@ class PlatformScheduler:
         if not self.leader and not manual:
             return  # another scheduler leads and fires this one
         platform = self.platform
-        env = spec["env"]
         status = "queued"
         job_id: str | None = None
         error: str | None = None
@@ -171,7 +167,6 @@ class PlatformScheduler:
             if spec["kind"] == "flow":
                 job_id = await platform.dispatch(
                     RunFlowJob,
-                    env=env,
                     target=spec["flow"],
                     source="schedule",
                     flow=spec["flow"],
@@ -183,7 +178,6 @@ class PlatformScheduler:
             elif spec["target_type"] == "flow":
                 job_id = await platform.dispatch(
                     RunFlowJob,
-                    env=env,
                     target=spec["target"],
                     source="schedule",
                     flow=spec["target"],
@@ -192,9 +186,7 @@ class PlatformScheduler:
                     auth={"authenticated": False, "kind": "system"},
                 )
             elif spec["target_type"] == "event":
-                await platform.emit_event(
-                    env, spec["target"], spec.get("payload"), actor="scheduler"
-                )
+                await platform.emit_event(spec["target"], spec.get("payload"), actor="scheduler")
                 status = "emitted"
         except Exception as exc:
             logger.exception("schedule %s failed to fire", spec["name"])
@@ -205,9 +197,9 @@ class PlatformScheduler:
     async def _out_of_runs(self, spec: dict[str, Any]) -> bool:
         """Whether this month's flow runs are used up. Then the run is skipped (status ``limit``), not queued to fail: the schedule
         starts again by itself when the month turns or the project's allowance grows. The first skip of a month emits
-        ``schedule.limit_reached`` (once per environment), and the advisor tells the owner."""
+        ``schedule.limit_reached`` (once per month), and the advisor tells the owner."""
         try:
-            state = await self.platform.state(spec["env"])
+            state = await self.platform.state()
             over = await limits.exhausted(state, "max_flow_runs_per_month")
         except Exception:  # noqa: BLE001 - a check that cannot be made never stops a schedule
             logger.debug(
@@ -218,17 +210,15 @@ class PlatformScheduler:
             return False
         await self._record(spec, "limit", error="this month's flow runs are used up")
         period = datetime.now(UTC).strftime("%Y-%m")
-        if self._limit_noted.get(spec["env"]) != period:
-            self._limit_noted[spec["env"]] = period
+        if self._limit_noted != period:
+            self._limit_noted = period
             allowed, used = over
             logger.info(
-                "%s: this month's %s flow runs are used up; scheduled runs are skipped",
-                spec["env"],
+                "this month's %s flow runs are used up; scheduled runs are skipped",
                 allowed,
             )
             try:
                 await self.platform.emit_event(
-                    spec["env"],
                     "schedule.limit_reached",
                     {"allowed": allowed, "used": used, "period": period, "schedule": spec["name"]},
                     actor="scheduler",
@@ -247,12 +237,9 @@ class PlatformScheduler:
         manual: bool = False,
     ) -> None:
         """Note one firing: on the schedule's own row (its last status and count) and in its run history."""
-        name = (
-            spec["name"].split("/", 1)[1] if spec["kind"] == "schedule" else f"flow:{spec['flow']}"
-        )
+        name = spec["name"]
         try:
             await ScheduleRun.create(
-                env=spec["env"],
                 schedule=name,
                 status=status,
                 job_id=job_id,
@@ -260,7 +247,7 @@ class PlatformScheduler:
                 manual=manual,
             )
             old = (
-                await ScheduleRun.filter(env=spec["env"], schedule=name)
+                await ScheduleRun.filter(schedule=name)
                 .order_by("-fired_at")
                 .offset(HISTORY)
                 .values_list("id", flat=True)
@@ -284,7 +271,6 @@ class PlatformScheduler:
             return False
         target = spec.get("flow") if spec["kind"] == "flow" else spec.get("target")
         return await JobRun.filter(
-            env=spec["env"],
             source="schedule",
             target=target,
             status__in=["queued"] if queued_only else ["queued", "active", "retrying"],
@@ -430,7 +416,6 @@ class PlatformScheduler:
 def _key(spec: dict[str, Any]) -> str:
     parts = [
         spec["kind"],
-        spec["env"],
         str(spec.get("cron")),
         str(spec.get("every")),
     ]

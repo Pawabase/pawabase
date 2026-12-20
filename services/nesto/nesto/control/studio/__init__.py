@@ -22,7 +22,7 @@ def mount(app: SilloApp) -> None:
 
     @app.get(SESSION, exclude_from_schema=True)
     async def session(ctx: HttpContext):
-        """What Studio opens with: this project's record and environments, and the address its applications call."""
+        """What Studio opens with: this project's record, and the address its applications call."""
         try:
             runtime = await core.request("GET", "/platform/v1/runtime")
         except ServiceError as exc:
@@ -31,7 +31,6 @@ def mount(app: SilloApp) -> None:
         return JSONResponse(
             {
                 "runtime": runtime,
-                "envs": runtime["environments"],
                 "confined": True,
                 "runtime_name": n.settings.project_name,
                 "gateway_url": n.settings.public_url,

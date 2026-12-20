@@ -71,13 +71,12 @@ def register(r: Router) -> None:
         config = await config_for(ctx)
         if not config.signup_enabled:
             raise HTTPException(status_code=403, detail="sign-up is disabled")
-        await sso.refuse_unless_sso(config.env, payload.email, "password")
+        await sso.refuse_unless_sso(payload.email, "password")
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         collected = signup_form.collect(
             config.signup_form,
-            {**payload.data, "name": payload.name or payload.data.get("name"), "username": payload.username or payload.data.get("username")},
-        )
+            {**payload.data, "name": payload.name or payload.data.get("name"), "username": payload.username or payload.data.get("username")})
         if collected.problems:
             raise HTTPException(status_code=422, detail={"message": "the sign-up form is incomplete", "problems": collected.problems})
         docs = legal.documents(config.legal)
@@ -93,9 +92,8 @@ def register(r: Router) -> None:
             username=collected.username or payload.username,
             phone=collected.phone,
             name=collected.name or payload.name,
-            user_metadata={**payload.data, **collected.metadata},
-        )
-        await k.emit(config.env, "user.created", {"user_id": str(user.id), "email": user.email, "method": "password"}, actor=str(user.id))
+            user_metadata={**payload.data, **collected.metadata})
+        await k.emit("user.created", {"user_id": str(user.id), "email": user.email, "method": "password"}, actor=str(user.id))
         if config.require_email_verification:
             token = await links.issue(k, config, "verify", user=user)
             await auth_emails.send(k, config, "verify", user.email, link=links.link(config, "verify", token, payload.redirect_to))
@@ -111,14 +109,14 @@ def register(r: Router) -> None:
     async def set_avatar(ctx: HttpContext):
         k = kessi_of(ctx)
         user, _ = await signed_in_user(ctx)
-        config = await k.config(user.env)
+        config = await k.config()
         stream, declared = await _body_stream(ctx)
         try:
             await avatars.store(k, config, user, stream, declared)
         except avatars.AvatarError as error:
             raise HTTPException(status_code=error.status, detail=error.message) from error
-        await k.emit(user.env, "user.updated", {"user_id": str(user.id), "changed": ["avatar_url"]}, actor=str(user.id))
-        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        await k.emit("user.updated", {"user_id": str(user.id), "changed": ["avatar_url"]}, actor=str(user.id))
+        await log_event("profile_updated", user=user, method="api", reason="picture", ctx=ctx)
         return await user_view(user)
 
     r.put("/user/avatar", handler=set_avatar, middleware=[AUTH_LIMIT], summary="Upload the signed-in user's picture (raw body or multipart 'file')")
@@ -128,8 +126,8 @@ def register(r: Router) -> None:
     async def delete_avatar(ctx: HttpContext):
         k = kessi_of(ctx)
         user, _ = await signed_in_user(ctx)
-        await avatars.remove(k, await k.config(user.env), user)
-        await log_event(user.env, "profile_updated", user=user, method="api", reason="picture", ctx=ctx)
+        await avatars.remove(k, await k.config(), user)
+        await log_event("profile_updated", user=user, method="api", reason="picture", ctx=ctx)
         return await user_view(user)
 
     @r.patch("/user", request_model=UserUpdate, summary="Update the signed-in user")
@@ -138,7 +136,7 @@ def register(r: Router) -> None:
         user, principal = await signed_in_user(ctx)
         if (payload.password is not None or payload.email is not None) and str(principal.claims.get("sid", "")).startswith(user_keys.SESSION_PREFIX):
             raise HTTPException(status_code=403, detail="an API key cannot change a password or email")
-        config = await k.config(user.env)
+        config = await k.config()
         changed: list[str] = []
         if payload.name is not None:
             user.name = payload.name
@@ -166,7 +164,7 @@ def register(r: Router) -> None:
         await user.save()
         if payload.email is not None:
             email = normalise_email(payload.email)
-            if await find_by_email(user.env, email):
+            if await find_by_email(email):
                 raise HTTPException(status_code=409, detail="that email is in use")
             token = await links.issue(k, config, "email_change", user=user, email=email)
             await auth_emails.send(k, config, "email_change", email, link=links.link(config, "email_change", token))
@@ -175,12 +173,12 @@ def register(r: Router) -> None:
             # The notice matters most when someone else changed it from a session they took over.
             await auth_emails.send(k, config, "password_changed", user.email)
         if "password" in changed:
-            await k.emit(user.env, "user.password_changed", {"user_id": str(user.id)}, actor=str(user.id))
-        await k.emit(user.env, "user.updated", {"user_id": str(user.id), "changed": changed}, actor=str(user.id))
+            await k.emit("user.password_changed", {"user_id": str(user.id)}, actor=str(user.id))
+        await k.emit("user.updated", {"user_id": str(user.id), "changed": changed}, actor=str(user.id))
         edited = [name for name in changed if name != "password"]
         if edited:
             readable = {"avatar_url": "picture", "user_metadata": "profile details"}
-            await log_event(user.env, "profile_updated", user=user, method="api", reason=", ".join(readable.get(n, n) for n in edited), ctx=ctx)
+            await log_event("profile_updated", user=user, method="api", reason=", ".join(readable.get(n, n) for n in edited), ctx=ctx)
         if "password" in changed:
-            await log_event(user.env, "password_changed", user=user, method="api", ctx=ctx)
+            await log_event("password_changed", user=user, method="api", ctx=ctx)
         return {**await user_view(user), "changed": changed}

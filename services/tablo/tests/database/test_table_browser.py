@@ -1,6 +1,6 @@
 """The table editor's row browsing: paging, sorting and filtering, with column names checked against the table."""
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 NOTES = {
     "name": "notes",
@@ -18,7 +18,7 @@ NOTES = {
 async def seed(api):
     await api.studio.post(f"{ENV}/resources", json=NOTES)
     await api.studio.post(f"{ENV}/resources/notes/migrate")
-    service = api.context_headers("development", role="service")
+    service = api.context_headers(role="service")
     for title, score in (("apple", 3), ("banana", 1), ("cherry", 2), ("apricot", None)):
         body = {"title": title, **({"score": score} if score is not None else {})}
         created = await api.http.post("/rest/v1/notes", json=body, headers=service)

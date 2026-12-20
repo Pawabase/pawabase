@@ -9,13 +9,12 @@ from tablo.platform.fields import AnyJSONField, ulid_pk
 
 
 class SchemaMigration(Model):
-    """One change made to a resource's table in an environment's database."""
+    """One change made to a resource's table in the instance's database."""
 
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
     resource = fields.CharField(max_length=120, db_index=True)
     table_name = fields.CharField(max_length=63)
-    #: 1, 2, 3 … per resource in an environment: the order the changes were made in.
+    #: 1, 2, 3 … per resource: the order the changes were made in.
     number = fields.IntField()
     #: ``apply`` for a change to the table, ``rollback`` for undoing one.
     kind = fields.CharField(max_length=16, default="apply")
@@ -40,5 +39,5 @@ class SchemaMigration(Model):
 
     class Meta:
         table = "pb_schema_migrations"
-        unique_together = (("env", "resource", "number"),)
+        unique_together = (("resource", "number"),)
         ordering = ["-number"]

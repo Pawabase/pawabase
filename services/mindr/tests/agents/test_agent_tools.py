@@ -28,8 +28,8 @@ def names(request):
 
 
 async def offer_for(api, name="helper"):
-    state = await api.platform.state("development")
-    found = await Agent.get(env=state.environment.id, name=name)
+    state = await api.platform.state()
+    found = await Agent.get(name=name)
     return await build(
         api.platform, state, found, Caller(credential={"is_service": True}), ask=None
     )
@@ -186,11 +186,11 @@ async def test_an_image_is_made_kept_in_storage_and_linked(api, script):
     )
     returned = script.requests[-1]["messages"][-1]["content"]
     (url,) = json.loads(returned)["images"]
-    assert "/storage/v1/files/development/agent-images/" in url, returned
+    assert "/storage/v1/files/agent-images/" in url, returned
     listed = await api.studio.get(f"{ENV}/buckets")
     assert "agent-images" in {b["name"] for b in listed["data"]}
     key = url.split("/agent-images/", 1)[1]
-    body = api.instance.objects["development"]["agent-images"][key]
+    body = api.instance.objects["instance"]["agent-images"][key]
     assert body == base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     )

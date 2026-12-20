@@ -39,10 +39,10 @@ class Services:
         self.settings = settings
         self.http = http
 
-    async def call(self, service: str, method: str, path: str, *, env: str | None = None, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
+    async def call(self, service: str, method: str, path: str, *, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
         """The JSON answer (``None`` when empty). Raises :class:`ServiceError` for anything but a 2xx."""
         url = getattr(self.settings, f"{service}_url").rstrip("/") + path
-        sent = {"apikey": self.settings.service_key, **({"x-environment": env} if env else {}), **(headers or {})}
+        sent = {"apikey": self.settings.service_key, **(headers or {})}
         try:
             reply = await self.http.request(method, url, headers=sent, **kwargs)
         except httpx.HTTPError as exc:
@@ -56,14 +56,10 @@ class Services:
         except ValueError as exc:
             raise ServiceError(service, reply.status_code, "did not answer JSON") from exc
 
-    # ── the registry of environments, which kessi keeps ─────────────────────
+    async def project(self) -> dict[str, Any]:
+        """``{project_name, settings, auth}`` from kessi."""
+        return await self.call("kessi", "GET", "/platform/v1/settings")
 
-    async def environments(self) -> list[dict[str, Any]]:
-        return (await self.call("kessi", "GET", "/platform/v1/envs"))["data"]
-
-    async def environment(self, env: str) -> dict[str, Any]:
-        return await self.call("kessi", "GET", f"/platform/v1/envs/{env}", env=env)
-
-    async def update_environment(self, env: str, **changes: Any) -> dict[str, Any]:
-        """``settings`` replaces the whole section, ``auth`` is merged (``None`` removes a key). Nothing given republishes it."""
-        return await self.call("kessi", "PATCH", f"/platform/v1/envs/{env}", env=env, json=changes)
+    async def update_project(self, **changes: Any) -> dict[str, Any]:
+        """``settings`` replaces the whole section, ``auth`` is merged (``None`` removes a key)."""
+        return await self.call("kessi", "PATCH", "/platform/v1/settings", json=changes)

@@ -1,4 +1,4 @@
-"""Default object storage: MinIO (any S3-compatible service) unless an environment says otherwise."""
+"""Default object storage: MinIO (any S3-compatible service) unless the instance says otherwise."""
 
 import os
 import uuid
@@ -6,8 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-
-from binx.buckets.state import EnvironmentState
+from binx.buckets.state import StorageState
 from binx.settings import Settings
 from binx.store.manager import StorageManager
 from binx.store.s3 import S3Driver
@@ -17,8 +16,8 @@ def settings(**values) -> Settings:
     return Settings(**values)
 
 
-def state(storage=None) -> EnvironmentState:
-    return EnvironmentState("prod", infra={"storage": storage} if storage is not None else {})
+def state() -> StorageState:
+    return StorageState()
 
 
 def manager(**values) -> StorageManager:
@@ -64,33 +63,13 @@ def test_an_explicit_driver_wins_over_the_endpoint():
     )
 
 
-def test_an_environment_without_storage_gets_the_default():
+def test_the_instance_store_is_the_default():
     storage = manager(s3_endpoint="http://minio:9000", s3_bucket="files")
     config = storage.config(state())
     assert config["driver"] == "s3" and config["bucket"] == "files"
     driver = storage.driver(state(), "avatars")
     assert isinstance(driver, S3Driver)
-    assert driver.prefix == "prod/avatars/"
-
-
-def test_an_environments_own_storage_overrides_the_default():
-    storage = manager(s3_endpoint="http://minio:9000")
-    own = {"driver": "s3", "endpoint": "https://r2.example.com", "bucket": "mine"}
-    driver = storage.driver(state(own), "avatars")
-    assert driver.endpoint == "https://r2.example.com" and driver.bucket == "mine"
-
-
-def test_an_endpoint_without_a_driver_means_s3():
-    storage = manager()
-    config = storage.config(state({"endpoint": "https://s3.example.com", "bucket": "b"}))
-    assert config["driver"] == "s3"
-
-
-def test_a_storage_block_that_named_a_local_directory_uses_the_default_store():
-    config = manager(s3_endpoint="http://minio:9000").config(
-        state({"root": "/srv/files"})
-    )
-    assert config["driver"] == "s3" and config["endpoint"] == "http://minio:9000"
+    assert driver.prefix == "avatars/"
 
 
 # ── the S3 driver ────────────────────────────────────────────────────────

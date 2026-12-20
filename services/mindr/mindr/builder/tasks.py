@@ -100,13 +100,13 @@ def next_time(task: PawaTask, after: datetime | None = None) -> datetime:
     return after + timedelta(minutes=task.every_minutes or MIN_SCHEDULE_MINUTES)
 
 
-async def create(platform: Any, env: str, body: dict[str, Any], actor: str = "") -> PawaTask:
+async def create(platform: Any, body: dict[str, Any], actor: str = "") -> PawaTask:
     data = check(body)
-    if await PawaTask.filter(env=env).count() >= platform.settings.pawa_tasks_max:
+    if await PawaTask.all().count() >= platform.settings.pawa_tasks_max:
         raise TaskError(409, f"This environment already has {platform.settings.pawa_tasks_max} tasks, the most it may keep. Remove one first.")
-    if await PawaTask.filter(env=env, name=data["name"]).exists():
+    if await PawaTask.filter(name=data["name"]).exists():
         raise TaskError(409, f"There is already a task named {data['name']!r}.")
-    task = PawaTask(env=env, actor=actor, **data)
+    task = PawaTask(actor=actor, **data)
     # A loop starts at once; a schedule at its first time.
     task.next_run_at = now() if task.how == "loop" else next_time(task)
     await task.save()
@@ -156,7 +156,7 @@ async def dispatch_due(platform: Any) -> int:
     for task in await PawaTask.filter(enabled=True, state="idle", next_run_at__lte=now()):
         if not await PawaTask.filter(id=task.id, state="idle").update(state="queued"):
             continue
-        await platform.dispatch("pawa.task", env=task.env, target=task.name, source="pawa", task=task.id)
+        await platform.dispatch("pawa.task", target=task.name, source="pawa", task=task.id)
         queued += 1
     return queued
 
@@ -210,8 +210,8 @@ async def run(platform: Any, task_id: str) -> PawaTaskRun | None:
     task.state = "running"
     await task.save(update_fields=["state", "updated_at"])
     round_number = task.rounds_done + 1 if task.how == "loop" else 1
-    record = await PawaTaskRun.create(task=task, env=task.env, round=round_number, started_at=now())
-    state = await platform.state(task.env)
+    record = await PawaTaskRun.create(task=task, round=round_number, started_at=now())
+    state = await platform.state()
     try:
         counted = await quotas.use_builder_message(state)
     except (quotas.BuilderNotIncluded, quotas.QuotaExceeded) as error:
@@ -229,7 +229,7 @@ async def run(platform: Any, task_id: str) -> PawaTaskRun | None:
             if session and session.status != "idle":
                 session = None
     if session is None:
-        session = await BuilderSession.create(env=task.env, mode=task.mode, actor=f"task:{task.name}", title=f"Task: {task.name}")
+        session = await BuilderSession.create(mode=task.mode, actor=f"task:{task.name}", title=f"Task: {task.name}")
     session.charged = counted
     await session.save(update_fields=["charged", "updated_at"])
     record.session_id = session.id

@@ -101,24 +101,24 @@ class PostgresData:
             await self._pool.close()
             self._pool = None
 
-    async def resources(self, env: str) -> list[dict[str, Any]]:
+    async def resources(self) -> list[dict[str, Any]]:
         pool = await self._ready()
         try:
-            rows = await pool.fetch("SELECT * FROM pb_resources WHERE env = $1 ORDER BY name", env)
+            rows = await pool.fetch("SELECT * FROM pb_resources ORDER BY name")
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
         return [_definition(row) for row in rows]
 
-    async def schemas(self, env: str) -> dict[str, list[dict[str, Any]]]:
+    async def schemas(self) -> dict[str, list[dict[str, Any]]]:
         pool = await self._ready()
         try:
-            rows = await pool.fetch("SELECT name, fields FROM pb_schemas WHERE env = $1", env)
+            rows = await pool.fetch("SELECT name, fields FROM pb_schemas")
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
         return {row["name"]: list(_json(row["fields"]) or []) for row in rows}
 
-    async def resource(self, env: str, name: str) -> dict[str, Any] | None:
-        for row in await self.resources(env):
+    async def resource(self, name: str) -> dict[str, Any] | None:
+        for row in await self.resources():
             if row.get("name") == name:
                 return row
         return None
@@ -129,9 +129,9 @@ class PostgresData:
     def _key(self, resource: dict[str, Any]) -> str:
         return resource.get("primary_key") or "id"
 
-    async def _with_schema(self, env: str, work):
+    async def _with_schema(self, work):
         pool = await self._ready()
-        schema = data_schema_name(env)
+        schema = data_schema_name()
         try:
             async with pool.acquire() as conn:
                 try:
@@ -146,7 +146,7 @@ class PostgresData:
 
     async def list(
         self,
-        env: str,
+        
         resource: str,
         *,
         filters: dict[str, Any] | None = None,
@@ -155,7 +155,7 @@ class PostgresData:
         offset: int = 0,
         select: list[str] | None = None,
     ) -> dict[str, Any]:
-        definition = await self.resource(env, resource)
+        definition = await self.resource(resource)
         if definition is None:
             raise KeyError(resource)
         table = self._table(definition)
@@ -183,10 +183,10 @@ class PostgresData:
             rows = await conn.fetch(f"SELECT {columns} FROM {table}{where}{order} LIMIT {limit} OFFSET {offset}", *params)
             return {"data": [_row(row) for row in rows], "total": int(total or 0)}
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
-    async def get(self, env: str, resource: str, record_id: Any) -> dict[str, Any] | None:
-        definition = await self.resource(env, resource)
+    async def get(self, resource: str, record_id: Any) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
         if definition is None:
             return None
         key = self._key(definition)
@@ -195,7 +195,7 @@ class PostgresData:
             row = await conn.fetchrow(f"SELECT * FROM {self._table(definition)} WHERE {quote(key)} = $1", record_id)
             return _row(row) if row else None
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
     def _fresh(self, definition: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         out = dict(data)
@@ -211,8 +211,8 @@ class PostgresData:
             out.setdefault("updated_at", now)
         return out
 
-    async def create(self, env: str, resource: str, data: dict[str, Any]) -> dict[str, Any]:
-        definition = await self.resource(env, resource)
+    async def create(self, resource: str, data: dict[str, Any]) -> dict[str, Any]:
+        definition = await self.resource(resource)
         if definition is None:
             raise KeyError(resource)
         row = self._fresh(definition, data)
@@ -224,17 +224,17 @@ class PostgresData:
         async def work(conn):
             return _row(await conn.fetchrow(sql, *values))
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
-    async def update(self, env: str, resource: str, record_id: Any, data: dict[str, Any]) -> dict[str, Any] | None:
-        definition = await self.resource(env, resource)
+    async def update(self, resource: str, record_id: Any, data: dict[str, Any]) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
         if definition is None:
             return None
         payload = dict(data)
         if definition.get("timestamps", True):
             payload["updated_at"] = datetime.now(UTC)
         if not payload:
-            return await self.get(env, resource, record_id)
+            return await self.get(resource, record_id)
         sets = ", ".join(f"{quote(name)} = {_placeholder(definition, name, i)}" for i, name in enumerate(payload, start=1))
         values = [_bind(definition, name, payload[name]) for name in payload]
         values.append(record_id)
@@ -244,10 +244,10 @@ class PostgresData:
             row = await conn.fetchrow(sql, *values)
             return _row(row) if row else None
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
-    async def delete(self, env: str, resource: str, record_id: Any) -> dict[str, Any] | None:
-        definition = await self.resource(env, resource)
+    async def delete(self, resource: str, record_id: Any) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
         if definition is None:
             return None
 
@@ -258,9 +258,9 @@ class PostgresData:
             )
             return _row(row) if row else None
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
-    async def sql(self, env: str, statement: str, params: list[Any] | None = None, *, write: bool = False) -> dict[str, Any]:
+    async def sql(self, statement: str, params: list[Any] | None = None, *, write: bool = False) -> dict[str, Any]:
         params = list(params or [])
 
         text = statement.lstrip().split(None, 1)[0].upper() if statement.strip() else ""
@@ -275,11 +275,11 @@ class PostgresData:
             decoded = [_row(row) for row in rows]
             return {"columns": list(decoded[0]) if decoded else [], "rows": decoded, "row_count": len(decoded)}
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)
 
     async def search(
         self,
-        env: str,
+        
         resource: str,
         *,
         query: str | None = None,
@@ -288,7 +288,7 @@ class PostgresData:
         limit: int = 10,
         filter: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        definition = await self.resource(env, resource)
+        definition = await self.resource(resource)
         if definition is None:
             raise KeyError(resource)
         fields = list(definition.get("fields") or [])
@@ -315,21 +315,21 @@ class PostgresData:
                     out.append({"record": row, "score": 1 - distance, "distance": distance})
                 return out
 
-            return await self._with_schema(env, work)
-        page = await self.list(env, resource, filters=filter, limit=limit)
+            return await self._with_schema(work)
+        page = await self.list(resource, filters=filter, limit=limit)
         text = (query or "").lower()
         rows = page["data"]
         if text:
             rows = [row for row in rows if text in json.dumps(row, default=str).lower()]
         return [{"record": row, "score": 1 / (1 + i), "distance": i} for i, row in enumerate(rows[:limit])]
 
-    async def transaction(self, env: str, operations: list[dict[str, Any]]) -> list[Any]:
+    async def transaction(self, operations: list[dict[str, Any]]) -> list[Any]:
         async def work(conn):
             results = []
             async with conn.transaction():
                 for item in operations:
                     kind, name, record_id, data = item.get("op"), item.get("resource"), item.get("id"), dict(item.get("data") or {})
-                    definition = await self.resource(env, name) if name else None
+                    definition = await self.resource(name) if name else None
                     if definition is None:
                         results.append(None)
                         continue
@@ -372,4 +372,4 @@ class PostgresData:
                         results.append(None)
             return results
 
-        return await self._with_schema(env, work)
+        return await self._with_schema(work)

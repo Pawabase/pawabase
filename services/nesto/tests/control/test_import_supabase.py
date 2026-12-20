@@ -161,8 +161,8 @@ async def test_moving_in_copies_people_rows_and_files(api, supabase, monkeypatch
     assert done["backup_snapshot_id"]
     assert done["can_resume"] is False  # the source's keys are gone
 
-    ada_id = keys.user_id("development", ADA)
-    bob_id = keys.user_id("development", BOB)
+    ada_id = keys.user_id(ADA)
+    bob_id = keys.user_id(BOB)
     users = await api.studio.get(f"{PLATFORM}/envs/development/auth/users")
     by_email = {u["email"]: u for u in users["data"]}
     assert (
@@ -201,7 +201,7 @@ async def test_moving_in_copies_people_rows_and_files(api, supabase, monkeypatch
     assert {p["id"] for p in profiles} == {ada_id, bob_id}
 
     # The rules hold: Bob sees published posts and his own, not Ada's draft.
-    bob = api.user_headers("development", user_id=bob_id)
+    bob = api.user_headers(user_id=bob_id)
     seen = (await api.http.get("/rest/v1/posts", headers=bob)).json()["data"]
     assert {p["title"] for p in seen} == {"Ada public", "Bob draft"}
 

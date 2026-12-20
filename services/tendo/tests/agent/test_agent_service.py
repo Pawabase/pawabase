@@ -42,10 +42,8 @@ async def test_the_platform_token_opens_the_agent_door(api):
     assert shown.json()["id"] == "local"
 
 
-async def test_environments_and_limits_can_be_changed(api):
+async def test_name_and_limits_can_be_changed(api):
     headers = api.agent_headers()
-    env = await api.http.post("/agent/v1/projects/local/environments", json={"slug": "production"}, headers=headers)
-    assert env.status_code in (200, 201) and env.json()["slug"] == "production"
     patched = await api.http.patch(
         "/agent/v1/projects/local", json={"name": "Shop 2", "limits": {"rate_limit": 10}}, headers=headers
     )
@@ -69,8 +67,8 @@ async def test_usage_reports_this_months_billable_numbers(api):
 
 async def test_metrics_count_the_project_errors_and_failed_jobs(api):
     api.owners.requests = {
-        "environments": {"development": {"requests": 4, "server_errors": 1, "client_errors": 0, "error_rate": 0.25, "avg_ms": 10}},
-        "top_failing_routes": [{"env": "development", "route": "/x", "status": 500, "count": 1}],
+        "requests": 4, "server_errors": 1, "client_errors": 0, "error_rate": 0.25, "avg_ms": 10,
+        "top_failing_routes": [{"route": "/x", "status": 500, "count": 1}],
         "recent": [],
     }
     api.owners.jobs = {
@@ -79,7 +77,6 @@ async def test_metrics_count_the_project_errors_and_failed_jobs(api):
         "flows": {"by_status": {}, "failure_rate": None},
         "webhooks": {"by_status": {}, "failure_rate": None},
         "workers": {"alive": 0, "known": 0, "kinds": []},
-        "failed_by_env": {"development": 1},
     }
     headers = api.agent_headers()
     report = (await api.http.get("/agent/v1/metrics?minutes=30", headers=headers)).json()

@@ -11,11 +11,10 @@ from kessi.platform.fields import AnyJSONField, Stamped
 
 
 class User(Stamped):
-    """An environment's user. Email and username are unique per environment."""
+    """A user. Email and username are unique."""
 
-    env = fields.CharField(max_length=63, db_index=True)
-    email = fields.CharField(max_length=255, db_index=True)
-    username = fields.CharField(max_length=150, db_index=True)
+    email = fields.CharField(max_length=255, unique=True, db_index=True)
+    username = fields.CharField(max_length=150, unique=True, db_index=True)
     name = fields.CharField(max_length=200, default="")
     avatar_url = fields.CharField(max_length=2048, null=True)
     phone = fields.CharField(max_length=32, null=True)
@@ -38,7 +37,6 @@ class User(Stamped):
 
     class Meta:
         table = "akz_users"
-        unique_together = (("env", "email"), ("env", "username"))
 
     @property
     def is_disabled(self) -> bool:
@@ -49,7 +47,6 @@ class Identity(Stamped):
     """An external identity (a social provider, or a company's SSO) linked to a user."""
 
     user = fields.ForeignKeyField("models.User", related_name="identities", on_delete=fields.CASCADE)
-    env = fields.CharField(max_length=63)
     provider = fields.CharField(max_length=64)
     subject = fields.CharField(max_length=255)
     email = fields.CharField(max_length=255, null=True)
@@ -59,14 +56,13 @@ class Identity(Stamped):
 
     class Meta:
         table = "akz_identities"
-        unique_together = (("env", "provider", "subject"),)
+        unique_together = (("provider", "subject"))
 
 
 class PasswordHistory(Stamped):
     """Previous password hashes, so the directory can refuse reusing the last few."""
 
     user = fields.ForeignKeyField("models.User", related_name="password_history", on_delete=fields.CASCADE)
-    env = fields.CharField(max_length=63)
     password_hash = fields.CharField(max_length=256)
 
     class Meta:
@@ -77,7 +73,6 @@ class PasswordHistory(Stamped):
 class LoginEvent(Stamped):
     """Authentication history: sign-ins, failures, refreshes, sign-outs, resets, profile changes."""
 
-    env = fields.CharField(max_length=63, db_index=True)
     user_id = fields.CharField(max_length=26, null=True, db_index=True)
     email = fields.CharField(max_length=255, null=True)
     kind = fields.CharField(max_length=32)

@@ -1,7 +1,7 @@
 """Temporary share links for one object.
 
 The token is 256 bits from the system's CSPRNG and is returned once; only its SHA-256 is stored, so a database leak does not leak links.
-A link names exactly one environment, bucket and key and a permission (``view``, ``download`` or ``both``); nothing in it widens.
+A link names exactly one bucket and key and a permission (``view``, ``download`` or ``both``); nothing in it widens.
 """
 
 from __future__ import annotations
@@ -49,7 +49,6 @@ def describe(row: ObjectShare) -> dict[str, Any]:
 
 
 async def create(
-    env: str,
     bucket: str,
     key: str,
     *,
@@ -64,11 +63,10 @@ async def create(
     seconds = max(MIN_SECONDS, min(int(expires_in), MAX_SECONDS))
     token = PREFIX + secrets.token_urlsafe(32)
     row = await ObjectShare.create(
-        env=env,
         bucket=bucket,
         key=key,
         token_hash=hash_token(token),
-        token_ciphertext=box.seal(token, env) if box is not None else "",
+        token_ciphertext=box.seal(token) if box is not None else "",
         permissions=permissions,
         label=label[:120],
         created_by=created_by[:120],
@@ -82,7 +80,7 @@ def reveal(row: ObjectShare, box: Any) -> str | None:
     if status(row) != "active" or not row.token_ciphertext or box is None:
         return None
     try:
-        return box.open(row.token_ciphertext, row.env)
+        return box.open(row.token_ciphertext)
     except Exception:
         return None
 
@@ -97,8 +95,8 @@ async def touch(row: ObjectShare) -> None:
     await ObjectShare.filter(id=row.id).update(hits=row.hits + 1, last_used_at=datetime.now(UTC))
 
 
-async def revoke_object(env: str, bucket: str, key: str) -> int:
+async def revoke_object(bucket: str, key: str) -> int:
     """Revoke every live link to an object (it was deleted or moved), so a later object at that key is not reachable by an old link."""
     return await ObjectShare.filter(
-        env=env, bucket=bucket, key=key, revoked_at__isnull=True
+        bucket=bucket, key=key, revoked_at__isnull=True
     ).update(revoked_at=datetime.now(UTC))

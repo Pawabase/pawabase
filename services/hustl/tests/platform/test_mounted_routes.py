@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 ROUTES = textwrap.dedent(
     """
@@ -17,7 +17,7 @@ ROUTES = textwrap.dedent(
     @router.get("/me")
     async def me(ctx: HttpContext):
         call = await authorize(ctx, "authenticated")
-        return {"user": call.auth["user_id"], "env": call.env}
+        return {"user": call.auth["user_id"]}
 
     @router.post("/notes")
     async def add_note(ctx: HttpContext):
@@ -59,28 +59,28 @@ async def shop(api, tmp_path):
 
 
 async def test_a_mounted_route_knows_who_is_calling(shop):
-    anon = shop.context_headers("development")
-    ada = shop.user_headers("development", user_id="7")
+    anon = shop.context_headers()
+    ada = shop.user_headers(user_id="7")
     assert (await shop.http.get("/rest/v1/x/shop/me", headers=anon)).status_code == 401
     me = await shop.http.get("/rest/v1/x/shop/me", headers=ada)
-    assert me.status_code == 200 and me.json() == {"user": "7", "env": "development"}
+    assert me.status_code == 200 and me.json() == {"user": "7"}
 
 
 async def test_the_runtime_acts_for_the_caller(shop):
-    ada = shop.user_headers("development", user_id="7")
+    ada = shop.user_headers(user_id="7")
     made = await shop.http.post("/rest/v1/x/shop/notes", json={"title": "hello"}, headers=ada)
     assert made.status_code == 200 and made.json()["data"]["owner"] == "7"
-    service = shop.context_headers("development", role="service")
+    service = shop.context_headers(role="service")
     assert (await shop.http.post("/rest/v1/x/shop/sweep", headers=service)).json() == {"notes": 1}
 
 
 async def test_a_service_policy_refuses_signed_in_users(shop):
-    ada = shop.user_headers("development", user_id="7")
+    ada = shop.user_headers(user_id="7")
     assert (await shop.http.post("/rest/v1/x/shop/sweep", headers=ada)).status_code == 403
 
 
 async def test_conditions_on_the_body_are_checked(shop):
-    ada = shop.user_headers("development", user_id="7")
+    ada = shop.user_headers(user_id="7")
     assert (
         await shop.http.post("/rest/v1/x/shop/small", json={"size": 3}, headers=ada)
     ).status_code == 200

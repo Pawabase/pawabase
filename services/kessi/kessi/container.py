@@ -11,7 +11,7 @@ import httpx
 from redis.asyncio import Redis
 from sillo import HttpContext
 
-from kessi.control.environments.config import AuthConfig, ConfigCache
+from kessi.control.settings.config import AuthConfig, ConfigCache
 from kessi.platform.crypto.box import Keys
 from kessi.platform.crypto.passwords import Hasher
 from kessi.platform.events import Events
@@ -32,8 +32,7 @@ class Kessi:
         *,
         redis: Redis | None = None,
         mail_transport: httpx.AsyncBaseTransport | None = None,
-        http_transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
+        http_transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
         self.keys = Keys(settings.secret)
@@ -43,7 +42,7 @@ class Kessi:
         self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds)
         self.configs = ConfigCache(settings.public_url, settings.config_ttl)
         self.limiter = Limiter(self.redis)
-        #: nesto keeps environment secrets; mail_url is nesto's address.
+        #: nesto keeps instance secrets; mail_url is nesto's address.
         self.secrets = Secrets(self.keys.box, settings.mail_url, settings.mail_key, transport=http_transport)
         self.nesto = Nesto(settings.mail_url, settings.mail_key, transport=http_transport)
         #: Outbound calls to identity providers, breach checks and other services. Tests swap the transport.
@@ -54,14 +53,14 @@ class Kessi:
         kwargs.setdefault("timeout", 10)
         return httpx.AsyncClient(**kwargs)
 
-    async def config(self, env: str) -> AuthConfig:
-        return await self.configs.load(env)
+    async def config(self) -> AuthConfig:
+        return await self.configs.load()
 
     def max_users(self, config: AuthConfig) -> int:
         return config.allowance("max_users") or self.settings.max_users
 
-    async def emit(self, env: str, name: str, payload: dict[str, Any], *, actor: str | None = None) -> None:
-        await self.events.emit(env, name, payload, actor=actor)
+    async def emit(self, name: str, payload: dict[str, Any], *, actor: str | None = None) -> None:
+        await self.events.emit(name, payload, actor=actor)
 
     async def close(self) -> None:
         self.hasher.close()

@@ -18,7 +18,7 @@ from html import escape
 from typing import Any
 
 from nesto.container import Nesto
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.status.models import StatusIncident, StatusPage, StatusSample
 
 _nesto: Nesto | None = None
@@ -68,26 +68,26 @@ async def workers_ok(n: Nesto) -> bool:
 
 
 async def sample_local(n: Nesto) -> None:
-    """The API's own part of the history: workers, for every environment with a status page."""
+    """The API's own part of the history: workers, when there is a status page."""
     ok = await workers_ok(n)
     now = datetime.now(UTC)
     for page in await StatusPage.filter(enabled=True):
         sources = {c["source"] for c in (page.components or [])}
         if "workers" in sources:
-            await StatusSample.create(env=page.env, component="workers", at=now, ok=ok)
+            await StatusSample.create(component="workers", at=now, ok=ok)
         if "api" in sources:
-            await StatusSample.create(env=page.env, component="api", at=now, ok=True)
+            await StatusSample.create(component="api", at=now, ok=True)
     cutoff = now - timedelta(days=HISTORY_DAYS + 5)
     await StatusSample.filter(at__lt=cutoff).delete()
 
 
-async def record(env: str, samples: list[dict[str, Any]]) -> int:
+async def record(samples: list[dict[str, Any]]) -> int:
     now = datetime.now(UTC)
     kept = 0
     for item in samples[:20]:
         component = str(item.get("component", ""))[:64]
         if component in SOURCES and component != "manual":
-            await StatusSample.create(env=env, component=component, at=now, ok=bool(item.get("ok")))
+            await StatusSample.create(component=component, at=now, ok=bool(item.get("ok")))
             kept += 1
     return kept
 
@@ -101,18 +101,18 @@ def _current(recent: list[bool]) -> str:
     return "operational" if all(recent) else "degraded"
 
 
-async def build(env: str, *, include_disabled: bool = False) -> dict[str, Any] | None:
-    page = await StatusPage.get_or_none(env=env)
+async def build(*, include_disabled: bool = False) -> dict[str, Any] | None:
+    page = await StatusPage.first()
     if page is None or not (page.enabled or include_disabled):
         return None
     now = datetime.now(UTC)
     since = now - timedelta(days=HISTORY_DAYS)
-    samples = await StatusSample.filter(env=env, at__gte=since).order_by("-at").limit(200_000)
+    samples = await StatusSample.filter(at__gte=since).order_by("-at").limit(200_000)
     by_source: dict[str, list[StatusSample]] = defaultdict(list)
     for sample in samples:
         by_source[sample.component].append(sample)
     incidents = (
-        await StatusIncident.filter(env=env, created_at__gte=now - timedelta(days=HISTORY_DAYS))
+        await StatusIncident.filter(created_at__gte=now - timedelta(days=HISTORY_DAYS))
         .order_by("-id")
         .limit(200)
     )
@@ -173,7 +173,6 @@ async def build(env: str, *, include_disabled: bool = False) -> dict[str, Any] |
         }
 
     return {
-        "env": env,
         "enabled": page.enabled,
         "title": page.title,
         "description": page.description,
@@ -191,12 +190,9 @@ async def build(env: str, *, include_disabled: bool = False) -> dict[str, Any] |
 Check = Callable[[], Awaitable[bool]]
 
 
-async def page(env: str | None = None) -> dict[str, Any] | None:
-    """The public page's data for *env*, or for the default environment; ``None`` when there is no page."""
-    if env is None:
-        name = await registry.default_environment(_nesto) if _nesto is not None else None
-        return await build(name) if name else None
-    return await build(env)
+async def page() -> dict[str, Any] | None:
+    """The public page's data; ``None`` when there is no page."""
+    return await build()
 
 
 class StatusProber:
@@ -219,16 +215,14 @@ class StatusProber:
             return False
 
     async def probe_once(self) -> int:
-        envs = [row.env for row in await StatusPage.filter(enabled=True)]
-        if not envs:
+        if not await StatusPage.filter(enabled=True).exists():
             return 0
         samples = [{"component": name, "ok": await self.check(name)} for name in self.checks]
-        for env in envs:
-            try:
-                await record(env, samples)
-            except Exception as exc:
-                log.warning("could not record status for %s: %s", env, exc)
-        return len(envs)
+        try:
+            await record(samples)
+        except Exception as exc:
+            log.warning("could not record status: %s", exc)
+        return 1
 
     async def _loop(self) -> None:
         await asyncio.sleep(5)

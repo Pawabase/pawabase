@@ -13,7 +13,6 @@ class SessionInfo(Model):
 
     family = fields.CharField(max_length=64, primary_key=True)
     user = fields.ForeignKeyField("models.User", related_name="sessions", on_delete=fields.CASCADE)
-    env = fields.CharField(max_length=63, db_index=True)
     method = fields.CharField(max_length=32)
     aal = fields.CharField(max_length=8, default="aal1")
     #: The organization (slug) the session's tokens are issued for. Refreshes keep it; naming another switches it.

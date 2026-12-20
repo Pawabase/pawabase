@@ -1,6 +1,6 @@
 """Inbound webhook calls: a record of each one, and handing a verified one to its event or flow.
 
-Every call to ``/hooks/v1/{env}/{slug}`` for a hook that exists is kept (accepted, rejected or failed), so Studio can show what a
+Every call to ``/hooks/v1/{slug}`` for a hook that exists is kept (accepted, rejected or failed), so Studio can show what a
 provider sent, why a call was refused, and send an accepted one through again. The signature is never kept, only whether one came;
 sign-in headers are dropped. Each hook keeps its newest :data:`KEEP_PER_HOOK` calls.
 """
@@ -54,13 +54,12 @@ def envelope(slug: str, headers: dict[str, str], body: bytes, signature_header: 
     return {"hook": slug, "headers": passed, "body": payload}
 
 
-async def start(platform: Any, state: Any, env: str, hook: InboundHook, given: dict[str, Any]) -> dict[str, Any]:
+async def start(platform: Any, state: Any, hook: InboundHook, given: dict[str, Any]) -> dict[str, Any]:
     """Run the hook's flow, or emit its event, with *given*. Returns ``{"job_id"}`` or ``{"event_id"}``."""
     if hook.target_type == "flow":
         await quotas.check_count(state, "max_queued_jobs")
         job_id = await platform.dispatch(
             RunFlowJob,
-            env=env,
             target=hook.target,
             source="webhook",
             flow=hook.target,
@@ -74,7 +73,6 @@ async def start(platform: Any, state: Any, env: str, hook: InboundHook, given: d
 
 
 async def record(
-    env: str,
     hook: InboundHook,
     *,
     status: str,
@@ -89,7 +87,6 @@ async def record(
     """Keep one call. Never raises: a call is answered whether or not it could be written down."""
     try:
         row = await InboundCall.create(
-            env=env,
             hook=hook.slug,
             status=status,
             http_status=http_status,
@@ -105,16 +102,16 @@ async def record(
             replay_of=replay_of,
         )
         if random.random() < 0.05:  # noqa: S311 - when to tidy up, not a secret
-            await prune(env, hook.slug)
+            await prune(hook.slug)
         return row.id
     except Exception as error:  # noqa: BLE001 - the record is for looking back; the caller still gets its answer
-        logger.warning("could not keep a call to %s/%s: %s", env, hook.slug, error)
+        logger.warning("could not keep a call to %s/%s: %s", hook.slug, error)
         return None
 
 
-async def prune(env: str, slug: str) -> int:
+async def prune(slug: str) -> int:
     """Drop all but the newest :data:`KEEP_PER_HOOK` calls of one hook. ULIDs sort by time, so the cut is one id."""
-    cut = await InboundCall.filter(env=env, hook=slug).order_by("-id").offset(KEEP_PER_HOOK).limit(1).values_list("id", flat=True)
+    cut = await InboundCall.filter(hook=slug).order_by("-id").offset(KEEP_PER_HOOK).limit(1).values_list("id", flat=True)
     if not cut:
         return 0
-    return await InboundCall.filter(env=env, hook=slug, id__lte=cut[0]).delete()
+    return await InboundCall.filter(hook=slug, id__lte=cut[0]).delete()

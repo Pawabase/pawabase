@@ -36,7 +36,6 @@ async def _last_day(ids: list[str], now: datetime) -> dict[str, int]:
 
 
 async def list_issues(
-    env: str,
     *,
     status: str | None = "unresolved",
     service: str | None = None,
@@ -47,11 +46,11 @@ async def list_issues(
     per_page: int = 25,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """One page of an environment's issues, with how many are in each status (for the tabs) and each one's last 24 hours."""
+    """One page of the issues, with how many are in each status (for the tabs) and each one's last 24 hours."""
     now = now or datetime.now(UTC)
     per_page = max(1, min(int(per_page or 25), MAX_PER_PAGE))
     page = max(1, int(page or 1))
-    scope = Issue.filter(env=env)
+    scope = Issue.all()
     if service:
         scope = scope.filter(service=service)
     if query:
@@ -75,8 +74,8 @@ async def list_issues(
     }
 
 
-async def get(env: str, issue_id: str) -> Issue:
-    found = await Issue.get_or_none(id=issue_id, env=env)
+async def get(issue_id: str) -> Issue:
+    found = await Issue.get_or_none(id=issue_id)
     if found is None:
         raise IssueNotFound(issue_id)
     return found
@@ -111,9 +110,9 @@ async def histogram(issue_id: str, span: str = "24h", *, now: datetime | None = 
     return buckets
 
 
-async def detail(env: str, issue_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+async def detail(issue_id: str, *, now: datetime | None = None) -> dict[str, Any]:
     """One issue with its last 24 hours by hour, its last two weeks by day, and its most recent occurrences."""
-    issue = await get(env, issue_id)
+    issue = await get(issue_id)
     recent = await IssueOccurrence.filter(issue_id=issue.id).order_by("-at").limit(20)
     day = await _last_day([issue.id], now or datetime.now(UTC))
     return {
@@ -123,9 +122,9 @@ async def detail(env: str, issue_id: str, *, now: datetime | None = None) -> dic
     }
 
 
-async def occurrences(env: str, issue_id: str, *, before: str | None = None, limit: int = 50) -> dict[str, Any]:
+async def occurrences(issue_id: str, *, before: str | None = None, limit: int = 50) -> dict[str, Any]:
     """Occurrences newest first, a page at a time (``before``: the ``at`` of the last one already shown)."""
-    issue = await get(env, issue_id)
+    issue = await get(issue_id)
     rows = IssueOccurrence.filter(issue_id=issue.id)
     if before:
         try:
@@ -137,13 +136,13 @@ async def occurrences(env: str, issue_id: str, *, before: str | None = None, lim
     return {"data": [views.occurrence(o) for o in found], "more": len(found) == limit}
 
 
-async def story(n: Nesto, env: str, issue_id: str, occurrence_id: str) -> dict[str, Any]:
+async def story(n: Nesto, issue_id: str, occurrence_id: str) -> dict[str, Any]:
     """The whole story behind one occurrence: the request, the jobs, flows, events, deliveries and mail connected to it."""
-    issue = await get(env, issue_id)
+    issue = await get(issue_id)
     found = await IssueOccurrence.get_or_none(id=occurrence_id, issue_id=issue.id)
     if found is None or not found.trace:
         raise IssueNotFound(occurrence_id)
     try:
-        return await traces.trace(n, found.trace, env=env)
+        return await traces.trace(n, found.trace)
     except traces.TraceNotFound as error:
         raise IssueNotFound(occurrence_id) from error

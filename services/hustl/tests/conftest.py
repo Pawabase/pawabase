@@ -17,15 +17,15 @@ import fakeredis.aioredis as fakeredis
 import httpx
 import pytest
 from gatekit.testing import SECRET, FakeKessi
+from rows import MemoryData
+from sillo.testclient import AsyncTestClient
+
 from hustl.app import create_app
 from hustl.container import PLATFORM_QUEUES, Hustl
 from hustl.jobs.models import JobRun
 from hustl.settings import Settings
-from rows import MemoryData
-from sillo.testclient import AsyncTestClient
 
 os.environ.setdefault("SILLO_ENV_FILE", "")
-ENVS = ["development", "production", "staging"]
 
 
 def _admin_url() -> str | None:
@@ -51,39 +51,35 @@ async def _run(*statements: str) -> None:
 
 
 class Kessi(FakeKessi):
-    """FakeKessi that also answers the registry, keys and auth settings."""
+    """FakeKessi that also answers the project's settings, keys and people."""
 
-    def __init__(self, envs: list[str]) -> None:
-        super().__init__(envs)
-        self.settings: dict[str, dict[str, Any]] = {env: {} for env in envs}
-        self.auth: dict[str, dict[str, Any]] = {env: {} for env in envs}
+    def __init__(self) -> None:
+        super().__init__()
+        self.settings: dict[str, Any] = {}
+        self.auth: dict[str, Any] = {}
         self.users: dict[str, dict[str, Any]] = {}
         self.issued: dict[str, dict[str, Any]] = {}
         self._next_key = 1
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
-        found = re.fullmatch(r"/platform/v1/envs/([^/]+)", path)
-        if found:
-            name = found.group(1)
-            if name not in self.envs:
-                return httpx.Response(404, json="not found")
+        if path == "/platform/v1/settings":
             if method == "PATCH":
                 body = json.loads(request.content or b"{}")
                 if "auth" in body:
-                    self.auth[name] = {**self.auth.get(name, {}), **body["auth"]}
+                    self.auth = {**self.auth, **body["auth"]}
                 if "settings" in body:
-                    self.settings[name] = {**self.settings.get(name, {}), **body["settings"]}
-            return httpx.Response(200, json={"name": name, "is_default": name == self.default, "settings": self.settings.get(name, {}), "auth": self.auth.get(name, {})})
-        keys = re.fullmatch(r"/platform/v1/envs/([^/]+)/keys(?:/([^/]+)(/revoke)?)?", path)
+                    self.settings = {**self.settings, **body["settings"]}
+            return httpx.Response(200, json={"project_name": "Shop", "settings": self.settings, "auth": self.auth})
+        keys = re.fullmatch(r"/platform/v1/keys(?:/([^/]+)(/revoke)?)?", path)
         if keys:
-            env, key_id, revoke = keys.group(1), keys.group(2), keys.group(3)
+            key_id, revoke = keys.group(1), keys.group(2)
             if method == "POST" and key_id is None:
                 body = json.loads(request.content or b"{}")
                 raw = f"pb_sk_test_{self._next_key}"
                 self._next_key += 1
-                row = {"id": f"k{self._next_key}", "key": raw, "name": body.get("name"), "role": "service" if body.get("role") == "secret" else body.get("role") or "anon", "scopes": body.get("scopes") or [], "environments": [env]}
-                self.keys[raw] = {"role": row["role"], "key_id": row["id"], "scopes": row["scopes"], "environments": [env]}
+                row = {"id": f"k{self._next_key}", "key": raw, "name": body.get("name"), "role": "service" if body.get("role") == "secret" else body.get("role") or "anon", "scopes": body.get("scopes") or []}
+                self.keys[raw] = {"role": row["role"], "key_id": row["id"], "scopes": row["scopes"]}
                 self.issued[row["id"]] = row
                 return httpx.Response(201, json=row)
             if method == "POST" and revoke:
@@ -92,9 +88,9 @@ class Kessi(FakeKessi):
                     return httpx.Response(404, json="not found")
                 self.keys.pop(row["key"], None)
                 return httpx.Response(200, json={"id": key_id, "revoked": True})
-        user = re.fullmatch(r"/admin/v1/envs/([^/]+)/users/([^/]+)", path)
+        user = re.fullmatch(r"/admin/v1/users/([^/]+)", path)
         if user:
-            found_user = self.users.get(user.group(2))
+            found_user = self.users.get(user.group(1))
             return httpx.Response(200, json=found_user) if found_user else httpx.Response(404, json="not found")
         return super().handle(request)
 
@@ -103,45 +99,38 @@ class FakeTablo:
     """In-memory tables, records, SQL and search, answering the calls hustl makes to tablo."""
 
     def __init__(self) -> None:
-        self.resources: dict[str, dict[str, dict[str, Any]]] = {env: {} for env in ENVS}
-        self.records: dict[str, dict[str, dict[str, dict[str, Any]]]] = {env: {} for env in ENVS}
-        self.schemas: dict[str, dict[str, list[dict[str, Any]]]] = {env: {} for env in ENVS}
+        self.resources: dict[str, dict[str, Any]] = {}
+        self.records: dict[str, dict[str, dict[str, Any]]] = {}
+        self.schemas: dict[str, list[dict[str, Any]]] = {}
         self.next_id = 1
         self.events: list[dict[str, Any]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         path = request.url.path
-        env = request.headers.get("x-environment") or "development"
         method = request.method
-        listed = re.fullmatch(r"/platform/v1/envs/([^/]+)/resources", path)
-        if listed and method == "GET":
-            env = listed.group(1)
-            return httpx.Response(200, json={"data": list(self.resources.get(env, {}).values())})
-        created = re.fullmatch(r"/platform/v1/envs/([^/]+)/resources", path)
-        if created and method == "POST":
-            env = created.group(1)
+        if path == "/rest/v1/manage/resources" and method == "GET":
+            return httpx.Response(200, json={"data": list(self.resources.values())})
+        if path == "/rest/v1/manage/resources" and method == "POST":
             body = json.loads(request.content or b"{}")
             body.setdefault("primary_key", "id")
             body.setdefault("events", True)
-            self.resources.setdefault(env, {})[body["name"]] = body
-            self.records.setdefault(env, {}).setdefault(body["name"], {})
+            self.resources[body["name"]] = body
+            self.records.setdefault(body["name"], {})
             return httpx.Response(201, json=body)
-        migrate = re.fullmatch(r"/platform/v1/envs/([^/]+)/resources/([^/]+)/migrate", path)
+        migrate = re.fullmatch(r"/rest/v1/manage/resources/([^/]+)/migrate", path)
         if migrate and method == "POST":
             return httpx.Response(200, json={"ok": True})
-        schemas = re.fullmatch(r"/platform/v1/envs/([^/]+)/schemas", path)
-        if schemas and method == "GET":
-            env = schemas.group(1)
-            return httpx.Response(200, json={"data": [{"name": name, "fields": fields} for name, fields in self.schemas.get(env, {}).items()]})
-        records = re.fullmatch(r"/platform/v1/envs/([^/]+)/resources/([^/]+)/records(?:/([^/]+))?", path)
+        if path == "/rest/v1/manage/schemas" and method == "GET":
+            return httpx.Response(200, json={"data": [{"name": name, "fields": fields} for name, fields in self.schemas.items()]})
+        records = re.fullmatch(r"/rest/v1/manage/resources/([^/]+)/records(?:/([^/]+))?", path)
         if records:
-            env, resource, record_id = records.group(1), unquote(records.group(2)), records.group(3)
-            return self._records(method, env, resource, record_id, request)
+            resource, record_id = unquote(records.group(1)), records.group(2)
+            return self._records(method, resource, record_id, request)
         rest = re.fullmatch(r"/rest/v1/([^/]+)(?:/([^/]+))?", path)
         if rest and rest.group(1) not in ("x",):
             resource, record_id = unquote(rest.group(1)), rest.group(2)
-            if resource in self.resources.get(env, {}):
-                return self._records(method, env, resource, record_id, request)
+            if resource in self.resources:
+                return self._records(method, resource, record_id, request)
         if path == "/internal/v1/sql" and method == "POST":
             return httpx.Response(200, json={"columns": [], "rows": [], "row_count": 0})
         if path == "/internal/v1/search" and method == "POST":
@@ -150,13 +139,13 @@ class FakeTablo:
             body = json.loads(request.content or b"{}")
             results = []
             for op in body.get("operations") or []:
-                results.append(self._apply(env, op))
+                results.append(self._apply(op))
             return httpx.Response(200, json={"results": results})
         return None
 
-    def _records(self, method: str, env: str, resource: str, record_id: str | None, request: httpx.Request) -> httpx.Response:
-        store = self.records.setdefault(env, {}).setdefault(resource, {})
-        key = (self.resources.get(env, {}).get(resource) or {}).get("primary_key") or "id"
+    def _records(self, method: str, resource: str, record_id: str | None, request: httpx.Request) -> httpx.Response:
+        store = self.records.setdefault(resource, {})
+        key = (self.resources.get(resource) or {}).get("primary_key") or "id"
         if method == "GET" and record_id is None:
             params = parse_qs(request.url.query.decode() if isinstance(request.url.query, bytes) else str(request.url.query))
             rows = list(store.values())
@@ -177,25 +166,25 @@ class FakeTablo:
                 body[key] = str(self.next_id)
                 self.next_id += 1
             store[str(body[key])] = body
-            self.events.append({"env": env, "name": f"{resource}.created", "payload": {"resource": resource, "change": "created", "record": body, "events": True, "realtime": False}})
+            self.events.append({"name": f"{resource}.created", "payload": {"resource": resource, "change": "created", "record": body, "events": True, "realtime": False}})
             return httpx.Response(201, json=body)
         if method in ("PATCH", "PUT") and record_id is not None:
             found = store.get(record_id)
             if found is None:
                 return httpx.Response(404, json="no such record")
             found.update(json.loads(request.content or b"{}"))
-            self.events.append({"env": env, "name": f"{resource}.updated", "payload": {"resource": resource, "change": "updated", "record": found, "events": True, "realtime": False}})
+            self.events.append({"name": f"{resource}.updated", "payload": {"resource": resource, "change": "updated", "record": found, "events": True, "realtime": False}})
             return httpx.Response(200, json=found)
         if method == "DELETE" and record_id is not None:
             found = store.pop(record_id, None)
             return httpx.Response(200, json=found or {}) if found else httpx.Response(404, json="no such record")
         return httpx.Response(404, json="not found")
 
-    def _apply(self, env: str, op: dict[str, Any]) -> Any:
+    def _apply(self, op: dict[str, Any]) -> Any:
         kind, resource, record_id, data = op.get("op"), op.get("resource"), op.get("id"), op.get("data") or {}
-        store = self.records.setdefault(env, {}).setdefault(resource, {})
+        store = self.records.setdefault(resource, {})
         if kind == "create":
-            return json.loads(self._records("POST", env, resource, None, httpx.Request("POST", "http://tablo.test", content=json.dumps(data))).content)
+            return json.loads(self._records("POST", resource, None, httpx.Request("POST", "http://tablo.test", content=json.dumps(data))).content)
         if kind == "update":
             found = store.get(str(record_id))
             if found:
@@ -236,9 +225,9 @@ class FakeOthers:
             if name not in self.secrets:
                 return httpx.Response(404, json="not found")
             return httpx.Response(200, json={"value": self.secrets[name]})
-        listed = re.fullmatch(r"/platform/v1/envs/([^/]+)/secrets(?:/([^/]+))?", path)
+        listed = re.fullmatch(r"/mail/v1/manage/secrets(?:/([^/]+))?", path)
         if listed:
-            name = unquote(listed.group(2)) if listed.group(2) else None
+            name = unquote(listed.group(1)) if listed.group(1) else None
             if method == "PUT" and name:
                 body = json.loads(request.content or b"{}")
                 self.secrets[name] = body.get("value") or ""
@@ -307,8 +296,7 @@ class Instance:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
-        registry = re.fullmatch(r"/platform/v1/envs(?:/[^/]+)?", request.url.path)
-        if host in ("kessi.test", "kessi") or registry or request.url.path.startswith(("/internal/v1/keys", "/internal/v1/tokens", "/access/v1", "/.well-known", "/admin/v1")):
+        if host in ("kessi.test", "kessi") or request.url.path.startswith(("/platform/v1", "/internal/v1/keys", "/internal/v1/tokens", "/access/v1", "/.well-known", "/admin/v1")):
             answered = self.kessi.handle(request)
             if answered is not None:
                 return answered
@@ -318,8 +306,6 @@ class Instance:
         found = self.others.handle(request)
         if found is not None:
             return found
-        if request.url.path.startswith("/platform/v1/envs"):
-            return self.kessi.handle(request)
         return httpx.Response(404, json="not found")
 
 
@@ -335,7 +321,7 @@ def database_url():
 
 @pytest.fixture
 def kessi() -> Kessi:
-    return Kessi(list(ENVS))
+    return Kessi()
 
 
 @pytest.fixture
@@ -386,8 +372,7 @@ class HybridHttp:
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         headers = kwargs.get("headers") or {}
-        env = headers.get("x-environment") or "development"
-        request = httpx.Request(method, "http://tablo.test" + path, headers={**headers, "x-environment": env}, content=json.dumps(kwargs["json"]).encode() if "json" in kwargs else kwargs.get("content"))
+        request = httpx.Request(method, "http://tablo.test" + path, headers=headers, content=json.dumps(kwargs["json"]).encode() if "json" in kwargs else kwargs.get("content"))
         found = self.instance.tablo.handle(request)
         if found is not None and path.startswith("/rest/v1/"):
             return found
@@ -417,27 +402,25 @@ class Studio:
         self.instance = instance
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        found = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        headers = {"apikey": SECRET, **({"x-environment": found.group(1)} if found else {}), **kwargs.pop("headers", {})}
-        observe = re.search(r"/metrics|/requests", path)
-        if observe:
+        headers = {"apikey": SECRET, **kwargs.pop("headers", {})}
+        path = re.sub(r"^/flows/v1/manage/(resources|schemas)", r"/rest/v1/manage/\1", path)
+        path = re.sub(r"^/flows/v1/manage/secrets", "/mail/v1/manage/secrets", path)
+        path = re.sub(r"^/flows/v1/manage/keys", "/platform/v1/keys", path)
+        if re.search(r"/metrics|/requests", path) and path.startswith("/flows/v1/manage"):
             return await self._observe(method, path, kwargs)
-        owned = re.search(r"/keys|/secrets", path) or path.rstrip("/").endswith(tuple(f"/envs/{env}" for env in ("development", "production", "staging")))
-        if owned and not re.search(r"/resources|/schemas|/flows|/routes|/events|/jobs|/schedules|/webhooks|/inbound", path):
-            env = found.group(1) if found else "development"
+        owned = path.startswith(("/platform/v1/keys", "/platform/v1/settings", "/mail/v1/manage/secrets"))
+        if owned:
             body = kwargs.get("json")
             host = "kessi.test" if "/secrets" not in path else "nesto.test"
-            request = httpx.Request(method, f"http://{host}" + path, headers={**headers, "x-environment": env}, content=json.dumps(body).encode() if body is not None else None)
+            request = httpx.Request(method, f"http://{host}" + path, headers=headers, content=json.dumps(body).encode() if body is not None else None)
             answered = self.instance.handle(request)
             parsed = answered.json() if answered.content else None
             if answered.status_code >= 400:
                 raise ServiceError(answered.status_code, parsed)
             return parsed
-        tablo = re.search(r"/resources|/schemas", path)
-        if tablo:
-            env = found.group(1) if found else "development"
+        if path.startswith("/rest/v1/manage/"):
             body = kwargs.get("json")
-            request = httpx.Request(method, "http://tablo.test" + path, headers={**headers, "x-environment": env}, content=json.dumps(body).encode() if body is not None else None)
+            request = httpx.Request(method, "http://tablo.test" + path, headers=headers, content=json.dumps(body).encode() if body is not None else None)
             answered = self.instance.tablo.handle(request)
             if answered is not None:
                 parsed = answered.json() if answered.content else None
@@ -474,8 +457,6 @@ class Studio:
         from hustl.flows.models import FlowRun
         from hustl.jobs.models import JobRun
 
-        env_match = re.match(r"^/platform/v1/envs/([^/]+)", path)
-        env = env_match.group(1) if env_match else "development"
         query = path.split("?", 1)[1] if "?" in path else ""
         params = {**{key: values[-1] for key, values in parse_qs(query).items()}, **(kwargs.get("params") or {})}
         path = path.split("?", 1)[0]
@@ -497,13 +478,13 @@ class Studio:
                 if isinstance(raw, bytes):
                     raw = raw.decode()
                 record = json.loads(raw) if isinstance(raw, str) else raw
-                if record and record.get("request_id") == request_id and (record.get("env") in (None, env)):
+                if record and record.get("request_id") == request_id:
                     records.append(record)
         if path.rstrip("/").endswith("/requests"):
             return {"data": records}
-        runs = [row for row in await FlowRun.filter(env=env, request_id=request_id)]
-        events = [row for row in await EventLog.filter(env=env, request_id=request_id)]
-        jobs = [row for row in await JobRun.filter(env=env, request_id=request_id)]
+        runs = [row for row in await FlowRun.filter(request_id=request_id)]
+        events = [row for row in await EventLog.filter(request_id=request_id)]
+        jobs = [row for row in await JobRun.filter(request_id=request_id)]
         logs = []
         for run in runs:
             for entry in run.logs or []:
@@ -530,8 +511,8 @@ class Api:
     instance: Instance
     extra: dict[str, Any] = field(default_factory=dict)
 
-    async def auth_settings(self, env: str) -> dict[str, Any]:
-        auth = json.loads(json.dumps(self.kessi.auth.get(env, {})))
+    async def auth_settings(self) -> dict[str, Any]:
+        auth = json.loads(json.dumps(self.kessi.auth))
 
         async def resolve(value: Any) -> Any:
             if isinstance(value, str) and value.startswith("secret://"):
@@ -544,16 +525,16 @@ class Api:
 
         return {"auth": await resolve(auth)}
 
-    def context_headers(self, env: str, role: str = "anon", scopes=()) -> dict[str, str]:
+    def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
         key = f"pb_{'sk' if role == 'service' else 'pk'}_test_{len(scopes)}_{'_'.join(sorted(scopes)).replace(':', '-').replace('*', 'all')}"
         self.kessi.keys[key] = {"role": role, "key_id": "test", "scopes": list(scopes)}
-        return {"apikey": key, "x-environment": env}
+        return {"apikey": key}
 
-    def user_headers(self, env: str, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
+    def user_headers(self, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
         claims: dict[str, Any] = {"roles": list(roles), "perms": list(perms)}
         if email is not None:
             claims["email"] = email
-        return self.kessi.headers(user_id, env=env, **claims)
+        return self.kessi.headers(user_id, **claims)
 
     @property
     def events(self) -> list[dict[str, Any]]:
@@ -574,7 +555,7 @@ class Api:
     async def _flush_tablo_events(self) -> None:
         pending, self.instance.tablo.events = self.instance.tablo.events, []
         for item in pending:
-            await self.platform.emit_event(item["env"], item["name"], item["payload"])
+            await self.platform.emit_event(item["name"], item["payload"])
 
 
 @pytest.fixture
@@ -598,7 +579,7 @@ async def reload_code(api: Api) -> None:
 
     forget_mounted_code()
     api.platform.code = load_mounted_code(api.settings.code_path)
-    api.platform.forget("development")
+    api.platform.forget()
 
 
 @pytest.fixture

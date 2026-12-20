@@ -14,7 +14,7 @@ LEASE = "mindr:pawa:lease"
 
 
 def setup(platform) -> None:
-    async def run_task(platform, env, payload):
+    async def run_task(platform, payload):
         await tasks.run(platform, payload["task"])
 
     platform.jobs.register("pawa.task", Kind(run=run_task, timeout=900))

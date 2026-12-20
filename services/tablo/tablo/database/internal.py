@@ -1,4 +1,4 @@
-"""``/internal/v1/sql`` and ``/internal/v1/search``: what the other services of the instance run on an environment's data."""
+"""``/internal/v1/sql`` and ``/internal/v1/search``: what the other services of the instance run on the data."""
 
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ from tablo.structure import ddl
 
 
 class SqlBody(BaseModel):
-    env: str
     sql: str = Field(min_length=1, max_length=100_000)
     params: list[Any] = Field(default_factory=list)
     #: Off, only a read runs, in a transaction the database itself holds read-only.
@@ -34,7 +33,6 @@ class SqlBody(BaseModel):
 
 
 class SearchBody(BaseModel):
-    env: str
     resource: str
     query: str | None = Field(default=None, max_length=8000)
     vector: list[float] | None = Field(default=None, max_length=16_000)
@@ -43,22 +41,20 @@ class SearchBody(BaseModel):
     #: ``{"column": value}`` or ``{"column": "op.value"}``, as ``filter[column]`` on the data API.
     filter: dict[str, Any] = Field(default_factory=dict)
 
-
-class TransactionBody(BaseModel):
-    env: str
-    operations: list[dict[str, Any]] = Field(default_factory=list)
-    actor: str | None = None
-
-
-class InvalidateBody(BaseModel):
-    env: str
-    tags: list[str] = Field(default_factory=list)
-
     @model_validator(mode="after")
     def _one_query(self) -> SearchBody:
         if (self.query is None) == (self.vector is None):
             raise ValueError("send either query or vector")
         return self
+
+
+class TransactionBody(BaseModel):
+    operations: list[dict[str, Any]] = Field(default_factory=list)
+    actor: str | None = None
+
+
+class InvalidateBody(BaseModel):
+    tags: list[str] = Field(default_factory=list)
 
 
 def _filters(given: dict[str, Any], spec: Any) -> list[Filter]:
@@ -67,9 +63,9 @@ def _filters(given: dict[str, Any], spec: Any) -> list[Filter]:
 
 
 def register(r: Router, tablo: Tablo) -> None:
-    @r.post("/sql", auth=SERVICE, tags=["internal"], request_model=SqlBody, summary="Run one SQL statement inside an environment")
+    @r.post("/sql", auth=SERVICE, tags=["internal"], request_model=SqlBody, summary="Run one SQL statement")
     async def sql(ctx: HttpContext, payload: SqlBody):
-        state = await tablo.state(payload.env)
+        state = await tablo.state()
         source = await state.source()
         validate_statement(payload.sql, source.dialect)
         confined = await developer_source(tablo, state)
@@ -90,8 +86,8 @@ def register(r: Router, tablo: Tablo) -> None:
         if isinstance(found, tuple):
             count, found = found
             await tablo.cache_invalidate(state, [resource_tag(name) for name in state.specs])
-            if await ddl.advise(payload.env, source, state.specs, payload.sql):
-                await cdc.apply(tablo, payload.env)
+            if await ddl.advise(source, state.specs, payload.sql):
+                await cdc.apply(tablo)
         else:
             count = len(found)
         rows = [{name: decode_value(None, value) for name, value in dict(row).items()} for row in found]
@@ -101,7 +97,7 @@ def register(r: Router, tablo: Tablo) -> None:
     async def search(ctx: HttpContext, payload: SearchBody):
         """A vector, or text for a resource with an embedding field, is searched by meaning; other text by the resource's search fields.
         ``score`` is higher for a better match: 1 minus the cosine distance, or, for a text search, falling with the rank."""
-        state = await tablo.state(payload.env)
+        state = await tablo.state()
         store = await state.store(payload.resource)
         spec = store.spec
         vector = payload.vector
@@ -112,7 +108,7 @@ def register(r: Router, tablo: Tablo) -> None:
                 column = check_field(spec, payload.field or fields[0]["name"])
                 if not column.get("embed"):
                     raise SqlError(f"{column['name']} has no embed model to turn text into a vector; send a vector")
-                (vector,) = await embedding.embed_texts(tablo, payload.env, column["embed"]["model"], [payload.query], source="query")
+                (vector,) = await embedding.embed_texts(tablo, column["embed"]["model"], [payload.query], source="query")
                 embedding.check_width(column, vector)
                 near = column["name"]
             else:
@@ -133,7 +129,7 @@ def register(r: Router, tablo: Tablo) -> None:
 
     @r.post("/transaction", auth=SERVICE, tags=["internal"], request_model=TransactionBody, summary="Writes that happen together or not at all")
     async def transaction(ctx: HttpContext, payload: TransactionBody):
-        state = await tablo.state(payload.env)
+        state = await tablo.state()
         source = await state.source()
         results: list[Any] = []
         announced: list[tuple[str, str, dict[str, Any]]] = []
@@ -174,16 +170,15 @@ def register(r: Router, tablo: Tablo) -> None:
             await after_write(tablo, state, name, change, record, actor=payload.actor)
         return {"results": results}
 
-    @r.get("/cache/stats", auth=SERVICE, tags=["internal"], summary="How the environment's response cache is doing")
+    @r.get("/cache/stats", auth=SERVICE, tags=["internal"], summary="How the response cache is doing")
     async def cache_stats(ctx: HttpContext):
-        env = ctx.query_params.get("env") or ""
         stats = getattr(tablo.cache, "stats", None)
         found = stats() if callable(stats) else {}
-        return {"env": env, "backend": type(tablo.cache).__name__, **(found if isinstance(found, dict) else {"stats": found})}
+        return {"backend": type(tablo.cache).__name__, **(found if isinstance(found, dict) else {"stats": found})}
 
-    @r.post("/cache/invalidate", auth=SERVICE, tags=["internal"], request_model=InvalidateBody, summary="Drop cached reads tagged for this environment")
+    @r.post("/cache/invalidate", auth=SERVICE, tags=["internal"], request_model=InvalidateBody, summary="Drop cached reads")
     async def cache_invalidate(ctx: HttpContext, payload: InvalidateBody):
-        state = await tablo.state(payload.env)
+        state = await tablo.state()
         removed = await tablo.cache_invalidate(state, payload.tags)
         return {"removed": removed}
 

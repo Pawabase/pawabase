@@ -46,8 +46,8 @@ from sillo.helpers.signing import BadSignature, SignatureExpired
 from sillo.middleware.base import BaseMiddleware
 
 from kessi.container import Kessi, kessi_of
-from kessi.control.environments.config import AuthConfig
 from kessi.control.gate.context import SCOPE_KEY, PlatformContext
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.sessions.service import log_event
 from kessi.platform.clientinfo import client_info
 
@@ -107,8 +107,7 @@ CAPTCHA_TRANSPORT: Any = None
 #: User agents that say outright they are a script. Not proof of an attack, only one signal among several.
 AUTOMATION = re.compile(
     r"curl/|wget/|python-requests|python-httpx|aiohttp|go-http-client|okhttp|java/|libwww|scrapy|headlesschrome|phantomjs|httpclient|node-fetch|axios/",
-    re.I,
-)
+    re.I)
 
 DEFAULTS: dict[str, Any] = {
     "mode": "off",
@@ -480,8 +479,7 @@ class Store:
         ranked[member] = score
         self._memory[key] = (
             time.time() + ttl,
-            {m: s for m, s in ranked.items() if s > time.time()},
-        )
+            {m: s for m, s in ranked.items() if s > time.time()})
 
     async def ranked(self, name: str, limit: int = 100) -> list[tuple[str, float]]:
         key = self._key(name)
@@ -580,12 +578,10 @@ def _scaled(count: int, free: int, per: float, cap: float) -> float:
 async def assess(
     store: Store,
     conf: dict[str, Any],
-    env: str,
     action: str,
     ip: str | None,
     identifier: str | None,
-    agent: str | None,
-) -> Risk:
+    agent: str | None) -> Risk:
     """Score a request from what its address and its account have been doing in the window.
 
     Signals, and the most each can add:
@@ -604,19 +600,19 @@ async def assess(
     """
     address = address_key(ip)
     names = [
-        f"{env}:fail:ip:{address}",
-        f"{env}:made:ip:{address}",
-        f"{env}:bad:ip:{address}",
-        f"{env}:mail:ip:{address}",
-        f"{env}:ask:ip:{address}",
-        f"{env}:form:ip:{address}",
+        f"fail:ip:{address}",
+        f"made:ip:{address}",
+        f"bad:ip:{address}",
+        f"mail:ip:{address}",
+        f"ask:ip:{address}",
+        f"form:ip:{address}",
     ]
     if identifier:
-        names.append(f"{env}:fail:id:{fingerprint(identifier)}")
+        names.append(f"fail:id:{fingerprint(identifier)}")
     counts = await store.many(names)
     failures, made, bad_checks, mails, unsolved, forms = counts[:6]
     account_failures = counts[6] if identifier else 0
-    tried = await store.count_distinct(f"{env}:ids:ip:{address}")
+    tried = await store.count_distinct(f"ids:ip:{address}")
 
     risk = Risk()
     risk.add(_scaled(failures, 2, 9, 45), f"{failures} failed attempts from this address")
@@ -643,29 +639,27 @@ async def assess(
 async def learn(
     store: Store,
     conf: dict[str, Any],
-    env: str,
     action: str,
     ip: str | None,
     identifier: str | None,
     *,
-    status: int,
-) -> None:
+    status: int) -> None:
     """Remember how a request ended, for the next one's score."""
     window = conf["window_minutes"] * 60
     address = address_key(ip)
     if identifier and action in ("signin", "magic_link", "email_code", "recover"):
-        await store.distinct(f"{env}:ids:ip:{address}", fingerprint(identifier), window)
+        await store.distinct(f"ids:ip:{address}", fingerprint(identifier), window)
     if action in ("magic_link", "email_code", "recover", "verify_resend") and status < 400:
-        await store.incr(f"{env}:mail:ip:{address}", window)
+        await store.incr(f"mail:ip:{address}", window)
     if action in ("signup", "anonymous") and status < 300:
         await store.incr(
-            f"{env}:made:ip:{address}", window * 6
+            f"made:ip:{address}", window * 6
         )  # sign-up abuse is slower: remember it longer
     # A refused sign-in or sign-up counts against the address, and against the account it aimed at. A 429 is the limiter, not a guess.
     if status in (400, 401, 403, 409, 422) and action in ("signin", "signup"):
-        await store.incr(f"{env}:fail:ip:{address}", window)
+        await store.incr(f"fail:ip:{address}", window)
         if identifier and action == "signin":
-            await store.incr(f"{env}:fail:id:{fingerprint(identifier)}", window)
+            await store.incr(f"fail:id:{fingerprint(identifier)}", window)
 
 
 # ── proof of work ────────────────────────────────────────────────────────────
@@ -679,8 +673,8 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def _pow_key(k: Kessi, env: str) -> bytes:
-    return k.keys.env_secret(env, "captcha-pow").encode()
+def _pow_key(k: Kessi) -> bytes:
+    return k.keys.purpose_secret("captcha-pow").encode()
 
 
 def difficulty_for(conf: dict[str, Any], risk: Risk | None) -> int:
@@ -703,17 +697,16 @@ def bits_for(conf: dict[str, Any], action: str, risk: Risk | None) -> int:
     return difficulty_for(conf, risk)
 
 
-def issue_challenge(k: Kessi, env: str, action: str, bits: int) -> dict[str, Any]:
+def issue_challenge(k: Kessi, action: str, bits: int) -> dict[str, Any]:
     """A proof-of-work puzzle, signed so it needs no storage: find ``nonce`` so that SHA-256 of ``"<salt>:<nonce>"`` starts with ``bits`` zero bits."""
     salt = secrets.token_urlsafe(16)
     expires = int(time.time()) + POW_TTL
     body = _b64(
         json.dumps(
-            {"v": 1, "s": salt, "b": bits, "e": expires, "a": action, "n": env},
-            separators=(",", ":"),
-        ).encode()
+            {"v": 1, "s": salt, "b": bits, "e": expires, "a": action},
+            separators=(",", ":")).encode()
     )
-    signature = hmac.new(_pow_key(k, env), body.encode(), hashlib.sha256).hexdigest()[:40]
+    signature = hmac.new(_pow_key(k), body.encode(), hashlib.sha256).hexdigest()[:40]
     return {
         "algorithm": "sha256",
         "challenge": f"{body}.{signature}",
@@ -758,13 +751,13 @@ class Verdict:
 
 
 async def verify_pow(
-    k: Kessi, store: Store, env: str, action: str, token: str, *, min_bits: int
+    k: Kessi, store: Store, action: str, token: str, *, min_bits: int
 ) -> Verdict:
     parts = token.split(".")
     if len(parts) != 4 or parts[0] != POW_PREFIX:
         return Verdict(False, "malformed", provider="pawabase")
     _, body, signature, nonce = parts
-    expected = hmac.new(_pow_key(k, env), body.encode(), hashlib.sha256).hexdigest()[:40]
+    expected = hmac.new(_pow_key(k), body.encode(), hashlib.sha256).hexdigest()[:40]
     if not hmac.compare_digest(signature, expected):
         return Verdict(False, "not issued here", provider="pawabase")
     try:
@@ -773,8 +766,7 @@ async def verify_pow(
             str(payload["s"]),
             int(payload["b"]),
             int(payload["e"]),
-            str(payload["a"]),
-        )
+            str(payload["a"]))
     except (ValueError, KeyError, TypeError):
         return Verdict(False, "malformed", provider="pawabase")
     if expires < time.time():
@@ -787,7 +779,7 @@ async def verify_pow(
         return Verdict(False, "malformed", provider="pawabase")
     if leading_zero_bits(hashlib.sha256(f"{salt}:{nonce}".encode()).digest()) < bits:
         return Verdict(False, "wrong answer", provider="pawabase")
-    if not await store.once(f"{env}:spent:{salt}", POW_TTL + 30):
+    if not await store.once(f"spent:{salt}", POW_TTL + 30):
         return Verdict(False, "already used", provider="pawabase")
     return Verdict(True, provider="pawabase")
 
@@ -889,37 +881,33 @@ async def verify_hosted(conf: dict[str, Any], token: str, ip: str | None, action
                 "scored as automated",
                 score=float(score),
                 hostname=hostname,
-                provider=provider,
-            )
+                provider=provider)
     return Verdict(
         True,
         score=float(score) if score is not None else None,
         hostname=hostname,
-        provider=provider,
-    )
+        provider=provider)
 
 
-async def provider_down(store: Store, env: str) -> bool:
+async def provider_down(store: Store) -> bool:
     """Whether the circuit is open: the provider failed repeatedly a moment ago."""
-    return await store.read(f"{env}:down") is not None
+    return await store.read(f"down") is not None
 
 
-async def _note_outage(store: Store, env: str) -> None:
-    if await store.incr(f"{env}:outages", OUTAGE_WINDOW) >= OUTAGE_THRESHOLD:
-        await store.put(f"{env}:down", "1", OUTAGE_COOLDOWN)
+async def _note_outage(store: Store) -> None:
+    if await store.incr(f"outages", OUTAGE_WINDOW) >= OUTAGE_THRESHOLD:
+        await store.put(f"down", "1", OUTAGE_COOLDOWN)
         logger.warning(
             "captcha: the provider for %s is unreachable; its fail mode applies for %ss",
-            env,
-            OUTAGE_COOLDOWN,
-        )
+            OUTAGE_COOLDOWN)
 
 
 # ── clearance ────────────────────────────────────────────────────────────────
 
 
-def issue_clearance(k: Kessi, env: str, agent: str | None) -> str:
+def issue_clearance(k: Kessi, agent: str | None) -> str:
     """A pass for a browser that solved a check, good for ``clearance_minutes`` and a limited number of requests."""
-    return k.keys.serializer(env, "captcha-clearance").dumps(
+    return k.keys.serializer("captcha-clearance").dumps(
         {"u": fingerprint(agent or ""), "i": secrets.token_urlsafe(9)}
     )
 
@@ -928,21 +916,19 @@ async def clearance_valid(
     k: Kessi,
     store: Store,
     conf: dict[str, Any],
-    env: str,
     token: str | None,
-    agent: str | None,
-) -> bool:
+    agent: str | None) -> bool:
     if not token or conf["clearance_minutes"] <= 0 or len(token) > 512:
         return False
     try:
-        payload = k.keys.serializer(env, "captcha-clearance").loads(
+        payload = k.keys.serializer("captcha-clearance").loads(
             token, max_age=conf["clearance_minutes"] * 60
         )
     except (BadSignature, SignatureExpired):
         return False
     if not isinstance(payload, dict) or payload.get("u") != fingerprint(agent or ""):
         return False
-    uses = await store.incr(f"{env}:clear:{payload.get('i')}", conf["clearance_minutes"] * 60)
+    uses = await store.incr(f"clear:{payload.get('i')}", conf["clearance_minutes"] * 60)
     return uses <= CLEARANCE_USES
 
 
@@ -956,24 +942,24 @@ def _hour(at: float | None = None) -> int:
     return int((at or time.time()) // 3600)
 
 
-async def count(store: Store, env: str, action: str, outcome: str) -> None:
+async def count(store: Store, action: str, outcome: str) -> None:
     """Count an outcome for the hour: in the totals, under the auth action or under ``forms``, and under the form's own name."""
     hour = _hour()
-    await store.incr(f"{env}:stat:{hour}:{outcome}", STATS_TTL)
+    await store.incr(f"stat:{hour}:{outcome}", STATS_TTL)
     await store.incr(
-        f"{env}:stat:{hour}:{outcome}:{FORMS if is_form(action) else action}", STATS_TTL
+        f"stat:{hour}:{outcome}:{FORMS if is_form(action) else action}", STATS_TTL
     )
     if is_form(action):
-        await store.incr(f"{env}:stat:{hour}:{outcome}:form:{action}", STATS_TTL)
-        await store.rank(f"{env}:form-names", action, time.time() + STATS_TTL, STATS_TTL)
+        await store.incr(f"stat:{hour}:{outcome}:form:{action}", STATS_TTL)
+        await store.rank(f"form-names", action, time.time() + STATS_TTL, STATS_TTL)
 
 
-async def statistics(store: Store, env: str, hours: int = 24) -> dict[str, Any]:
+async def statistics(store: Store, hours: int = 24) -> dict[str, Any]:
     """Hourly counts of what the checks did, oldest first, with totals and the split by action."""
     hours = max(1, min(hours, 168))
     now = _hour()
     stamps = [now - offset for offset in range(hours - 1, -1, -1)]
-    names = [f"{env}:stat:{stamp}:{outcome}" for stamp in stamps for outcome in OUTCOMES]
+    names = [f"stat:{stamp}:{outcome}" for stamp in stamps for outcome in OUTCOMES]
     values = await store.many(names)
     series = []
     totals = dict.fromkeys(OUTCOMES, 0)
@@ -984,11 +970,11 @@ async def statistics(store: Store, env: str, hours: int = 24) -> dict[str, Any]:
             totals[outcome] += row[outcome]
         series.append(row)
     buckets = (*ACTIONS, FORMS)
-    names_ = [name for name, _ in await store.ranked(f"{env}:form-names", limit=50)]
+    names_ = [name for name, _ in await store.ranked(f"form-names", limit=50)]
     keys = [*buckets, *(f"form:{name}" for name in names_)]
     values_ = await store.many(
         [
-            f"{env}:stat:{stamp}:{outcome}:{key}"
+            f"stat:{stamp}:{outcome}:{key}"
             for key in keys
             for outcome in OUTCOMES
             for stamp in stamps
@@ -1012,25 +998,24 @@ async def statistics(store: Store, env: str, hours: int = 24) -> dict[str, Any]:
     }
 
 
-async def blocked_addresses(store: Store, env: str) -> list[dict[str, Any]]:
+async def blocked_addresses(store: Store) -> list[dict[str, Any]]:
     return [
         {"address": address, "until": int(until)}
-        for address, until in await store.ranked(f"{env}:blocks")
+        for address, until in await store.ranked(f"blocks")
     ]
 
 
-async def unblock(store: Store, env: str, address: str) -> None:
+async def unblock(store: Store, address: str) -> None:
     """Lift a block and forget what the address did, so it starts clean."""
-    await store.unrank(f"{env}:blocks", address)
+    await store.unrank(f"blocks", address)
     await store.drop(
-        f"{env}:block:{address}",
-        f"{env}:fail:ip:{address}",
-        f"{env}:bad:ip:{address}",
-        f"{env}:made:ip:{address}",
-        f"{env}:mail:ip:{address}",
-        f"{env}:ids:ip:{address}",
-        f"{env}:ask:ip:{address}",
-    )
+        f"block:{address}",
+        f"fail:ip:{address}",
+        f"bad:ip:{address}",
+        f"made:ip:{address}",
+        f"mail:ip:{address}",
+        f"ids:ip:{address}",
+        f"ask:ip:{address}")
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
@@ -1056,18 +1041,16 @@ class Decision:
 def challenge_for(
     k: Kessi,
     conf: dict[str, Any],
-    env: str,
     action: str,
     risk: Risk | None,
     *,
-    fallback: bool = False,
-) -> dict[str, Any]:
+    fallback: bool = False) -> dict[str, Any]:
     """What to tell a client that must solve a check."""
     if conf["provider"] == "pawabase" or fallback:
         return {
             "provider": "pawabase",
             "action": action,
-            **issue_challenge(k, env, action, bits_for(conf, action, risk)),
+            **issue_challenge(k, action, bits_for(conf, action, risk)),
         }
     out = {
         "provider": conf["provider"],
@@ -1090,41 +1073,39 @@ async def decide(
     identifier: str | None = None,
     token: str | None = None,
     clearance: str | None = None,
-    service: bool = False,
-) -> Decision:
+    service: bool = False) -> Decision:
     """Whether a request may go on, must solve a check first, or is refused."""
     conf = resolved(config.captcha)
     mode = action_mode(conf, action)
     if mode == "off" or service or is_trusted(conf, ip):
         return Decision("allow", "not protected")
-    env = config.env
     store = store_of(k)
     address = address_key(ip)
 
-    remaining = await store.ttl(f"{env}:block:{address}")
+    remaining = await store.ttl(f"block:{address}")
     if remaining > 0:
-        await count(store, env, action, "blocked")
+        await count(store, action, "blocked")
         return Decision("block", "this address is blocked", retry_after=remaining)
 
-    risk = await assess(store, conf, env, action, ip, identifier, agent)
+    risk = await assess(store, conf, action, ip, identifier, agent)
     if risk.score >= conf["block_score"]:
         seconds = conf["block_minutes"] * 60
-        await store.put(f"{env}:block:{address}", "1", seconds)
-        await store.rank(f"{env}:blocks", address, time.time() + seconds, seconds)
-        await count(store, env, action, "blocked")
+        await store.put(f"block:{address}", "1", seconds)
+        await store.rank(f"blocks", address, time.time() + seconds, seconds)
+        await count(store, action, "blocked")
         return Decision("block", "; ".join(risk.reasons), risk=risk, retry_after=seconds)
 
     if mode == "adaptive" and risk.score < conf["challenge_score"]:
         return Decision("allow", "low risk", risk=risk)
 
-    down = conf["provider"] != "pawabase" and await provider_down(store, env)
+    down = conf["provider"] != "pawabase" and await provider_down(store)
     fallback = down and conf["fail_mode"] == "fallback"
     if down and conf["fail_mode"] == "open":
-        await count(store, env, action, "unverified")
+        await count(store, action, "unverified")
         return Decision("allow", "the provider is unreachable", risk=risk)
 
-    if not token and await clearance_valid(k, store, conf, env, clearance, agent):
-        await count(store, env, action, "cleared")
+    if not token and await clearance_valid(k, store, conf, clearance, agent):
+        await count(store, action, "cleared")
         return Decision("allow", "cleared", risk=risk)
 
     if not token:
@@ -1132,19 +1113,18 @@ async def decide(
             return Decision(
                 "unavailable", "the provider is unreachable", risk=risk, retry_after=OUTAGE_COOLDOWN
             )
-        await store.incr(f"{env}:ask:ip:{address}", conf["window_minutes"] * 60)
-        await count(store, env, action, "challenged")
+        await store.incr(f"ask:ip:{address}", conf["window_minutes"] * 60)
+        await count(store, action, "challenged")
         return Decision(
             "challenge",
             "a check is needed",
             risk=risk,
-            challenge=challenge_for(k, conf, env, action, risk, fallback=fallback),
-        )
+            challenge=challenge_for(k, conf, action, risk, fallback=fallback))
 
     is_pow = token.startswith(f"{POW_PREFIX}.")
     if token.startswith(f"{PASS_PREFIX}."):
         # The widget already checked this browser and handed it a pass for this action.
-        found = await verify_pass(k, store, env, token, action=action)
+        found = await verify_pass(k, store, token, action=action)
         verdict = Verdict(found.ok, found.reason, provider=found.provider)
     elif is_pow and (conf["provider"] == "pawabase" or conf["fail_mode"] == "fallback"):
         # A proof of work is accepted in place of the provider only while that provider is failing.
@@ -1156,58 +1136,54 @@ async def decide(
             verdict = await verify_pow(
                 k,
                 store,
-                env,
                 action,
                 token,
-                min_bits=min(conf["difficulty"], difficulty_for(conf, risk)),
-            )
+                min_bits=min(conf["difficulty"], difficulty_for(conf, risk)))
     elif down and conf["fail_mode"] == "closed":
         return Decision(
             "unavailable", "the provider is unreachable", risk=risk, retry_after=OUTAGE_COOLDOWN
         )
     else:
         spent = fingerprint(token)
-        if not await store.once(f"{env}:spent:{spent}", MAX_TOKEN_AGE + 30):
+        if not await store.once(f"spent:{spent}", MAX_TOKEN_AGE + 30):
             verdict = Verdict(False, "already used or expired", provider=conf["provider"])
         else:
             verdict = await verify_hosted(conf, token, ip, action)
             if verdict.outage or verdict.misconfigured:
-                await store.drop(f"{env}:spent:{spent}")  # never checked: let it be sent again
+                await store.drop(f"spent:{spent}")  # never checked: let it be sent again
 
     if verdict.ok:
-        await store.drop(f"{env}:ask:ip:{address}")
-        await count(store, env, action, "passed")
-        pass_ = issue_clearance(k, env, agent) if conf["clearance_minutes"] > 0 else None
+        await store.drop(f"ask:ip:{address}")
+        await count(store, action, "passed")
+        pass_ = issue_clearance(k, agent) if conf["clearance_minutes"] > 0 else None
         return Decision("allow", "passed", risk=risk, clearance=pass_)
 
     if verdict.outage or verdict.misconfigured:
         if verdict.outage:
-            await _note_outage(store, env)
+            await _note_outage(store)
         else:
-            logger.error("captcha: %s rejected the keys configured for %s", conf["provider"], env)
-            await store.put(f"{env}:misconfigured", "1", 3600)
+            logger.error("captcha: %s rejected the configured keys", conf["provider"])
+            await store.put(f"misconfigured", "1", 3600)
         if conf["fail_mode"] == "open":
-            await count(store, env, action, "unverified")
+            await count(store, action, "unverified")
             return Decision("allow", verdict.reason, risk=risk)
         if conf["fail_mode"] == "closed":
             return Decision("unavailable", verdict.reason, risk=risk, retry_after=OUTAGE_COOLDOWN)
-        await count(store, env, action, "challenged")
+        await count(store, action, "challenged")
         return Decision(
             "challenge",
             verdict.reason,
             risk=risk,
-            challenge=challenge_for(k, conf, env, action, risk, fallback=True),
-        )
+            challenge=challenge_for(k, conf, action, risk, fallback=True))
 
-    await store.incr(f"{env}:bad:ip:{address}", conf["window_minutes"] * 60)
-    await count(store, env, action, "failed")
+    await store.incr(f"bad:ip:{address}", conf["window_minutes"] * 60)
+    await count(store, action, "failed")
     return Decision(
         "challenge",
         verdict.reason,
         risk=risk,
         failed=True,
-        challenge=challenge_for(k, conf, env, action, risk, fallback=fallback),
-    )
+        challenge=challenge_for(k, conf, action, risk, fallback=fallback))
 
 
 def refusal(decision: Decision) -> Any:
@@ -1220,8 +1196,7 @@ def refusal(decision: Decision) -> Any:
                 "retry_after": decision.retry_after,
             },
             status_code=429,
-            headers={"Retry-After": str(max(decision.retry_after, 1))},
-        )
+            headers={"Retry-After": str(max(decision.retry_after, 1))})
     if decision.outcome == "unavailable":
         return json_response(
             {
@@ -1230,8 +1205,7 @@ def refusal(decision: Decision) -> Any:
                 "retry_after": decision.retry_after,
             },
             status_code=503,
-            headers={"Retry-After": str(max(decision.retry_after, 1))},
-        )
+            headers={"Retry-After": str(max(decision.retry_after, 1))})
     failed = decision.failed
     return json_response(
         {
@@ -1244,8 +1218,7 @@ def refusal(decision: Decision) -> Any:
                 **({"reason": decision.reason} if failed else {}),
             },
         },
-        status_code=403,
-    )
+        status_code=403)
 
 
 # ── passes: the widget on any form ───────────────────────────────────────────
@@ -1274,15 +1247,13 @@ class PassCheck:
 
 def issue_pass(
     k: Kessi,
-    env: str,
     action: str,
     *,
     ip: str | None,
     hostname: str | None,
     risk: int,
     provider: str,
-    unverified: bool = False,
-) -> tuple[str, int]:
+    unverified: bool = False) -> tuple[str, int]:
     """A signed, single-use pass for one action. Holds no address: only a one-way name for it, to compare later."""
     issued = int(time.time())
     body = {
@@ -1296,19 +1267,18 @@ def issue_pass(
         "i": secrets.token_urlsafe(12),
     }
     return (
-        f"{PASS_PREFIX}.{k.keys.serializer(env, 'captcha-pass').dumps(body)}",
-        issued + PASS_TTL,
-    )
+        f"{PASS_PREFIX}.{k.keys.serializer('captcha-pass').dumps(body)}",
+        issued + PASS_TTL)
 
 
 async def verify_pass(
-    k: Kessi, store: Store, env: str, token: str, *, action: str | None = None
+    k: Kessi, store: Store, token: str, *, action: str | None = None
 ) -> PassCheck:
     """Check a pass and spend it. A pass for another action is refused and left unspent."""
     if not isinstance(token, str) or not token.startswith(f"{PASS_PREFIX}.") or len(token) > 2048:
         return PassCheck(False, "malformed")
     try:
-        body = k.keys.serializer(env, "captcha-pass").loads(
+        body = k.keys.serializer("captcha-pass").loads(
             token[len(PASS_PREFIX) + 1 :], max_age=PASS_TTL
         )
     except SignatureExpired:
@@ -1325,11 +1295,10 @@ async def verify_pass(
         risk=int(body.get("r") or 0),
         provider=str(body.get("p") or ""),
         unverified=bool(body.get("u")),
-        address=str(body.get("ip") or ""),
-    )
+        address=str(body.get("ip") or ""))
     if action is not None and found.action != action:
         return PassCheck(False, "solved for another action", action=found.action)
-    if not await store.once(f"{env}:pass:{body['i']}", PASS_TTL + 60):
+    if not await store.once(f"pass:{body['i']}", PASS_TTL + 60):
         return PassCheck(False, "already used", action=found.action)
     return found
 
@@ -1352,27 +1321,25 @@ async def prepare(
     action: str,
     ip: str | None,
     agent: str | None,
-    email: str | None = None,
-) -> dict[str, Any]:
+    email: str | None = None) -> dict[str, Any]:
     """What a page should solve before an action: whether a check is needed now, and the check."""
     conf = resolved(config.captcha)
     store = store_of(k)
-    env = config.env
     if not is_form(action):
         mode = action_mode(conf, action)
         if mode == "off":
             return {"required": False, "mode": "off", "captcha": None}
-        risk = await assess(store, conf, env, action, ip, email, agent)
+        risk = await assess(store, conf, action, ip, email, agent)
         required = mode == "always" or risk.score >= conf["challenge_score"]
         fallback = (
             conf["provider"] != "pawabase"
             and conf["fail_mode"] == "fallback"
-            and await provider_down(store, env)
+            and await provider_down(store)
         )
         return {
             "required": required,
             "mode": mode,
-            "captcha": challenge_for(k, conf, env, action, risk, fallback=fallback),
+            "captcha": challenge_for(k, conf, action, risk, fallback=fallback),
         }
     # A form always ends with a pass; what varies is the work it takes to earn one.
     if is_trusted(conf, ip):
@@ -1381,8 +1348,8 @@ async def prepare(
             "mode": "trusted",
             "captcha": {"provider": "none", "action": action},
         }
-    risk = await assess(store, conf, env, action, ip, None, agent)
-    down = conf["provider"] != "pawabase" and await provider_down(store, env)
+    risk = await assess(store, conf, action, ip, None, agent)
+    down = conf["provider"] != "pawabase" and await provider_down(store)
     if down and conf["fail_mode"] == "open":
         return {
             "required": False,
@@ -1391,24 +1358,24 @@ async def prepare(
         }
     if down and conf["fail_mode"] == "closed":
         return {"required": True, "mode": form_mode(conf), "captcha": None, "unavailable": True}
-    await store.incr(f"{env}:ask:ip:{address_key(ip)}", conf["window_minutes"] * 60)
+    await store.incr(f"ask:ip:{address_key(ip)}", conf["window_minutes"] * 60)
     return {
         "required": True,
         "mode": form_mode(conf),
         "captcha": challenge_for(
-            k, conf, env, action, risk, fallback=down and conf["fail_mode"] == "fallback"
+            k, conf, action, risk, fallback=down and conf["fail_mode"] == "fallback"
         ),
     }
 
 
 async def _block(
-    store: Store, conf: dict[str, Any], env: str, action: str, ip: str | None, risk: Risk
+    store: Store, conf: dict[str, Any], action: str, ip: str | None, risk: Risk
 ) -> Decision:
     seconds = conf["block_minutes"] * 60
     address = address_key(ip)
-    await store.put(f"{env}:block:{address}", "1", seconds)
-    await store.rank(f"{env}:blocks", address, time.time() + seconds, seconds)
-    await count(store, env, action, "blocked")
+    await store.put(f"block:{address}", "1", seconds)
+    await store.rank(f"blocks", address, time.time() + seconds, seconds)
+    await count(store, action, "blocked")
     return Decision("block", "; ".join(risk.reasons), risk=risk, retry_after=seconds)
 
 
@@ -1420,64 +1387,58 @@ async def redeem(
     token: str | None,
     ip: str | None,
     agent: str | None,
-    hostname: str | None,
-) -> tuple[Decision, dict[str, Any] | None]:
+    hostname: str | None) -> tuple[Decision, dict[str, Any] | None]:
     """Check what the browser solved and, when it is good, issue a pass for the action. Returns the decision and the pass."""
     conf = resolved(config.captcha)
-    env = config.env
     store = store_of(k)
     address = address_key(ip)
 
-    remaining = await store.ttl(f"{env}:block:{address}")
+    remaining = await store.ttl(f"block:{address}")
     if remaining > 0:
-        await count(store, env, action, "blocked")
+        await count(store, action, "blocked")
         return Decision("block", "this address is blocked", retry_after=remaining), None
-    risk = await assess(store, conf, env, action, ip, None, agent)
+    risk = await assess(store, conf, action, ip, None, agent)
     if risk.score >= conf["block_score"]:
-        return await _block(store, conf, env, action, ip, risk), None
+        return await _block(store, conf, action, ip, risk), None
 
     def grant(provider: str, *, unverified: bool = False) -> dict[str, Any]:
         token_, expires = issue_pass(
             k,
-            env,
             action,
             ip=ip,
             hostname=hostname,
             risk=risk.score,
             provider=provider,
-            unverified=unverified,
-        )
+            unverified=unverified)
         return {"pass": token_, "action": action, "expires_at": expires}
 
     async def granted(
         provider: str, *, unverified: bool = False
     ) -> tuple[Decision, dict[str, Any]]:
-        await count(store, env, action, "unverified" if unverified else "passed")
-        await store.drop(f"{env}:ask:ip:{address}")
+        await count(store, action, "unverified" if unverified else "passed")
+        await store.drop(f"ask:ip:{address}")
         if is_form(action):
-            await store.incr(f"{env}:form:ip:{address}", conf["window_minutes"] * 60)
+            await store.incr(f"form:ip:{address}", conf["window_minutes"] * 60)
         return Decision("allow", "passed", risk=risk), grant(provider, unverified=unverified)
 
     async def failed(reason: str, *, fallback: bool = False) -> tuple[Decision, None]:
-        await store.incr(f"{env}:bad:ip:{address}", conf["window_minutes"] * 60)
-        await count(store, env, action, "failed")
+        await store.incr(f"bad:ip:{address}", conf["window_minutes"] * 60)
+        await count(store, action, "failed")
         return (
             Decision(
                 "challenge",
                 reason,
                 risk=risk,
                 failed=True,
-                challenge=challenge_for(k, conf, env, action, risk, fallback=fallback),
-            ),
-            None,
-        )
+                challenge=challenge_for(k, conf, action, risk, fallback=fallback)),
+            None)
 
     if hostname and not _hostname_allowed(conf, hostname):
         return await failed("not one of your sites")
     if is_trusted(conf, ip):
         return await granted("trusted")
 
-    down = conf["provider"] != "pawabase" and await provider_down(store, env)
+    down = conf["provider"] != "pawabase" and await provider_down(store)
     if not token:
         if down and conf["fail_mode"] == "open":
             return await granted("none", unverified=True)
@@ -1485,7 +1446,7 @@ async def redeem(
             return Decision(
                 "unavailable", "the provider is unreachable", risk=risk, retry_after=OUTAGE_COOLDOWN
             ), None
-        await count(store, env, action, "challenged")
+        await count(store, action, "challenged")
         return (
             Decision(
                 "challenge",
@@ -1494,14 +1455,10 @@ async def redeem(
                 challenge=challenge_for(
                     k,
                     conf,
-                    env,
                     action,
                     risk,
-                    fallback=down and conf["fail_mode"] == "fallback",
-                ),
-            ),
-            None,
-        )
+                    fallback=down and conf["fail_mode"] == "fallback")),
+            None)
 
     if token.startswith(f"{POW_PREFIX}."):
         if conf["provider"] != "pawabase" and not (down and conf["fail_mode"] == "fallback"):
@@ -1509,11 +1466,9 @@ async def redeem(
         verdict = await verify_pow(
             k,
             store,
-            env,
             action,
             token,
-            min_bits=min(conf["difficulty"], bits_for(conf, action, risk)),
-        )
+            min_bits=min(conf["difficulty"], bits_for(conf, action, risk)))
         return (
             await granted("pawabase") if verdict.ok else await failed(verdict.reason, fallback=down)
         )
@@ -1525,34 +1480,32 @@ async def redeem(
             "unavailable", "the provider is unreachable", risk=risk, retry_after=OUTAGE_COOLDOWN
         ), None
     spent = fingerprint(token)
-    if not await store.once(f"{env}:spent:{spent}", MAX_TOKEN_AGE + 30):
+    if not await store.once(f"spent:{spent}", MAX_TOKEN_AGE + 30):
         return await failed("already used or expired")
     verdict = await verify_hosted(conf, token, ip, action)
     if verdict.ok:
         return await granted(conf["provider"])
     if verdict.outage or verdict.misconfigured:
-        await store.drop(f"{env}:spent:{spent}")
+        await store.drop(f"spent:{spent}")
         if verdict.outage:
-            await _note_outage(store, env)
+            await _note_outage(store)
         else:
-            logger.error("captcha: %s rejected the keys configured for %s", conf["provider"], env)
-            await store.put(f"{env}:misconfigured", "1", 3600)
+            logger.error("captcha: %s rejected the configured keys", conf["provider"])
+            await store.put(f"misconfigured", "1", 3600)
         if conf["fail_mode"] == "open":
             return await granted("none", unverified=True)
         if conf["fail_mode"] == "closed":
             return Decision(
                 "unavailable", verdict.reason, risk=risk, retry_after=OUTAGE_COOLDOWN
             ), None
-        await count(store, env, action, "challenged")
+        await count(store, action, "challenged")
         return (
             Decision(
                 "challenge",
                 verdict.reason,
                 risk=risk,
-                challenge=challenge_for(k, conf, env, action, risk, fallback=True),
-            ),
-            None,
-        )
+                challenge=challenge_for(k, conf, action, risk, fallback=True)),
+            None)
     return await failed(verdict.reason)
 
 
@@ -1572,8 +1525,7 @@ async def siteverify(
     *,
     token: str | None,
     remoteip: str | None = None,
-    action: str | None = None,
-) -> dict[str, Any]:
+    action: str | None = None) -> dict[str, Any]:
     """Whether a pass a form received is good: the answer a form's backend acts on. Shaped like Turnstile's and reCAPTCHA's siteverify.
 
     ``score`` is 0 (certainly automated) to 1 (certainly a person), from the risk seen when the pass was issued, lowered when the pass is
@@ -1582,7 +1534,7 @@ async def siteverify(
     if not token:
         return {"success": False, "error-codes": ["missing-input-response"]}
     found = await verify_pass(
-        k, store_of(k), config.env, token.strip(), action=action or None
+        k, store_of(k), token.strip(), action=action or None
     )
     if not found.ok:
         return {
@@ -1629,7 +1581,7 @@ class CaptchaGuard(BaseMiddleware):
         if context is None:
             return await call_next()  # the route itself refuses a request with no environment
         k = kessi_of(ctx)
-        config = await k.config(context.env)
+        config = await k.config()
         if resolved(config.captcha)["mode"] == "off":
             return await call_next()
 
@@ -1661,8 +1613,7 @@ class CaptchaGuard(BaseMiddleware):
             identifier=identifier,
             token=token.strip() if token else None,
             clearance=ctx.headers.get(CLEARANCE_HEADER),
-            service=context.is_service,
-        )
+            service=context.is_service)
         if decision.outcome != "allow":
             await record_refusal(k, config, action, decision, identifier, ctx)
             return refusal(decision)
@@ -1674,10 +1625,10 @@ class CaptchaGuard(BaseMiddleware):
         try:
             response = await call_next()
         except HTTPException as exc:
-            await learn(store, conf, config.env, action, ip, identifier, status=exc.status_code)
+            await learn(store, conf, action, ip, identifier, status=exc.status_code)
             raise
         status = getattr(response, "status_code", 200) or 200
-        await learn(store, conf, config.env, action, ip, identifier, status=status)
+        await learn(store, conf, action, ip, identifier, status=status)
         if decision.clearance and response is not None and hasattr(response, "headers"):
             try:
                 response.headers[CLEARANCE_HEADER] = decision.clearance
@@ -1693,8 +1644,7 @@ async def record_refusal(
     action: str,
     decision: Decision,
     identifier: str | None,
-    ctx: Any,
-) -> None:
+    ctx: Any) -> None:
     """Put a refusal in the sign-in history (what Bot protection's Activity lists), at most once a minute per address and action so
     an attack cannot fill the table. Every place that refuses a request calls it: the guard on auth routes, and the widget's redeem
     for forms. Without it a block is counted in the statistics but never shown as a refusal."""
@@ -1708,19 +1658,16 @@ async def record_refusal(
         else decision.outcome
     )
     if kind == "challenge" or not await store.once(
-        f"{config.env}:logged:{kind}:{action}:{address_key(ip)}", 60
+        f":logged:{kind}:{action}:{address_key(ip)}", 60
     ):
         return
     reason = decision.reason or kind
-    await log_event(
-        config.env,
-        "captcha",
+    await log_event("captcha",
         email=identifier,
         method=action,
         success=False,
         reason=f"{kind}: {reason}"[:255],
-        ctx=ctx,
-    )
+        ctx=ctx)
 
 
 def guard(action: str) -> list[Any]:

@@ -8,7 +8,7 @@ from gatekit import PawabaseError
 from tortoise import connections
 
 from nesto.delivery.mail.models import MailUsage
-from nesto.delivery.state import EnvState
+from nesto.delivery.state import State
 from nesto.platform.ids import new_ulid
 
 METERED = {"max_emails_per_month": "emails", "max_pawabase_emails_per_month": "pawabase_emails"}
@@ -47,13 +47,13 @@ async def used(metric: str) -> int:
     return row.value if row else 0
 
 
-def allowance(state: EnvState, limit: str) -> int:
+def allowance(state: State, limit: str) -> int:
     """The plan's limit, or 0 for none. A malformed value counts as none."""
     value = state.project_limits.get(limit) or 0
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
-async def consume(state: EnvState, limit: str) -> None:
+async def consume(state: State, limit: str) -> None:
     """Count one use, or raise :class:`QuotaExceeded` when the month's are used up."""
     allowed, metric = allowance(state, limit), METERED[limit]
     if not await connections.get("default").execute_query_dict(COUNT, [new_ulid(), metric, period(), allowed]):

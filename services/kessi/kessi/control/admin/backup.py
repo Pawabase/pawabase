@@ -64,13 +64,13 @@ def _when(value: Any) -> datetime | None:
 # ── export ───────────────────────────────────────────────────────────────────
 
 
-async def export_identities(env: str) -> dict[str, Any]:
+async def export_identities() -> dict[str, Any]:
     roles = [
         {"name": r["name"], "description": r["description"], "permissions": r["permissions"]}
-        for r in await rbac.list_roles(env)
+        for r in await rbac.list_roles()
     ]
     users: list[dict[str, Any]] = []
-    for user in await User.filter(env=env, deleted_at=None).order_by("id"):
+    for user in await User.filter(deleted_at=None).order_by("id"):
         identities = await Identity.filter(user=user)
         factors = await MfaFactor.filter(user=user)
         codes = await RecoveryCode.filter(user=user)
@@ -121,7 +121,7 @@ async def export_identities(env: str) -> dict[str, Any]:
         )
 
     orgs: list[dict[str, Any]] = []
-    for org in await Organization.filter(env=env).order_by("id"):
+    for org in await Organization.all().order_by("id"):
         memberships = await Membership.filter(organization=org)
         teams = []
         for team in await Team.filter(organization=org):
@@ -179,10 +179,10 @@ async def export_identities(env: str) -> dict[str, Any]:
         "roles": roles,
         "users": users,
         "orgs": orgs,
-        "org_roles": [_role(r) for r in await OrgRole.filter(env=env, organization_id=None)],
+        "org_roles": [_role(r) for r in await OrgRole.filter(organization_id=None)],
         "org_permissions": [
             {"key": p.key, "description": p.description}
-            for p in await OrgPermission.filter(env=env).order_by("key")
+            for p in await OrgPermission.all().order_by("key")
         ],
     }
 
@@ -199,19 +199,19 @@ def _role(row: OrgRole) -> dict[str, Any]:
 # ── restore ──────────────────────────────────────────────────────────────────
 
 
-async def _wipe(env: str) -> None:
-    await SsoConnection.filter(env=env).delete()
-    await Organization.filter(env=env).delete()
-    await OrgRole.filter(env=env).delete()
-    await OrgPermission.filter(env=env).delete()
-    await User.filter(env=env).delete()
-    for role in await rbac.list_roles(env):
-        await rbac.delete_role(env, role["name"])
-    await Permission.filter(env=env).delete()
+async def _wipe() -> None:
+    await SsoConnection.all().delete()
+    await Organization.all().delete()
+    await OrgRole.all().delete()
+    await OrgPermission.all().delete()
+    await User.all().delete()
+    for role in await rbac.list_roles():
+        await rbac.delete_role(role["name"])
+    await Permission.all().delete()
 
 
 async def restore_identities(
-    env: str, document: dict[str, Any], *, replace: bool
+    document: dict[str, Any], *, replace: bool
 ) -> dict[str, Any]:
     """Apply the identities of a backup. Returns counts and warnings.
 
@@ -228,21 +228,18 @@ async def restore_identities(
     }
     async with in_transaction():
         if replace:
-            await _wipe(env)
+            await _wipe()
 
         for role in document.get("roles", []):
-            await rbac.define_role(
-                env,
-                role["name"],
+            await rbac.define_role(role["name"],
                 description=role.get("description", ""),
-                permissions=role.get("permissions", []),
-            )
+                permissions=role.get("permissions", []))
             report["roles"] += 1
 
         id_map: dict[
             Any, str
         ] = {}  # the id a backup used (a ULID, or an integer in old backups) -> the restored user's
-        taken = {u.email: u for u in await User.filter(env=env, deleted_at=None)}
+        taken = {u.email: u for u in await User.filter(deleted_at=None)}
         for source in document.get("users", []):
             existing = taken.get(source["email"])
             fields = {
@@ -272,18 +269,16 @@ async def restore_identities(
                 # A backup's ULID is kept when free. An old backup's integer id is not a key any more.
                 wanted_id = wanted_id.upper() if is_ulid(wanted_id) else None
                 id_free = wanted_id is not None and not await User.filter(id=wanted_id).exists()
-                clash = await User.filter(env=env, username=fields["username"]).exists()
+                clash = await User.filter(username=fields["username"]).exists()
                 if clash:
                     fields["username"] = f"{fields['username']}-restored"
                     report["warnings"].append(
                         f"{source['email']}: username was taken, restored as {fields['username']}"
                     )
                 user = User(
-                    env=env,
                     email=source["email"],
                     **({"id": wanted_id} if id_free else {}),
-                    **fields,
-                )
+                    **fields)
                 await user.save(force_create=True)
                 if wanted_id is not None and not id_free:
                     report["warnings"].append(
@@ -299,17 +294,15 @@ async def restore_identities(
         for item in document.get("org_permissions", []):
             await upsert(
                 OrgPermission,
-                env=env,
                 key=item["key"],
-                defaults={"description": item.get("description", "")},
-            )
+                defaults={"description": item.get("description", "")})
         for item in document.get("org_roles", []):
             await upsert(
-                OrgRole, env=env, organization_id=None, key=item["key"], defaults=_role_fields(item)
+                OrgRole, organization_id=None, key=item["key"], defaults=_role_fields(item)
             )
 
         for source in document.get("orgs", []):
-            org = await Organization.filter(env=env, slug=source["slug"]).first()
+            org = await Organization.filter(slug=source["slug"]).first()
             settings = {
                 "metadata": source.get("metadata") or {},
                 "app_metadata": source.get("app_metadata") or {},
@@ -319,12 +312,10 @@ async def restore_identities(
             }
             if org is None:
                 org = await Organization.create(
-                    env=env,
                     slug=source["slug"],
                     name=source["name"],
                     created_by=id_map.get(source.get("created_by")),
-                    **settings,
-                )
+                    **settings)
             else:
                 org.name = source["name"]
                 for key, value in settings.items():
@@ -332,7 +323,7 @@ async def restore_identities(
                 await org.save()
             for item in source.get("roles", []):
                 await upsert(
-                    OrgRole, env=env, organization=org, key=item["key"], defaults=_role_fields(item)
+                    OrgRole, organization=org, key=item["key"], defaults=_role_fields(item)
                 )
             for item in source.get("domains", []):
                 await upsert(
@@ -340,17 +331,14 @@ async def restore_identities(
                     organization=org,
                     domain=item["domain"],
                     defaults={
-                        "env": env,
                         "token": item.get("token") or org_access.new_domain_token(),
                         "verified_at": datetime.now(UTC) if item.get("verified") else None,
                         "join": item.get("join", "off"),
                         "role": item.get("role", "member"),
-                    },
-                )
+                    })
             for item in source.get("sso", []):
                 await upsert(
                     SsoConnection,
-                    env=env,
                     name=item["name"],
                     defaults={
                         "organization": org,
@@ -362,8 +350,7 @@ async def restore_identities(
                         "groups_attribute": item.get("groups_attribute", ""),
                         "role_mapping": item.get("role_mapping") or {},
                         "required": bool(item.get("required")),
-                    },
-                )
+                    })
             for member in source.get("members", []):
                 user_id = id_map.get(member["user_id"])
                 if user_id is None:
@@ -372,8 +359,7 @@ async def restore_identities(
                     Membership,
                     organization=org,
                     user_id=user_id,
-                    defaults={"role": member.get("role", "member")},
-                )
+                    defaults={"role": member.get("role", "member")})
             for team_source in source.get("teams", []):
                 team, _ = await upsert(
                     Team,
@@ -383,8 +369,7 @@ async def restore_identities(
                         "name": team_source["name"],
                         "description": team_source.get("description") or "",
                         "role": team_source.get("role"),
-                    },
-                )
+                    })
                 for member_id in team_source.get("members", []):
                     user_id = id_map.get(member_id)
                     if user_id is not None:
@@ -417,11 +402,9 @@ async def _restore_user_links(user: User, source: dict[str, Any]) -> None:
             provider=item["provider"],
             subject=item["subject"],
             defaults={
-                "env": user.env,
                 "email": item.get("email"),
                 "email_verified": item.get("email_verified", False),
-            },
-        )
+            })
     await MfaFactor.filter(user=user).delete()
     for item in source.get("mfa_factors", []):
         await MfaFactor.create(
@@ -429,8 +412,7 @@ async def _restore_user_links(user: User, source: dict[str, Any]) -> None:
             kind=item.get("kind", "totp"),
             secret_ciphertext=item["secret_ciphertext"],
             confirmed_at=_when(item.get("confirmed_at")),
-            friendly_name=item.get("friendly_name", "Authenticator app"),
-        )
+            friendly_name=item.get("friendly_name", "Authenticator app"))
     await RecoveryCode.filter(user=user).delete()
     for item in source.get("recovery_codes", []):
         await RecoveryCode.create(
@@ -450,7 +432,7 @@ __all__ = ["FORMAT", "counts", "export_identities", "restore_identities"]
 
 
 async def restore(
-    env: str, document: dict[str, Any], *, replace: bool, dry_run: bool = False
+    document: dict[str, Any], *, replace: bool, dry_run: bool = False
 ) -> dict[str, Any]:
     """Validate and apply an identities backup, or only count what it holds (``dry_run``).
 
@@ -462,20 +444,20 @@ async def restore(
     if dry_run:
         return {"dry_run": True, **counts(document), "replace": replace}
     try:
-        return await restore_identities(env, document, replace=replace)
+        return await restore_identities(document, replace=replace)
     except (KeyError, TypeError) as exc:
         raise BackupFormatError(f"the backup is malformed: {type(exc).__name__}: {exc}") from exc
 
 
-async def purge(env: str) -> dict[str, int]:
+async def purge() -> dict[str, int]:
     """Permanently remove every identity an environment holds. Returns what was removed."""
-    users = await User.filter(env=env).values_list("id", flat=True)
-    removed = {"users": len(users), "organizations": await Organization.filter(env=env).count()}
+    users = await User.all().values_list("id", flat=True)
+    removed = {"users": len(users), "organizations": await Organization.all().count()}
     if users:
         await SessionToken.filter(user_id__in=[str(user_id) for user_id in users]).delete()
-    await OneTimeToken.filter(env=env).delete()
-    await LoginEvent.filter(env=env).delete()
+    await OneTimeToken.all().delete()
+    await LoginEvent.all().delete()
     # Cascades remove memberships, teams, invitations, identities, MFA, recovery codes and sessions linked to these rows.
-    await Organization.filter(env=env).delete()
-    await User.filter(env=env).delete()
+    await Organization.all().delete()
+    await User.all().delete()
     return removed

@@ -1,10 +1,9 @@
 """Minting a session's tokens.
 
 * The **access token** is an Ed25519 JWT any service verifies with the JWKS. Its claims are the old server's, one for one: ``sub``,
-  ``env``, ``sid``, ``jti``, ``typ``, ``aal``, ``email``, ``roles``, ``perms``, ``org``, ``org_role``, ``org_id``, ``org_perms``,
+  ``sid``, ``jti``, ``typ``, ``aal``, ``email``, ``roles``, ``perms``, ``org``, ``org_role``, ``org_id``, ``org_perms``,
   ``org_teams``, ``org_app``, ``meta``, ``app``, ``actor``.
-* The **refresh token** only ever comes back to kessi, so it is an HMAC JWT signed with a key derived for the environment: a refresh
-  token from ``staging`` can never refresh a ``production`` session.
+* The **refresh token** only ever comes back to kessi, so it is an HMAC JWT signed with a key derived from the instance secret.
 
 Each issued token is recorded in :class:`SessionToken`, so a refresh token is single-use and its reuse revokes the family.
 """
@@ -36,11 +35,10 @@ class RefreshRefused(ValueError):
         self.theft = theft
 
 
-async def access_token(k: Kessi, *, env: str, subject: str, jti: str, family: str, ttl: int, claims: dict[str, Any]) -> str:
+async def access_token(k: Kessi, *, subject: str, jti: str, family: str, ttl: int, claims: dict[str, Any]) -> str:
     body: dict[str, Any] = {
         "sub": subject,
         "aud": USER_AUDIENCE,
-        "env": env,
         "sid": family,
         "jti": jti,
         "typ": "access",
@@ -49,23 +47,23 @@ async def access_token(k: Kessi, *, env: str, subject: str, jti: str, family: st
     return await k.signer.sign(body, ttl=ttl)
 
 
-def _refresh_secret(k: Kessi, env: str) -> str:
-    return k.keys.env_secret(env, "refresh")
+def _refresh_secret(k: Kessi) -> str:
+    return k.keys.purpose_secret("refresh")
 
 
-def refresh_token(k: Kessi, *, env: str, subject: str, jti: str, ttl: int) -> str:
+def refresh_token(k: Kessi, *, subject: str, jti: str, ttl: int) -> str:
     now = int(time.time())
-    body = {"sub": subject, "aud": REFRESH_AUDIENCE, "env": env, "jti": jti, "typ": "refresh", "iat": now, "exp": now + ttl}
-    return jwt.encode(body, _refresh_secret(k, env), algorithm="HS256")
+    body = {"sub": subject, "aud": REFRESH_AUDIENCE, "jti": jti, "typ": "refresh", "iat": now, "exp": now + ttl}
+    return jwt.encode(body, _refresh_secret(k), algorithm="HS256")
 
 
-def read_refresh(k: Kessi, env: str, token: str) -> dict[str, Any]:
+def read_refresh(k: Kessi, token: str) -> dict[str, Any]:
     """The refresh token's claims, signature checked (expiry is checked against the recorded row)."""
     try:
-        claims = jwt.decode(token, _refresh_secret(k, env), algorithms=["HS256"], audience=REFRESH_AUDIENCE, options={"verify_exp": False})
+        claims = jwt.decode(token, _refresh_secret(k), algorithms=["HS256"], audience=REFRESH_AUDIENCE, options={"verify_exp": False})
     except jwt.PyJWTError as exc:
         raise RefreshRefused("Invalid refresh token") from exc
-    if claims.get("typ") != "refresh" or claims.get("env") != env:
+    if claims.get("typ") != "refresh":
         raise RefreshRefused("Invalid refresh token")
     return claims
 
@@ -76,7 +74,7 @@ async def _record(user_id: str, family: str, access: tuple[str, int], refresh: t
         await SessionToken.create(user_id=user_id, family=family, jti=jti, kind=kind, expires_at=now + timedelta(seconds=ttl))
 
 
-async def issue_pair(k: Kessi, *, env: str, user_id: str, access_ttl: int, refresh_ttl: int, family: str | None = None) -> dict[str, str]:
+async def issue_pair(k: Kessi, *, user_id: str, access_ttl: int, refresh_ttl: int, family: str | None = None) -> dict[str, str]:
     """A new family (or a new pair in *family*): the ids of both tokens and the refresh token itself."""
     family = family or secrets.token_hex(32)
     access_jti, refresh_jti = secrets.token_hex(16), secrets.token_hex(16)
@@ -84,7 +82,7 @@ async def issue_pair(k: Kessi, *, env: str, user_id: str, access_ttl: int, refre
     return {
         "family": family,
         "access_jti": access_jti,
-        "refresh_token": refresh_token(k, env=env, subject=user_id, jti=refresh_jti, ttl=refresh_ttl),
+        "refresh_token": refresh_token(k, subject=user_id, jti=refresh_jti, ttl=refresh_ttl),
     }
 
 
@@ -92,9 +90,9 @@ async def revoke_family(family: str) -> int:
     return await SessionToken.filter(family=family, revoked=False).update(revoked=True)
 
 
-async def rotate(k: Kessi, *, env: str, user_id: str, token: str, access_ttl: int, refresh_ttl: int) -> dict[str, str]:
+async def rotate(k: Kessi, *, user_id: str, token: str, access_ttl: int, refresh_ttl: int) -> dict[str, str]:
     """Spend *token* and issue the family's next pair. A revoked or already-used token revokes the family (likely theft)."""
-    claims = read_refresh(k, env, token)
+    claims = read_refresh(k, token)
     if claims.get("sub") != user_id:
         raise RefreshRefused("Invalid refresh token")
     row = await SessionToken.get_or_none(jti=str(claims.get("jti") or ""))
@@ -111,7 +109,7 @@ async def rotate(k: Kessi, *, env: str, user_id: str, token: str, access_ttl: in
     if not await SessionToken.filter(id=row.id, consumed_at=None).update(consumed_at=utcnow()):
         await revoke_family(row.family)  # a concurrent refresh used it first: the same token twice
         raise RefreshRefused("Refresh token already consumed — possible token theft", theft=True)
-    return await issue_pair(k, env=env, user_id=user_id, access_ttl=access_ttl, refresh_ttl=refresh_ttl, family=row.family)
+    return await issue_pair(k, user_id=user_id, access_ttl=access_ttl, refresh_ttl=refresh_ttl, family=row.family)
 
 
 async def family_of(token_jti: str) -> str | None:

@@ -76,7 +76,7 @@ def register(app: SilloApp, realtime: Realtime) -> None:
                 status_code=422, detail=f"at most {MAX_CHANNELS_PER_STREAM} channels per stream"
             )
         try:
-            who = await realtime.identify(ctx.query_params.get("token"), context.env)
+            who = await realtime.identify(ctx.query_params.get("token"), client_ip(ctx))
         except TokenInvalid as exc:
             raise HTTPException(status_code=401, detail="invalid access token") from exc
         except Unavailable as exc:
@@ -87,7 +87,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
         connection = realtime.new_connection(
             Connection(
                 peer=peer,
-                env=context.env,
                 user_id=who.user_id,
                 role=context.role,
                 auth=who.auth,
@@ -110,7 +109,6 @@ def register(app: SilloApp, realtime: Realtime) -> None:
             for channel in channels:
                 try:
                     rule = await realtime.authorize(
-                        context.env,
                         channel,
                         "subscribe",
                         auth=connection.auth,

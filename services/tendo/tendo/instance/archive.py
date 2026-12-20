@@ -111,11 +111,8 @@ async def resume_database(t: Tendo, ref: str, url: str = "", backup_id: str | No
         raise AgentError(f"the project stays archived: {error}", status=409, code="resume_failed") from error
     finally:
         _busy.discard(t.settings.project_ref)
-    environments = []
     try:
-        environments = await t.services.environments()
-        kept = {e["name"]: (e.get("settings") or {}).get("maintenance") for e in environments}
-        await projects.put_back(t, {name: None if (value or {}).get("paused") else value for name, value in kept.items()})
+        await projects.put_back(t, None)
     except Exception as error:  # noqa: BLE001
         logger.warning("could not lift the pause after resume: %s", error)
     logger.info("resumed %s from %s in %.0fs", t.settings.project_ref, record.id, time.monotonic() - started)

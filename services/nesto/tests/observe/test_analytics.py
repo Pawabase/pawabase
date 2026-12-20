@@ -38,7 +38,7 @@ async def test_overview_charts_come_from_recorded_activity(api):
         ],
     )
     for name in ("notes.created", "notes.created", "notes.created"):
-        await ActivityEvent.create(event_id=name + str(datetime.now(UTC).timestamp()), env="development", name=name, source="tablo", occurred_at=datetime.now(UTC))
+        await ActivityEvent.create(event_id=name + str(datetime.now(UTC).timestamp()), name=name, source="tablo", occurred_at=datetime.now(UTC))
     await api.drain()
 
     stats = await api.studio.get(f"{ENV}/analytics", params={"range": "1h"})

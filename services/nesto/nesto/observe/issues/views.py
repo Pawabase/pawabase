@@ -17,7 +17,6 @@ def iso(value: datetime | None) -> str | None:
 def issue(row: Issue, *, last_24h: int | None = None) -> dict[str, Any]:
     return {
         "id": row.id,
-        "env": row.env,
         "service": row.service,
         "kind": row.kind,
         "title": row.title,
@@ -61,7 +60,6 @@ def occurrence(row: IssueOccurrence) -> dict[str, Any]:
 
 def settings(row: IssueSettings) -> dict[str, Any]:
     return {
-        "env": row.env,
         "recipients": list(row.recipients or []),
         "notify_new": row.notify_new,
         "notify_regressions": row.notify_regressions,

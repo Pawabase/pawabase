@@ -93,7 +93,7 @@ async def test_renaming_keeps_versions_and_names_flows_that_send_it(api, monkeyp
         },
     }
 
-    async def flows(n, env):
+    async def flows(n):
         return [flow]
 
     monkeypatch.setattr(mail_routes, "flows_of", flows)

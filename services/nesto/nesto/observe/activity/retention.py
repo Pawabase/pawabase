@@ -45,29 +45,18 @@ KINDS = (
 async def sweep(n: Nesto, *, now: datetime | None = None) -> dict[str, int]:
     """Delete every log older than its retention. Returns how many rows went, by kind."""
     now = now or datetime.now(UTC)
-    plans = {env: (row.get("settings") or {}).get("project_limits") or {} for env, row in (await registry.environments(n)).items()}
+    plan = await registry.limits(n)
     removed: dict[str, int] = {}
     for kind in KINDS:
-        by_days: dict[int, list[str]] = {}
-        for env, plan in plans.items():
-            if (days := registry.allowance(plan, kind.name)) > 0:
-                by_days.setdefault(days, []).append(env)
-
         def older(days: int, kind: Kind = kind) -> dict[str, Any]:
             cutoff = now - timedelta(days=days)
             return {f"{kind.at}__lt": cutoff.isoformat() if kind.text else cutoff}
 
         count = 0
         try:
-            for days, names in by_days.items():
-                count += await kind.model.filter(env__in=names, **older(days)).delete()
-            default = int(getattr(n.settings, kind.name, 0) or 0)
-            if default > 0:
-                rows = kind.model.filter(**older(default))
-                scoped = [name for names in by_days.values() for name in names]
-                if scoped:
-                    rows = rows.exclude(env__in=scoped)
-                count += await rows.delete()
+            days = registry.allowance(plan, kind.name) or int(getattr(n.settings, kind.name, 0) or 0)
+            if days > 0:
+                count += await kind.model.filter(**older(days)).delete()
         except Exception:
             logger.exception("could not sweep %s", kind.name)
         if count:

@@ -40,7 +40,7 @@ async def share(ctx: HttpContext, token: str):
     status = shares.status(row)
     if status != "active":
         return error(410, f"this link has {status}")
-    state = await binx.states.load(row.env)
+    state = await binx.states.load()
     if row.bucket not in state.buckets:
         return error(404, "Not found")
     query = dict(ctx.query_params)
@@ -67,14 +67,14 @@ async def share(ctx: HttpContext, token: str):
     return response
 
 
-async def signed(ctx: HttpContext, env: str, bucket: str, key: str):
-    """The environment is in the path, the grant is in the token."""
+async def signed(ctx: HttpContext, bucket: str, key: str):
+    """The grant is in the token."""
     storage = binx_of(ctx).storage
-    state = await binx_of(ctx).states.load(env)
+    state = await binx_of(ctx).states.load()
     held = storage.bucket(state, bucket, credential={"is_service": False})
     method = ctx.scope["method"]
     try:
-        grant = storage.signer(state, bucket).verify(ctx.query_params.get("token", ""), key=key, method="GET" if method == "HEAD" else method)
+        grant = storage.signer(bucket).verify(ctx.query_params.get("token", ""), key=key, method="GET" if method == "HEAD" else method)
     except SignatureInvalid as exc:
         raise HTTPException(status_code=404, detail="Not found") from exc
     if method in ("GET", "HEAD"):
@@ -87,16 +87,16 @@ async def signed(ctx: HttpContext, env: str, bucket: str, key: str):
         stored = await held.put(key, limited(body, min(limits, default=0)), content_type=declared, signed=True)
     except (UnsafeKey, StorageError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    storage.variants.purge(state.env_name, bucket, stored.key)
+    storage.variants.purge(bucket, stored.key)
     return created({"bucket": bucket, "key": stored.key, "size": stored.size, "content_type": stored.content_type})
 
 
 def register(r: Router) -> None:
     r.get("/share/{token}", handler=share, summary="Open an object through a share link")
     r.head("/share/{token}", handler=share, summary="A share link's headers", exclude_from_schema=True)
-    r.get("/signed/{env}/{bucket}/{key:path}", handler=signed, summary="Fetch through a signed URL", exclude_from_schema=True)
-    r.head("/signed/{env}/{bucket}/{key:path}", handler=signed, summary="Headers through a signed URL", exclude_from_schema=True)
-    r.put("/signed/{env}/{bucket}/{key:path}", handler=signed, summary="Upload through a signed URL", exclude_from_schema=True)
+    r.get("/signed/{bucket}/{key:path}", handler=signed, summary="Fetch through a signed URL", exclude_from_schema=True)
+    r.head("/signed/{bucket}/{key:path}", handler=signed, summary="Headers through a signed URL", exclude_from_schema=True)
+    r.put("/signed/{bucket}/{key:path}", handler=signed, summary="Upload through a signed URL", exclude_from_schema=True)
 
     @r.post("/sign/{bucket}/{key:path}", request_model=SignRequest, summary="Create a signed URL")
     async def sign(ctx: HttpContext, bucket: str, key: str, payload: SignRequest):

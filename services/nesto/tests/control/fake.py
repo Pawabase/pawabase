@@ -43,14 +43,33 @@ def _json(status: int, body: Any) -> httpx.Response:
     return httpx.Response(status, json=body)
 
 
+_OWNED = ("/rest/v1/manage", "/storage/v1/manage", "/realtime/v1/manage", "/flows/v1/manage", "/ai/v1/manage", "/mail/v1/manage", "/ops/v1/manage", "/studio/v1/manage", "/agent/manage")
+_HOME = "/platform/v1/envs/development"
+#: The fake keeps its definitions in tables keyed by environment; an instance has the one.
+env = "development"
+
+
+def _legacy(path: str) -> str:
+    """The fake keeps its definitions by the old shape; the services now answer under their own management prefixes."""
+    for prefix in _OWNED:
+        if path == prefix or path.startswith(prefix + "/"):
+            return _HOME + path[len(prefix):]
+    if path.startswith("/auth/v1/manage"):
+        return _HOME + "/auth" + path[len("/auth/v1/manage"):]
+    for area in ("keys", "policies"):
+        if path == f"/platform/v1/{area}" or path.startswith(f"/platform/v1/{area}/"):
+            return _HOME + path[len("/platform/v1"):]
+    if path.startswith("/admin/v1/users"):
+        return "/admin/v1/envs/development/users" + path[len("/admin/v1/users"):]
+    return path
+
+
 class FakeInstance:
     """kessi's registry, tablo/hustl/binx/mindr definitions, tables and rows."""
 
     def __init__(self, envs: list[str] | None = None, kessi: Any = None) -> None:
         names = envs or ["development"]
         self.kessi = kessi
-        if kessi is not None:
-            kessi.envs = list(names)
         self.envs: dict[str, dict[str, Any]] = {
             name: {"name": name, "is_default": i == 0, "project_name": "Pawabase", "settings": {}, "auth": {}, "project_id": None}
             for i, name in enumerate(names)
@@ -70,11 +89,9 @@ class FakeInstance:
         self.calls: list[tuple[str, str, Any]] = []
         self.last_headers: dict[str, str] = {}
 
-    def ensure(self, env: str) -> None:
+    def ensure(self, env: str = "development") -> None:
         if env not in self.envs:
             self.envs[env] = {"name": env, "is_default": False, "project_name": "Pawabase", "settings": {}, "auth": {}, "project_id": None}
-            if self.kessi is not None and env not in self.kessi.envs:
-                self.kessi.envs.append(env)
             self.defs[env] = {kind: {} for kind in KINDS}
             self.tables[env] = {}
             self.rows[env] = {}
@@ -88,7 +105,8 @@ class FakeInstance:
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         method = request.method
-        env = request.headers.get("x-environment") or "development"
+        env = "development"
+        path = _legacy(path)
         self.calls.append((method, path, None))
         self.last_headers = {k.lower(): v for k, v in request.headers.items()}
         body = None
@@ -110,28 +128,9 @@ class FakeInstance:
         if path == "/platform/v1/blocks":
             return _json(404, {"detail": "no fake catalogue"})
         if path == "/platform/v1/runtime":
-            return _json(200, {"name": "Pawabase", "app_env": "testing", "projects": [], "environments": list(self.envs.values())})
-        if path == "/platform/v1/envs" and method == "GET":
-            return _json(200, {"data": list(self.envs.values())})
-        if path == "/platform/v1/envs" and method == "POST":
-            name = (body or {}).get("name")
-            if not name:
-                return _json(422, {"detail": "name is required"})
-            if name in self.envs:
-                return _json(409, {"detail": f"environment {name!r} already exists"})
-            self.ensure(name)
-            self.envs[name]["settings"] = (body or {}).get("settings") or {}
-            self.envs[name]["auth"] = (body or {}).get("auth") or {}
-            if request.headers.get("x-pawabase-project"):
-                self.envs[name]["project_id"] = request.headers.get("x-pawabase-project")
-            return _json(201, {**self.envs[name], "keys": {}})
-        match = re.fullmatch(r"/platform/v1/envs/([^/]+)", path)
-        if match:
-            name = match.group(1)
-            if name not in self.envs:
-                return _json(404, {"detail": f"no environment {name!r}"})
-            if method == "GET":
-                return _json(200, self.envs[name])
+            return _json(200, {"name": "Pawabase", "app_env": "testing", "project": {"id": "test", "name": "Pawabase", "limits": {}}})
+        if path == "/platform/v1/settings":
+            row = self.envs[env]
             if method == "PATCH":
                 if body and "settings" in body:
                     from nesto.control.environments.env_settings import validate
@@ -139,22 +138,13 @@ class FakeInstance:
                     try:
                         patched = validate(body["settings"] or {})
                     except Exception as exc:  # noqa: BLE001 - HTTPException from validate
-                        status = getattr(exc, "status_code", 422)
-                        detail = getattr(exc, "detail", str(exc))
-                        return _json(status, {"detail": detail})
-                    current = dict(self.envs[name].get("settings") or {})
+                        return _json(getattr(exc, "status_code", 422), {"detail": getattr(exc, "detail", str(exc))})
+                    current = dict(row.get("settings") or {})
                     current.update(patched)
-                    self.envs[name]["settings"] = {k: v for k, v in current.items() if v is not None}
+                    row["settings"] = {k: v for k, v in current.items() if v is not None}
                 if body and "auth" in body:
-                    self.envs[name]["auth"] = {**(self.envs[name].get("auth") or {}), **(body["auth"] or {})}
-                return _json(200, self.envs[name])
-            if method == "DELETE":
-                if query.get("confirm") != name:
-                    return _json(400, {"detail": f"add ?confirm={name} to delete this environment and everyone in it"})
-                self.envs.pop(name, None)
-                if self.kessi is not None and name in self.kessi.envs:
-                    self.kessi.envs.remove(name)
-                return _json(200, {"deleted": name})
+                    row["auth"] = {**(row.get("auth") or {}), **(body["auth"] or {})}
+            return _json(200, row)
         if path == "/internal/v1/schema/plan" and method == "POST":
             return _json(200, self._plan(body or {}))
         if path == "/internal/v1/schema/apply" and method == "POST":
@@ -173,19 +163,19 @@ class FakeInstance:
             self.jobs.append(job)
             return _json(201, job)
         if path.startswith("/env/v1/secrets"):
-            return self._secrets(method, path, env, body)
+            return self._secrets(method, path, body)
         if path == "/internal/v1/sql" and method == "POST":
-            return self._sql(env, body or {})
+            return self._sql(body or {})
         if path.startswith("/rest/"):
-            return self._rest(method, path, env, body, request.headers)
+            return self._rest(method, path, body, request.headers)
         if path.startswith("/platform/v1/envs/"):
-            return self._platform(method, path, env, body, query)
+            return self._platform(method, path, body, query)
         if path.startswith("/admin/v1/"):
-            return self._admin(method, path, env, body, query)
+            return self._admin(method, path, body, query)
         if path.startswith("/auth/v1/"):
-            return self._auth(method, path, env, body)
+            return self._auth(method, path, body)
         if path.startswith("/storage/v1/"):
-            return self._storage(method, path, env, body, request)
+            return self._storage(method, path, body, request)
         if path.startswith("/internal/v1/reader/"):
             return self._reader(path, body)
         return _json(404, {"detail": f"no fake for {method} {path}"})
@@ -195,11 +185,11 @@ class FakeInstance:
             "kessi.test": {"/auth/v1/signup": {"post": {"operationId": "auth.signup", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/token": {"post": {"operationId": "auth.token", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/recover": {"post": {"operationId": "auth.recover", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/user": {"get": {"operationId": "auth.user", "responses": {"200": {"description": "ok"}}}}},
             "binx.test": {"/storage/v1/object/{bucket}/{key}": {"get": {"operationId": "storage.get", "responses": {"200": {"description": "ok"}}}, "put": {"operationId": "storage.put", "responses": {"200": {"description": "ok"}}}}},
             "pingr.test": {"/realtime/v1/publish": {"post": {"operationId": "realtime.publish", "responses": {"200": {"description": "ok"}}}}},
-            "hustl.test": {"/platform/v1/envs/{env}/events": {"post": {"operationId": "events.emit", "responses": {"202": {"description": "Accepted"}}}}},
+            "hustl.test": {"/flows/v1/manage/events": {"post": {"operationId": "events.emit", "responses": {"202": {"description": "Accepted"}}}}},
         }
         return catalog.get(host, {})
 
-    def _platform(self, method: str, path: str, env: str, body: Any, query: dict[str, str]) -> httpx.Response:
+    def _platform(self, method: str, path: str, body: Any, query: dict[str, str]) -> httpx.Response:
         parts = [p for p in path.split("/") if p]
         # platform v1 envs {env} ...
         name = parts[3]
@@ -212,7 +202,7 @@ class FakeInstance:
             self.keys[name].append(key)
             return _json(201, key)
         if rest == ["openapi"]:
-            return _json(200, self._openapi(name, query.get("version") or "v1"))
+            return _json(200, self._openapi(query.get("version") or "v1"))
         if rest == ["overview"]:
             return _json(200, {"env": name, "resources": len(self.defs[name]["resources"]), "version": 3})
         if rest == ["jobs"]:
@@ -353,7 +343,7 @@ class FakeInstance:
 
     def _plan(self, body: dict[str, Any]) -> dict[str, Any]:
         env = body.get("env") or "development"
-        self.ensure(env)
+        self.ensure()
         data, problems = [], []
         for row in body.get("resources") or []:
             name = row.get("name")
@@ -388,12 +378,12 @@ class FakeInstance:
         name = resource.get("name")
         if not name:
             return _json(422, {"detail": "resource is required"})
-        self.ensure(env)
+        self.ensure()
         self._make_table(env, name, resource, keep=True)
         return _json(200, {"migration": {"id": new_ulid(), "number": len(self.migrations[env])}})
 
-    def _secrets(self, method: str, path: str, env: str, body: Any) -> httpx.Response:
-        self.ensure(env)
+    def _secrets(self, method: str, path: str, body: Any) -> httpx.Response:
+        self.ensure()
         parts = [p for p in path.split("/") if p]
         if parts[-1] == "secrets" and method == "GET":
             return _json(200, {"data": [{"name": n} for n in self.secrets[env]]})
@@ -410,7 +400,7 @@ class FakeInstance:
             return _json(200, {"name": name, "set": name in self.secrets[env]})
         return _json(404, {"detail": "no such secret"})
 
-    def _openapi(self, env: str, version: str) -> dict[str, Any]:
+    def _openapi(self, version: str) -> dict[str, Any]:
         from nesto.control.apidocs.environment import environment_document
         from nesto.control.apidocs.state import of_rows
 
@@ -438,7 +428,6 @@ class FakeInstance:
         compiled = {"openapi": "3.1.0", "info": {"title": f"{env} API", "version": version}, "paths": paths, "components": {"schemas": schemas}}
         found = self.envs.get(env) or {}
         state = of_rows(
-            env,
             settings=found.get("settings") or {},
             project_name=found.get("project_name") or "Pawabase",
             resources=list(self.defs[env]["resources"].values()),
@@ -462,7 +451,7 @@ class FakeInstance:
                 user_id = None
         return {"user_id": user_id, "id": user_id, "roles": roles, "authenticated": bool(user_id), "role": "authenticated" if user_id else "anon"}
 
-    def _allows(self, env: str, policy: Any, row: dict[str, Any] | None, headers: Any) -> bool:
+    def _allows(self, policy: Any, row: dict[str, Any] | None, headers: Any) -> bool:
         if policy in (None, "", "public", True):
             return True
         auth = self._caller(headers)
@@ -479,8 +468,8 @@ class FakeInstance:
         except Exception:  # noqa: BLE001 - a policy the fake cannot read refuses the row
             return False
 
-    def _rest(self, method: str, path: str, env: str, body: Any, headers: Any = None) -> httpx.Response:
-        self.ensure(env)
+    def _rest(self, method: str, path: str, body: Any, headers: Any = None) -> httpx.Response:
+        self.ensure()
         parts = [p for p in path.split("/") if p]
         version, rest = parts[1], parts[2:]
         if not re.fullmatch(r"v[1-9][0-9]*", version or ""):
@@ -494,24 +483,24 @@ class FakeInstance:
                 pattern = "^" + re.sub(r"\{[^}]+\}", r"[^/]+", route.get("path") or "") + "$"
                 local = "/" + "/".join(rest)
                 if re.fullmatch(pattern, local) and str(route.get("method") or "GET").upper() == method:
-                    return self._run_route(env, route, rest, body)
+                    return self._run_route(route, rest, body)
         if table not in self.defs[env]["resources"]:
             return _json(404, {"detail": "not found"})
-        answer = self._table_rest(method, path, env, body)
+        answer = self._table_rest(method, path, body)
         resource = self.defs[env]["resources"][table]
         operation = "list" if method == "GET" and len(rest) == 1 else "get" if method == "GET" else method.lower()
         policy = ((resource.get("operations") or {}).get(operation) or {}).get("policy")
         if answer.status_code == 200 and method == "GET" and len(rest) == 1:
             fields = {f["name"] for f in (resource.get("fields") or [])} | {"id", "created_at", "updated_at"}
             payload = answer.json()
-            payload["data"] = [{k: v for k, v in row.items() if k in fields} for row in payload["data"] if self._allows(env, policy, row, headers)]
+            payload["data"] = [{k: v for k, v in row.items() if k in fields} for row in payload["data"] if self._allows(policy, row, headers)]
             return _json(200, payload)
-        if answer.status_code == 200 and method == "GET" and len(rest) == 2 and not self._allows(env, policy, answer.json(), headers):
+        if answer.status_code == 200 and method == "GET" and len(rest) == 2 and not self._allows(policy, answer.json(), headers):
             return _json(404, {"detail": "not found"})
         return answer
 
-    def _table_rest(self, method: str, path: str, env: str, body: Any) -> httpx.Response:
-        self.ensure(env)
+    def _table_rest(self, method: str, path: str, body: Any) -> httpx.Response:
+        self.ensure()
         parts = [p for p in path.split("/") if p]
         rest = parts[2:]
         if not rest:
@@ -531,8 +520,8 @@ class FakeInstance:
             return _json(200, found) if found else _json(404, {"detail": "not found"})
         return _json(404, {"detail": "not found"})
 
-    def _sql(self, env: str, body: dict[str, Any]) -> httpx.Response:
-        self.ensure(env)
+    def _sql(self, body: dict[str, Any]) -> httpx.Response:
+        self.ensure()
         sql = str(body.get("sql") or "")
         params = body.get("params") or []
         table = None
@@ -558,7 +547,7 @@ class FakeInstance:
             return _json(200, {"columns": ["id"], "rows": written, "row_count": len(written)})
         return _json(200, {"columns": [], "rows": [], "row_count": 0})
 
-    def _admin(self, method: str, path: str, env: str, body: Any, query: dict[str, str]) -> httpx.Response:
+    def _admin(self, method: str, path: str, body: Any, query: dict[str, str]) -> httpx.Response:
         parts = [p for p in path.split("/") if p]
         target = parts[3] if len(parts) > 3 and parts[2] == "envs" else env
         self.ensure(target)
@@ -586,8 +575,8 @@ class FakeInstance:
             return _json(200, {"data": list(self.users[target].values())})
         return _json(200, {"data": list(self.users[target].values())})
 
-    def _auth(self, method: str, path: str, env: str, body: Any) -> httpx.Response:
-        self.ensure(env)
+    def _auth(self, method: str, path: str, body: Any) -> httpx.Response:
+        self.ensure()
         if path.endswith("/token") and method == "POST":
             email = (body or {}).get("email")
             password = (body or {}).get("password")
@@ -617,8 +606,8 @@ class FakeInstance:
             return _json(200, answer)
         return _json(200, {"access_token": "t", "token_type": "bearer"})
 
-    def _storage(self, method: str, path: str, env: str, body: Any, request: httpx.Request) -> httpx.Response:
-        self.ensure(env)
+    def _storage(self, method: str, path: str, body: Any, request: httpx.Request) -> httpx.Response:
+        self.ensure()
         parts = [p for p in path.split("/") if p]
         if parts[:3] == ["storage", "v1", "object"] and len(parts) >= 5:
             bucket, key = parts[3], "/".join(parts[4:])
@@ -644,7 +633,7 @@ class FakeInstance:
             return _json(200, {"data": [{"id": "chat-1", "kind": "chat", "label": "Chat one"}, {"id": "embed-1", "kind": "embedding", "label": ""}]})
         return _json(200, {"output": 'Use `pawabase.from("items").perPage(20)`.'})
 
-    def _run_route(self, env: str, route: dict[str, Any], rest: list[str], body: Any) -> httpx.Response:
+    def _run_route(self, route: dict[str, Any], rest: list[str], body: Any) -> httpx.Response:
         handler = route.get("handler")
         flow = self.defs[env]["flows"].get(handler) or {}
         definition = flow.get("definition") or {}

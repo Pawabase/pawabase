@@ -16,7 +16,7 @@ from mindr.builder import runner
 from mindr.builder.models import BuilderSession
 from tests.conftest import ServiceError, plan
 
-ENV = "/platform/v1/envs/development"
+ENV = "/ai/v1/manage"
 
 TASKS = {
     "kind": "resources",
@@ -78,7 +78,7 @@ def use(monkeypatch, model):
 
 
 async def new_session(api, mode="ask"):
-    return await BuilderSession.create(env="development", mode=mode)
+    return await BuilderSession.create(mode=mode)
 
 
 async def test_auto_mode_makes_the_changes_and_records_them(api, builder_on):
@@ -204,7 +204,7 @@ async def test_overview_is_short(api):
             "operations": {"list": {"enabled": True, "policy": "public"}},
         },
     )
-    text = await builder.overview(builder.client(api.platform), "development")
+    text = await builder.overview(builder.client(api.platform))
     assert "table posts: title (string, required) | api list:public" in text
 
 
@@ -280,20 +280,19 @@ async def test_a_route_is_found_by_its_name_and_changed_by_its_id(api):
             "edges": [{"id": "s-r", "source": "s", "target": "r"}],
         },
     }
-    assert (await builder.apply(api_, "development", flow))["ok"]
+    assert (await builder.apply(api_, flow))["ok"]
     route = {
         "kind": "routes",
         "action": "create",
         "name": "pay_route",
         "definition": {"method": "POST", "path": "/pay", "flow": "pay"},
     }
-    made = await builder.apply(api_, "development", route)
+    made = await builder.apply(api_, route)
     assert (
         made["ok"] and made["after"]["handler"] == "pay" and made["lines"] == ["POST /pay runs pay"]
     )
     changed = await builder.apply(
         api_,
-        "development",
         {
             "kind": "routes",
             "action": "update",
@@ -302,7 +301,7 @@ async def test_a_route_is_found_by_its_name_and_changed_by_its_id(api):
         },
     )
     assert changed["ok"] and changed["after"]["policy"] == "authenticated"
-    assert (await builder.undo(api_, "development", changed))["after"]["policy"] is None
+    assert (await builder.undo(api_, changed))["after"]["policy"] is None
 
 
 def test_a_flow_that_fans_out_or_ignores_missing_is_warned_about():
@@ -407,7 +406,7 @@ async def test_the_plan_decides_whether_and_how_much_the_builder_answers(api, bu
     with pytest.raises(ServiceError) as refused:
         await api.studio.post(f"{ENV}/builder/sessions", json={"message": "hi"})
     assert refused.value.status == 403 and "builder_not_included" in str(refused.value.body)
-    assert await BuilderSession.filter(env="development").count() == 0
+    assert await BuilderSession.filter().count() == 0
 
     await plan(api, builder_messages_per_month=2)
     session = await api.studio.post(f"{ENV}/builder/sessions", json={"message": "hi"})
@@ -443,7 +442,7 @@ async def test_a_failed_run_gives_its_message_back_and_an_answered_one_keeps_it(
     from mindr.builder import quotas
 
     await plan(api, builder_messages_per_month=3)
-    state = await api.platform.state("development")
+    state = await api.platform.state()
     builder_on.setattr(runner, "BUSY_RETRIES", 0)
 
     # Counted as the route counts it, then the AI refuses every request: the run fails and the message comes back.

@@ -28,14 +28,14 @@ async def run(settings: Settings) -> int:
     app = create_app(settings)
     await app._startup()
     n = app.state[STATE_KEY]
-    client = ServiceClient(n, key=settings.service_key, env="development", app=app)
+    client = ServiceClient(n, key=settings.service_key, app=app)
 
-    async def record(tool: str, env: str, arguments: dict[str, Any], error: str | None) -> None:
+    async def record(tool: str, arguments: dict[str, Any], error: str | None) -> None:
         await AuditEntry.create(
-            env=env, actor="mcp:stdio", action="mcp.tool", target=tool, details=tool_call_details(arguments, error),
+            actor="mcp:stdio", action="mcp.tool", target=tool, details=tool_call_details(arguments, error),
         )
 
-    session = make_session(client, "development", record=record)
+    session = make_session(client, record=record)
     loop = asyncio.get_running_loop()
     try:
         while True:

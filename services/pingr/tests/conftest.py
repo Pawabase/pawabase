@@ -30,7 +30,18 @@ from pingr.settings import Settings  # noqa: E402
 from tests.fake_tablo import FakeTablo  # noqa: E402
 from tests.helpers import KESSI, FakePlatform  # noqa: E402
 
-ENV = "development"
+
+class SettingsKessi(FakeKessi):
+    """FakeKessi plus the instance settings pingr reads."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.instance_settings: dict[str, Any] = {}
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/platform/v1/settings":
+            return httpx.Response(200, json={"project_name": "test", "settings": self.instance_settings, "auth": {}})
+        return super().handle(request)
 
 
 @pytest.fixture
@@ -132,33 +143,33 @@ class Peer:
 class Api:
     """The running service and the services around it."""
 
-    def __init__(self, app, pingr: Pingr, kessi: FakeKessi, tablo: FakeTablo, http: httpx.AsyncClient, redis: Any) -> None:
+    def __init__(self, app, pingr: Pingr, kessi: SettingsKessi, tablo: FakeTablo, http: httpx.AsyncClient, redis: Any) -> None:
         self.app, self.pingr, self.kessi, self.tablo, self.http, self.redis = app, pingr, kessi, tablo, http, redis
         self.realtime = pingr.realtime
         self._row = 0
 
     def user_headers(self, user: str, **claims: Any) -> dict[str, str]:
-        return self.kessi.headers(user, env=ENV, **claims)
+        return self.kessi.headers(user, **claims)
 
     @property
     def anon(self) -> dict[str, str]:
-        return self.kessi.headers(env=ENV)
+        return self.kessi.headers()
 
     @property
     def secret(self) -> dict[str, str]:
-        return self.kessi.headers(secret=True, env=ENV)
+        return self.kessi.headers(secret=True)
 
-    async def set_settings(self, settings: dict[str, Any], env: str = ENV) -> None:
-        """What kessi does when an environment's settings change."""
-        await self.redis.hset("pawabase:environments", env, httpx.Response(200, json={"default": env == ENV, "settings": settings}).text)
-        self.realtime.forget_rules(env)
+    async def set_settings(self, settings: dict[str, Any]) -> None:
+        """What kessi does when the instance's settings change."""
+        self.kessi.instance_settings = settings
+        self.pingr.instance.forget()
+        self.realtime.forget_rules()
 
     async def connection(self, user: str | None, *, name: str | None = None, credential: dict[str, Any] | None = None, **fields: Any) -> Connection:
-        raw = self.kessi.token(user, ENV) if user else None
-        who = await identify(self.pingr.kit, raw, ENV)
+        raw = self.kessi.token(user) if user else None
+        who = await identify(self.pingr.kit, raw)
         connection = Connection(
             peer=Peer(name or user or "anonymous"),
-            env=ENV,
             user_id=who.user_id,
             role="anon",
             auth=who.auth if user else policy_auth(None),
@@ -177,7 +188,7 @@ class Api:
         hidden = {f["name"] for f in definition["fields"] if f.get("write_only")}
         record = {k: v for k, v in row.items() if k not in hidden}
         data = {"resource": resource, "change": change, "record": record, "events": True, "realtime": bool(definition.get("realtime"))}
-        event = {"id": id or uuid.uuid4().hex, "env": ENV, "type": f"{resource}.{change}", "actor": None, "data": data}
+        event = {"id": id or uuid.uuid4().hex, "type": f"{resource}.{change}", "actor": None, "data": data}
         await self.pingr.changes.handle(event)
         return event
 
@@ -198,15 +209,13 @@ class Api:
 
 @pytest.fixture
 async def api(database_url):
-    kessi, tablo = FakeKessi(), FakeTablo()
+    kessi, tablo = SettingsKessi(), FakeTablo()
     redis = fakeredis.FakeRedis(decode_responses=True)
     settings = Settings(database_url=database_url, generate_schemas=True, run_workers=False, live_query_debounce=0.01, service_key=kessi.headers(secret=True)["apikey"], data_url="")
     from tests.memory import FakeTabloData
 
     pingr = Pingr(settings, kit=kessi.kit(redis=redis), redis=redis, data=FakeTabloData(tablo))
     app = create_app(settings, pingr=pingr)
-    for env in kessi.envs:
-        await redis.hset("pawabase:environments", env, '{"default": false, "settings": {}}')
     async with _lifespan(app), httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://pingr.test") as http:
         yield Api(app, pingr, kessi, tablo, http, redis)
 

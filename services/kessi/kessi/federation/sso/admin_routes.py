@@ -37,8 +37,7 @@ SETTINGS: dict[str, tuple[str, ...]] = {
         "token_endpoint",
         "userinfo_endpoint",
         "attribute_map",
-        "provider_brand",
-    ),
+        "provider_brand"),
     "saml": ("idp_entity_id", "idp_sso_url", "idp_cert", "attribute_map", "provider_brand"),
 }
 
@@ -70,18 +69,17 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     base = f"{prefix}/sso-connections"
     tags = [tag]
 
-    async def public_url(ctx: HttpContext, env: str) -> str:
-        return (await kessi_of(ctx).config(env)).public_url
+    async def public_url(ctx: HttpContext) -> str:
+        return (await kessi_of(ctx).config()).public_url
 
     async def shown(ctx: HttpContext, connection: SsoConnection) -> dict[str, Any]:
         return sso.view(
             connection,
-            public_url=await public_url(ctx, connection.env),
-            domains=await sso.verified_domains(connection.organization_id),
-        )
+            public_url=await public_url(ctx),
+            domains=await sso.verified_domains(connection.organization_id))
 
-    async def connection_or_404(env: str, name: str) -> SsoConnection:
-        found = await sso.by_name(env, name)
+    async def connection_or_404(name: str) -> SsoConnection:
+        found = await sso.by_name(name)
         if found is None:
             raise HTTPException(status_code=404, detail="no such connection")
         return found
@@ -139,25 +137,24 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         )
 
     @r.get(base, tags=tags, summary="Every enterprise sign-in connection")
-    async def list_connections(ctx: HttpContext, env: str):
-        await reach(ctx, env)
-        rows = await SsoConnection.filter(env=env).prefetch_related("organization").order_by("name")
+    async def list_connections(ctx: HttpContext):
+        await reach(ctx)
+        rows = await SsoConnection.all().prefetch_related("organization").order_by("name")
         return {"data": [await shown(ctx, row) for row in rows]}
 
     @r.get(f"{base}/{{name}}", tags=tags, summary="One enterprise sign-in connection")
-    async def get_connection(ctx: HttpContext, env: str, name: str):
-        await reach(ctx, env)
-        return await shown(ctx, await connection_or_404(env, name))
+    async def get_connection(ctx: HttpContext, name: str):
+        await reach(ctx)
+        return await shown(ctx, await connection_or_404(name))
 
     @r.post(
         base,
         tags=tags,
         request_model=ConnectionCreate,
-        summary="Give an organization its company login (OIDC or SAML)",
-    )
-    async def create_connection(ctx: HttpContext, env: str, payload: ConnectionCreate):
-        await reach(ctx, env)
-        config = await kessi_of(ctx).config(env)
+        summary="Give an organization its company login (OIDC or SAML)")
+    async def create_connection(ctx: HttpContext, payload: ConnectionCreate):
+        await reach(ctx)
+        config = await kessi_of(ctx).config()
         if (
             payload.name in SHIPPED
             or payload.name in PRESETS
@@ -167,18 +164,17 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
             raise HTTPException(
                 status_code=409, detail="that name belongs to a social sign-in provider"
             )
-        if await SsoConnection.filter(env=env, name=payload.name).exists():
+        if await SsoConnection.filter(name=payload.name).exists():
             raise HTTPException(status_code=409, detail="a connection with that name exists")
-        org = await Organization.get_or_none(env=env, slug=payload.organization)
+        org = await Organization.get_or_none(slug=payload.organization)
         if org is None:
             raise HTTPException(status_code=404, detail="no such organization")
-        if await SsoConnection.filter(env=env, organization=org).exists():
+        if await SsoConnection.filter(organization=org).exists():
             raise HTTPException(
                 status_code=409, detail="this organization already has a company login"
             )
         await check_roles(org, payload.default_role, payload.role_mapping)
         connection = SsoConnection(
-            env=env,
             organization=org,
             name=payload.name,
             type=payload.type,
@@ -188,33 +184,27 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
             default_role=payload.default_role,
             groups_attribute=payload.groups_attribute.strip(),
             role_mapping=payload.role_mapping,
-            required=payload.required,
-        )
+            required=payload.required)
         check_switches(connection)
         await connection.save()
         await log(connection, "sso.created", type=payload.type)
-        await kessi_of(ctx).emit(
-            env,
-            "organization.sso_connected",
+        await kessi_of(ctx).emit("organization.sso_connected",
             {"organization": org.slug, "connection": connection.name, "type": connection.type},
-            actor=ADMIN,
-        )
+            actor=ADMIN)
         return created(await shown(ctx, connection))
 
     @r.patch(
         f"{base}/{{name}}",
         tags=tags,
         request_model=ConnectionUpdate,
-        summary="Change a connection: provider details, roles, on or off, required",
-    )
-    async def update_connection(ctx: HttpContext, env: str, name: str, payload: ConnectionUpdate):
-        await reach(ctx, env)
-        connection = await connection_or_404(env, name)
+        summary="Change a connection: provider details, roles, on or off, required")
+    async def update_connection(ctx: HttpContext, name: str, payload: ConnectionUpdate):
+        await reach(ctx)
+        connection = await connection_or_404(name)
         if connection.organization_id is None:
             raise HTTPException(
                 status_code=409,
-                detail="this connection has no organization: delete it and create it for one",
-            )
+                detail="this connection has no organization: delete it and create it for one")
         given = payload.model_fields_set
         if payload.settings is not None:
             connection.settings = clean_settings(
@@ -233,8 +223,7 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
                 payload.default_role if payload.default_role is not None else connection.default_role,
                 payload.role_mapping
                 if payload.role_mapping is not None
-                else connection.role_mapping or {},
-            )
+                else connection.role_mapping or {})
             if payload.default_role is not None:
                 connection.default_role = payload.default_role
             if payload.role_mapping is not None:
@@ -247,17 +236,16 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     @r.post(
         f"{base}/{{name}}/test",
         tags=tags,
-        summary="Check a connection's provider can be reached and is set up",
-    )
-    async def test_connection(ctx: HttpContext, env: str, name: str):
-        await reach(ctx, env)
-        connection = await connection_or_404(env, name)
+        summary="Check a connection's provider can be reached and is set up")
+    async def test_connection(ctx: HttpContext, name: str):
+        await reach(ctx)
+        connection = await connection_or_404(name)
         if not sso.complete(connection):
             return {"ok": False, "problem": "the provider details are incomplete"}
         if connection.type == "saml":
             expires = sso.certificate_expiry((connection.settings or {}).get("idp_cert"))
             return {"ok": expires is not None, "certificate_expires_at": expires}
-        config = await sso.with_connection(kessi_of(ctx), await kessi_of(ctx).config(env), connection)
+        config = await sso.with_connection(kessi_of(ctx), await kessi_of(ctx).config(), connection)
         try:
             await federation.prepare(config, connection.name)
             oauth.build_provider(kessi_of(ctx), config, connection.name)
@@ -269,16 +257,13 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
         return {"ok": True, "authorize_endpoint": settings.get("authorize_endpoint")}
 
     @r.delete(f"{base}/{{name}}", tags=tags, summary="Remove a company login")
-    async def delete_connection(ctx: HttpContext, env: str, name: str):
-        await reach(ctx, env)
-        connection = await connection_or_404(env, name)
+    async def delete_connection(ctx: HttpContext, name: str):
+        await reach(ctx)
+        connection = await connection_or_404(name)
         if connection.organization_id is not None:
             await log(connection, "sso.deleted")
-            await kessi_of(ctx).emit(
-                env,
-                "organization.sso_disconnected",
+            await kessi_of(ctx).emit("organization.sso_disconnected",
                 {"organization": connection.organization.slug, "connection": connection.name},
-                actor=ADMIN,
-            )
+                actor=ADMIN)
         await connection.delete()
         return no_content()

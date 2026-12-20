@@ -72,7 +72,7 @@ def _warning(
 
 
 async def advise(
-    env: str, source: DataSource, specs: dict[str, ResourceSpec], sql: str
+    source: DataSource, specs: dict[str, ResourceSpec], sql: str
 ) -> list[dict[str, Any]]:
     """Warnings, each with the steps to fix it, for the structural changes ``sql`` made."""
     by_table = {spec.table: spec for spec in specs.values()}
@@ -118,7 +118,7 @@ async def advise(
         spec = by_table.get(table or "")
         if action == "create_table":
             if spec is not None:
-                report = await schema.status(env, source, spec)
+                report = await schema.status(source, spec)
                 if report["state"] != "in_sync":
                     out.append(
                         _warning(
@@ -178,7 +178,7 @@ async def advise(
                 if advice:
                     out.append(advice)
         elif action == "alter_table" and spec is not None:
-            report = await schema.status(env, source, spec)
+            report = await schema.status(source, spec)
             if report["external"]:
                 out.append(
                     _warning(

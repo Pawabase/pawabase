@@ -4,13 +4,13 @@ from datetime import timedelta
 
 import pytest
 from sillo.exceptions import HTTPException
-
 from tablo.connectors import protocol, service
 from tablo.connectors.address import address, ref_of
 from tablo.connectors.models import DatabaseBinding, DatabaseConnector
+
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 
 async def invalidate() -> None:
@@ -106,8 +106,8 @@ async def test_using_a_connector_and_removing_it_restores_the_previous_database(
     # offline: the environments say why, instead of reaching a stale port
     connector.status, connector.local_port = "offline", None
     await connector.save()
-    api.platform.envs.forget("development")
-    state = await api.platform.state("development")
+    api.platform.states.forget()
+    state = await api.platform.state()
     with pytest.raises(HTTPException) as refused:
         state.database_url()
     assert refused.value.status_code == 503 and "connector is offline" in refused.value.detail

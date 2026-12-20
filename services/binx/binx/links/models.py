@@ -8,13 +8,12 @@ from binx.platform.fields import Stamped
 
 
 class ObjectShare(Stamped):
-    """A temporary link to one object of one bucket of one environment, and nothing else.
+    """A temporary link to one object of one bucket, and nothing else.
 
     Lookup is by the token's SHA-256; the token itself is kept only sealed, for Studio's copy button. ``permissions`` is ``view``,
     ``download`` or ``both``.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     bucket = fields.CharField(max_length=63)
     key = fields.CharField(max_length=1024)
     token_hash = fields.CharField(max_length=64, unique=True)

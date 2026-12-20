@@ -17,7 +17,7 @@ MAX_HANDLES = 20
 
 async def add(ctx: Context, spec: dict[str, Any], offer: Offer) -> None:
     model = await ctx.platform.ai.model(
-        ctx.env, spec["model"], actor=ctx.caller.user_id, source="agent"
+        spec["model"], actor=ctx.caller.user_id, source="agent"
     )
     handles = [h.lstrip("@") for h in (spec.get("handles") or [])][:MAX_HANDLES]
     offer.capabilities.append(

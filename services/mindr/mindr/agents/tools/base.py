@@ -43,12 +43,11 @@ class Caller:
     def user_id(self) -> str:
         return str(self.auth.get("user_id") or "")
 
-    def context(self, env: str, *, record: Any = None, input: Any = None) -> dict[str, Any]:
+    def context(self, *, record: Any = None, input: Any = None) -> dict[str, Any]:
         return {
             "auth": self.auth,
             "credential": self.credential,
             "request": {},
-            "env": env,
             "record": record,
             "input": input,
         }
@@ -83,10 +82,6 @@ class Context:
     caller: Caller
     #: How this run hands work to another agent.
     ask: Callable[[str, str], Awaitable[Any]]
-
-    @property
-    def env(self) -> str:
-        return self.state.env_name
 
 
 @dataclass
@@ -183,7 +178,7 @@ class Rules(WrapperToolset[RunDeps]):
 async def connection_named(state: Any, spec: dict[str, Any]) -> Connection:
     """The connection a tool names, if it's there and switched on."""
     connection = await Connection.get_or_none(
-        env=state.env_name, name=spec.get("connection")
+        name=spec.get("connection")
     )
     if connection is None or not connection.enabled:
         raise ToolFailure(f"the connection {spec.get('connection')!r} isn't available")

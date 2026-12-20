@@ -10,8 +10,6 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
-from nesto.container import nesto_of
-from nesto.observe import registry
 from nesto.observe.common import audit, dump
 from nesto.observe.status import service as status_page
 from nesto.observe.status.models import StatusIncident, StatusPage
@@ -49,23 +47,21 @@ def _incident(row: StatusIncident) -> dict[str, Any]:
     return dump(row)
 
 
-async def opened(ctx: HttpContext, env: str) -> None:
-    manage(ctx, env)
-    await registry.known(nesto_of(ctx), env)
+async def opened(ctx: HttpContext) -> None:
+    manage(ctx)
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.get(f"{base}/status-page", tags=["status"], summary="The public status page's settings and what it shows now")
-    async def get_page(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        page = await StatusPage.get_or_none(env=env)
+    async def get_page(ctx: HttpContext):
+        await opened(ctx)
+        page = await StatusPage.first()
         settings = (
             dump(page)
             if page
             else {
-                "env": env,
                 "enabled": False,
                 "title": "Status",
                 "description": "",
@@ -75,44 +71,44 @@ def register(r: Router) -> None:
         )
         if page and not settings["components"]:
             settings["components"] = status_page.DEFAULT_COMPONENTS
-        preview = await status_page.build(env, include_disabled=True) if page else None
+        preview = await status_page.build(include_disabled=True) if page else None
         return {"settings": settings, "preview": preview, "sources": list(status_page.SOURCES)}
 
     @r.put(f"{base}/status-page", tags=["status"], request_model=PageBody, summary="Save the status page's settings")
-    async def put_page(ctx: HttpContext, env: str, payload: PageBody):
-        await opened(ctx, env)
+    async def put_page(ctx: HttpContext, payload: PageBody):
+        await opened(ctx)
         values = {**payload.model_dump(), "components": [c.model_dump() for c in payload.components]}
-        page = await StatusPage.get_or_none(env=env)
+        page = await StatusPage.first()
         if page is None:
-            page = await StatusPage.create(env=env, **values)
+            page = await StatusPage.create(**values)
         else:
             for key, value in values.items():
                 setattr(page, key, value)
             await page.save()
-        await audit(ctx, "status_page.saved", env=env, target="status", details={"enabled": payload.enabled})
+        await audit(ctx, "status_page.saved", target="status", details={"enabled": payload.enabled})
         return dump(page)
 
     @r.get(f"{base}/incidents", tags=["status"], summary="Incidents written for the status page")
-    async def incidents(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        return {"data": [_incident(row) for row in await StatusIncident.filter(env=env).order_by("-id").limit(100)]}
+    async def incidents(ctx: HttpContext):
+        await opened(ctx)
+        return {"data": [_incident(row) for row in await StatusIncident.all().order_by("-id").limit(100)]}
 
     @r.post(f"{base}/incidents", tags=["status"], request_model=IncidentBody, summary="Open an incident")
-    async def open_incident(ctx: HttpContext, env: str, payload: IncidentBody):
-        await opened(ctx, env)
+    async def open_incident(ctx: HttpContext, payload: IncidentBody):
+        await opened(ctx)
         now = datetime.now(UTC).isoformat()
         row = await StatusIncident.create(
-            env=env, title=payload.title, status=payload.status, impact=payload.impact, components=payload.components,
+            title=payload.title, status=payload.status, impact=payload.impact, components=payload.components,
             updates=[{"at": now, "status": payload.status, "message": payload.message or "We are looking into this."}],
             resolved_at=datetime.now(UTC) if payload.status == "resolved" else None,
         )
-        await audit(ctx, "incident.opened", env=env, target=row.id, details={"title": payload.title})
+        await audit(ctx, "incident.opened", target=row.id, details={"title": payload.title})
         return created(_incident(row))
 
     @r.post(f"{base}/incidents/{{incident_id}}/updates", tags=["status"], request_model=UpdateBody, summary="Post an update, and resolve if it says so")
-    async def post_update(ctx: HttpContext, env: str, incident_id: str, payload: UpdateBody):
-        manage(ctx, env)
-        row = await StatusIncident.get_or_none(id=incident_id, env=env)
+    async def post_update(ctx: HttpContext, incident_id: str, payload: UpdateBody):
+        manage(ctx)
+        row = await StatusIncident.get_or_none(id=incident_id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such incident")
         row.updates = [*(row.updates or []), {"at": datetime.now(UTC).isoformat(), "status": payload.status, "message": payload.message}]
@@ -121,15 +117,15 @@ def register(r: Router) -> None:
             row.impact = payload.impact
         row.resolved_at = datetime.now(UTC) if payload.status == "resolved" else None
         await row.save()
-        await audit(ctx, "incident.updated", env=env, target=row.id, details={"status": payload.status})
+        await audit(ctx, "incident.updated", target=row.id, details={"status": payload.status})
         return _incident(row)
 
     @r.delete(f"{base}/incidents/{{incident_id}}", tags=["status"], summary="Delete an incident")
-    async def delete_incident(ctx: HttpContext, env: str, incident_id: str):
-        manage(ctx, env)
-        row = await StatusIncident.get_or_none(id=incident_id, env=env)
+    async def delete_incident(ctx: HttpContext, incident_id: str):
+        manage(ctx)
+        row = await StatusIncident.get_or_none(id=incident_id)
         if row is None:
             raise HTTPException(status_code=404, detail="no such incident")
         await row.delete()
-        await audit(ctx, "incident.deleted", env=env, target=incident_id)
+        await audit(ctx, "incident.deleted", target=incident_id)
         return no_content()

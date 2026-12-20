@@ -1,4 +1,4 @@
-"""Channel rules: who may subscribe, publish and be present on which channels, as an environment configures them."""
+"""Channel rules: who may subscribe, publish and be present on which channels."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class ChannelRule:
     #: Subscribers one channel may have at once on an instance; 0 for no limit.
     subscription_limit: int = 0
     description: str = ""
-    #: Whether this rule was configured, or stands in for the environment's default policy (see ``ChannelConfig.rule_for``).
+    #: Whether this rule was configured, or stands in for the instance's default policy (see ``ChannelConfig.rule_for``).
     configured: bool = True
 
     @property
@@ -89,7 +89,7 @@ class ChannelRule:
 
 @dataclass
 class ChannelConfig:
-    """An environment's realtime rules at one version."""
+    """The instance's realtime rules at one version."""
 
     version: int
     rules: list[ChannelRule]
@@ -99,7 +99,7 @@ class ChannelConfig:
     loaded_at: float = field(default_factory=time.monotonic)
 
     def rule_for(self, channel: str) -> ChannelRule:
-        """The first rule that claims *channel*, or a rule that applies the environment's default policy."""
+        """The first rule that claims *channel*, or a rule that applies the instance's default policy."""
         for rule in self.rules:
             if rule.claims(channel):
                 return rule
@@ -129,7 +129,7 @@ def _count(value: Any) -> int:
 def build_config(payload: Mapping[str, Any]) -> ChannelConfig:
     """A :class:`ChannelConfig` from what the API sent.
 
-    A malformed policy or rule is skipped rather than failing the whole environment: one bad row in Studio must not take realtime down.
+    A malformed policy or rule is skipped rather than failing the whole instance: one bad row in Studio must not take realtime down.
     Stored nulls count as unset, because Studio's "Default" option and a hand-edited settings document both store them.
     """
     policies = {}

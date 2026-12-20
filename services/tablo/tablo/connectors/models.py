@@ -12,7 +12,7 @@ class DatabaseBinding(Model):
     """Where the project's data lives when it is not the instance's own database. One instance is one project, so there is at most one row.
 
     ``connection_ref`` is ``connector:<id>`` (the owner's database, through their connector) or ``enc:<sealed URL>``, never a password in
-    the clear. Environments are kept apart by schema inside that database.
+    the clear. Resource tables live in one schema inside that database.
     """
 
     id = ulid_pk()

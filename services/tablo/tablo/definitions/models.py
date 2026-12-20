@@ -1,4 +1,4 @@
-"""What a developer defines about data: tables with their API, reusable schemas, transformers. One row per definition and environment."""
+"""What a developer defines about data: tables with their API, reusable schemas, transformers. One row per definition."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from tablo.platform.fields import AnyJSONField, ulid_pk
 
 class _Definition(Model):
     id = ulid_pk()
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=128)
+    name = fields.CharField(max_length=128, unique=True)
     description = fields.TextField(default="")
 
     class Meta:
@@ -25,7 +24,6 @@ class SchemaDef(_Definition):
 
     class Meta:
         table = "pb_schemas"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
 
@@ -36,7 +34,6 @@ class TransformerDef(_Definition):
 
     class Meta:
         table = "pb_transformers"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
 
@@ -44,7 +41,7 @@ class Resource(_Definition):
     """An application entity and its backend behaviour.
 
     Attributes:
-        table: The table in the environment's database.
+        table: The table in the instance's database.
         primary_key, id_type: How records are identified (``integer`` or ``uuid``).
         fields_: Field definitions.
         operations: Per-operation settings: ``{"list": {"enabled": true,
@@ -81,15 +78,14 @@ class Resource(_Definition):
 
     class Meta:
         table = "pb_resources"
-        unique_together = (("env", "name"),)
         ordering = ["name"]
 
 
-class EnvironmentVersion(Model):
-    """Counts changes to an environment's definitions, so every process knows when what it loaded is out of date."""
+class DefinitionVersion(Model):
+    """Counts changes to definitions, so every process knows when what it loaded is out of date. One row, id 1."""
 
-    env = fields.CharField(max_length=63, primary_key=True)
+    id = fields.IntField(primary_key=True)
     version = fields.IntField(default=1)
 
     class Meta:
-        table = "pb_environment_versions"
+        table = "pb_definition_versions"

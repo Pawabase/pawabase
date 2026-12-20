@@ -1,5 +1,5 @@
-"""What every hustl feature shares (the old ``Platform``): settings, the other services, the queue, events, and each environment's
-definitions, loaded and cached (the old ``platform.state(env)``)."""
+"""What every hustl feature shares (the old ``Platform``): settings, the other services, the queue, events, and the instance's
+definitions, loaded and cached (the old ``platform.state()``)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import httpx
 from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
 from sillo import HttpContext
-from sillo.exceptions import HTTPException
 from tortoise.exceptions import IntegrityError
 from vetto.engine import PolicyEngine
 
@@ -43,11 +42,10 @@ logger = logging.getLogger("hustl")
 
 
 @dataclass
-class EnvState:
-    """One environment's definitions that hustl owns, and what it needs from the others (settings, schemas, policies)."""
+class State:
+    """The definitions that hustl owns, and what it needs from the others (settings, schemas, policies)."""
 
     platform: Hustl
-    env_name: str
     version: int
     engine: PolicyEngine
     settings: dict[str, Any] = field(default_factory=dict)
@@ -74,13 +72,13 @@ class EnvState:
         return int(value) if value else None
 
     async def secret(self, name: str) -> str | None:
-        return await self.platform.services.secret(self.env_name, name)
+        return await self.platform.services.secret(name)
 
     async def compiled(self) -> Any:
         """The custom routes as a Sillo application (see ``endpoints/compile.py``)."""
         if self._app is None:
             from hustl.endpoints.compile import (
-                compile_environment,  # cycle: compile reads this module's EnvState
+                compile_app,  # cycle: compile reads this module's State
             )
             from hustl.endpoints.mounted_code import (
                 forget_mounted_code,
@@ -89,7 +87,7 @@ class EnvState:
 
             forget_mounted_code()
             self.platform.code = load_mounted_code(self.platform.settings.code_path)
-            self._app = compile_environment(self)
+            self._app = compile_app(self)
         return self._app
 
 
@@ -107,7 +105,7 @@ class Hustl:
         self.db: Any = None
         self.app: Any = None
         self.code = load_mounted_code(settings.code_path)
-        self._states: dict[str, EnvState] = {}
+        self._state: State | None = None
         self._memory_cache: dict[str, tuple[float, Any]] = {}
         self._event_locks: dict[str, asyncio.Lock] = {}
 
@@ -131,92 +129,71 @@ class Hustl:
 
     # ── definitions ──────────────────────────────────────────────────────
 
-    async def changed(self, env: str) -> None:
-        """Note that *env*'s definitions changed, so every process loads them again."""
-        updated = await DefinitionVersion.filter(env=env).update(version=int(time.time() * 1000))
+    async def changed(self) -> None:
+        """Note that the definitions changed, so every process loads them again."""
+        updated = await DefinitionVersion.all().update(version=int(time.time() * 1000))
         if not updated:
             try:
-                await DefinitionVersion.create(env=env, version=int(time.time() * 1000))
+                await DefinitionVersion.create(version=int(time.time() * 1000))
             except IntegrityError:
                 pass
-        self._states.pop(env, None)
+        self._state = None
 
-    def forget(self, env: str) -> None:
-        self._states.pop(env, None)
+    def forget(self) -> None:
+        self._state = None
 
-    async def state(self, env: str) -> EnvState:
-        row = await DefinitionVersion.get_or_none(env=env)
+    async def state(self) -> State:
+        row = await DefinitionVersion.first()
         version = row.version if row else 0
-        held = self._states.get(env)
+        held = self._state
         if held is not None and held.version == version and time.monotonic() - held.loaded_at < self.settings.remote_ttl:
             return held
         try:
-            engine = await self.kit.engine(env)
+            engine = await self.kit.engine()
         except Exception as exc:  # noqa: BLE001 - kessi away and never read: policies by name are refused, inline ones still work
-            logger.warning("policies of %s could not be read: %s", env, exc)
+            logger.warning("policies could not be read: %s", exc)
             engine = PolicyEngine({})
-        state = EnvState(self, env, version, engine)
+        state = State(self, version, engine)
         try:
-            found = await self.services.environment(env)
+            found = await self.services.project()
         except Exception:  # noqa: BLE001
             found = None
-        if found is None and env not in (await self._known_envs()):
-            raise HTTPException(status_code=404, detail=f"no environment {env!r}")
         state.settings = dict((found or {}).get("settings") or {})
-        state.flows = {flow.name: flow for flow in await Flow.filter(env=env)}
-        state.routes = list(await RouteDef.filter(env=env, enabled=True))
-        state.subscriptions = list(await EventSubscription.filter(env=env, enabled=True))
-        state.webhooks = list(await WebhookEndpoint.filter(env=env))
-        state.inbound_hooks = {hook.slug: hook for hook in await InboundHook.filter(env=env)}
-        state.schedules = list(await Schedule.filter(env=env))
+        state.flows = {flow.name: flow for flow in await Flow.all()}
+        state.routes = list(await RouteDef.filter(enabled=True))
+        state.subscriptions = list(await EventSubscription.filter(enabled=True))
+        state.webhooks = list(await WebhookEndpoint.all())
+        state.inbound_hooks = {hook.slug: hook for hook in await InboundHook.all()}
+        state.schedules = list(await Schedule.all())
         try:
-            state.resources = {item["name"]: item for item in await self.services.resources(env)}
-            state.schemas = await self.services.schemas(env)
+            state.resources = {item["name"]: item for item in await self.services.resources()}
+            state.schemas = await self.services.schemas()
             problems: list[str] = []
             state.compiled_schemas = compile_schemas(state.schemas, problems=problems)
             state.schema_problems = problems
         except Exception as exc:  # noqa: BLE001 - routes without schemas still serve
-            logger.debug("tables and schemas of %s could not be read: %s", env, exc)
-        self._states[env] = state
+            logger.debug("tables and schemas could not be read: %s", exc)
+        self._state = state
         return state
 
-    async def state_for(self, context: Any) -> EnvState:
-        return await self.state(context.env)
-
-    async def _known_envs(self) -> set[str]:
-        """Environments named in the registry hash kessi keeps in Redis, or that already hold definitions here."""
-        names: set[str] = set()
-        if self.redis is not None:
-            try:
-                names |= set(await self.redis.hkeys("pawabase:environments"))
-            except Exception:  # noqa: BLE001
-                pass
-        names |= set(await DefinitionVersion.all().values_list("env", flat=True))
-        names |= set(await Flow.all().values_list("env", flat=True))
-        return names
-
-    async def environments(self) -> list[str]:
-        """Every environment that holds a definition here."""
-        names: set[str] = set()
-        for model in (Flow, Schedule):
-            names |= set(await model.all().values_list("env", flat=True))
-        return sorted(names)
+    async def state_for(self, context: Any) -> State:
+        return await self.state()
 
     # ── jobs, events, realtime ───────────────────────────────────────────
 
-    async def dispatch(self, job: Any, *, env: str, queue: str | None = None, delay: float = 0, target: str = "", source: str = "api",
+    async def dispatch(self, job: Any, *, queue: str | None = None, delay: float = 0, target: str = "", source: str = "api",
                        request_id: str | None = None, dedupe_key: str | None = None, **params: Any) -> str:
-        """Queue *job* (a ``PawabaseJob`` class) with *params*, recorded in ``pb_job_runs``. With *dedupe_key*, once per environment."""
+        """Queue *job* (a ``PawabaseJob`` class) with *params*, recorded in ``pb_job_runs``. With *dedupe_key*, once."""
         name = queue or job.queue
         job_id = params.pop("_id", None) or new_ulid()
         record = params.get("_record")
         if request_id:
             params["request_id"] = request_id
         if record is None and dedupe_key:
-            held = await JobRun.get_or_none(env=env, dedupe_key=dedupe_key)
+            held = await JobRun.get_or_none(dedupe_key=dedupe_key)
             if held is not None:
                 return held.id
-        pushed = await self.queue.push(name, env=env, job=job.__name__, params=params, delay=delay, id=job_id)
+        pushed = await self.queue.push(name, job=job.__name__, params=params, delay=delay, id=job_id)
         if record is not None:
             return pushed
         describe = {
@@ -225,41 +202,41 @@ class Hustl:
             "available_at": datetime.now(UTC) + timedelta(seconds=float(delay or 0)) if delay else None,
         }
         try:
-            await JobRun.create(id=pushed, env=env, queue=name, job=job.__name__, status="delayed" if delay else "queued", **describe)
+            await JobRun.create(id=pushed, queue=name, job=job.__name__, status="delayed" if delay else "queued", **describe)
         except IntegrityError:
             if dedupe_key:
-                found = await JobRun.get_or_none(env=env, dedupe_key=dedupe_key)
+                found = await JobRun.get_or_none(dedupe_key=dedupe_key)
                 if found is not None:
                     return found.id
             # A worker picked the job up and recorded it first; keep its status and add what only the dispatcher knows.
             await JobRun.filter(id=pushed).update(**describe)
         return pushed
 
-    async def emit(self, state: EnvState, name: str, payload: Any, *, actor: str | None = None, request_id: str | None = None) -> str:
-        return await self.emit_event(state.env_name, name, payload, actor=actor, request_id=request_id)
+    async def emit(self, state: State, name: str, payload: Any, *, actor: str | None = None, request_id: str | None = None) -> str:
+        return await self.emit_event(name, payload, actor=actor, request_id=request_id)
 
-    async def emit_event(self, env: str, name: str, payload: Any, *, actor: str | None = None, request_id: str | None = None) -> str:
+    async def emit_event(self, name: str, payload: Any, *, actor: str | None = None, request_id: str | None = None) -> str:
         """Publish an event on the instance's stream. Hustl's own reader routes it (``events/processor.py``) like anyone's."""
         data = payload if isinstance(payload, dict) else {"value": payload}
-        event = await self.events.emit(env, name, data, actor=actor)
+        event = await self.events.emit(name, data, actor=actor)
         if request_id:
             event["request_id"] = request_id
         from hustl.jobs.events import (
             ProcessEventJob,  # cycle: the job runs the processor, which uses this module
         )
 
-        await self.dispatch(ProcessEventJob, env=env, target=name, source="event", event=event)
+        await self.dispatch(ProcessEventJob, target=name, source="event", event=event)
         return event["id"]
 
-    async def publish(self, state: EnvState, channel: str, event: str, payload: Any) -> dict[str, Any]:
-        return await self.services.publish(state.env_name, channel, event, payload)
+    async def publish(self, state: State, channel: str, event: str, payload: Any) -> dict[str, Any]:
+        return await self.services.publish(channel, event, payload)
 
     # ── cache (flows' cache blocks and cached routes) ────────────────────
 
-    def cache_key(self, state: EnvState, key: str) -> str:
-        return f"hustl:cache:{state.env_name}:{key}"
+    def cache_key(self, state: State, key: str) -> str:
+        return f"hustl:cache:{key}"
 
-    async def cache_get(self, state: EnvState, key: str) -> Any:
+    async def cache_get(self, state: State, key: str) -> Any:
         full = self.cache_key(state, key)
         if self.redis is None:
             held = self._memory_cache.get(full)
@@ -267,35 +244,35 @@ class Hustl:
         raw = await self.redis.get(full)
         return None if raw is None else json.loads(raw)
 
-    async def cache_set(self, state: EnvState, key: str, value: Any, *, ttl: int | None = None, tags: list[str] | None = None) -> None:
+    async def cache_set(self, state: State, key: str, value: Any, *, ttl: int | None = None, tags: list[str] | None = None) -> None:
         full = self.cache_key(state, key)
         ttl = int(ttl or 300)
         if self.redis is None:
             self._memory_cache[full] = (time.time() + ttl, value)
             for tag in tags or []:
-                self._memory_cache.setdefault(f"tag:{state.env_name}:{tag}", (float("inf"), set()))[1].add(full)
+                self._memory_cache.setdefault(f"tag:{tag}", (float("inf"), set()))[1].add(full)
             return
         await self.redis.set(full, json.dumps(value, default=str), ex=ttl)
         for tag in tags or []:
-            await self.redis.sadd(f"hustl:tag:{state.env_name}:{tag}", full)
+            await self.redis.sadd(f"hustl:tag:{tag}", full)
 
-    async def cache_delete(self, state: EnvState, key: str) -> bool:
+    async def cache_delete(self, state: State, key: str) -> bool:
         full = self.cache_key(state, key)
         if self.redis is None:
             return self._memory_cache.pop(full, None) is not None
         return bool(await self.redis.delete(full))
 
-    async def cache_invalidate(self, state: EnvState, tags: list[str]) -> int:
+    async def cache_invalidate(self, state: State, tags: list[str]) -> int:
         removed = 0
         for tag in tags:
             if self.redis is None:
-                for full in self._memory_cache.pop(f"tag:{state.env_name}:{tag}", (0, set()))[1]:
+                for full in self._memory_cache.pop(f"tag:{tag}", (0, set()))[1]:
                     removed += self._memory_cache.pop(full, None) is not None
                 continue
-            members = await self.redis.smembers(f"hustl:tag:{state.env_name}:{tag}")
+            members = await self.redis.smembers(f"hustl:tag:{tag}")
             if members:
                 removed += await self.redis.delete(*members)
-            await self.redis.delete(f"hustl:tag:{state.env_name}:{tag}")
+            await self.redis.delete(f"hustl:tag:{tag}")
         return removed
 
 
@@ -306,5 +283,5 @@ def hustl_of(ctx: HttpContext) -> Hustl:
     try:
         return ctx.base_app.state[STATE_KEY]
     except Exception:
-        environment = ctx.base_app.state.get("environment") if hasattr(ctx.base_app.state, "get") else ctx.base_app.state["environment"]
-        return environment.platform
+        state = ctx.base_app.state.get("state") if hasattr(ctx.base_app.state, "get") else ctx.base_app.state["state"]
+        return state.platform

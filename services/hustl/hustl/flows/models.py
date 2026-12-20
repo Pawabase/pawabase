@@ -20,7 +20,7 @@ class Flow(Definition):
 
     class Meta:
         table = "pb_flows"
-        unique_together = (("env", "name"),)
+        unique_together = (("name",),)
         ordering = ["name"]
 
 
@@ -28,7 +28,6 @@ class FlowRun(Model):
     """One execution of a flow, with its step trace."""
 
     id = fields.CharField(max_length=32, primary_key=True)
-    env = fields.CharField(max_length=63)
     flow = fields.CharField(max_length=128, db_index=True)
     trigger = fields.CharField(max_length=32)
     status = fields.CharField(max_length=16)

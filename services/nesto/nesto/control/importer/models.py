@@ -16,7 +16,6 @@ class ImportRun(Stamped):
     ``files`` the ``.pwa`` it writes; ``plan`` what deploying them changes; ``progress`` and ``results`` each step's counts.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
     source = fields.CharField(max_length=16)
     project = fields.CharField(max_length=200, default="")
     state = fields.CharField(max_length=10, default="ready", db_index=True)

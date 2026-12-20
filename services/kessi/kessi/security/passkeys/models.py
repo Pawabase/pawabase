@@ -17,8 +17,7 @@ class Passkey(Stamped):
     user = fields.ForeignKeyField(
         "models.User", related_name="passkeys", on_delete=fields.CASCADE
     )
-    env = fields.CharField(max_length=63)
-    credential_id = fields.CharField(max_length=1024)
+    credential_id = fields.CharField(max_length=1024, unique=True)
     public_key = fields.TextField()
     sign_count = fields.BigIntField(default=0)
     transports = AnyJSONField(default=list)
@@ -30,4 +29,3 @@ class Passkey(Stamped):
 
     class Meta:
         table = "akz_passkeys"
-        unique_together = (("env", "credential_id"),)

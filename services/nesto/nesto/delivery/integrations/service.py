@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     Platform = Nesto
 
 #: An environment, by name.
-Environment = str
 
 
 def problem_text(exc: ServiceError) -> str:
@@ -66,9 +65,9 @@ class IntegrationError(Exception):
         self.code = code
 
 
-def hook_url(platform: Platform, environment: Environment, public_url: str | None = None) -> str:
+def hook_url(platform: Platform, public_url: str | None = None) -> str:
     base = (public_url or platform.settings.public_url or "").rstrip("/")
-    return f"{base}/hooks/v1/{environment}/{bachs.HOOK_SLUG}"
+    return f"{base}/hooks/v1/{bachs.HOOK_SLUG}"
 
 
 def _allow_hosts(platform: Platform) -> list[str]:
@@ -146,23 +145,23 @@ async def check_key(platform: Platform, api_key: str) -> dict[str, str]:
     return {"mode": "sandbox" if base == bachs.SANDBOX else "live", "base_url": base}
 
 
-async def record(environment: Environment) -> Integration | None:
+async def record() -> Integration | None:
     """Pawabase's record of the integration here, read fresh."""
-    return await Integration.get_or_none(env=environment, key=bachs.KEY)
+    return await Integration.get_or_none(key=bachs.KEY)
 
 
 async def _add_tables(
-    platform: Platform, environment: Environment, tables: list[dict[str, Any]]
+    platform: Platform, tables: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Make the integration's tables through the Platform API. Relations are linked once all exist."""
-    base = f"/platform/v1/envs/{environment}/resources"
+    base = "/platform/v1/resources"
     try:
         for table in tables:
             body = {**table, "relations": [], "provision_table": True}
-            await call(platform, "tablo", "POST", base, environment, json=body)
+            await call(platform, "tablo", "POST", base, json=body)
         for table in tables:
             if table.get("relations"):
-                await call(platform, "tablo", "PUT", f"{base}/{table['name']}", environment, json=dict(table))
+                await call(platform, "tablo", "PUT", f"{base}/{table['name']}", json=dict(table))
     except ServiceError as exc:
         raise IntegrationError(
             f"Installing stopped: {problem_text(exc)}", 500, code="install_failed"
@@ -170,12 +169,12 @@ async def _add_tables(
     return {"installed": {"tables": len(tables)}}
 
 
-async def installed(platform: Platform, environment: Environment) -> dict[str, bool]:
+async def installed(platform: Platform) -> dict[str, bool]:
     """Which of the integration's parts exist in the environment."""
-    have = await resources(platform, environment)
+    have = await resources(platform)
     return {
         "tables": all(n in have for n in bachs.TABLES),
-        "connection": await record(environment) is not None,
+        "connection": await record() is not None,
     }
 
 
@@ -183,14 +182,14 @@ def _wanted() -> dict[str, dict[str, str]]:
     return {t["name"]: {f["name"]: f["type"] for f in t["fields"]} for t in bachs.tables()}
 
 
-async def inspect_tables(platform: Platform, environment: Environment) -> list[dict[str, Any]]:
+async def inspect_tables(platform: Platform) -> list[dict[str, Any]]:
     """For each table the integration needs: absent, usable as it is (so it is reused, with its data), or unusable and why.
 
     A table the project already has is usable when it has every column the integration writes, with the right types, and does not let
     clients create, change or delete rows (a client must never be able to write a payment's status).
     """
     out = []
-    have_tables = await resources(platform, environment)
+    have_tables = await resources(platform)
     for name, wanted in _wanted().items():
         row = have_tables.get(name)
         if row is None:
@@ -235,29 +234,29 @@ LEGACY_ROUTES = (("POST", "/bachs/payments"), ("GET", "/bachs/payments/{referenc
 LEGACY_SECRETS = ("BACHS_API_KEY", "BACHS_BASE_URL")
 
 
-async def _legacy_rows(platform: Platform, environment: Environment) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+async def _legacy_rows(platform: Platform) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """hustl's flows, routes and inbound hooks that the first version made."""
-    flows = [f for f in await definitions(platform, "hustl", environment, "flows") if f.get("name") in LEGACY_FLOWS]
+    flows = [f for f in await definitions(platform, "hustl", "flows") if f.get("name") in LEGACY_FLOWS]
     routes = [
         r
-        for r in await definitions(platform, "hustl", environment, "routes")
+        for r in await definitions(platform, "hustl", "routes")
         if (r.get("method"), r.get("path")) in LEGACY_ROUTES and r.get("handler") in LEGACY_FLOWS
     ]
     hooks = [
         h
-        for h in await definitions(platform, "hustl", environment, "inbound-hooks")
+        for h in await definitions(platform, "hustl", "inbound-hooks")
         if h.get("slug") == bachs.HOOK_SLUG and h.get("target") == "bachs_receive"
     ]
     return flows, routes, hooks
 
 
-async def legacy(platform: Platform, environment: Environment) -> dict[str, list[str]]:
+async def legacy(platform: Platform) -> dict[str, list[str]]:
     """Leftovers of the first version, which Pawabase now runs itself. Only things that are exactly what it made are listed."""
-    flows, routes, hooks = await _legacy_rows(platform, environment)
+    flows, routes, hooks = await _legacy_rows(platform)
     secrets = [
         n
         for n in LEGACY_SECRETS
-        if await Secret.filter(env=environment, name=n).exists()
+        if await Secret.filter(name=n).exists()
     ]
     return {
         "flows": [f["name"] for f in flows],
@@ -267,26 +266,26 @@ async def legacy(platform: Platform, environment: Environment) -> dict[str, list
     }
 
 
-async def remove_legacy(platform: Platform, environment: Environment) -> dict[str, list[str]]:
+async def remove_legacy(platform: Platform) -> dict[str, list[str]]:
     """Remove the first version's leftovers (see :func:`legacy`)."""
-    found = await legacy(platform, environment)
-    flows, routes, hooks = await _legacy_rows(platform, environment)
-    base = f"/platform/v1/envs/{environment}"
+    found = await legacy(platform)
+    flows, routes, hooks = await _legacy_rows(platform)
+    base = "/platform/v1"
     for kind, rows in (("routes", routes), ("inbound-hooks", hooks), ("flows", flows)):
         for item in rows:
-            await call(platform, "hustl", "DELETE", f"{base}/{kind}/{item.get('id') or item.get('name')}", environment)
+            await call(platform, "hustl", "DELETE", f"{base}/{kind}/{item.get('id') or item.get('name')}")
     if found["secrets"]:
-        await Secret.filter(env=environment, name__in=found["secrets"]).delete()
-        forget(platform, environment)
+        await Secret.filter(name__in=found["secrets"]).delete()
+        forget(platform)
     return found
 
 
-async def conflicts(platform: Platform, environment: Environment) -> list[str]:
+async def conflicts(platform: Platform) -> list[str]:
     """What stops an install: the integration already here, or a table that exists but can't be used as it is."""
     taken = []
-    if await record(environment) is not None:
+    if await record() is not None:
         taken.append("the Bachs integration is already installed here")
-    for table in await inspect_tables(platform, environment):
+    for table in await inspect_tables(platform):
         if table["state"] == "unusable":
             taken.append(
                 f"table {table['name']} already exists (Data → Tables) and can't be used as it is: {'; '.join(table['problems'])}"
@@ -309,15 +308,15 @@ def _key_hint(key: str) -> str | None:
 
 
 async def status(
-    platform: Platform, environment: Environment, public_url: str | None = None
+    platform: Platform, public_url: str | None = None
 ) -> dict[str, Any]:
     """Where Bachs stands in this environment: connected, installed, and whether deliveries arrive."""
-    row = await record(environment)
-    creds = payments.credentials(platform, environment, row)
+    row = await record()
+    creds = payments.credentials(platform, row)
     key = creds.get("api_key", "")
     base = bachs.base_url(key) if key else None
-    parts = await installed(platform, environment)
-    have = await resources(platform, environment)
+    parts = await installed(platform)
+    have = await resources(platform)
     parts_billing = all(n in have for n in bachs.BILLING_TABLES)
     counters = dict(row.state or {}) if row else {}
     return {
@@ -329,7 +328,7 @@ async def status(
         "installed": all(parts.values()),
         "parts": parts,
         "webhook": {
-            "url": hook_url(platform, environment, public_url),
+            "url": hook_url(platform, public_url),
             "enabled": bool(creds.get("webhook_secret")),
             "received": int(counters.get("received") or 0),
             "last_received_at": counters.get("last_received_at"),
@@ -340,9 +339,9 @@ async def status(
             "read": "GET /rest/v1/bachs/payments/{reference}",
         },
         "tables": list(bachs.TABLES),
-        "table_state": await inspect_tables(platform, environment),
+        "table_state": await inspect_tables(platform),
         "release": release_notes(row),
-        "legacy": await legacy(platform, environment),
+        "legacy": await legacy(platform),
         "event_names": [
             *bachs.PAYMENT_EVENTS,
             *(bachs.BILLING_EVENT_NAMES if parts_billing else ()),
@@ -359,17 +358,16 @@ async def status(
 
 
 async def _save_credentials(
-    platform: Platform, environment: Environment, row: Integration, **changes: str
+    platform: Platform, row: Integration, **changes: str
 ) -> None:
-    creds = {**payments.credentials(platform, environment, row), **changes}
+    creds = {**payments.credentials(platform, row), **changes}
     await Integration.filter(id=row.id).update(
-        credentials=payments.seal(platform, environment, creds)
+        credentials=payments.seal(platform, creds)
     )
 
 
 async def install(
     platform: Platform,
-    environment: Environment,
     *,
     api_key: str,
     public_url: str | None = None,
@@ -378,7 +376,7 @@ async def install(
 ) -> dict[str, Any]:
     """Check the key, add the project's tables and Pawabase's private record, then set up the webhook (at Bachs when it can be reached)."""
     mode = await check_key(platform, api_key)
-    found = await legacy(platform, environment)
+    found = await legacy(platform)
     if any(found.values()):
         if not replace_legacy:
             raise IntegrationError(
@@ -389,38 +387,37 @@ async def install(
                 409,
                 code="legacy_found",
             )
-        await remove_legacy(platform, environment)
-    taken = await conflicts(platform, environment)
+        await remove_legacy(platform)
+    taken = await conflicts(platform)
     if taken:
         raise IntegrationError(
             "Bachs can't be installed here: " + "; ".join(taken) + ".", 409, code="names_in_use"
         )
-    states = {t["name"]: t["state"] for t in await inspect_tables(platform, environment)}
+    states = {t["name"]: t["state"] for t in await inspect_tables(platform)}
     missing = [t for t in bachs.tables() if states[t["name"]] == "missing"]
     reused = [name for name, state in states.items() if state == "usable"]
     report: dict[str, Any] = {}
     if missing:
-        report = await _add_tables(platform, environment, missing)
+        report = await _add_tables(platform, missing)
     if reused:
         # The project's own table is kept, with its data. A table from before the internal columns existed gets them added; if its
         # database table is gone (dropped by hand), it is made again.
-        await add_internal_columns(platform, environment)
+        await add_internal_columns(platform)
     creds = {
         "api_key": api_key,
         "base_url": mode["base_url"],
         **({"webhook_secret": webhook_secret} if webhook_secret else {}),
     }
     await Integration.create(
-        env=environment,
         key=bachs.KEY,
         config={},
-        credentials=payments.seal(platform, environment, creds),
+        credentials=payments.seal(platform, creds),
         state={"version": bachs.VERSION},
     )
 
-    hook = {"status": "connected", "url": hook_url(platform, environment, public_url)}
+    hook = {"status": "connected", "url": hook_url(platform, public_url)}
     if not webhook_secret:
-        hook = await register_webhook(platform, environment, public_url=public_url)
+        hook = await register_webhook(platform, public_url=public_url)
     return {
         "installed": report.get("installed", {}),
         "created_tables": [t["name"] for t in missing],
@@ -432,16 +429,16 @@ async def install(
 
 
 async def register_webhook(
-    platform: Platform, environment: Environment, *, public_url: str | None = None
+    platform: Platform, *, public_url: str | None = None
 ) -> dict[str, Any]:
     """Create the endpoint at Bachs (so the signing secret never has to be pasted) and keep its signing secret.
 
     Needs this installation to be reachable from the internet over https, and a key allowed to manage webhooks. When either is not so,
     the answer is ``manual`` with the address to give Bachs; paste the signing secret back with :func:`set_signing_secret`.
     """
-    url = hook_url(platform, environment, public_url)
-    row = await record(environment)
-    key = payments.credentials(platform, environment, row).get("api_key", "")
+    url = hook_url(platform, public_url)
+    row = await record()
+    key = payments.credentials(platform, row).get("api_key", "")
     base = bachs.base_url(key) if key else None
     out: dict[str, Any] = {"status": "manual", "url": url}
     if row is None or base is None:
@@ -466,7 +463,7 @@ async def register_webhook(
         "POST",
         "/v1/webhooks/endpoints",
         json={
-            "name": f"Pawabase ({environment})",
+            "name": f"Pawabase ({platform.settings.project_name})",
             "url": url,
             "event_types": list(bachs.EVENTS),
         },
@@ -475,7 +472,7 @@ async def register_webhook(
     body = reply.get("body") if isinstance(reply.get("body"), dict) else {}
     secret = body.get("signing_secret")
     if code in (200, 201) and secret:
-        await _save_credentials(platform, environment, row, webhook_secret=secret)
+        await _save_credentials(platform, row, webhook_secret=secret)
         out.update(status="connected", endpoint_id=body.get("endpoint_id"))
         return out
     if code == 403:
@@ -487,7 +484,7 @@ async def register_webhook(
     return out
 
 
-async def set_signing_secret(platform: Platform, environment: Environment, secret: str) -> None:
+async def set_signing_secret(platform: Platform, secret: str) -> None:
     """Keep the endpoint's signing secret: from now on deliveries are checked against it."""
     secret = (secret or "").strip()
     if len(secret) < 16:
@@ -495,28 +492,28 @@ async def set_signing_secret(platform: Platform, environment: Environment, secre
             "That does not look like a signing secret (it is longer than this).",
             code="invalid_secret",
         )
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
-    await _save_credentials(platform, environment, row, webhook_secret=secret)
+    await _save_credentials(platform, row, webhook_secret=secret)
 
 
-async def replace_key(platform: Platform, environment: Environment, api_key: str) -> dict[str, str]:
+async def replace_key(platform: Platform, api_key: str) -> dict[str, str]:
     """Swap the Bachs key (sandbox to live, or a rotated one) after Bachs has accepted it. Nothing changes if it is refused."""
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
     mode = await check_key(platform, api_key)
-    await _save_credentials(platform, environment, row, api_key=api_key, base_url=mode["base_url"])
+    await _save_credentials(platform, row, api_key=api_key, base_url=mode["base_url"])
     return mode
 
 
-async def save_settings(platform: Platform, environment: Environment, body: dict[str, Any]) -> dict[str, Any]:
+async def save_settings(platform: Platform, body: dict[str, Any]) -> dict[str, Any]:
     """Change the settings the project is allowed to change; the rest stay as they were."""
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
-    flows = {item["name"] for item in await definitions(platform, "hustl", environment, "flows")}
+    flows = {item["name"] for item in await definitions(platform, "hustl", "flows")}
     try:
         changes = bachs.clean_settings(body, flows)
     except ValueError as exc:
@@ -529,9 +526,9 @@ async def save_settings(platform: Platform, environment: Environment, body: dict
     return bachs.settings(merged)
 
 
-async def uninstall(environment: Environment) -> None:
+async def uninstall() -> None:
     """Disconnect: payments stop being served and the webhook is refused. The project's tables and every payment in them are kept."""
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Bachs is not installed here.", 404, code="not_installed")
     await Integration.filter(id=row.id).delete()
@@ -543,12 +540,12 @@ def _runtime(platform: Platform, state: Any, user: str):
     )
 
 
-async def add_internal_columns(platform: Platform, environment: Environment) -> bool:
+async def add_internal_columns(platform: Platform) -> bool:
     """Give a table made before Pawabase's internal columns existed the ones it lacks. Answers whether anything was added."""
     wanted = {t["name"]: {f["name"]: f for f in t["fields"]} for t in bachs.tables()}
     added = False
-    have = await resources(platform, environment)
-    for table in await inspect_tables(platform, environment):
+    have = await resources(platform)
+    for table in await inspect_tables(platform):
         if table["state"] == "usable" and table["upgrade"]:
             resource = have[table["name"]]
             body = {
@@ -564,8 +561,7 @@ async def add_internal_columns(platform: Platform, environment: Environment) -> 
                     platform,
                     "tablo",
                     "PUT",
-                    f"/platform/v1/envs/{environment}/resources/{table['name']}",
-                    environment,
+                    f"/platform/v1/resources/{table['name']}",
                     json=body,
                 )
             except ServiceError as exc:
@@ -589,29 +585,29 @@ def release_notes(row: Integration | None) -> dict[str, Any]:
     }
 
 
-async def update(platform: Platform, environment: Environment) -> dict[str, Any]:
+async def update(platform: Platform) -> dict[str, Any]:
     """Move this project to the latest release, when its owner asks. Adds what the release needs to the project's tables and keeps every
     row; nothing else about the tables is touched."""
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
     if not release_notes(row)["available"]:
         return {"updated": False, **release_notes(row)}
-    problems = [t for t in await inspect_tables(platform, environment) if t["state"] != "usable"]
+    problems = [t for t in await inspect_tables(platform) if t["state"] != "usable"]
     if problems:
         raise IntegrationError(
             f"{problems[0]['name']} can't be updated: {'; '.join(problems[0]['problems']) or 'it is missing'}",
             409,
             code="table_unusable",
         )
-    await add_internal_columns(platform, environment)
+    await add_internal_columns(platform)
     row.state = {**(row.state or {}), "version": bachs.VERSION}
     await row.save()
     return {"updated": True, **release_notes(row)}
 
 
-async def _live_row(platform: Platform, environment: Environment) -> tuple[Any, Integration]:
-    state = await load_state(platform, environment)
+async def _live_row(platform: Platform) -> tuple[Any, Integration]:
+    state = await load_state(platform)
     row = state.integrations.get(bachs.KEY)
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
@@ -619,10 +615,10 @@ async def _live_row(platform: Platform, environment: Environment) -> tuple[Any, 
 
 
 async def check_payment(
-    platform: Platform, environment: Environment, reference: str
+    platform: Platform, reference: str
 ) -> dict[str, Any]:
     """Settle one payment by asking Bachs: the same check that runs when its webhook arrives."""
-    state, row = await _live_row(platform, environment)
+    state, row = await _live_row(platform)
     try:
         result = await payments.settle(
             _runtime(platform, state, "studio"), row, reference=reference
@@ -643,10 +639,10 @@ async def check_payment(
 
 
 async def test_payment(
-    platform: Platform, environment: Environment, body: dict[str, Any]
+    platform: Platform, body: dict[str, Any]
 ) -> dict[str, Any]:
     """Start a payment through the real path, the way the project's app will."""
-    state, row = await _live_row(platform, environment)
+    state, row = await _live_row(platform)
     try:
         return await payments.start(
             _runtime(platform, state, "studio-test"), row, body, studio=True
@@ -658,20 +654,20 @@ async def test_payment(
 # ── billing: refunds, subscriptions and payouts ────────────────────────────
 
 
-async def _billing_run(platform: Platform, environment: Environment, action: Any) -> Any:
+async def _billing_run(platform: Platform, action: Any) -> Any:
     """Run one billing action as Studio, answering what the project's own routes would, and telling the person what went wrong."""
-    state, row = await _live_row(platform, environment)
+    state, row = await _live_row(platform)
     try:
         return await action(_runtime(platform, state, "studio"), row)
     except FlowError as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
 
 
-async def _sync_webhook_events(platform: Platform, environment: Environment) -> dict[str, Any]:
+async def _sync_webhook_events(platform: Platform) -> dict[str, Any]:
     """Subscribe the Bachs webhook endpoint to the billing events too. Says what it did; never fails the caller, because the owner can add
     the events by hand in the Bachs dashboard when Pawabase cannot reach it."""
-    row = await record(environment)
-    key = payments.credentials(platform, environment, row).get("api_key", "")
+    row = await record()
+    key = payments.credentials(platform, row).get("api_key", "")
     base = bachs.base_url(key) if key else None
     wanted = [*bachs.EVENTS, *bachs.BILLING_EVENTS]
     out: dict[str, Any] = {"status": "manual", "events": wanted}
@@ -685,7 +681,7 @@ async def _sync_webhook_events(platform: Platform, environment: Environment) -> 
         if isinstance(body, dict)
         else body
     )
-    suffix = f"/hooks/v1/{environment}/{bachs.HOOK_SLUG}"
+    suffix = f"/hooks/v1/{bachs.HOOK_SLUG}"
     found = next(
         (
             e
@@ -715,18 +711,18 @@ async def _sync_webhook_events(platform: Platform, environment: Environment) -> 
     return out
 
 
-async def enable_billing(platform: Platform, environment: Environment) -> dict[str, Any]:
+async def enable_billing(platform: Platform) -> dict[str, Any]:
     """Turn on refunds, subscriptions and payouts: bring the integration to the latest release, add billing's two tables, and subscribe the
     webhook to the billing events. Nothing is removed and no row is touched."""
-    row = await record(environment)
+    row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
     updated = (
-        await update(platform, environment)
+        await update(platform)
         if release_notes(row)["available"]
         else {"updated": False}
     )
-    have = await resources(platform, environment)
+    have = await resources(platform)
     existing = [name for name in bachs.BILLING_TABLES if name in have]
     missing = [t for t in bachs.billing_tables() if t["name"] not in existing]
     if existing and missing:
@@ -737,8 +733,8 @@ async def enable_billing(platform: Platform, environment: Environment) -> dict[s
         )
     report: dict[str, Any] = {}
     if missing:
-        report = await _add_tables(platform, environment, missing)
-    hook = await _sync_webhook_events(platform, environment)
+        report = await _add_tables(platform, missing)
+    hook = await _sync_webhook_events(platform)
     return {
         "enabled": True,
         "created_tables": [t["name"] for t in missing],
@@ -749,11 +745,10 @@ async def enable_billing(platform: Platform, environment: Environment) -> dict[s
 
 
 async def refund_payment(
-    platform: Platform, environment: Environment, reference: str, body: dict[str, Any]
+    platform: Platform, reference: str, body: dict[str, Any]
 ) -> dict[str, Any]:
     return await _billing_run(
         platform,
-        environment,
         lambda rt, row: billing.refund(
             rt,
             row,
@@ -765,43 +760,43 @@ async def refund_payment(
     )
 
 
-async def list_products(platform: Platform, environment: Environment) -> dict[str, Any]:
-    return {"data": await _billing_run(platform, environment, billing.products)}
+async def list_products(platform: Platform) -> dict[str, Any]:
+    return {"data": await _billing_run(platform, billing.products)}
 
 
 async def create_product(
-    platform: Platform, environment: Environment, body: dict[str, Any]
+    platform: Platform, body: dict[str, Any]
 ) -> dict[str, Any]:
     return await _billing_run(
-        platform, environment, lambda rt, row: billing.create_product(rt, row, body)
+        platform, lambda rt, row: billing.create_product(rt, row, body)
     )
 
 
 async def archive_product(
-    platform: Platform, environment: Environment, product_id: str
+    platform: Platform, product_id: str
 ) -> dict[str, Any]:
     return await _billing_run(
-        platform, environment, lambda rt, row: billing.archive_product(rt, row, product_id)
+        platform, lambda rt, row: billing.archive_product(rt, row, product_id)
     )
 
 
-async def get_balances(platform: Platform, environment: Environment) -> dict[str, Any]:
-    return await _billing_run(platform, environment, billing.balances)
+async def get_balances(platform: Platform) -> dict[str, Any]:
+    return await _billing_run(platform, billing.balances)
 
 
-async def list_destinations(platform: Platform, environment: Environment) -> dict[str, Any]:
-    return {"data": await _billing_run(platform, environment, billing.destinations)}
+async def list_destinations(platform: Platform) -> dict[str, Any]:
+    return {"data": await _billing_run(platform, billing.destinations)}
 
 
 async def send_payout(
-    platform: Platform, environment: Environment, body: dict[str, Any], by: str | None
+    platform: Platform, body: dict[str, Any], by: str | None
 ) -> dict[str, Any]:
     return await _billing_run(
-        platform, environment, lambda rt, row: billing.create_payout(rt, row, body, by=by)
+        platform, lambda rt, row: billing.create_payout(rt, row, body, by=by)
     )
 
 
-async def payouts(platform: Platform, environment: Environment) -> dict[str, Any]:
+async def payouts(platform: Platform) -> dict[str, Any]:
     return {
-        "data": await _billing_run(platform, environment, lambda rt, row: billing.list_payouts(rt))
+        "data": await _billing_run(platform, lambda rt, row: billing.list_payouts(rt))
     }

@@ -17,8 +17,8 @@ from sillo import HttpContext, Router, html, redirect
 from sillo.exceptions import HTTPException
 
 from kessi.container import Kessi, kessi_of, route_limit
-from kessi.control.environments.config import AuthConfig
 from kessi.control.gate.deps import config_for
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.schemas import CAPTCHA_TOKEN
 from kessi.identity.accounts.service import (
     create_account,
@@ -73,20 +73,16 @@ async def complete(
     token: str,
     *,
     ctx: HttpContext,
-    password: str | None = None,
-) -> dict:
+    password: str | None = None) -> dict:
     """Finish a link flow. Returns what the client should receive."""
     if kind == "verify":
         row = await links.consume(kessi_of(ctx), config, "verify", token)
         user = row.user
         if user.email_verified_at is None:
             await mark_email_verified(user)
-            await kessi_of(ctx).emit(
-                config.env,
-                "user.verified",
+            await kessi_of(ctx).emit("user.verified",
                 {"user_id": str(user.id), "email": user.email},
-                actor=str(user.id),
-            )
+                actor=str(user.id))
         return await start_session(kessi_of(ctx), config, user, method="email_verification", ctx=ctx)
     if kind == "magic":
         row = await links.consume(kessi_of(ctx), config, "magic", token)
@@ -117,29 +113,23 @@ async def complete(
             await revoke_all(user)
         if config.policy("recovery")["notify_change"]:
             await auth_emails.send(kessi_of(ctx), config, "password_changed", user.email)
-        await log_event(config.env, "password_reset", user=user, method="recovery", ctx=ctx)
-        await kessi_of(ctx).emit(
-            config.env,
-            "user.password_reset",
+        await log_event("password_reset", user=user, method="recovery", ctx=ctx)
+        await kessi_of(ctx).emit("user.password_reset",
             {"user_id": str(user.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return await start_session(kessi_of(ctx), config, user, method="recovery", ctx=ctx)
     if kind == "email_change":
         row = await links.consume(kessi_of(ctx), config, "email_change", token)
         user = row.user
-        if await find_by_email(config.env, row.email):
+        if await find_by_email(row.email):
             raise HTTPException(status_code=409, detail="that email is in use")
         previous = user.email
         user.email = row.email
         user.email_verified_at = datetime.now(UTC)
         await user.save(update_fields=["email", "email_verified_at"])
-        await kessi_of(ctx).emit(
-            config.env,
-            "user.email_changed",
+        await kessi_of(ctx).emit("user.email_changed",
             {"user_id": str(user.id), "from": previous, "to": user.email},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return {"email": user.email, "changed": True}
     raise HTTPException(status_code=404, detail="unknown link type")
 
@@ -151,11 +141,10 @@ def register(r: Router) -> None:
         "/verify/request",
         request_model=EmailRequest,
         middleware=[*limits, *captcha.guard("verify_resend")],
-        summary="Send (again) an email verification link",
-    )
+        summary="Send (again) an email verification link")
     async def request_verification(ctx: HttpContext, payload: EmailRequest):
         config = await config_for(ctx)
-        user = await find_by_email(config.env, normalise_email(payload.email))
+        user = await find_by_email(normalise_email(payload.email))
         if user is not None and user.email_verified_at is None:
             token = await links.issue(kessi_of(ctx), config, "verify", user=user)
             await auth_emails.send(
@@ -163,8 +152,7 @@ def register(r: Router) -> None:
                 config,
                 "verify",
                 user.email,
-                link=links.link(config, "verify", token, payload.redirect_to),
-            )
+                link=links.link(config, "verify", token, payload.redirect_to))
         return SENT
 
     @r.post("/verify", request_model=TokenBody, summary="Confirm an email address")
@@ -177,15 +165,14 @@ def register(r: Router) -> None:
         "/recover",
         request_model=EmailRequest,
         middleware=[*limits, *captcha.guard("recover")],
-        summary="Send a password reset link",
-    )
+        summary="Send a password reset link")
     async def recover(ctx: HttpContext, payload: EmailRequest):
         config = await config_for(ctx)
         if not config.policy("recovery")["enabled"]:
             raise HTTPException(status_code=403, detail="password recovery is turned off")
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
-        user = await find_by_email(config.env, normalise_email(payload.email))
+        user = await find_by_email(normalise_email(payload.email))
         if user is not None and not user.is_disabled:
             token = await links.issue(kessi_of(ctx), config, "recovery", user=user)
             await auth_emails.send(
@@ -193,9 +180,8 @@ def register(r: Router) -> None:
                 config,
                 "recovery",
                 user.email,
-                link=links.link(config, "recovery", token, payload.redirect_to),
-            )
-            await log_event(config.env, "recovery_requested", user=user, ctx=ctx)
+                link=links.link(config, "recovery", token, payload.redirect_to))
+            await log_event("recovery_requested", user=user, ctx=ctx)
         return SENT
 
     @r.post(
@@ -208,15 +194,13 @@ def register(r: Router) -> None:
             "recovery",
             payload.token,
             ctx=ctx,
-            password=payload.password,
-        )
+            password=payload.password)
 
     @r.post(
         "/magic-link",
         request_model=MagicLinkRequest,
         middleware=[*limits, *captcha.guard("magic_link")],
-        summary="Email a sign-in link",
-    )
+        summary="Email a sign-in link")
     async def magic_link(ctx: HttpContext, payload: MagicLinkRequest):
         config = await config_for(ctx)
         if not config.magic_link_enabled:
@@ -224,18 +208,15 @@ def register(r: Router) -> None:
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         email = normalise_email(payload.email)
-        user = await find_by_email(config.env, email)
+        user = await find_by_email(email)
         if user is None and payload.create_user and config.signup_enabled:
             user = await create_account(
                 kessi_of(ctx),
                 config, email=email, password=None
             )
-            await kessi_of(ctx).emit(
-                config.env,
-                "user.created",
+            await kessi_of(ctx).emit("user.created",
                 {"user_id": str(user.id), "email": email, "method": "magic_link"},
-                actor=str(user.id),
-            )
+                actor=str(user.id))
         if user is not None and not user.is_disabled:
             token = await links.issue(kessi_of(ctx), config, "magic", user=user)
             await auth_emails.send(
@@ -243,16 +224,14 @@ def register(r: Router) -> None:
                 config,
                 "magic",
                 email,
-                link=links.link(config, "magic", token, payload.redirect_to),
-            )
+                link=links.link(config, "magic", token, payload.redirect_to))
         return SENT
 
     @r.post(
         "/email-code",
         request_model=EmailCodeRequest,
         middleware=[*limits, *captcha.guard("email_code")],
-        summary="Email a sign-in code",
-    )
+        summary="Email a sign-in code")
     async def email_code(ctx: HttpContext, payload: EmailCodeRequest):
         config = await config_for(ctx)
         await codes.send(kessi_of(ctx), config, payload.email, create_user=payload.create_user)
@@ -262,8 +241,7 @@ def register(r: Router) -> None:
         "/email-code/verify",
         request_model=EmailCodeVerify,
         middleware=limits,
-        summary="Sign in with an emailed code",
-    )
+        summary="Sign in with an emailed code")
     async def email_code_verify(ctx: HttpContext, payload: EmailCodeVerify):
         config = await config_for(ctx)
         user = await codes.redeem(kessi_of(ctx), config, payload.email, payload.code)
@@ -288,18 +266,16 @@ def register(r: Router) -> None:
         )
 
     # Links opened from an email carry no API key: the environment is in the path.
-    @r.get("/links/{env}/{kind}", exclude_from_schema=True)
+    @r.get("/links/{kind}", exclude_from_schema=True)
     async def open_link(
         ctx: HttpContext,
-        env: str,
-        kind: Literal["verify", "magic", "email_change", "recovery"],
-    ):
-        config = await kessi_of(ctx).config(env)
+        kind: Literal["verify", "magic", "email_change", "recovery"]):
+        config = await kessi_of(ctx).config()
         token = ctx.query_params.get("token", "")
         redirect_to = ctx.query_params.get("redirect_to")
         if kind == "recovery":
             # The email link lands on a small built-in page that posts the new password.
-            return _reset_page(env, token)
+            return _reset_page(token)
         try:
             result = await complete(kessi_of(ctx), config, kind, token, ctx=ctx)
         except HTTPException as exc:
@@ -321,9 +297,9 @@ def register(r: Router) -> None:
 
 
 def register_keyless_recovery(r: Router) -> None:
-    @r.post("/links/{env}/recovery", request_model=ResetBody, exclude_from_schema=True)
-    async def recovery_submit(ctx: HttpContext, env: str, payload: ResetBody):
-        config = await kessi_of(ctx).config(env)
+    @r.post("/links/recovery", request_model=ResetBody, exclude_from_schema=True)
+    async def recovery_submit(ctx: HttpContext, payload: ResetBody):
+        config = await kessi_of(ctx).config()
         result = await complete(
             kessi_of(ctx), config, "recovery", payload.token, ctx=ctx, password=payload.password
         )
@@ -358,7 +334,7 @@ def _page(title: str, main: str, *, status_code: int = 200):
     return html(body, status_code=status_code, headers=_HEADERS)
 
 
-def _reset_page(env: str, token: str):
+def _reset_page(token: str):
     """The password form an emailed recovery link opens, posting to the keyless recovery endpoint."""
     body = (
         "<!doctype html><html><head><meta charset='utf-8'>"
@@ -384,9 +360,7 @@ def _reset_page(env: str, token: str):
         "document.getElementById('f').addEventListener('submit',async(e)=>{"
         "e.preventDefault();"
         "const msg=document.getElementById('msg');"
-        "const res=await fetch('/auth/v1/links/"
-        + env
-        + "/recovery',{method:'POST',headers:{'content-type':'application/json'},"
+        "const res=await fetch('/auth/v1/links/recovery',{method:'POST',headers:{'content-type':'application/json'},"
         "body:JSON.stringify({token:'"
         + token.replace("\\", "\\\\").replace("'", "\\'")
         + "',password:document.getElementById('p').value})});"

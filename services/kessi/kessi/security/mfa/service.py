@@ -18,7 +18,7 @@ from sillo.exceptions import HTTPException
 from kessi.access.orgs.models import Membership
 from kessi.access.rbac import service as rbac
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts import quotas
 from kessi.identity.accounts.models import User
 from kessi.identity.emails import service as auth_emails
@@ -38,7 +38,7 @@ def _hash(code: str) -> str:
 async def enroll(k: Kessi, user: User, issuer: str) -> dict[str, str]:
     """Start (or restart) authenticator-app enrolment. The factor is unconfirmed until a code is verified."""
     await MfaFactor.filter(user=user, confirmed_at=None).delete()
-    await quotas.check_mfa_factors(await k.config(user.env), user)
+    await quotas.check_mfa_factors(await k.config(), user)
     secret = pyotp.random_base32()
     factor = await MfaFactor.create(
         user=user, kind="totp", secret_ciphertext=k.keys.box.seal(secret)
@@ -80,13 +80,11 @@ async def send_email_code(k: Kessi, config: AuthConfig, user: User) -> None:
     code = f"{secrets.randbelow(10**6):06d}"
     await OneTimeToken.create(
         id=new_ulid(),
-        env=config.env,
         purpose=EMAIL_PURPOSE,
         user=user,
         email=user.email,
         data={"hash": _email_hash(user, code)},
-        expires_at=datetime.now(UTC) + timedelta(minutes=minutes),
-    )
+        expires_at=datetime.now(UTC) + timedelta(minutes=minutes))
     await auth_emails.send(k, config, "mfa_code", user.email, code=code, minutes=minutes)
 
 
@@ -212,8 +210,7 @@ async def setup_finish(
         k,
         user,
         code,
-        backup_codes=policy["backup_code_count"] if policy["backup_codes"] else 0,
-    )
+        backup_codes=policy["backup_code_count"] if policy["backup_codes"] else 0)
     if codes is None:
         raise HTTPException(status_code=400, detail="the code is not valid")
     await links.consume(k, config, "mfa_setup", token)

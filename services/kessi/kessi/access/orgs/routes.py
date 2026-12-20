@@ -149,8 +149,8 @@ def _upper(user_id: str) -> str:
 
 
 def register(r: Router) -> None:
-    async def settings(ctx: HttpContext, env: str) -> dict:
-        return (await kessi_of(ctx).config(env)).policy("organizations")
+    async def settings(ctx: HttpContext) -> dict:
+        return (await kessi_of(ctx).config()).policy("organizations")
 
     async def log(access: Access, user: User, action: str, target=None, **data) -> None:
         await org_access.audit(
@@ -168,38 +168,32 @@ def register(r: Router) -> None:
     @r.post("/orgs", tags=TAG, request_model=OrgBody, summary="Create an organization")
     async def create_org(ctx: HttpContext, payload: OrgBody):
         user, _ = await signed_in_user(ctx)
-        rules = await settings(ctx, user.env)
+        rules = await settings(ctx)
         if not rules["create"]:
             raise HTTPException(
                 status_code=403, detail="this application creates organizations for you"
             )
         if (
             rules["max_per_user"]
-            and await Organization.filter(env=user.env, created_by=user.id).count()
+            and await Organization.filter(created_by=user.id).count()
             >= rules["max_per_user"]
         ):
             raise HTTPException(
                 status_code=409,
-                detail=f"you can create at most {rules['max_per_user']} organizations",
-            )
-        if await Organization.filter(env=user.env, slug=payload.slug).exists():
+                detail=f"you can create at most {rules['max_per_user']} organizations")
+        if await Organization.filter(slug=payload.slug).exists():
             raise HTTPException(status_code=409, detail="that slug is taken")
         org = await Organization.create(
-            env=user.env,
             slug=payload.slug,
             name=payload.name,
             metadata=payload.metadata,
-            created_by=user.id,
-        )
+            created_by=user.id)
         member = await Membership.create(organization=org, user=user, role=OWNER)
         access = await org_access.access_for(org, member)
         await log(access, user, "org.created", org.slug)
-        await kessi_of(ctx).emit(
-            user.env,
-            "organization.created",
+        await kessi_of(ctx).emit("organization.created",
             {"organization": org.slug, "user_id": str(user.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created(org_view(org, access))
 
     @r.get("/orgs/{slug}", tags=TAG, summary="An organization, with what I may do in it")
@@ -231,8 +225,7 @@ def register(r: Router) -> None:
     async def delete_org(ctx: HttpContext, slug: str):
         user, access = await member_access(ctx, slug, "org:delete")
         await access.org.delete()
-        await kessi_of(ctx).emit(
-            user.env, "organization.deleted", {"organization": slug}, actor=str(user.id)
+        await kessi_of(ctx).emit("organization.deleted", {"organization": slug}, actor=str(user.id)
         )
         return no_content()
 
@@ -240,8 +233,7 @@ def register(r: Router) -> None:
         "/orgs/{slug}/transfer",
         tags=TAG,
         request_model=TransferBody,
-        summary="Hand ownership to another member (owners only)",
-    )
+        summary="Hand ownership to another member (owners only)")
     async def transfer(ctx: HttpContext, slug: str, payload: TransferBody):
         user, access = await member_access(ctx, slug)
         if not access.is_owner:
@@ -258,12 +250,9 @@ def register(r: Router) -> None:
         access.membership.role = payload.keep_role
         await access.membership.save(update_fields=["role"])
         await log(access, user, "owner.transferred", target_id, kept=payload.keep_role)
-        await kessi_of(ctx).emit(
-            user.env,
-            "organization.ownership_transferred",
+        await kessi_of(ctx).emit("organization.ownership_transferred",
             {"organization": slug, "from": str(user.id), "to": target_id},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return {"owner": target_id, "your_role": payload.keep_role}
 
     # ── members ──────────────────────────────────────────────────────────
@@ -294,8 +283,7 @@ def register(r: Router) -> None:
         "/orgs/{slug}/members/{user_id}",
         tags=TAG,
         request_model=RoleBody,
-        summary="Change a member's role",
-    )
+        summary="Change a member's role")
     async def set_role(ctx: HttpContext, slug: str, user_id: str, payload: RoleBody):
         user_id = _upper(user_id)
         user, access = await member_access(ctx, slug, "org:members.manage")
@@ -312,8 +300,7 @@ def register(r: Router) -> None:
         ):
             raise HTTPException(
                 status_code=403,
-                detail="that member's role has permissions you do not have yourself",
-            )
+                detail="that member's role has permissions you do not have yourself")
         if (
             target.role == OWNER
             and payload.role != OWNER
@@ -324,12 +311,9 @@ def register(r: Router) -> None:
         target.role = payload.role
         await target.save(update_fields=["role"])
         await log(access, user, "member.role_changed", user_id, before=before, after=payload.role)
-        await kessi_of(ctx).emit(
-            user.env,
-            "organization.member_role_changed",
+        await kessi_of(ctx).emit("organization.member_role_changed",
             {"organization": slug, "user_id": user_id, "before": before, "after": payload.role},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return {"user_id": str(user_id), "role": payload.role}
 
     @r.delete("/orgs/{slug}/members/{user_id}", tags=TAG, summary="Remove a member (or leave)")
@@ -351,8 +335,7 @@ def register(r: Router) -> None:
             ):
                 raise HTTPException(
                     status_code=403,
-                    detail="that member's role has permissions you do not have yourself",
-                )
+                    detail="that member's role has permissions you do not have yourself")
         if (
             target.role == OWNER
             and await Membership.filter(organization=org, role=OWNER).count() <= 1
@@ -360,12 +343,9 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=409, detail="an organization keeps at least one owner")
         await org_access.remove_member(org, user_id)
         await log(access, user, "member.left" if leaving else "member.removed", user_id)
-        await kessi_of(ctx).emit(
-            user.env,
-            "organization.member_removed",
+        await kessi_of(ctx).emit("organization.member_removed",
             {"organization": slug, "user_id": user_id, "left": leaving},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return no_content()
 
     # ── roles and permissions ────────────────────────────────────────────
@@ -377,7 +357,7 @@ def register(r: Router) -> None:
         counts: dict[str, int] = {}
         for role in await Membership.filter(organization=access.org).values_list("role", flat=True):
             counts[role] = counts.get(role, 0) + 1
-        rules = await settings(ctx, access.org.env)
+        rules = await settings(ctx)
         return {
             "data": [role.view(members=counts.get(key, 0)) for key, role in rows.items()],
             "custom_roles": rules["custom_roles"],
@@ -386,11 +366,10 @@ def register(r: Router) -> None:
     @r.get(
         "/orgs/{slug}/permissions",
         tags=TAG,
-        summary="The permissions a role here can grant",
-    )
+        summary="The permissions a role here can grant")
     async def permissions(ctx: HttpContext, slug: str):
         _, access = await member_access(ctx, slug, read_only=True)
-        known = await org_access.catalog(access.org.env)
+        known = await org_access.catalog()
         return {
             "data": [
                 {"key": k, "description": v, "system": k in org_access.SYSTEM_PERMISSIONS}
@@ -402,12 +381,11 @@ def register(r: Router) -> None:
         "/orgs/{slug}/roles/{key}",
         tags=TAG,
         request_model=OrgRoleBody,
-        summary="Create or change a role of this organization's own",
-    )
+        summary="Create or change a role of this organization's own")
     async def put_role(ctx: HttpContext, slug: str, key: str, payload: OrgRoleBody):
         user, access = await member_access(ctx, slug, "org:roles.manage")
         org = access.org
-        rules = await settings(ctx, org.env)
+        rules = await settings(ctx)
         if not rules["custom_roles"]:
             raise HTTPException(
                 status_code=403, detail="organizations cannot define roles in this application"
@@ -415,14 +393,12 @@ def register(r: Router) -> None:
         if not org_access.ROLE_KEY.fullmatch(key):
             raise HTTPException(
                 status_code=422,
-                detail="a role key is lowercase letters, digits, dashes and underscores",
-            )
-        if key in await org_access.environment_roles(org.env):
+                detail="a role key is lowercase letters, digits, dashes and underscores")
+        if key in await org_access.environment_roles():
             raise HTTPException(
                 status_code=409,
-                detail=f"{key!r} is one of the application's roles; choose another key",
-            )
-        known = await org_access.catalog(org.env)
+                detail=f"{key!r} is one of the application's roles; choose another key")
+        known = await org_access.catalog()
         try:
             perms, _ = org_access.clean_permissions(payload.permissions, known)
         except ValueError as exc:
@@ -430,23 +406,19 @@ def register(r: Router) -> None:
         if not access.covers(org_access.expand(perms, known)):
             raise HTTPException(
                 status_code=403,
-                detail="a role you make cannot grant permissions you do not have yourself",
-            )
+                detail="a role you make cannot grant permissions you do not have yourself")
         row = await OrgRole.get_or_none(organization=org, key=key)
         if row is None:
             if await OrgRole.filter(organization=org).count() >= rules["max_custom_roles"]:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"an organization can have {rules['max_custom_roles']} roles of its own",
-                )
+                    detail=f"an organization can have {rules['max_custom_roles']} roles of its own")
             row = await OrgRole.create(
-                env=org.env,
                 organization=org,
                 key=key,
                 name=payload.name,
                 description=payload.description,
-                permissions=perms,
-            )
+                permissions=perms)
             created_now = True
         else:
             row.name, row.description, row.permissions = payload.name, payload.description, perms
@@ -464,11 +436,10 @@ def register(r: Router) -> None:
         row = await OrgRole.get_or_none(organization=access.org, key=key)
         if row is None:
             raise HTTPException(status_code=404, detail="no such role of this organization's own")
-        if used := await org_access.in_use(access.org, access.org.env, key):
+        if used := await org_access.in_use(access.org, key):
             raise HTTPException(
                 status_code=409,
-                detail=f"{used} members, teams, invitations or domains still use this role; move them first",
-            )
+                detail=f"{used} members, teams, invitations or domains still use this role; move them first")
         await row.delete()
         await log(access, user, "role.deleted", key)
         return no_content()
@@ -479,13 +450,12 @@ def register(r: Router) -> None:
         "/orgs/{slug}/invitations",
         tags=TAG,
         request_model=InviteBody,
-        summary="Invite someone by email",
-    )
+        summary="Invite someone by email")
     async def invite(ctx: HttpContext, slug: str, payload: InviteBody):
         user, access = await member_access(ctx, slug, "org:members.invite")
         await org_access.role_or_422(access.org, payload.role)
         await org_access.check_grant(access, access.org, payload.role)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         if payload.redirect_to and not config.redirect_allowed(payload.redirect_to):
             raise HTTPException(status_code=400, detail="redirect_to is not an allowed URL")
         invitation = await invites.invite(
@@ -496,8 +466,7 @@ def register(r: Router) -> None:
             role=payload.role,
             invited_by=user.id,
             redirect_to=payload.redirect_to,
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created(
             {
                 "id": invitation.id,
@@ -514,8 +483,7 @@ def register(r: Router) -> None:
             organization=access.org,
             accepted_at=None,
             revoked_at=None,
-            expires_at__gt=datetime.now(UTC),
-        )
+            expires_at__gt=datetime.now(UTC))
         return {
             "data": [
                 {
@@ -532,8 +500,7 @@ def register(r: Router) -> None:
     @r.delete(
         "/orgs/{slug}/invitations/{invitation_id}",
         tags=TAG,
-        summary="Withdraw an invitation",
-    )
+        summary="Withdraw an invitation")
     async def revoke_invitation(ctx: HttpContext, slug: str, invitation_id: str):
         invitation_id = _upper(invitation_id)
         user, access = await member_access(ctx, slug, "org:members.invite")
@@ -551,11 +518,10 @@ def register(r: Router) -> None:
         "/invitations/accept",
         tags=TAG,
         request_model=AcceptBody,
-        summary="Accept an invitation",
-    )
+        summary="Accept an invitation")
     async def accept(ctx: HttpContext, payload: AcceptBody):
         user, _ = await signed_in_user(ctx)
-        config = await kessi_of(ctx).config(user.env)
+        config = await kessi_of(ctx).config()
         row = await links.consume(kessi_of(ctx), config, "invite", payload.token, peek=True)
         invitation = (
             await Invitation.filter(token_id=row.id, revoked_at=None, accepted_at=None)
@@ -586,14 +552,10 @@ def register(r: Router) -> None:
             actor=str(user.id),
             actor_email=user.email,
             target=str(user.id),
-            data={"role": role, "via": "invitation"},
-        )
-        await kessi_of(ctx).emit(
-            user.env,
-            "invitation.accepted",
+            data={"role": role, "via": "invitation"})
+        await kessi_of(ctx).emit("invitation.accepted",
             {"organization": org.slug, "user_id": str(user.id)},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         member = await Membership.get(organization=org, user=user)
         return org_view(org, await org_access.access_for(org, member))
 
@@ -602,8 +564,7 @@ def register(r: Router) -> None:
     @r.get(
         "/joinable-orgs",
         tags=TAG,
-        summary="Organizations I can join because of my email domain",
-    )
+        summary="Organizations I can join because of my email domain")
     async def joinable(ctx: HttpContext):
         user, _ = await signed_in_user(ctx)
         rows = await org_access.joinable(user)
@@ -622,8 +583,7 @@ def register(r: Router) -> None:
     @r.post(
         "/joinable-orgs/{slug}/join",
         tags=TAG,
-        summary="Join an organization through my email domain",
-    )
+        summary="Join an organization through my email domain")
     async def join(ctx: HttpContext, slug: str):
         user, _ = await signed_in_user(ctx)
         row = next(
@@ -632,15 +592,11 @@ def register(r: Router) -> None:
         if row is None:
             raise HTTPException(
                 status_code=404,
-                detail="no organization here lets people with your email address join",
-            )
+                detail="no organization here lets people with your email address join")
         member = await org_access.join_through_domain(user, row, actor=str(user.id))
-        await kessi_of(ctx).emit(
-            user.env,
-            "organization.member_joined",
+        await kessi_of(ctx).emit("organization.member_joined",
             {"organization": slug, "user_id": str(user.id), "via": "domain"},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
         return created(
             org_view(row.organization, await org_access.access_for(row.organization, member))
         )
@@ -678,8 +634,7 @@ def register(r: Router) -> None:
             slug=payload.slug,
             name=payload.name,
             description=payload.description,
-            role=payload.role,
-        )
+            role=payload.role)
         await log(access, user, "team.created", team.slug, role=team.role)
         return created(team_view(team, 0))
 
@@ -697,8 +652,7 @@ def register(r: Router) -> None:
             ):
                 raise HTTPException(
                     status_code=403,
-                    detail="the team's role has permissions you do not have yourself",
-                )
+                    detail="the team's role has permissions you do not have yourself")
             found.role = payload.role
         if payload.name is not None:
             found.name = payload.name
@@ -731,8 +685,7 @@ def register(r: Router) -> None:
     @r.put(
         "/orgs/{slug}/teams/{team}/members/{user_id}",
         tags=TAG,
-        summary="Add a member to a team",
-    )
+        summary="Add a member to a team")
     async def add_to_team(ctx: HttpContext, slug: str, team: str, user_id: str):
         user_id = _upper(user_id)
         user, access = await member_access(ctx, slug, "org:teams.manage")
@@ -752,8 +705,7 @@ def register(r: Router) -> None:
     @r.delete(
         "/orgs/{slug}/teams/{team}/members/{user_id}",
         tags=TAG,
-        summary="Remove a member from a team",
-    )
+        summary="Remove a member from a team")
     async def remove_from_team(ctx: HttpContext, slug: str, team: str, user_id: str):
         user_id = _upper(user_id)
         user, access = await member_access(ctx, slug, "org:teams.manage")
@@ -793,11 +745,10 @@ def register(r: Router) -> None:
         "/orgs/{slug}/domains",
         tags=TAG,
         request_model=OrgDomainBody,
-        summary="Claim an email domain; verify it with the DNS record returned",
-    )
+        summary="Claim an email domain; verify it with the DNS record returned")
     async def add_domain(ctx: HttpContext, slug: str, payload: OrgDomainBody):
         user, access = await member_access(ctx, slug, "org:domains.manage")
-        if not (await settings(ctx, access.org.env))["domains"]:
+        if not (await settings(ctx))["domains"]:
             raise HTTPException(
                 status_code=403, detail="organizations cannot claim domains in this application"
             )
@@ -811,21 +762,18 @@ def register(r: Router) -> None:
                 status_code=409, detail="the organization already claims that domain"
             )
         row = await OrgDomain.create(
-            env=access.org.env,
             organization=access.org,
             domain=domain,
             token=org_access.new_domain_token(),
             join=payload.join,
-            role=payload.role,
-        )
+            role=payload.role)
         await log(access, user, "domain.added", domain)
         return created(org_access.domain_view(row))
 
     @r.post(
         "/orgs/{slug}/domains/{domain}/verify",
         tags=TAG,
-        summary="Check the domain's DNS record",
-    )
+        summary="Check the domain's DNS record")
     async def verify_domain(ctx: HttpContext, slug: str, domain: str):
         user, access = await member_access(ctx, slug, "org:domains.manage")
         row = await domain_or_404(access.org, domain)
@@ -837,8 +785,7 @@ def register(r: Router) -> None:
                         "code": "dns_record_missing",
                         "message": "the TXT record was not found yet; DNS changes can take a while to appear",
                         "dns_record": org_access.dns_record(row),
-                    },
-                )
+                    })
             await log(access, user, "domain.verified", row.domain)
         return org_access.domain_view(row)
 
@@ -846,8 +793,7 @@ def register(r: Router) -> None:
         "/orgs/{slug}/domains/{domain}",
         tags=TAG,
         request_model=OrgDomainUpdate,
-        summary="Choose who joins through a domain",
-    )
+        summary="Choose who joins through a domain")
     async def update_domain(ctx: HttpContext, slug: str, domain: str, payload: OrgDomainUpdate):
         user, access = await member_access(ctx, slug, "org:domains.manage")
         row = await domain_or_404(access.org, domain)
@@ -874,8 +820,7 @@ def register(r: Router) -> None:
         "/orgs/{slug}/security",
         tags=TAG,
         request_model=SecurityBody,
-        summary="Change the organization's security settings",
-    )
+        summary="Change the organization's security settings")
     async def security(ctx: HttpContext, slug: str, payload: SecurityBody):
         user, principal = await signed_in_user(ctx)
         aal = principal.claims.get("aal")
@@ -886,8 +831,7 @@ def register(r: Router) -> None:
                 detail={
                     "code": "org_mfa_required",
                     "message": "sign in with a second factor before requiring one",
-                },
-            )
+                })
         access = await org_access.require(user, slug, "org:security.manage", aal=aal)
         org = access.org
         if payload.require_mfa is not None:
@@ -904,5 +848,4 @@ def register(r: Router) -> None:
             access.org,
             limit=max(1, min(int(params.get("limit", 50)), 200)),
             before=params.get("before"),
-            action=params.get("action"),
-        )
+            action=params.get("action"))

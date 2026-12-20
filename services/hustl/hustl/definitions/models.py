@@ -8,9 +8,8 @@ from hustl.platform.fields import Stamped
 
 
 class Definition(Stamped):
-    """Something a developer defines for one environment, named by ``env``."""
+    """Something a developer defines for this instance."""
 
-    env = fields.CharField(max_length=63)
     name = fields.CharField(max_length=128)
     description = fields.TextField(default="")
 
@@ -19,9 +18,8 @@ class Definition(Stamped):
 
 
 class DefinitionVersion(Stamped):
-    """Counts an environment's definition changes, so every process knows when what it loaded is out of date."""
+    """Counts the definition changes, so every process knows when what it loaded is out of date."""
 
-    env = fields.CharField(max_length=63, unique=True)
     version = fields.BigIntField(default=1)
 
     class Meta:

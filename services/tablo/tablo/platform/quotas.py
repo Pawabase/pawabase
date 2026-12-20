@@ -10,7 +10,7 @@ from gatekit import PawabaseError
 
 logger = logging.getLogger("tablo.quotas")
 
-_sizes: dict[str, tuple[float, int | None]] = {}
+_size: tuple[float, int | None] | None = None
 SIZE_SECONDS = 60.0
 
 
@@ -38,19 +38,20 @@ def allowance(limits: dict[str, Any] | None, name: str) -> int:
 
 
 async def check_database(state: Any) -> None:
-    """Refuse a write that adds data while the environment's data is over ``max_database_bytes``. Deleting stays possible."""
-    allowed = allowance(state.environment.limits, "max_database_bytes")
+    """Refuse a write that adds data while the data is over ``max_database_bytes``. Deleting stays possible."""
+    global _size
+    allowed = allowance(state.instance.limits, "max_database_bytes")
     if not allowed:
         return
     now = time.monotonic()
-    cached = _sizes.get(state.env_name)
-    if cached is None or cached[0] < now:
+    if _size is None or _size[0] < now:
         size = await (await state.source()).size_bytes()
-        cached = _sizes[state.env_name] = (now + SIZE_SECONDS, size)
-    size = cached[1]
+        _size = (now + SIZE_SECONDS, size)
+    size = _size[1]
     if size is not None and size >= allowed:
         raise QuotaExceeded("max_database_bytes", allowed, size)
 
 
-def forget_database_size(env: str) -> None:
-    _sizes.pop(env, None)
+def forget_database_size() -> None:
+    global _size
+    _size = None

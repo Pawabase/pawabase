@@ -14,7 +14,7 @@ from sillo import HttpContext, json
 from tendo.access import keys
 from tendo.container import tendo_of
 
-PREFIX = "/agent/"
+PREFIX = "/agent/v1/"
 PLATFORM = {"name": "platform", "role": "admin"}
 
 

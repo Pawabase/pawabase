@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from sillo.exceptions import HTTPException
 
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.identity.accounts.models import User
 from kessi.identity.accounts.service import (
     create_account,
@@ -31,8 +31,8 @@ MAX_ATTEMPTS = 5
 DIGITS = 6
 
 
-def _digest(k: Kessi, env: str, row_id: str, code: str) -> str:
-    return k.keys.mac(env, "email-code", f"{row_id}:{code}")
+def _digest(k: Kessi, row_id: str, code: str) -> str:
+    return k.keys.mac("email-code", f"{row_id}:{code}")
 
 
 async def issue(
@@ -41,27 +41,24 @@ async def issue(
     email: str,
     *,
     user: User | None,
-    create_user: bool = False,
-) -> str:
+    create_user: bool = False) -> str:
     """A fresh code for *email*, with any earlier one retired. Returns the digits to send."""
-    await OneTimeToken.filter(env=config.env, purpose=PURPOSE, email=email, used_at=None).update(
+    await OneTimeToken.filter(purpose=PURPOSE, email=email, used_at=None).update(
         used_at=datetime.now(UTC)
     )
     code = f"{secrets.randbelow(10**DIGITS):0{DIGITS}d}"
     row_id = new_ulid()
     await OneTimeToken.create(
         id=row_id,
-        env=config.env,
         purpose=PURPOSE,
         user=user,
         email=email,
         data={
-            "digest": _digest(k, config.env, row_id, code),
+            "digest": _digest(k, row_id, code),
             "attempts": 0,
             "create_user": create_user,
         },
-        expires_at=datetime.now(UTC) + timedelta(seconds=LIFETIME_SECONDS),
-    )
+        expires_at=datetime.now(UTC) + timedelta(seconds=LIFETIME_SECONDS))
     return code
 
 
@@ -69,7 +66,7 @@ async def verify(k: Kessi, config: AuthConfig, email: str, code: str) -> OneTime
     """Check *code* against the live code for *email* and spend it. Every failure is the same 400."""
     invalid = HTTPException(status_code=400, detail="the code is invalid or has expired")
     row = (
-        await OneTimeToken.filter(env=config.env, purpose=PURPOSE, email=email, used_at=None)
+        await OneTimeToken.filter(purpose=PURPOSE, email=email, used_at=None)
         .prefetch_related("user")
         .order_by("-id")
         .first()
@@ -82,7 +79,7 @@ async def verify(k: Kessi, config: AuthConfig, email: str, code: str) -> OneTime
         raise invalid
     expected = (row.data or {}).get("digest", "")
     if not hmac.compare_digest(
-        expected, _digest(k, config.env, row.id, "".join(str(code).split()))
+        expected, _digest(k, row.id, "".join(str(code).split()))
     ):
         await OneTimeToken.filter(id=row.id).update(
             data={**(row.data or {}), "attempts": attempts + 1}
@@ -100,7 +97,7 @@ async def send(
     if not config.email_code_enabled:
         raise HTTPException(status_code=403, detail="email codes are disabled")
     email = normalise_email(email)
-    user = await find_by_email(config.env, email)
+    user = await find_by_email(email)
     wants_account = user is None and create_user and config.signup_enabled
     if (user is not None and not user.is_disabled) or wants_account:
         code = await issue(k, config, email, user=user, create_user=wants_account)
@@ -115,17 +112,14 @@ async def redeem(k: Kessi, config: AuthConfig, email: str, code: str) -> User:
         raise HTTPException(status_code=403, detail="email codes are disabled")
     email = normalise_email(email)
     row = await verify(k, config, email, code)
-    user = row.user or await find_by_email(config.env, email)
+    user = row.user or await find_by_email(email)
     if user is None:
         if not (row.data or {}).get("create_user") or not config.signup_enabled:
             raise HTTPException(status_code=400, detail="the code is invalid or has expired")
         user = await create_account(k, config, email=email, password=None)
-        await k.emit(
-            config.env,
-            "user.created",
+        await k.emit("user.created",
             {"user_id": str(user.id), "email": email, "method": "email_code"},
-            actor=str(user.id),
-        )
+            actor=str(user.id))
     if user.is_disabled:
         raise HTTPException(status_code=403, detail="this account is disabled")
     if user.email_verified_at is None:

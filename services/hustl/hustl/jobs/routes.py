@@ -13,7 +13,6 @@ from hustl.container import PLATFORM_QUEUES, Hustl
 from hustl.jobs.models import FailedJobRecord, JobRun, WorkerHeartbeat
 from hustl.platform.http import (
     MANAGE,
-    MANAGE_KEYS_OUTSIDE_ENV,
     audit,
     dump,
     page_params,
@@ -33,11 +32,11 @@ class ReplayBody(BaseModel):
 
 
 def register(r: Router, platform: Hustl) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.get(f"{base}/queues", auth=MANAGE, tags=["queues"], summary="Queues with depth and job counts")
-    async def queues(ctx: HttpContext, env: str):
-        rows = await JobRun.filter(env=env).group_by("queue", "status").annotate(n=Count("id")).values("queue", "status", "n")
+    async def queues(ctx: HttpContext):
+        rows = await JobRun.all().group_by("queue", "status").annotate(n=Count("id")).values("queue", "status", "n")
         counts: dict[str, dict[str, int]] = {}
         for row in rows:
             counts.setdefault(row["queue"], {})[row["status"]] = row["n"]
@@ -50,45 +49,45 @@ def register(r: Router, platform: Hustl) -> None:
         return {"data": result, "backend": type(platform.queue).__name__}
 
     @r.get(f"{base}/jobs", auth=MANAGE, tags=["queues"], summary="Jobs, newest first")
-    async def jobs(ctx: HttpContext, env: str):
+    async def jobs(ctx: HttpContext):
         limit, offset = page_params(ctx)
-        query = JobRun.filter(env=env)
+        query = JobRun.all()
         for field in ("queue", "status", "job", "source"):
             if ctx.query_params.get(field):
                 query = query.filter(**{field: ctx.query_params[field]})
         return {"data": [dump(job) for job in await query.order_by("-created_at").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/jobs/{{job_id}}", auth=MANAGE, tags=["queues"], summary="One job")
-    async def job(ctx: HttpContext, env: str, job_id: str):
-        found = await JobRun.get_or_none(id=job_id, env=env)
+    async def job(ctx: HttpContext, job_id: str):
+        found = await JobRun.get_or_none(id=job_id)
         if found is None:
             raise HTTPException(status_code=404, detail="no such job")
         failure = await FailedJobRecord.filter(job_id=job_id).first()
         return {**dump(found), "failure": dump(failure) if failure else None}
 
-    async def replay_one(env: str, found: JobRun, source: str) -> tuple[str | None, str | None]:
+    async def replay_one(found: JobRun, source: str) -> tuple[str | None, str | None]:
         from hustl.jobs.registry import JOBS
 
         job_class = JOBS.get(found.job)
         if job_class is None or not isinstance(found.payload, dict) or found.payload.get("truncated"):
             return None, "its payload was not kept in full"
-        new_id = await platform.dispatch(job_class, env=env, queue=found.queue, target=found.target, source=source, **found.payload)
+        new_id = await platform.dispatch(job_class, queue=found.queue, target=found.target, source=source, **found.payload)
         return new_id, None
 
     @r.post(f"{base}/jobs/{{job_id}}/retry", auth=MANAGE, tags=["queues"], summary="Queue a job again from its record")
-    async def retry(ctx: HttpContext, env: str, job_id: str):
-        found = await JobRun.get_or_none(id=job_id, env=env)
+    async def retry(ctx: HttpContext, job_id: str):
+        found = await JobRun.get_or_none(id=job_id)
         if found is None:
             raise HTTPException(status_code=404, detail="no such job")
-        new_id, why = await replay_one(env, found, "retry")
+        new_id, why = await replay_one(found, "retry")
         if new_id is None:
             raise HTTPException(status_code=409, detail=f"this job cannot be retried: {why}")
-        await audit(ctx, "job.retried", env=env, target=job_id, details={"new_job": new_id})
+        await audit(ctx, "job.retried", target=job_id, details={"new_job": new_id})
         return {"job_id": new_id}
 
     @r.post(f"{base}/jobs/replay", auth=MANAGE, tags=["queues"], request_model=ReplayBody, summary="Queue many recorded jobs again")
-    async def replay(ctx: HttpContext, env: str, payload: ReplayBody):
-        query = JobRun.filter(env=env)
+    async def replay(ctx: HttpContext, payload: ReplayBody):
+        query = JobRun.all()
         if payload.ids:
             query = query.filter(id__in=payload.ids)
         else:
@@ -107,31 +106,31 @@ def register(r: Router, platform: Hustl) -> None:
                 ok = isinstance(found.payload, dict) and not found.payload.get("truncated")
                 (queued if ok else skipped).append(found.id if ok else {"job": found.id, "why": "its payload was not kept in full"})
                 continue
-            new_id, why = await replay_one(env, found, "replay")
+            new_id, why = await replay_one(found, "replay")
             if new_id:
                 queued.append(new_id)
             else:
                 skipped.append({"job": found.id, "why": why or "not replayable"})
         if queued and not payload.dry_run:
-            await audit(ctx, "job.replayed", env=env, target="jobs", details={"count": len(queued), "status": payload.status if not payload.ids else "ids"})
+            await audit(ctx, "job.replayed", target="jobs", details={"count": len(queued), "status": payload.status if not payload.ids else "ids"})
         return {"matched": len(matched), "queued": len(queued), "skipped": skipped[:50], "dry_run": payload.dry_run}
 
     @r.delete(f"{base}/failed-jobs/{{job_id}}", auth=MANAGE, tags=["queues"], summary="Dismiss a permanently failed job")
-    async def dismiss_failed(ctx: HttpContext, env: str, job_id: str):
-        found = await JobRun.get_or_none(id=job_id, env=env)
+    async def dismiss_failed(ctx: HttpContext, job_id: str):
+        found = await JobRun.get_or_none(id=job_id)
         if found is None:
             raise HTTPException(status_code=404, detail="no such job")
         await FailedJobRecord.filter(job_id=job_id).delete()
         return no_content()
 
     @r.get(f"{base}/failed-jobs", auth=MANAGE, tags=["queues"], summary="Permanently failed jobs")
-    async def failed_jobs(ctx: HttpContext, env: str):
+    async def failed_jobs(ctx: HttpContext):
         limit, offset = page_params(ctx)
-        ids = await JobRun.filter(env=env, status="failed").values_list("id", flat=True)
+        ids = await JobRun.filter(status="failed").values_list("id", flat=True)
         rows = await FailedJobRecord.filter(job_id__in=list(ids)).order_by("-id").offset(offset).limit(limit)
         return {"data": [dump(row) for row in rows]}
 
-    @r.get("/workers", auth=MANAGE_KEYS_OUTSIDE_ENV, tags=["queues"], summary="Workers and schedulers, as last seen")
+    @r.get("/workers", auth=MANAGE, tags=["queues"], summary="Workers and schedulers, as last seen")
     async def workers(ctx: HttpContext):
         cutoff = datetime.now(UTC) - timedelta(seconds=45)
         rows = await WorkerHeartbeat.all()

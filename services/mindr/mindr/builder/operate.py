@@ -66,13 +66,13 @@ async def logs(ctx: RunContext[Any], query: str = "", minutes: int = 60) -> str:
     `status:5xx`, `source:flow:<name>`, `route:<pattern>`, plus plain words that must all appear. `minutes`: 1 to 20160.
     """
     params = {"q": query, "minutes": max(1, min(int(minutes), 20160)), "limit": 100}
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/logs", params=params))
+    return await _call(ctx.deps.client.get(f"/logs", params=params))
 
 
 async def errors(ctx: RunContext[Any], days: int = 1) -> str:
     """The environment's errors, grouped so each problem shows once with how often it happened and an example."""
     return await _call(
-        ctx.deps.client.get(f"/envs/{ctx.deps.env}/observability/errors", params={"days": days})
+        ctx.deps.client.get(f"/observability/errors", params={"days": days})
     )
 
 
@@ -81,7 +81,7 @@ async def issues(ctx: RunContext[Any], status: str = "unresolved", service: str 
     first, each with where it happens, how often, and its latest message. `service` is api, flows, jobs, webhooks or mail;
     `status` is unresolved, resolved, ignored or all. Use this first when someone asks what is broken."""
     params = _clean({"status": status, "service": service, "q": search, "sort": "count", "per_page": 20})
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/issues", params=params))
+    return await _call(ctx.deps.client.get(f"/issues", params=params))
 
 
 async def requests(
@@ -92,12 +92,12 @@ async def requests(
     params = _clean(
         {"area": service, "status": status, "search": path, "minutes": minutes, "limit": 40}
     )
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/requests", params=params))
+    return await _call(ctx.deps.client.get(f"/requests", params=params))
 
 
 async def trace(ctx: RunContext[Any], request_id: str) -> str:
     """Everything one request did: its timing, each step (database, flows, other work), what it logged and its error."""
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/requests/{request_id}"))
+    return await _call(ctx.deps.client.get(f"/requests/{request_id}"))
 
 
 async def rows(
@@ -121,7 +121,7 @@ async def rows(
         }
     )
     return await _call(
-        ctx.deps.client.get(f"/envs/{ctx.deps.env}/resources/{table}/records", params=params)
+        ctx.deps.client.get(f"/resources/{table}/records", params=params)
     )
 
 
@@ -129,7 +129,7 @@ async def query(ctx: RunContext[Any], sql: str, params: list[Any] | None = None)
     """Run one read-only SQL query against the environment's database (counts, joins, checks). Writes are refused: change
     data with `write_rows`, and tables with `change`."""
     body = {"sql": sql, "params": params or [], "allow_write": False}
-    return await _call(ctx.deps.client.post(f"/envs/{ctx.deps.env}/database/query", json=body))
+    return await _call(ctx.deps.client.post(f"/database/query", json=body))
 
 
 async def flow_runs(
@@ -137,23 +137,21 @@ async def flow_runs(
 ) -> str:
     """Flow runs, newest first, narrowed to one `flow` or `status` (succeeded, failed…); or one run in full by `run_id`,
     with each step, its input and output, and its logs."""
-    env = ctx.deps.env
     if run_id:
-        return await _call(ctx.deps.client.get(f"/envs/{env}/flow-runs/{run_id}"))
+        return await _call(ctx.deps.client.get(f"/flow-runs/{run_id}"))
     return await _call(
         ctx.deps.client.get(
-            f"/envs/{env}/flow-runs", params=_clean({"flow": flow, "status": status})
+            f"/flow-runs", params=_clean({"flow": flow, "status": status})
         )
     )
 
 
 async def events(ctx: RunContext[Any], name: str = "", event_id: str = "") -> str:
     """Recent events and which consumers took them, narrowed to one event `name`; or one event in full by `event_id`."""
-    env = ctx.deps.env
     if event_id:
-        return await _call(ctx.deps.client.get(f"/envs/{env}/events/{event_id}"))
+        return await _call(ctx.deps.client.get(f"/events/{event_id}"))
     return await _call(
-        ctx.deps.client.get(f"/envs/{env}/events", params=_clean({"name": name, "limit": 50}))
+        ctx.deps.client.get(f"/events", params=_clean({"name": name, "limit": 50}))
     )
 
 
@@ -161,7 +159,7 @@ async def jobs(ctx: RunContext[Any], failed: bool = False) -> str:
     """Background jobs (flow runs, emails, webhook deliveries, scheduled work), newest first; `failed` lists only the ones
     that gave up, with their errors."""
     path = "failed-jobs" if failed else "jobs"
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/{path}"))
+    return await _call(ctx.deps.client.get(f"/{path}"))
 
 
 READ = (logs, issues, errors, requests, trace, rows, query, flow_runs, events, jobs)
@@ -179,7 +177,7 @@ async def write_rows(
 ) -> str:
     """Create, update or delete one row of a table, through its API so policies' side effects and events fire as usual.
     `create` takes `data`; `update` takes the `id` and only the columns that change in `data`; `delete` takes the `id`."""
-    api, base = ctx.deps.client, f"/envs/{ctx.deps.env}/resources/{table}/records"
+    api, base = ctx.deps.client, f"/resources/{table}/records"
     if action == "create":
         return await _call(api.post(base, json=data or {}))
     if not id:
@@ -192,7 +190,7 @@ async def write_rows(
 async def run_flow(ctx: RunContext[Any], name: str, input: dict[str, Any] | None = None) -> str:
     """Run a flow now with `input`, as a test would, and return what it answered and how each step went."""
     return await _call(
-        ctx.deps.client.post(f"/envs/{ctx.deps.env}/flows/{name}/run", json={"input": input or {}})
+        ctx.deps.client.post(f"/flows/{name}/run", json={"input": input or {}})
     )
 
 
@@ -200,7 +198,7 @@ async def publish_event(ctx: RunContext[Any], name: str, payload: Any = None) ->
     """Publish an event (to try the flows and webhooks that listen for it). Returns the event's id."""
     return await _call(
         ctx.deps.client.post(
-            f"/envs/{ctx.deps.env}/events", json={"name": name, "payload": payload}
+            f"/events", json={"name": name, "payload": payload}
         )
     )
 
@@ -223,12 +221,12 @@ async def schedule_task(
     (copying rows every week): a task is for work that needs you each time (reading, deciding, using the project's apps)."""
     body = _clean({"name": name, "instructions": instructions, "how": how, "cron": cron, "every_minutes": every_minutes or None,
                    "until": until, "max_rounds": max_rounds if how == "loop" else None, "mode": mode})
-    return await _call(ctx.deps.client.post(f"/envs/{ctx.deps.env}/builder/tasks", json=body))
+    return await _call(ctx.deps.client.post(f"/builder/tasks", json=body))
 
 
 async def change_task(ctx: RunContext[Any], name: str, action: Literal["pause", "resume", "remove", "run_now"]) -> str:
     """Pause, resume, remove or run now one of your tasks, when the person asks. Resuming a finished loop starts it again from round one."""
-    base = f"/envs/{ctx.deps.env}/builder/tasks/{name}"
+    base = f"/builder/tasks/{name}"
     api = ctx.deps.client
     if action == "pause":
         return await _call(api.patch(base, json={"enabled": False}))
@@ -241,7 +239,7 @@ async def change_task(ctx: RunContext[Any], name: str, action: Literal["pause", 
 
 async def tasks(ctx: RunContext[Any]) -> str:
     """Your tasks in this environment: each one's schedule, state and how its latest run went."""
-    return await _call(ctx.deps.client.get(f"/envs/{ctx.deps.env}/builder/tasks"))
+    return await _call(ctx.deps.client.get(f"/builder/tasks"))
 
 
 ACT = (write_rows, run_flow, publish_event, schedule_task, change_task)

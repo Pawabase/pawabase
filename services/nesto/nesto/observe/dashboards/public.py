@@ -13,7 +13,6 @@ from sillo import HttpContext, SilloApp, html
 from sillo.exceptions import HTTPException
 
 from nesto.container import STATE_KEY, Nesto
-from nesto.observe import registry
 from nesto.observe.dashboards.models import Dashboard
 from nesto.settings import Settings
 
@@ -310,17 +309,13 @@ def register(app: SilloApp, settings: Settings | None = None) -> None:
     n: Nesto = app.state[STATE_KEY]
     settings = settings or n.settings
 
-    @app.get("/dashboards/v1/{env}/{slug}", exclude_from_schema=True)
-    async def published_dashboard(ctx: HttpContext, env: str, slug: str):
-        found = await registry.environments(n)
-        if found and env not in found:
-            raise HTTPException(status_code=404, detail="no such environment")
-        row = await Dashboard.get_or_none(env=env, name=slug)
+    @app.get("/dashboards/v1/{slug}", exclude_from_schema=True)
+    async def published_dashboard(ctx: HttpContext, slug: str):
+        row = await Dashboard.get_or_none(name=slug)
         if row is None or not row.enabled or not row.public or not row.publishable_key_ciphertext:
             raise HTTPException(status_code=404, detail="no published dashboard at this address")
         api_key = n.keys.box.open(row.publishable_key_ciphertext)
         config = {
-            "env": env,
             "definition": row.definition,
             "apiKey": api_key,
             "gatewayUrl": settings.public_url,

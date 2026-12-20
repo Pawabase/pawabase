@@ -12,10 +12,7 @@ EXPECTED_TOOLS = {
     "list_agents",
     "run_agent",
     "search_knowledge",
-    "list_environments",
-    "create_environment",
-    "update_environment",
-    "delete_environment",
+    "update_project",
     "list_resources",
     "get_resource",
     "create_resource",
@@ -72,8 +69,6 @@ EXPECTED_TOOLS = {
     "list_alarms",
     "list_secrets",
     "set_secret",
-    "promote_environment",
-    "list_versions",
     "list_snapshots",
     "create_snapshot",
     "list_ai_models",
@@ -155,7 +150,7 @@ async def test_tool_catalog_has_schemas_and_safety_annotations(api):
     records = next(tool for tool in tools if tool["name"] == "list_records")
     assert records["annotations"]["readOnlyHint"] is True
     assert "q" in records["inputSchema"]["properties"]
-    delete = next(tool for tool in tools if tool["name"] == "delete_environment")
+    delete = next(tool for tool in tools if tool["name"] == "delete_resource")
     assert delete["annotations"]["destructiveHint"] is True
     assert "confirm" in delete["inputSchema"]["properties"]
     assert all(tool["title"] and tool["annotations"]["title"] == tool["title"] for tool in tools)
@@ -314,9 +309,9 @@ async def test_advanced_request_can_manage_secrets_without_revealing_values(api)
     await call(
         api,
         "request_platform",
-        {"method": "PUT", "path": "/envs/{env}/secrets/API_TOKEN", "body": {"value": "sensitive"}},
+        {"method": "PUT", "path": "/secrets/API_TOKEN", "body": {"value": "sensitive"}},
     )
-    listed = await call(api, "request_platform", {"method": "GET", "path": "/envs/{env}/secrets"})
+    listed = await call(api, "request_platform", {"method": "GET", "path": "/secrets"})
     assert listed["data"][0]["name"] == "API_TOKEN"
     assert "sensitive" not in str(listed)
     users = await call(api, "list_users", {"search": "nobody", "limit": 10})
@@ -324,29 +319,8 @@ async def test_advanced_request_can_manage_secrets_without_revealing_values(api)
 
 
 async def test_secret_key_context_is_confined_even_for_generic_requests(api):
-    headers = {**api.studio.headers(), **api.context_headers("development", role="service")}
-    wrong_env = await rpc(
-        api,
-        "tools/call",
-        {"name": "list_resources", "arguments": {"env": "production"}},
-        headers=headers,
-    )
-    assert wrong_env["result"]["isError"] is True
-    create = await rpc(
-        api,
-        "tools/call",
-        {"name": "create_environment", "arguments": {"name": "other"}},
-        headers=headers,
-    )
-    assert create["result"]["isError"] is True
-    bypass = await rpc(
-        api,
-        "tools/call",
-        {"name": "request_platform", "arguments": {"method": "DELETE", "path": "/envs/production"}},
-        headers=headers,
-    )
-    assert bypass["result"]["isError"] is True
-    for path in ("/envs/development/%2e%2e/production", "/envs/development/../production"):
+    headers = {**api.studio.headers(), **api.context_headers(role="service")}
+    for path in ("/resources/%2e%2e/keys", "/resources/../keys", "//keys"):
         encoded = await rpc(
             api,
             "tools/call",
@@ -357,14 +331,14 @@ async def test_secret_key_context_is_confined_even_for_generic_requests(api):
     traversal = await rpc(
         api,
         "tools/call",
-        {"name": "get_resource", "arguments": {"name": "../production"}},
+        {"name": "get_resource", "arguments": {"name": "../keys"}},
         headers=headers,
     )
     assert traversal["result"]["isError"] is True
     own = await call(
         api,
         "request_platform",
-        {"method": "GET", "path": "/envs/{env}/resources"},
+        {"method": "GET", "path": "/resources"},
         headers=headers,
     )
     assert own["data"] == []
@@ -453,7 +427,7 @@ async def test_storage_flows_and_shipping_tools(api):
 async def test_a_scoped_key_sees_and_runs_only_what_its_scopes_cover(api):
     headers = {
         **api.studio.headers(),
-        **api.context_headers("development", role="service", scopes=AI_READ),
+        **api.context_headers(role="service", scopes=AI_READ),
     }
     listed = {
         tool["name"] for tool in (await rpc(api, "tools/list", headers=headers))["result"]["tools"]
@@ -478,7 +452,7 @@ async def test_a_scoped_key_sees_and_runs_only_what_its_scopes_cover(api):
     escape = await rpc(
         api,
         "tools/call",
-        {"name": "request_platform", "arguments": {"method": "GET", "path": "/envs/{env}/keys"}},
+        {"name": "request_platform", "arguments": {"method": "GET", "path": "/keys"}},
         headers=headers,
     )
     assert escape["result"]["isError"] is True
@@ -505,40 +479,35 @@ async def test_resources_are_the_environments_definitions(api):
     uris = {item["uri"] for item in listed}
     assert {
         "pawabase://guide",
-        "pawabase://development/resources",
-        "pawabase://development/flows",
+        "pawabase://resources",
+        "pawabase://flows",
     } <= uris
     templates = (await rpc(api, "resources/templates/list"))["result"]["resourceTemplates"]
-    assert "pawabase://{env}/resources/{name}" in {item["uriTemplate"] for item in templates}
+    assert "pawabase://resources/{name}" in {item["uriTemplate"] for item in templates}
     guide = (await rpc(api, "resources/read", {"uri": "pawabase://guide"}))["result"]["contents"][0]
     assert guide["mimeType"] == "text/markdown" and "confirm" in guide["text"]
-    one = (await rpc(api, "resources/read", {"uri": "pawabase://development/resources/posts"}))[
+    one = (await rpc(api, "resources/read", {"uri": "pawabase://resources/posts"}))[
         "result"
     ]
     assert '"posts"' in one["contents"][0]["text"]
     for uri in (
-        "pawabase://development/secrets",
-        "pawabase://development/../production",
+        "pawabase://secrets",
+        "pawabase://../keys",
         "https://x",
     ):
         refused = await rpc(api, "resources/read", {"uri": uri})
         assert refused["error"]["code"] == -32002, uri
-    pinned = {**api.studio.headers(), **api.context_headers("development", role="service")}
-    other = await rpc(
-        api, "resources/read", {"uri": "pawabase://production/resources"}, headers=pinned
-    )
-    assert other["error"]["code"] == -32002
     scoped = {
         **api.studio.headers(),
-        **api.context_headers("development", role="service", scopes=["monitoring:read"]),
+        **api.context_headers(role="service", scopes=["monitoring:read"]),
     }
     narrow = {
         item["uri"]
         for item in (await rpc(api, "resources/list", headers=scoped))["result"]["resources"]
     }
     assert (
-        "pawabase://development/overview" in narrow
-        and "pawabase://development/resources" not in narrow
+        "pawabase://overview" in narrow
+        and "pawabase://resources" not in narrow
     )
 
 
@@ -546,12 +515,6 @@ async def test_prompts_start_common_jobs(api):
     prompts = (await rpc(api, "prompts/list"))["result"]["prompts"]
     names = {prompt["name"] for prompt in prompts}
     assert {"design_data_model", "secure_resource", "build_flow", "investigate_errors"} <= names
-    got = (
-        await rpc(api, "prompts/get", {"name": "ship_changes", "arguments": {"to": "production"}})
-    )["result"]
-    text = got["messages"][0]["content"]["text"]
-    assert got["messages"][0]["role"] == "user" and "dry_run" in text and "production" in text
-    assert (await rpc(api, "prompts/get", {"name": "ship_changes"}))["error"]["code"] == -32602
     assert (await rpc(api, "prompts/get", {"name": "nope"}))["error"]["code"] == -32602
 
 
@@ -565,22 +528,8 @@ async def test_every_tool_call_lands_in_the_audit_log_without_its_values(api):
     assert entries["list_resources"]["details"]["ok"] is True
     refused = entries["set_secret"]["details"]
     assert refused["ok"] is False and "confirm" in refused["error"]
-    assert refused["arguments"] == ["env", "name", "value"] or refused["arguments"] == [
-        "name",
-        "value",
-    ]
+    assert refused["arguments"] == ["name", "value"]
     assert "hush" not in str(log)
     own = await api.studio.get("/platform/v1/envs/development/mcp/activity")
     assert {entry["target"] for entry in own["data"]} == {"list_resources", "set_secret"}
-    # a pinned key's attempt on another environment is its own environment's history
-    pinned = {**api.studio.headers(), **api.context_headers("development", role="service")}
-    await rpc(
-        api,
-        "tools/call",
-        {"name": "list_flows", "arguments": {"env": "production"}},
-        headers=pinned,
-    )
-    own = await api.studio.get("/platform/v1/envs/development/mcp/activity")
-    aimed = next(entry for entry in own["data"] if entry["target"] == "list_flows")
-    assert aimed["details"]["ok"] is False
-    assert scopes.allows(["monitoring:read"], "GET", "/platform/v1/envs/x/mcp/activity")
+    assert scopes.allows(["monitoring:read"], "GET", "/platform/v1/mcp/activity")

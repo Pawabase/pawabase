@@ -55,7 +55,7 @@ def _document(item: KnowledgeDocument) -> dict[str, Any]:
 
 
 def register(r: Router, platform: Mindr) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     def refused(error: Exception) -> HTTPException:
         return HTTPException(
@@ -65,12 +65,12 @@ def register(r: Router, platform: Mindr) -> None:
     @r.get(
         f"{base}/agent-tools", auth=MANAGE, tags=["agents"], summary="What an agent can be given"
     )
-    async def tool_catalog(ctx: HttpContext, env: str):
+    async def tool_catalog(ctx: HttpContext):
         """Everything this environment can offer an agent, for building one: tables, flows, connections, knowledge bases and other agents."""
-        state = await platform.state(env)
+        state = await platform.state()
         tables = await state.tables()
         flows = await state.flows()
-        known = await Connection.filter(env=env)
+        known = await Connection.all()
         await state.unlock(*known)
         return {
             "tables": [
@@ -103,11 +103,11 @@ def register(r: Router, platform: Mindr) -> None:
             ],
             "knowledge_bases": [
                 {"name": b.name, "description": b.description}
-                for b in await KnowledgeBase.filter(env=env)
+                for b in await KnowledgeBase.all()
             ],
             "agents": [
                 {"name": a.name, "description": a.description}
-                for a in await Agent.filter(env=env)
+                for a in await Agent.all()
             ],
         }
 
@@ -118,9 +118,9 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=AgentRunBody,
         summary="Run an agent",
     )
-    async def run_agent(ctx: HttpContext, env: str, name: str, body: AgentRunBody):
+    async def run_agent(ctx: HttpContext, name: str, body: AgentRunBody):
         """Runs it with full trust, as a test from Studio or a job for your server. Its answer is in the response unless you ask for ``background``."""
-        state = await platform.state(env)
+        state = await platform.state()
         try:
             run = await engine.start(
                 platform,
@@ -137,10 +137,10 @@ def register(r: Router, platform: Mindr) -> None:
         return created(engine.view(run))
 
     @r.get(f"{base}/agent-runs", auth=MANAGE, tags=["agents"], summary="Recent agent runs")
-    async def list_runs(ctx: HttpContext, env: str):
+    async def list_runs(ctx: HttpContext):
         """Newest first. Filter with ``agent``, ``status`` and ``thread``."""
         limit, offset = page_params(ctx)
-        query = AgentRun.filter(env=env)
+        query = AgentRun.all()
         for param, column in (("agent", "agent"), ("status", "status"), ("thread", "thread_id")):
             if ctx.query_params.get(param):
                 query = query.filter(**{column: ctx.query_params[param]})
@@ -149,8 +149,8 @@ def register(r: Router, platform: Mindr) -> None:
             "data": [{k: v for k, v in engine.view(run).items() if k != "steps"} for run in rows]
         }
 
-    async def one_run(env: str, run_id: str) -> AgentRun:
-        run = await AgentRun.get_or_none(id=run_id, env=env)
+    async def one_run(run_id: str) -> AgentRun:
+        run = await AgentRun.get_or_none(id=run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="no such run")
         return run
@@ -161,9 +161,9 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="One run, step by step",
     )
-    async def get_run(ctx: HttpContext, env: str, run_id: str):
+    async def get_run(ctx: HttpContext, run_id: str):
         """Every model call and tool call it made, with what went in and what came back."""
-        return engine.view(await one_run(env, run_id))
+        return engine.view(await one_run(run_id))
 
     @r.post(
         f"{base}/agent-runs/{{run_id}}/decide",
@@ -172,10 +172,10 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=AgentDecideBody,
         summary="Approve or decline what a run is waiting on",
     )
-    async def decide_run(ctx: HttpContext, env: str, run_id: str, body: AgentDecideBody):
+    async def decide_run(ctx: HttpContext, run_id: str, body: AgentDecideBody):
         """Answers the calls a run stopped to ask about, and carries it on. Any call you don't name follows ``approve``, or is declined."""
-        state = await platform.state(env)
-        run = await one_run(env, run_id)
+        state = await platform.state()
+        run = await one_run(run_id)
         try:
             run = await engine.decide(
                 platform,
@@ -192,23 +192,22 @@ def register(r: Router, platform: Mindr) -> None:
         await audit(
             ctx,
             "agent.run.decided",
-            env=env,
             target=run_id,
             details={"decisions": body.decisions, "approve": body.approve},
         )
         return engine.view(run)
 
     @r.delete(f"{base}/agent-runs/{{run_id}}", auth=MANAGE, tags=["agents"], summary="Delete a run")
-    async def delete_run(ctx: HttpContext, env: str, run_id: str):
+    async def delete_run(ctx: HttpContext, run_id: str):
         """Removes the run and the conversation kept with it."""
-        await (await one_run(env, run_id)).delete()
+        await (await one_run(run_id)).delete()
         return no_content()
 
     # ── knowledge ────────────────────────────────────────────────────────
 
-    async def one_base(env: str, name: str) -> KnowledgeBase:
+    async def one_base(name: str) -> KnowledgeBase:
         try:
-            return await knowledge.find(await platform.state(env), name)
+            return await knowledge.find(await platform.state(), name)
         except knowledge.KnowledgeError as error:
             raise refused(error) from error
 
@@ -218,11 +217,11 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="A knowledge base's documents",
     )
-    async def list_documents(ctx: HttpContext, env: str, name: str):
+    async def list_documents(ctx: HttpContext, name: str):
         """Newest first, with whether each is ready to search and why not if it failed."""
         limit, offset = page_params(ctx, maximum=200)
         rows = (
-            await KnowledgeDocument.filter(env=env, knowledge_base=name)
+            await KnowledgeDocument.filter(knowledge_base=name)
             .order_by("-id")
             .offset(offset)
             .limit(limit)
@@ -235,19 +234,19 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="Add a document",
     )
-    async def add_document(ctx: HttpContext, env: str, name: str):
+    async def add_document(ctx: HttpContext, name: str):
         """Send a file (PDF, Word, HTML or text) as ``file`` in a form, or JSON with ``text`` or a ``url`` to read. It's split and embedded in the background."""
-        found = await one_base(env, name)
+        found = await one_base(name)
         try:
             document = await add_from_request(
-                platform, env, found, ctx, owner_id=None, created_by=actor(ctx) or "studio"
+                platform, found, ctx, owner_id=None, created_by=actor(ctx) or "studio"
             )
         except knowledge.KnowledgeError as error:
             raise refused(error) from error
         return created(_document(document))
 
-    async def one_document(env: str, name: str, document_id: str) -> KnowledgeDocument:
-        document = await KnowledgeDocument.get_or_none(id=document_id, env=env, knowledge_base=name)
+    async def one_document(name: str, document_id: str) -> KnowledgeDocument:
+        document = await KnowledgeDocument.get_or_none(id=document_id, knowledge_base=name)
         if document is None:
             raise HTTPException(status_code=404, detail="no such document")
         return document
@@ -258,10 +257,10 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="Remove a document",
     )
-    async def delete_document(ctx: HttpContext, env: str, name: str, document_id: str):
+    async def delete_document(ctx: HttpContext, name: str, document_id: str):
         """Removes it and everything searchable made from it."""
         await knowledge.delete_document(
-            platform, env, await one_base(env, name), await one_document(env, name, document_id)
+            platform, await one_base(name), await one_document(name, document_id)
         )
         return no_content()
 
@@ -271,14 +270,13 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="Process a document again",
     )
-    async def reindex_document(ctx: HttpContext, env: str, name: str, document_id: str):
+    async def reindex_document(ctx: HttpContext, name: str, document_id: str):
         """Splits and embeds it again, for one that failed or after changing the base's chunk size."""
-        document = await one_document(env, name, document_id)
+        document = await one_document(name, document_id)
         document.status, document.error = "pending", ""
         await document.save(update_fields=["status", "error"])
         await platform.dispatch(
             knowledge.INGEST,
-            env=env,
             target=f"{name}/{document.id}",
             source="knowledge",
             document=document.id,
@@ -292,12 +290,12 @@ def register(r: Router, platform: Mindr) -> None:
         request_model=KnowledgeSearchBody,
         summary="Search a knowledge base",
     )
-    async def search_base(ctx: HttpContext, env: str, name: str, body: KnowledgeSearchBody):
+    async def search_base(ctx: HttpContext, name: str, body: KnowledgeSearchBody):
         """What an agent would find, by meaning and by words together."""
         try:
             return {
                 "data": await knowledge.search(
-                    platform, env, await one_base(env, name), body.query, limit=body.limit
+                    platform, await one_base(name), body.query, limit=body.limit
                 )
             }
         except knowledge.KnowledgeError as error:
@@ -309,12 +307,10 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="Bring in pages from Notion",
     )
-    async def sync_base(ctx: HttpContext, env: str, name: str):
+    async def sync_base(ctx: HttpContext, name: str):
         """Send ``{"connection": "<a notion connection>"}``. Pages that haven't changed since the last time are skipped."""
-        state = await platform.state(env)
-        found = await one_base(env, name)
+        found = await one_base(name)
         connection = await Connection.get_or_none(
-            env=state.env_name,
             name=(await ctx.json or {}).get("connection"),
             kind="notion",
         )
@@ -322,7 +318,7 @@ def register(r: Router, platform: Mindr) -> None:
             raise HTTPException(status_code=422, detail="name a notion connection")
         try:
             return await knowledge.sync_notion(
-                platform, env, found, connection, created_by=actor(ctx) or "studio"
+                platform, found, connection, created_by=actor(ctx) or "studio"
             )
         except ToolFailure as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
@@ -335,10 +331,10 @@ def register(r: Router, platform: Mindr) -> None:
         tags=["agents"],
         summary="Check a connection works",
     )
-    async def test_connection(ctx: HttpContext, env: str, name: str):
+    async def test_connection(ctx: HttpContext, name: str):
         """Actually calls the service with the stored key, and says what it found or why it couldn't."""
-        state = await platform.state(env)
-        connection = await Connection.get_or_none(env=state.env_name, name=name)
+        state = await platform.state()
+        connection = await Connection.get_or_none(name=name)
         if connection is None:
             raise HTTPException(status_code=404, detail=f"no connection {name!r}")
         await state.unlock(connection)

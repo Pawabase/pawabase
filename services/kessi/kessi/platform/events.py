@@ -27,7 +27,7 @@ class Events:
         self.memory: list[dict[str, Any]] = []
         self.revoked: set[str] = set()
 
-    async def emit(self, env: str, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str | None = None) -> dict[str, Any]:
+    async def emit(self, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str | None = None) -> dict[str, Any]:
         event = {
             "specversion": "1.0",
             "id": new_ulid(),
@@ -36,7 +36,6 @@ class Events:
             "subject": subject or str(data.get("user_id") or data.get("organization") or ""),
             "time": utcnow().isoformat(),
             "datacontenttype": "application/json",
-            "env": env,
             "actor": actor,
             "data": data,
         }

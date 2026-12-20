@@ -31,7 +31,7 @@ PAGE = 1000
 #: A backup is one JSON document held in memory. Past this many rows, use the database backups instead.
 MAX_ROWS = 250_000
 
-#: Each kind of definition: who owns it, its path under ``/platform/v1/envs/{env}/``, and the field that names one.
+#: Each kind of definition: who owns it, its path under the owner's management prefix, and the field that names one.
 KINDS: dict[str, tuple[str, str, str]] = {
     "resources": ("tablo", "resources", "name"),
     "routes": ("hustl", "routes", "name"),
@@ -47,7 +47,7 @@ KINDS: dict[str, tuple[str, str, str]] = {
     "schedules": ("hustl", "schedules", "name"),
 }
 #: What an owner keeps about a definition that is not part of it.
-SKIP = {"id", "env", "environment_id", "created_at", "updated_at", "deleted_at", "received", "last_received_at", "last_run_at", "last_status", "run_count"}
+SKIP = {"id", "created_at", "updated_at", "deleted_at", "received", "last_received_at", "last_run_at", "last_status", "run_count"}
 
 
 class BackupError(Exception):
@@ -74,18 +74,26 @@ def parse_parts(value: str | list[str] | None) -> list[str]:
     return [part for part in PARTS if part in wanted]
 
 
+#: Where each owner keeps its management routes.
+MANAGE = {"tablo": "/rest/v1/manage", "hustl": "/flows/v1/manage", "binx": "/storage/v1/manage", "nesto": "/mail/v1/manage", "kessi": "/platform/v1"}
+
+
+def _path(owner: str, path: str) -> str:
+    return f"{MANAGE[owner]}/{path}"
+
+
 def _rows(answer: Any) -> list[dict[str, Any]]:
     return list(answer.get("data", []) if isinstance(answer, dict) else answer or [])
 
 
-async def definitions(t: Tendo, env: str) -> dict[str, list[dict[str, Any]]]:
+async def definitions(t: Tendo) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {}
     for kind, (owner, path, _) in KINDS.items():
         headers = RESTORING if kind == "resources" else None
-        rows = _rows(await t.services.call(owner, "GET", f"/platform/v1/envs/{env}/{path}", env=env, headers=headers))
+        rows = _rows(await t.services.call(owner, "GET", _path(owner, path), headers=headers))
         out[kind] = [{key: value for key, value in row.items() if key not in SKIP} for row in rows]
     try:
-        secrets = await t.services.call("hustl", "GET", "/internal/v1/hook-secrets", env=env, params={"env": env})
+        secrets = await t.services.call("hustl", "GET", "/internal/v1/hook-secrets")
     except ServiceError as exc:
         if exc.status != 404:
             raise
@@ -97,33 +105,33 @@ async def definitions(t: Tendo, env: str) -> dict[str, list[dict[str, Any]]]:
         if secret := (secrets.get("inbound_hooks") or {}).get(row.get("slug")):
             row["secret"] = secret
     try:
-        out["code_files"] = _rows(await t.services.call("nesto", "GET", "/internal/v1/code-files", env=env, params={"env": env}))
+        out["code_files"] = _rows(await t.services.call("nesto", "GET", "/internal/v1/code-files"))
     except ServiceError as exc:
         if exc.status != 404:
             raise
     return out
 
 
-async def create_backup(t: Tendo, env: str, parts: list[str]) -> dict[str, Any]:
-    environment = await t.services.environment(env)
+async def create_backup(t: Tendo, parts: list[str]) -> dict[str, Any]:
+    environment = await t.services.project()
     document: dict[str, Any] = {
         "format": FORMAT,
         "version": VERSION,
         "created_at": datetime.now(UTC).isoformat(),
-        "source": {"env": env, "definitions_version": environment.get("version")},
+        "source": {"project": environment.get("project_name")},
         "parts": parts,
     }
-    found = await definitions(t, env) if "definitions" in parts or "data" in parts else {}
+    found = await definitions(t) if "definitions" in parts or "data" in parts else {}
     if "definitions" in parts:
         document["definitions"] = found
     if "settings" in parts:
         document["settings"] = {"auth": environment.get("auth") or {}, "settings": environment.get("settings") or {}}
     if "users" in parts:
-        document["users"] = await t.services.call("kessi", "GET", f"/admin/v1/envs/{env}/backup", env=env)
+        document["users"] = await t.services.call("kessi", "GET", "/admin/v1/backup")
     if "data" in parts:
-        document["data"] = await _export_data(t, env, found.get("resources", []))
+        document["data"] = await _export_data(t, found.get("resources", []))
     try:
-        secrets = sorted(row["name"] for row in _rows(await t.services.call("nesto", "GET", f"/platform/v1/envs/{env}/secrets", env=env)))
+        secrets = sorted(row["name"] for row in _rows(await t.services.call("nesto", "GET", _path("nesto", "secrets"))))
     except ServiceError:
         secrets = []
     document["not_included"] = {
@@ -137,9 +145,9 @@ async def create_backup(t: Tendo, env: str, parts: list[str]) -> dict[str, Any]:
     return document
 
 
-async def _table(t: Tendo, env: str, name: str, *, limit: int | None = None) -> tuple[list[dict[str, Any]], int]:
+async def _table(t: Tendo, name: str, *, limit: int | None = None) -> tuple[list[dict[str, Any]], int]:
     answer = await t.services.call(
-        "tablo", "GET", f"/platform/v1/envs/{env}/resources/{name}/export", env=env,
+        "tablo", "GET", f"{MANAGE['tablo']}/resources/{name}/export",
         params={"limit": limit} if limit else None,
     )
     rows = _rows(answer)
@@ -147,12 +155,12 @@ async def _table(t: Tendo, env: str, name: str, *, limit: int | None = None) -> 
     return rows, total
 
 
-async def _export_data(t: Tendo, env: str, resources: list[dict[str, Any]]) -> dict[str, Any]:
+async def _export_data(t: Tendo, resources: list[dict[str, Any]]) -> dict[str, Any]:
     tables: dict[str, Any] = {}
     total = 0
     for resource in resources:
         try:
-            rows, _ = await _table(t, env, resource["name"])
+            rows, _ = await _table(t, resource["name"])
         except ServiceError:
             continue  # the table has not been created yet: nothing to back up
         total += len(rows)
@@ -188,40 +196,40 @@ def summarise(document: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
-async def summarise_current(t: Tendo, env: str) -> dict[str, Any]:
+async def summarise_current(t: Tendo) -> dict[str, Any]:
     """What the environment holds right now, shaped like :func:`summarise`, so a restore can show "in the backup" beside "now"."""
-    found = await definitions(t, env)
+    found = await definitions(t)
     summary: dict[str, Any] = {"definitions": {kind: len(items) for kind, items in found.items()}, "settings": sorted({"auth", "settings"})}
     tables: dict[str, int] = {}
     for resource in found.get("resources", []):
         try:
-            _, total = await _table(t, env, resource["name"], limit=1)
+            _, total = await _table(t, resource["name"], limit=1)
         except ServiceError:
             continue  # the table does not exist yet: nothing there
         tables[resource["name"]] = total
     summary["data"] = tables
-    users = await t.services.call("kessi", "GET", f"/admin/v1/envs/{env}/backup", env=env)
+    users = await t.services.call("kessi", "GET", "/admin/v1/backup")
     summary["users"] = {"roles": len(users.get("roles", [])), "users": len(users.get("users", [])), "organizations": len(users.get("orgs", []))}
     return summary
 
 
-async def restore_backup(t: Tendo, env: str, document: dict[str, Any], parts: list[str], *, replace: bool) -> dict[str, Any]:
+async def restore_backup(t: Tendo, document: dict[str, Any], parts: list[str], *, replace: bool) -> dict[str, Any]:
     report: dict[str, Any] = {"restored": parts, "strategy": "replace" if replace else "merge", "warnings": []}
     if "definitions" in parts:
-        report["definitions"] = await _restore_definitions(t, env, document["definitions"], replace)
+        report["definitions"] = await _restore_definitions(t, document["definitions"], replace)
     if "settings" in parts:
         incoming = document["settings"]
         auth, settings = incoming.get("auth", {}), incoming.get("settings", {})
-        environment = await t.services.environment(env)
+        environment = await t.services.project()
         if replace:  # auth is merged by the registry: name the keys that go
             auth = {**{key: None for key in environment.get("auth") or {}}, **auth}
         else:
             settings = {**(environment.get("settings") or {}), **settings}
-        await t.services.update_environment(env, auth=auth, settings=settings)
+        await t.services.update_project(auth=auth, settings=settings)
         report["settings"] = sorted(incoming)
     if "users" in parts:
         try:
-            result = await t.services.call("kessi", "POST", f"/admin/v1/envs/{env}/restore", env=env, json={"identities": document["users"], "replace": replace})
+            result = await t.services.call("kessi", "POST", "/admin/v1/restore", json={"identities": document["users"], "replace": replace})
         except ServiceError as exc:
             if exc.status == 422:
                 raise BackupError(f"users: {exc.reason}") from exc
@@ -229,39 +237,39 @@ async def restore_backup(t: Tendo, env: str, document: dict[str, Any], parts: li
         report["users"] = result
         report["warnings"].extend(result.get("warnings", []))
     if "data" in parts:
-        report["data"] = await _restore_data(t, env, document["data"], replace, report["warnings"])
+        report["data"] = await _restore_data(t, document["data"], replace, report["warnings"])
     return report
 
 
-async def _restore_definitions(t: Tendo, env: str, definitions: dict[str, list[dict[str, Any]]], replace: bool) -> dict[str, int]:
+async def _restore_definitions(t: Tendo, definitions: dict[str, list[dict[str, Any]]], replace: bool) -> dict[str, int]:
     counts: dict[str, int] = {}
     for kind, (owner, path, natural) in KINDS.items():
         if kind not in definitions:
             continue
         items = definitions[kind]
-        base = f"/platform/v1/envs/{env}/{path}"
+        base = _path(owner, path)
         if replace:
             keep = {item.get(natural) for item in items}
-            for row in _rows(await t.services.call(owner, "GET", base, env=env)):
+            for row in _rows(await t.services.call(owner, "GET", base)):
                 if row.get(natural) not in keep:
-                    await t.services.call(owner, "DELETE", f"{base}/{row[natural]}", env=env)
+                    await t.services.call(owner, "DELETE", f"{base}/{row[natural]}")
         for source in items:
             body = {key: value for key, value in source.items() if key not in SKIP}
             try:
-                await t.services.call(owner, "POST", base, env=env, json=body, headers=RESTORING)
+                await t.services.call(owner, "POST", base, json=body, headers=RESTORING)
             except ServiceError as exc:
                 if exc.status != 409:
                     raise
-                await t.services.call(owner, "PUT", f"{base}/{body[natural]}", env=env, json=body, headers=RESTORING)
+                await t.services.call(owner, "PUT", f"{base}/{body[natural]}", json=body, headers=RESTORING)
         counts[kind] = len(items)
     if "code_files" in definitions:
-        await t.services.call("nesto", "PUT", "/internal/v1/code-files", env=env, json={"data": definitions["code_files"], "replace": replace})
+        await t.services.call("nesto", "PUT", "/internal/v1/code-files", json={"data": definitions["code_files"], "replace": replace})
         counts["code_files"] = len(definitions["code_files"])
     return counts
 
 
-async def _restore_data(t: Tendo, env: str, data: dict[str, list[dict[str, Any]]], replace: bool, warnings: list[str]) -> dict[str, int]:
-    known = {row["name"] for row in _rows(await t.services.call("tablo", "GET", f"/platform/v1/envs/{env}/resources", env=env, headers=RESTORING))}
+async def _restore_data(t: Tendo, data: dict[str, list[dict[str, Any]]], replace: bool, warnings: list[str]) -> dict[str, int]:
+    known = {row["name"] for row in _rows(await t.services.call("tablo", "GET", f"{MANAGE['tablo']}/resources", headers=RESTORING))}
     counts: dict[str, int] = {}
     for name, rows in data.items():
         if name not in known:
@@ -273,7 +281,7 @@ async def _restore_data(t: Tendo, env: str, data: dict[str, list[dict[str, Any]]
         for start in range(0, len(rows), 2000):
             chunk = rows[start : start + 2000]
             answer = await t.services.call(
-                "tablo", "POST", f"/platform/v1/envs/{env}/resources/{name}/import", env=env, headers=RESTORING,
+                "tablo", "POST", f"{MANAGE['tablo']}/resources/{name}/import", headers=RESTORING,
                 json={"rows": chunk, "mode": "upsert"},
             )  # fmt: skip
             warnings.extend((answer or {}).get("warnings", []))

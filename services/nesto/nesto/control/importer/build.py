@@ -382,21 +382,21 @@ def generate(
     return files, generated, renamed
 
 
-async def list_tables(n: Any, env: str) -> list[str]:
+async def list_tables(n: Any) -> list[str]:
     """The tables in the environment's database, as tablo sees them."""
     sql = "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
     if getattr(n, "data", None) is not None:
-        answer = await n.data.sql(env, sql, [], write=False)
+        answer = await n.data.sql(sql, [], write=False)
     else:
-        answer = await services_of(n).call("POST", "/internal/v1/sql", env=env, service="tablo", json={"env": env, "sql": sql, "params": [], "write": False})
+        answer = await services_of(n).call("POST", "/internal/v1/sql", service="tablo", json={"sql": sql, "params": [], "write": False})
     columns = answer.get("columns") or ["name"]
     return [dict(zip(columns, row, strict=False))["name"] if isinstance(row, list) else row["name"] for row in answer.get("rows") or []]
 
 
-async def build(n: Any, env: str, snapshot: Snapshot, earlier: Earlier | None = None) -> Built:
+async def build(n: Any, snapshot: Snapshot, earlier: Earlier | None = None) -> Built:
     """Pull the environment's code, add *snapshot* to it, and check the result."""
-    pulled = await pwa_project.pull(n, env)
-    tables_in_db = set(await list_tables(n, env))
+    pulled = await pwa_project.pull(n)
+    tables_in_db = set(await list_tables(n))
     files, generated, renamed = generate(snapshot, pulled["files"], tables_in_db, earlier)
     for line in renamed:
         snapshot.note("info", "tables", line.split(":", 1)[0], line.split(":", 1)[1].strip())

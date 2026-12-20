@@ -19,7 +19,6 @@ async def test_one_holder_at_a_time_and_takeover_after_expiry(api):
 
 async def schedule(api, **fields):
     return await Schedule.create(
-        env="development",
         name="tick",
         cron="* * * * *",
         target_type="flow",
@@ -59,7 +58,6 @@ async def test_overlap_skip_and_catch_up(api, monkeypatch):
     scheduler = PlatformScheduler(api.platform)
     await JobRun.create(
         id="busy",
-        env="development",
         queue="flows",
         job="RunFlowJob",
         source="schedule",

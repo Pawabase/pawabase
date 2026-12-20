@@ -7,7 +7,7 @@ import pytest
 
 from mindr.gateway.models import AiRequest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/ai/v1/manage"
 CHAT_OK = {
     "created": 1,
     "model": "toy",
@@ -52,8 +52,8 @@ async def gateway(api):
     await api.platform.outbound.aclose()
     api.platform.outbound = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     api.calls, api.fake = calls, state
-    api.service = api.context_headers("development", role="service")
-    api.anon = api.context_headers("development")
+    api.service = api.context_headers(role="service")
+    api.anon = api.context_headers()
     r = await api.studio.post(
         f"{ENV}/ai/providers", json={"name": "acme", "kind": "openai", "key": "sk-live-secret-1234"}
     )
@@ -117,7 +117,7 @@ async def test_who_may_call_a_model_is_its_policy(gateway):
     body = {"model": "chat", "messages": [{"role": "user", "content": "hi"}]}
     anon = await api.http.post("/ai/v1/chat/completions", json=body, headers=api.anon)
     assert anon.status_code == 401 and anon.json()["error"]["code"] == "unauthenticated"
-    person = api.user_headers("development", user_id="u1")
+    person = api.user_headers(user_id="u1")
     assert (
         await api.http.post("/ai/v1/chat/completions", json=body, headers=person)
     ).status_code == 403

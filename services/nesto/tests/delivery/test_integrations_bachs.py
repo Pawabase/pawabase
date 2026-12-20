@@ -15,7 +15,7 @@ import pytest
 ENV = "/platform/v1/envs/development"
 KEY = "sk_sandbox_testkey_000000000000"
 LIVE_KEY = "sk_live_testkey_111111111111"
-HOOK = "/hooks/v1/development/bachs"
+HOOK = "/hooks/v1/bachs"
 PUBLIC = "https://api.example.com"
 
 
@@ -1194,8 +1194,8 @@ async def make_old(api):
     row = await Integration.get(key="bachs")
     row.state = {}
     await row.save()
-    api.instance.tablo.drop_table("development", "bachs_payments")
-    api.instance.tablo.recreate("development", "bachs_payments")
+    api.instance.tablo.drop_table("bachs_payments")
+    api.instance.tablo.recreate("bachs_payments")
 
 
 async def test_an_older_install_keeps_working_and_is_not_touched_until_updated(bachs):
@@ -1209,7 +1209,7 @@ async def test_an_older_install_keeps_working_and_is_not_touched_until_updated(b
     )["status"] == "paid"
     status = await api.studio.get(f"{ENV}/integrations/bachs")
     assert status["release"]["available"] is True and status["release"]["notes"]
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     cols = {r["name"] for r in await source.fetch('PRAGMA table_info("bachs_payments")')}
     assert "settle_token" not in cols  # opening Studio and checking did not alter the table
 
@@ -1222,7 +1222,7 @@ async def test_the_owner_can_update_and_keeps_every_row(bachs):
     payment = resp.json()
     done = await api.studio.post(f"{ENV}/integrations/bachs/update")
     assert done["updated"] is True and done["available"] is False
-    source = await (await api.platform.state("development")).source()
+    source = await (await api.platform.state()).source()
     cols = {r["name"] for r in await source.fetch('PRAGMA table_info("bachs_payments")')}
     assert {"settle_token", "idempotency_key", "request_hash", "checkout_request"} <= cols
     assert (await read(api, payment["reference"])).json()["payment"]["reference"] == payment[

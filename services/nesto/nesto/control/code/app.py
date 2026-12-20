@@ -177,13 +177,13 @@ def read(
 
 def resolve(
     app: App,
-    env: str | Sequence[str],
     given: Mapping[str, Any] | None,
     stored: Mapping[str, str] | None,
+    env: str = "",
 ) -> dict[str, str]:
-    """The value of every variable that has one, for environment *env*: its names, the short one
-    first (``production``, as the project knows it) and then the full one (``acme-shop-production``)."""
-    names = [env] if isinstance(env, str) else [n for n in env if n]
+    """The value of every variable that has one: what was *given*, else what was *stored*, else the value written for *env* (when one
+    is named), else its default."""
+    names = [env] if env else []
     values: dict[str, str] = {}
     for name, variable in app.variables.items():
         found = _first(given or {}, [name])

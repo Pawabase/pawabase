@@ -6,7 +6,7 @@ import pytest
 
 from tests.conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 POSTS = {
     "name": "blog_posts",

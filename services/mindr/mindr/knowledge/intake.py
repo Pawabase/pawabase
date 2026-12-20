@@ -29,7 +29,7 @@ class TextDocument(BaseModel):
 
 async def add_from_request(
     platform: Any,
-    env: str,
+    
     base: KnowledgeBase,
     ctx: HttpContext,
     *,
@@ -54,7 +54,6 @@ async def add_from_request(
             raise knowledge.KnowledgeError(422, str(error)) from error
         return await knowledge.add_document(
             platform,
-            env,
             base,
             text=text,
             title=name,
@@ -72,7 +71,6 @@ async def add_from_request(
             raise knowledge.KnowledgeError(422, str(error)) from error
         return await knowledge.add_document(
             platform,
-            env,
             base,
             text=page["content"],
             title=body.title or page["title"] or body.url,
@@ -83,7 +81,6 @@ async def add_from_request(
         )
     return await knowledge.add_document(
         platform,
-        env,
         base,
         text=body.text or "",
         title=body.title,

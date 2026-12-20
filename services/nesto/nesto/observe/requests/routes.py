@@ -11,7 +11,7 @@ from sillo.exceptions import HTTPException
 from tortoise.expressions import Q
 
 from nesto.container import nesto_of
-from nesto.observe import feeds, registry
+from nesto.observe import feeds
 from nesto.observe.common import dump, minutes_param, page_params
 from nesto.observe.requests import areas, route_stats
 from nesto.observe.requests import bandwidth as bandwidth_report
@@ -19,22 +19,21 @@ from nesto.observe.requests import countries as country_report
 from nesto.observe.requests.models import MetricCounter, RequestLog
 
 
-async def opened(ctx: HttpContext, env: str) -> None:
+async def opened(ctx: HttpContext) -> None:
     """The first lines of every handler here: the key may manage *env*, it exists, and the newest requests are in."""
-    manage(ctx, env)
+    manage(ctx)
     n = nesto_of(ctx)
-    await registry.known(n, env)
     await n.observe.requests.drain()
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.get(f"{base}/requests", tags=["observability"], summary="Persisted request history with correlation ids")
-    async def requests(ctx: HttpContext, env: str):
-        await opened(ctx, env)
+    async def requests(ctx: HttpContext):
+        await opened(ctx)
         limit, offset = page_params(ctx)
-        query = RequestLog.filter(env=env)
+        query = RequestLog.all()
         if ctx.query_params.get("request_id"):
             query = query.filter(request_id=ctx.query_params["request_id"])
         if ctx.query_params.get("method"):
@@ -70,16 +69,16 @@ def register(r: Router) -> None:
         return {"data": [{**dump(row), "area": areas.area_of(row.path)} for row in rows]}
 
     @r.get(f"{base}/requests/{{request_id}}", tags=["observability"], summary="One correlated request with flows, events and user logs")
-    async def request_trace(ctx: HttpContext, env: str, request_id: str):
-        await opened(ctx, env)
+    async def request_trace(ctx: HttpContext, request_id: str):
+        await opened(ctx)
         n = nesto_of(ctx)
         down: set[str] = set()
-        request_rows = await RequestLog.filter(env=env, request_id=request_id).order_by("id")
-        runs = await feeds.in_full(n, env, await feeds.or_empty(feeds.rows(n, env, "flow_runs", request_id=request_id), down))
+        request_rows = await RequestLog.filter(request_id=request_id).order_by("id")
+        runs = await feeds.in_full(n, await feeds.or_empty(feeds.rows(n, "flow_runs", request_id=request_id), down))
         runs.sort(key=lambda run: run.created_at or datetime.min.replace(tzinfo=UTC))
-        events = await feeds.or_empty(feeds.rows(n, env, "events", request_id=request_id), down)
+        events = await feeds.or_empty(feeds.rows(n, "events", request_id=request_id), down)
         events.reverse()
-        jobs = await feeds.or_empty(feeds.rows(n, env, "jobs", request_id=request_id), down)
+        jobs = await feeds.or_empty(feeds.rows(n, "jobs", request_id=request_id), down)
         jobs.reverse()
         if not (request_rows or runs or events or jobs):
             raise HTTPException(status_code=404, detail="no such request trace")
@@ -139,46 +138,46 @@ def register(r: Router) -> None:
         }
 
     @r.get(f"{base}/observability/routes", tags=["observability"], summary="Routes ranked by failures, error rate, latency, traffic or time spent")
-    async def route_ranking(ctx: HttpContext, env: str):
-        await opened(ctx, env)
+    async def route_ranking(ctx: HttpContext):
+        await opened(ctx)
         try:
             limit = max(1, min(int(ctx.query_params.get("limit", 50)), 200))
         except ValueError:
             raise HTTPException(status_code=422, detail="limit must be a whole number") from None
-        return await route_stats.routes_for(env, minutes=minutes_param(ctx), sort=ctx.query_params.get("sort", "errors"), limit=limit)
+        return await route_stats.routes_for(minutes=minutes_param(ctx), sort=ctx.query_params.get("sort", "errors"), limit=limit)
 
     @r.get(
         f"{base}/observability/bandwidth", tags=["observability"],
         summary="Bytes received and sent over a window, and the endpoints, callers and requests that moved the most",
     )  # fmt: skip
-    async def bandwidth(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        return await bandwidth_report.report(env, minutes_param(ctx))
+    async def bandwidth(ctx: HttpContext):
+        await opened(ctx)
+        return await bandwidth_report.report(minutes_param(ctx))
 
     @r.get(f"{base}/observability/countries", tags=["observability"], summary="Requests per country over a window, for the map of where traffic comes from")
-    async def countries(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        return await country_report.report(env, minutes_param(ctx), located=nesto_of(ctx).observe.locator.enabled)
+    async def countries(ctx: HttpContext):
+        await opened(ctx)
+        return await country_report.report(minutes_param(ctx), located=nesto_of(ctx).observe.locator.enabled)
 
     @r.get(f"{base}/observability/routes/detail", tags=["observability"], summary="One route: timeline, statuses, errors, slowest requests, time by step kind")
-    async def route_detail(ctx: HttpContext, env: str):
-        await opened(ctx, env)
+    async def route_detail(ctx: HttpContext):
+        await opened(ctx)
         method, route = ctx.query_params.get("method"), ctx.query_params.get("route")
         if not method or not route:
             raise HTTPException(status_code=422, detail="method and route are required")
-        return await route_stats.route_detail_for(env, method, route, minutes=minutes_param(ctx))
+        return await route_stats.route_detail_for(method, route, minutes=minutes_param(ctx))
 
     @r.get(f"{base}/observability/errors", tags=["observability"], summary="Failures grouped by what went wrong and where")
-    async def error_groups(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        return await route_stats.errors_for(env, minutes=minutes_param(ctx))
+    async def error_groups(ctx: HttpContext):
+        await opened(ctx)
+        return await route_stats.errors_for(minutes=minutes_param(ctx))
 
     @r.get(f"{base}/metrics", tags=["observability"], summary="Counters per minute")
-    async def metrics(ctx: HttpContext, env: str):
-        await opened(ctx, env)
+    async def metrics(ctx: HttpContext):
+        await opened(ctx)
         minutes = max(1, min(int(ctx.query_params.get("minutes", 60)), 7 * 24 * 60))
         since = datetime.now(UTC) - timedelta(minutes=minutes)
-        query = MetricCounter.filter(env=env, window__gte=since)
+        query = MetricCounter.filter(window__gte=since)
         if ctx.query_params.get("name"):
             query = query.filter(name=ctx.query_params["name"])
         rows = await query.order_by("window")

@@ -53,19 +53,16 @@ class GateMiddleware:
             return None
         if not plausible_key(raw):
             return Refusal(401, "invalid_api_key", KEY_MESSAGE, ws_code=WS_UNAUTHORIZED)
-        env = request.environment_hint() or request.headers.get("x-pawabase-env")
         try:
-            info = await self.kit.resolve(raw, env)
+            info = await self.kit.resolve(raw)
         except KeyRejected as exc:
             reason = str(exc)
             return Refusal(401, "invalid_api_key", KEY_MESSAGE if reason in ("", "invalid API key") else reason, ws_code=WS_UNAUTHORIZED)
         except Unavailable:
             logger.warning("key lookup failed", exc_info=True)
             return UNAVAILABLE
-        context = PlatformContext(
-            env=info["env"], role=info["role"], key_id=info["key_id"], scopes=tuple(info["scopes"]), environments=tuple(info["environments"])
-        )
-        if (refusal := rules.evaluate(request, context, info, served=None)) is not None:
+        context = PlatformContext(role=info["role"], key_id=info["key_id"], scopes=tuple(info["scopes"]))
+        if (refusal := rules.evaluate(request, context, info)) is not None:
             return refusal
         scope[SCOPE_KEY] = context
         bearer = request.headers.get("authorization", "")
@@ -74,7 +71,7 @@ class GateMiddleware:
             token = dict(request.query).get("access_token", "")
         if token and token != raw:
             try:
-                principal = await self.kit.principal(token, context.env, request.client_ip)
+                principal = await self.kit.principal(token, request.client_ip)
             except TokenRejected as exc:
                 return Refusal(401, exc.code, str(exc), ws_code=WS_UNAUTHORIZED)
             except Unavailable:

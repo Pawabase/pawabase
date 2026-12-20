@@ -20,7 +20,7 @@ from sillo.auth.apikey import generate_api_key, hash_api_key
 from kessi.access.orgs import access as org_access
 from kessi.access.rbac import service as rbac
 from kessi.container import Kessi
-from kessi.control.environments.config import AuthConfig
+from kessi.control.settings.config import AuthConfig
 from kessi.credentials.user_keys.models import UserApiKey
 from kessi.identity.accounts.models import User
 from kessi.identity.sessions import tokens
@@ -45,8 +45,7 @@ async def create(
     name: str,
     scopes: list[str] | None = None,
     expires_in_days: int | None = None,
-    org: str | None = None,
-) -> tuple[str, UserApiKey]:
+    org: str | None = None) -> tuple[str, UserApiKey]:
     """Make a key for *user*. Returns the plaintext (shown once) and the row. Raises ``ValueError`` when the directory's rules refuse it."""
     policy = config.policy("api_keys")
     if not policy["enabled"]:
@@ -74,14 +73,12 @@ async def create(
     full, _raw, digest = generate_api_key(prefix=PREFIX)
     row = await UserApiKey.create(
         user=user,
-        env=config.env,
         name=name,
         prefix=full[:12],
         key_hash=digest,
         scopes=sorted(set(scopes or [])),
         org=org,
-        expires_at=datetime.now(UTC) + timedelta(days=days) if days else None,
-    )
+        expires_at=datetime.now(UTC) + timedelta(days=days) if days else None)
     return full, row
 
 
@@ -116,19 +113,18 @@ class KeyRefused(Exception):
     """The key is unknown, revoked, expired, its owner is unavailable, or the environment does not allow keys."""
 
 
-async def mint(k: Kessi, raw: str, *, env: str, config: AuthConfig, ip: str | None = None) -> str:
+async def mint(k: Kessi, raw: str, *, config: AuthConfig, ip: str | None = None) -> str:
     """The user access token a valid key stands for. Raises :class:`KeyRefused`."""
     row = await UserApiKey.filter(key_hash=hash_api_key(raw)).select_related("user").first()
     now = datetime.now(UTC)
     if (
         row is None
-        or row.env != env
         or row.revoked_at is not None
         or (row.expires_at is not None and row.expires_at <= now)
     ):
         raise KeyRefused("invalid API key")
     user = row.user
-    if user.is_disabled or user.deleted_at is not None or user.env != env:
+    if user.is_disabled or user.deleted_at is not None:
         raise KeyRefused("invalid API key")
     if not config.policy("api_keys")["enabled"]:
         raise KeyRefused("API keys are not turned on for this environment")
@@ -140,7 +136,7 @@ async def mint(k: Kessi, raw: str, *, env: str, config: AuthConfig, ip: str | No
     scopes = row.scopes or []
     if scopes and config.policy("api_keys")["scoped"]:
         permissions = [p for p in permissions if p in scopes or any(_covers(s, p) for s in scopes)]
-    access = await org_access.access_in(config.env, user, row.org) if row.org else None
+    access = await org_access.access_in(user, row.org) if row.org else None
     org_claims = access.claims() if access else {}
     if scopes and config.policy("api_keys")["scoped"] and access is not None:
         # A scoped key narrows what it may do in the organization the same way.
@@ -167,7 +163,7 @@ async def mint(k: Kessi, raw: str, *, env: str, config: AuthConfig, ip: str | No
             }
         )
     return await tokens.access_token(
-        k, env=env, subject=str(user.id), jti=secrets.token_hex(12), family=f"{SESSION_PREFIX}{row.id}", ttl=TOKEN_TTL, claims=claims
+        k, subject=str(user.id), jti=secrets.token_hex(12), family=f"{SESSION_PREFIX}{row.id}", ttl=TOKEN_TTL, claims=claims
     )
 
 

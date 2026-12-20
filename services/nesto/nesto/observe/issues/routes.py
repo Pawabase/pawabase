@@ -20,7 +20,6 @@ from sillo import HttpContext, Router, no_content
 from sillo.exceptions import HTTPException
 
 from nesto.container import nesto_of
-from nesto.observe import registry
 from nesto.observe.common import audit
 from nesto.observe.issues import queries, triage
 from nesto.observe.issues.errors import InvalidChange, IssueNotFound
@@ -57,17 +56,16 @@ def _int(ctx: HttpContext, name: str, default: int) -> int:
         raise HTTPException(status_code=422, detail=f"{name} must be a whole number") from error
 
 
-async def opened(ctx: HttpContext, env: str) -> None:
-    manage(ctx, env)
-    await registry.known(nesto_of(ctx), env)
+async def opened(ctx: HttpContext) -> None:
+    manage(ctx)
 
 
 def register(r: Router) -> None:
-    base = "/envs/{env}"
+    base = ""
 
     @r.get(f"{base}/issues", tags=["issues"], summary="Failures grouped into issues")
-    async def list_issues(ctx: HttpContext, env: str):
-        await opened(ctx, env)
+    async def list_issues(ctx: HttpContext):
+        await opened(ctx)
         q = ctx.query_params
         status = q.get("status", "unresolved")
         if status not in ("unresolved", "resolved", "ignored", "all"):
@@ -79,45 +77,45 @@ def register(r: Router) -> None:
         if sort not in queries.SORTS:
             raise HTTPException(status_code=422, detail=f"sort is one of {', '.join(queries.SORTS)}")
         return await queries.list_issues(
-            env, status=None if status == "all" else status, service=service, query=(q.get("q") or "").strip() or None,
+            status=None if status == "all" else status, service=service, query=(q.get("q") or "").strip() or None,
             assignee=q.get("assignee") or None, sort=sort, page=_int(ctx, "page", 1), per_page=_int(ctx, "per_page", 25),
         )
 
     @r.get(f"{base}/issues/{{issue_id}}", tags=["issues"], summary="One issue in full")
-    async def get_issue(ctx: HttpContext, env: str, issue_id: str):
-        await opened(ctx, env)
+    async def get_issue(ctx: HttpContext, issue_id: str):
+        await opened(ctx)
         try:
-            return await queries.detail(env, issue_id)
+            return await queries.detail(issue_id)
         except IssueNotFound as error:
             raise HTTPException(status_code=404, detail="no such issue") from error
 
     @r.patch(f"{base}/issues/{{issue_id}}", tags=["issues"], request_model=IssueChange, summary="Resolve, ignore, reopen, assign or delete an issue")
-    async def change_issue(ctx: HttpContext, env: str, issue_id: str, payload: IssueChange):
-        await opened(ctx, env)
+    async def change_issue(ctx: HttpContext, issue_id: str, payload: IssueChange):
+        await opened(ctx)
         try:
-            answer = await triage.change(env, issue_id, triage.Change(payload.action, payload.minutes, payload.assignee), actor=actor(ctx))
+            answer = await triage.change(issue_id, triage.Change(payload.action, payload.minutes, payload.assignee), actor=actor(ctx))
         except IssueNotFound as error:
             raise HTTPException(status_code=404, detail="no such issue") from error
         except InvalidChange as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        await audit(ctx, f"issue.{payload.action}", env=env, target=issue_id)
+        await audit(ctx, f"issue.{payload.action}", target=issue_id)
         return no_content() if answer is None else answer
 
     @r.post(f"{base}/issues/bulk", tags=["issues"], request_model=BulkChange, summary="Change many issues at once")
-    async def change_issues(ctx: HttpContext, env: str, payload: BulkChange):
-        await opened(ctx, env)
+    async def change_issues(ctx: HttpContext, payload: BulkChange):
+        await opened(ctx)
         try:
-            answer = await triage.bulk(env, payload.ids, triage.Change(payload.action, payload.minutes, payload.assignee), actor=actor(ctx))
+            answer = await triage.bulk(payload.ids, triage.Change(payload.action, payload.minutes, payload.assignee), actor=actor(ctx))
         except InvalidChange as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        await audit(ctx, f"issue.bulk_{payload.action}", env=env, target=f"{answer['changed']} issues")
+        await audit(ctx, f"issue.bulk_{payload.action}", target=f"{answer['changed']} issues")
         return answer
 
     @r.get(f"{base}/issues/{{issue_id}}/occurrences", tags=["issues"], summary="An issue's occurrences, newest first")
-    async def list_occurrences(ctx: HttpContext, env: str, issue_id: str):
-        await opened(ctx, env)
+    async def list_occurrences(ctx: HttpContext, issue_id: str):
+        await opened(ctx)
         try:
-            return await queries.occurrences(env, issue_id, before=ctx.query_params.get("before"), limit=_int(ctx, "limit", 50))
+            return await queries.occurrences(issue_id, before=ctx.query_params.get("before"), limit=_int(ctx, "limit", 50))
         except IssueNotFound as error:
             raise HTTPException(status_code=404, detail="no such issue") from error
         except ValueError as error:
@@ -125,24 +123,24 @@ def register(r: Router) -> None:
 
     @r.get(f"{base}/issues/{{issue_id}}/occurrences/{{occurrence_id}}/trace", tags=["issues"],
            summary="Everything behind one occurrence: the request, jobs, flows, events, deliveries and mail")
-    async def occurrence_trace(ctx: HttpContext, env: str, issue_id: str, occurrence_id: str):
-        await opened(ctx, env)
+    async def occurrence_trace(ctx: HttpContext, issue_id: str, occurrence_id: str):
+        await opened(ctx)
         try:
-            return await queries.story(nesto_of(ctx), env, issue_id, occurrence_id)
+            return await queries.story(nesto_of(ctx), issue_id, occurrence_id)
         except IssueNotFound as error:
             raise HTTPException(status_code=404, detail="that occurrence's trace is no longer kept") from error
 
     @r.get(f"{base}/issue-settings", tags=["issues"], summary="Who is emailed about new issues and regressions")
-    async def get_issue_settings(ctx: HttpContext, env: str):
-        await opened(ctx, env)
-        return await triage.get_settings(env)
+    async def get_issue_settings(ctx: HttpContext):
+        await opened(ctx)
+        return await triage.get_settings()
 
     @r.put(f"{base}/issue-settings", tags=["issues"], request_model=IssueSettingsBody, summary="Change who is emailed about issues")
-    async def put_issue_settings(ctx: HttpContext, env: str, payload: IssueSettingsBody):
-        await opened(ctx, env)
+    async def put_issue_settings(ctx: HttpContext, payload: IssueSettingsBody):
+        await opened(ctx)
         try:
-            answer = await triage.update_settings(env, payload.model_dump(exclude_unset=True))
+            answer = await triage.update_settings(payload.model_dump(exclude_unset=True))
         except InvalidChange as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        await audit(ctx, "issue.settings_updated", env=env)
+        await audit(ctx, "issue.settings_updated")
         return answer

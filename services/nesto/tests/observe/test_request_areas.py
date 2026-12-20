@@ -27,7 +27,6 @@ async def seed() -> None:
         await RequestLog.create(
             request_id=f"r{number}",
             service="pawabase",
-            env="development",
             method="GET",
             path=path,
             route=path,

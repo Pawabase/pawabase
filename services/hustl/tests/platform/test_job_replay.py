@@ -2,13 +2,12 @@
 
 from hustl.jobs.models import JobRun
 
-ENV = "/platform/v1/envs/development"
+ENV = "/flows/v1/manage"
 
 
 async def _failed(job_id, *, job="SendMailJob", payload=None, status="failed", queue="mail"):
     await JobRun.create(
         id=job_id,
-        env="development",
         queue=queue,
         job=job,
         status=status,
@@ -30,7 +29,7 @@ async def test_failed_jobs_are_replayed_by_filter_and_the_rest_are_reported(api)
     done = await api.studio.post(f"{ENV}/jobs/replay", json={})
     assert done["queued"] == 2 and done["dry_run"] is False
     await api.drain()
-    replayed = await JobRun.filter(env="development", source="replay").count()
+    replayed = await JobRun.filter(source="replay").count()
     assert replayed == 2
 
 

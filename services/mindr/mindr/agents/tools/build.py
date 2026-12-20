@@ -56,7 +56,7 @@ async def build(
     for spec in agent.tools or []:
         if spec.get("policy") is not None and not effective.is_service:
             try:
-                if not await state.engine.check(spec["policy"], effective.context(ctx.env)):
+                if not await state.engine.check(spec["policy"], effective.context()):
                     continue
             except PolicyError:
                 continue

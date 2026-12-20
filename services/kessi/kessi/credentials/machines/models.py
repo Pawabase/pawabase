@@ -15,8 +15,7 @@ class Machine(Stamped):
     can tell it from a person.
     """
 
-    env = fields.CharField(max_length=63, db_index=True)
-    name = fields.CharField(max_length=120)
+    name = fields.CharField(max_length=120, unique=True)
     kind = fields.CharField(max_length=16, default="service")
     description = fields.CharField(max_length=500, default="")
     roles = AnyJSONField(default=list)
@@ -28,7 +27,6 @@ class Machine(Stamped):
 
     class Meta:
         table = "pb_machines"
-        unique_together = (("env", "name"),)
         ordering = ["-id"]
 
 

@@ -44,7 +44,7 @@ def _picked(row: Any, names: tuple[str, ...]) -> dict[str, Any]:
     return {name: _iso(getattr(row, name, None)) for name in names}
 
 
-async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
+async def export_user(k: Kessi, user: User) -> dict[str, Any]:
     """Everything the auth service holds about *user*, as plain JSON. Secrets (password hashes, keys, factors) are never included."""
     identities = await Identity.filter(user=user)
     sessions = await SessionInfo.filter(user=user).order_by("-created_at")
@@ -52,18 +52,16 @@ async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
     passkeys = await Passkey.filter(user=user)
     keys = await UserApiKey.filter(user=user)
     memberships = await Membership.filter(user=user).prefetch_related("organization")
-    events = await LoginEvent.filter(env=env, user_id=user.id).order_by("-id")
-    logged = await k.nesto.requests(env, str(user.id), limit=EXPORT_REQUEST_LIMIT)
+    events = await LoginEvent.filter(user_id=user.id).order_by("-id")
+    logged = await k.nesto.requests(str(user.id), limit=EXPORT_REQUEST_LIMIT)
     requested, requests = int(logged.get("total", 0)), list(logged.get("data") or [])
     return {
         "exported_at": datetime.now(UTC).isoformat(),
-        "environment": env,
         "profile": await user_view(user, admin=True),
         "linked_accounts": [
             _picked(
                 i,
-                ("provider", "subject", "email", "email_verified", "created_at", "last_sign_in_at"),
-            )
+                ("provider", "subject", "email", "email_verified", "created_at", "last_sign_in_at"))
             for i in identities
         ],
         "sessions": [
@@ -76,9 +74,7 @@ async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
                     "user_agent",
                     "created_at",
                     "last_refreshed_at",
-                    "revoked_at",
-                ),
-            )
+                    "revoked_at"))
             for s in sessions
         ],
         "devices": [
@@ -91,9 +87,7 @@ async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
                     "last_ip",
                     "sign_ins",
                     "created_at",
-                    "last_seen_at",
-                ),
-            )
+                    "last_seen_at"))
             for d in devices
         ],
         "passkeys": [
@@ -110,9 +104,7 @@ async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
                     "expires_at",
                     "last_used_at",
                     "use_count",
-                    "revoked_at",
-                ),
-            )
+                    "revoked_at"))
             for k in keys
         ],
         "organizations": [
@@ -140,7 +132,7 @@ async def export_user(k: Kessi, env: str, user: User) -> dict[str, Any]:
     }
 
 
-async def erase_user(k: Kessi, env: str, user: User) -> dict[str, int]:
+async def erase_user(k: Kessi, user: User) -> dict[str, int]:
     """Delete *user* and clear everything that could point back to them. Returns how many of each thing went."""
     uid = str(user.id)
     removed = {
@@ -153,12 +145,12 @@ async def erase_user(k: Kessi, env: str, user: User) -> dict[str, int]:
         "memberships": await Membership.filter(user=user).delete(),
     }
     await mfa.disable(user)
-    removed["sign_in_records"] = await LoginEvent.filter(env=env, user_id=user.id).update(
+    removed["sign_in_records"] = await LoginEvent.filter(user_id=user.id).update(
         user_id=None, email=None, ip=None, user_agent=None, reason=None
     )
     # The request log and the mail log are nesto's: it clears who made each request and the address of each message.
-    removed.update(await k.nesto.erase(env, uid, user.email))
-    org_ids = await Organization.filter(env=env).values_list("id", flat=True)
+    removed.update(await k.nesto.erase(uid, user.email))
+    org_ids = await Organization.all().values_list("id", flat=True)
     removed["organization_activity"] = await OrgAuditEvent.filter(
         organization_id__in=list(org_ids), actor=uid
     ).update(actor_email=None)
@@ -177,24 +169,20 @@ async def erase_user(k: Kessi, env: str, user: User) -> dict[str, int]:
 
 
 async def record(
-    env: str,
     kind: str,
     user: User,
     *,
     requested_by: str,
     result: dict[str, Any],
-    email: str | None = None,
-) -> PrivacyRequest:
+    email: str | None = None) -> PrivacyRequest:
     return await PrivacyRequest.create(
-        env=env,
         kind=kind,
         status="completed",
         subject_id=str(user.id),
         subject_hash=email_hash(email if email is not None else user.email),
         requested_by=requested_by,
         result=result,
-        completed_at=datetime.now(UTC),
-    )
+        completed_at=datetime.now(UTC))
 
 
 def request_view(row: PrivacyRequest) -> dict[str, Any]:

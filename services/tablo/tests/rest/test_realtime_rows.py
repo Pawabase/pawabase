@@ -5,7 +5,7 @@ Subscriber filtering, history and publish rules belong to pingr.
 
 import pytest
 
-ENV = "/platform/v1/envs/development"
+ENV = "/rest/v1/manage"
 
 NOTES = {
     "name": "notes",
@@ -45,11 +45,11 @@ async def test_each_subscriber_sees_only_rows_it_may_read(notes):
     created = await api.http.post(
         "/rest/v1/notes",
         json={"text": "ada's", "secret": "s1"},
-        headers=api.user_headers("development", "1"),
+        headers=api.user_headers("1"),
     )
     assert created.status_code == 201
     await api.http.post(
-        "/rest/v1/notes", json={"text": "bob's"}, headers=api.user_headers("development", "2")
+        "/rest/v1/notes", json={"text": "bob's"}, headers=api.user_headers("2")
     )
 
     emitted = records(api)

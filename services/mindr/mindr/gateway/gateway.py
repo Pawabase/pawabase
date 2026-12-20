@@ -78,8 +78,8 @@ class Gateway:
 
     # ── lookup ───────────────────────────────────────────────────────────
 
-    async def resolve(self, env: str, alias: str, kind: str) -> tuple[AiModel, AiProvider]:
-        model = await AiModel.filter(env=env, alias=alias).select_related("provider").first()
+    async def resolve(self, alias: str, kind: str) -> tuple[AiModel, AiProvider]:
+        model = await AiModel.filter(alias=alias).select_related("provider").first()
         if model is None or not model.enabled:
             raise GatewayError(404, f"no model named {alias!r}", "model_not_found")
         if model.kind != kind:
@@ -114,7 +114,7 @@ class Gateway:
         if not provider.key_ciphertext:
             return ""
         try:
-            return self.platform.box.open(provider.key_ciphertext, provider.env)
+            return self.platform.box.open(provider.key_ciphertext)
         except Exception as error:  # a key sealed under another master key
             raise GatewayError(
                 503, f"{provider.name}'s key cannot be read; set it again", "provider_key"
@@ -133,7 +133,7 @@ class Gateway:
 
     async def record(
         self,
-        env: str,
+        
         alias: str,
         model: AiModel | None,
         provider: AiProvider | None,
@@ -148,7 +148,6 @@ class Gateway:
     ) -> None:
         try:
             await AiRequest.create(
-                env=env,
                 alias=alias,
                 provider=provider.name if provider else "",
                 upstream=model.upstream if model else "",
@@ -168,23 +167,23 @@ class Gateway:
 
     # ── models ───────────────────────────────────────────────────────────
 
-    async def model(self, env: str, alias: str, *, actor: str = "", source: str = "api") -> Any:
+    async def model(self, alias: str, *, actor: str = "", source: str = "api") -> Any:
         """The pydantic_ai model an alias stands for: recorded, and falling back along the aliases it names."""
-        chain = await self._chain(env, alias, actor=actor, source=source)
+        chain = await self._chain(alias, actor=actor, source=source)
         if len(chain) == 1:
             return chain[0]
         return FallbackModel(chain[0], *chain[1:], fallback_on=_worth_retrying)
 
-    async def _chain(self, env: str, alias: str, *, actor: str, source: str) -> list[Any]:
-        model, provider = await self.resolve(env, alias, "chat")
-        chain = [await self._recorded(env, model, provider, actor=actor, source=source)]
+    async def _chain(self, alias: str, *, actor: str, source: str) -> list[Any]:
+        model, provider = await self.resolve(alias, "chat")
+        chain = [await self._recorded(model, provider, actor=actor, source=source)]
         seen = {alias}
         next_alias = model.fallback
         while next_alias and next_alias not in seen and len(chain) <= MAX_FALLBACKS:
             seen.add(next_alias)
             try:
-                model, provider = await self.resolve(env, next_alias, "chat")
-                chain.append(await self._recorded(env, model, provider, actor=actor, source=source))
+                model, provider = await self.resolve(next_alias, "chat")
+                chain.append(await self._recorded(model, provider, actor=actor, source=source))
             except GatewayError:
                 logger.info("skipping fallback %s: it isn't available", next_alias)
                 break
@@ -192,13 +191,12 @@ class Gateway:
         return chain
 
     async def _recorded(
-        self, env: str, model: AiModel, provider: AiProvider, *, actor: str, source: str
+        self, model: AiModel, provider: AiProvider, *, actor: str, source: str
     ) -> RecordedModel:
         try:
             address, key = await self._address(provider), self._key(provider)
         except GatewayError as error:
             await self.record(
-                env,
                 model.alias,
                 model,
                 provider,
@@ -225,7 +223,6 @@ class Gateway:
         return RecordedModel(
             upstream,
             gateway=self,
-            env=env,
             row=model,
             provider=provider,
             actor=actor,
@@ -233,10 +230,10 @@ class Gateway:
         )
 
     async def image_model(
-        self, env: str, provider_name: str, upstream: str
+        self, provider_name: str, upstream: str
     ) -> tuple[AiProvider, Any]:
         """pydantic_ai's image model for one of this environment's providers, holding its key."""
-        provider = await AiProvider.get_or_none(env=env, name=provider_name)
+        provider = await AiProvider.get_or_none(name=provider_name)
         if provider is None or not provider.enabled:
             raise GatewayError(404, f"no provider named {provider_name!r}", "provider_not_found")
         address, key = await self._address(provider), self._key(provider)
@@ -274,12 +271,12 @@ class Gateway:
             raise GatewayError(422, str(error), "bad_request") from error
 
     async def chat(
-        self, env: str, alias: str, body: dict[str, Any], *, actor: str = "", source: str = "api"
+        self, alias: str, body: dict[str, Any], *, actor: str = "", source: str = "api"
     ) -> dict[str, Any]:
         """One chat completion, in OpenAI's shape."""
-        row, _ = await self.resolve(env, alias, "chat")
+        row, _ = await self.resolve(alias, "chat")
         messages, settings, parameters = self._request(row, body)
-        model = await self.model(env, alias, actor=actor, source=source)
+        model = await self.model(alias, actor=actor, source=source)
         try:
             response = await model_request(
                 model, messages, model_settings=settings, model_request_parameters=parameters
@@ -289,12 +286,12 @@ class Gateway:
         return wire.to_response(response, alias)
 
     async def chat_stream(
-        self, env: str, alias: str, body: dict[str, Any], *, actor: str = "", source: str = "api"
+        self, alias: str, body: dict[str, Any], *, actor: str = "", source: str = "api"
     ) -> AsyncIterator[bytes]:
         """A streaming chat completion as server-sent events. A failure before the first byte is raised; after that the stream just ends."""
-        row, _ = await self.resolve(env, alias, "chat")
+        row, _ = await self.resolve(alias, "chat")
         messages, settings, parameters = self._request(row, body)
-        model = await self.model(env, alias, actor=actor, source=source)
+        model = await self.model(alias, actor=actor, source=source)
         opening = model_request_stream(
             model, messages, model_settings=settings, model_request_parameters=parameters
         )
@@ -318,7 +315,7 @@ class Gateway:
 
     async def embed(
         self,
-        env: str,
+        
         alias: str,
         texts: list[str],
         *,
@@ -332,13 +329,12 @@ class Gateway:
         if len(texts) > MAX_EMBED_INPUTS or sum(len(t) for t in texts) > MAX_EMBED_CHARS:
             raise GatewayError(413, "too much text for one embedding request", "too_large")
         started = time.perf_counter()
-        model, provider = await self.resolve(env, alias, "embedding")
+        model, provider = await self.resolve(alias, "embedding")
         vectors: list[list[float]] = []
         total: Usage = {"input": 0, "output": 0}
 
         async def failed(status: int, message: str) -> None:
             await self.record(
-                env,
                 alias,
                 model,
                 provider,
@@ -376,11 +372,11 @@ class Gateway:
             await failed(refused.status, refused.message)
             if refused.retryable and model.fallback and _depth < MAX_FALLBACKS:
                 return await self.embed(
-                    env, model.fallback, texts, actor=actor, source=source, _depth=_depth + 1
+                    model.fallback, texts, actor=actor, source=source, _depth=_depth + 1
                 )
             raise refused from error
         await self.record(
-            env, alias, model, provider, "embedding", started, total, actor=actor, source=source
+            alias, model, provider, "embedding", started, total, actor=actor, source=source
         )
         return vectors, total
 
@@ -397,7 +393,7 @@ class RecordedModel(WrapperModel):
         wrapped: Any,
         *,
         gateway: Gateway,
-        env: str,
+        
         row: AiModel,
         provider: AiProvider,
         actor: str,
@@ -405,7 +401,6 @@ class RecordedModel(WrapperModel):
     ) -> None:
         super().__init__(wrapped)
         self._gateway = gateway
-        self._env = env
         self._row = row
         self._provider = provider
         self._actor = actor
@@ -419,7 +414,6 @@ class RecordedModel(WrapperModel):
         self, started: float, usage: Usage, *, status: int = 200, error: str = ""
     ) -> None:
         await self._gateway.record(
-            self._env,
             self._row.alias,
             self._row,
             self._provider,

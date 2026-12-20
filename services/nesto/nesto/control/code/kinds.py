@@ -49,7 +49,7 @@ def _never(kind: Kind) -> set[str]:
 @dataclass(frozen=True)
 class Kind:
     word: str  #: the keyword in code
-    path: str  #: under ``/platform/v1/envs/{env}``
+    path: str  #: under ``/platform/v1``
     model: type[BaseModel] | None
     file: str  #: where new declarations are written
     style: str = "definition"  #: definition | put | rest | single | env | secret

@@ -50,7 +50,7 @@ async def plan(api, files):
 
 
 async def deploy(api, files, **extra):
-    return await api.studio.post(f"{CODE}/deploy", json={"files": files, **extra})
+    return await api.studio.post("/studio/v1/manage/code/deploy", json={"files": files, **extra})
 
 
 def changed(report):
@@ -226,13 +226,13 @@ async def test_what_would_only_fail_when_it_runs_is_caught_by_the_plan(api, sour
 
 
 def test_code_has_its_own_scope():
-    assert scopes.allows(["code:read"], "GET", CODE)
-    assert not scopes.allows(["code:read"], "POST", f"{CODE}/deploy")
-    assert scopes.allows(["code:write"], "POST", f"{CODE}/deploy")
+    assert scopes.allows(["code:read"], "GET", "/studio/v1/manage/code")
+    assert not scopes.allows(["code:read"], "POST", "/studio/v1/manage/code/deploy")
+    assert scopes.allows(["code:write"], "POST", "/studio/v1/manage/code/deploy")
     for other in ("resources:*", "flowdefs:*", "webhooks:*", "secrets:*"):
-        assert not scopes.allows([other], "POST", f"{CODE}/deploy"), other
+        assert not scopes.allows([other], "POST", "/studio/v1/manage/code/deploy"), other
     deploy_preset = next(p for p in scopes.PRESETS if p["id"] == "deploy")
-    assert not scopes.allows(deploy_preset["scopes"], "POST", f"{CODE}/deploy")
+    assert not scopes.allows(deploy_preset["scopes"], "POST", "/studio/v1/manage/code/deploy")
 
 
 async def test_a_very_large_declaration_gets_its_own_file_and_files_stay_moderate(api):

@@ -87,7 +87,7 @@ def test_an_alarm_watches_a_metric_that_exists():
     assert problems('alarm slow {\n    metric: "latency_p95"\n    threshold: 500\n}') == ([], [])
 
 
-def test_values_by_environment_match_its_short_name_first():
+def test_values_by_environment_match_the_named_one():
 
     app, _ = apps.read(
         {
@@ -95,6 +95,6 @@ def test_values_by_environment_match_its_short_name_first():
         },
         project.blocks(),
     )
-    assert apps.resolve(app, ["production", "acme-shop-production"], None, None) == {"SITE": "p"}
-    assert apps.resolve(app, ["staging", "acme-shop-staging"], None, None) == {"SITE": "s"}
-    assert apps.resolve(app, ["dev", "acme-shop-dev"], None, None) == {"SITE": "x"}
+    assert apps.resolve(app, None, None, "production") == {"SITE": "p"}
+    assert apps.resolve(app, None, None, "acme-shop-staging") == {"SITE": "s"}
+    assert apps.resolve(app, None, None, "dev") == {"SITE": "x"}

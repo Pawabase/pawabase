@@ -15,8 +15,6 @@ import httpx
 import pytest
 import uvicorn
 
-ENV = "development"
-
 
 async def read_events(lines, count):
     """``lines`` is one shared ``aiter_lines()`` iterator — calling ``aiter_lines()`` again on a response
@@ -60,7 +58,7 @@ async def test_subscribing_over_sse_then_publishing_delivers_the_message(api, li
     headers = api.anon
     async with live_server.stream(
         "GET",
-        f"/realtime/v1/sse?channels=public:lobby&token={api.kessi.token('1', ENV)}",
+        f"/realtime/v1/sse?channels=public:lobby&token={api.kessi.token('1')}",
         headers=headers,
         timeout=10,
     ) as response:
@@ -90,7 +88,7 @@ async def test_sse_requires_at_least_one_channel(api):
 
 
 async def test_sse_refuses_a_channel_the_caller_may_not_subscribe_to(api):
-    # No channel rule matches "private:x", so it falls back to the environment's default policy
+    # No channel rule matches "private:x", so it falls back to the instance's default policy
     # ("authenticated") — an anonymous caller fails it.
     response = await api.http.get(
         "/realtime/v1/sse?channels=private:x", headers=api.anon

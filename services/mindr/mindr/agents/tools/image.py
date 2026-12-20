@@ -30,7 +30,6 @@ async def _bucket(ctx: Context) -> None:
     await ctx.platform.services.request(
         "POST",
         "/storage/v1/admin/buckets/ensure",
-        env=ctx.env,
         json={
             "name": BUCKET,
             "description": "Images your agents made. Made for you; change it like any bucket.",
@@ -52,17 +51,17 @@ async def _keep(ctx: Context, data: bytes, media_type: str) -> str:
 
     try:
         stored = await ctx.platform.services.request(
-            "PUT", f"/storage/v1/object/{BUCKET}/{key}", env=ctx.env, content=data, headers={"content-type": kind}
+            "PUT", f"/storage/v1/object/{BUCKET}/{key}", content=data, headers={"content-type": kind}
         )
     except ServiceError as error:
         raise ToolFailure(error.message) from error
-    return stored.get("url") or f"{ctx.platform.settings.public_url}/storage/v1/object/public/{segment(ctx.env)}/{BUCKET}/{key}"
+    return stored.get("url") or f"{ctx.platform.settings.public_url}/storage/v1/object/public/{segment()}/{BUCKET}/{key}"
 
 
 async def add(ctx: Context, spec: dict[str, Any], offer: Offer) -> None:
     try:
         provider, model = await ctx.platform.ai.image_model(
-            ctx.env, spec["provider"], spec["model"]
+            spec["provider"], spec["model"]
         )
     except (GatewayError, ProviderError) as error:
         raise ToolFailure(error.message) from error
@@ -78,12 +77,11 @@ async def add(ctx: Context, spec: dict[str, Any], offer: Offer) -> None:
         except Exception as error:  # the provider's own refusal, said plainly
             failure = refusal(error)
             await ctx.platform.ai.record(
-                ctx.env, spec["model"], None, provider, "image", started, {},
+                spec["model"], None, provider, "image", started, {},
                 status=failure.status, error=failure.message, actor=ctx.caller.user_id, source="agent",
             )  # fmt: skip
             raise ToolFailure(failure.message) from error
         await ctx.platform.ai.record(
-            ctx.env,
             spec["model"],
             None,
             provider,

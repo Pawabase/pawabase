@@ -65,7 +65,6 @@ async def test_report_endpoint(api):
     now = datetime.now(UTC)
     await JobRun.create(
         id="j1",
-        env="development",
         queue="mail",
         job="send",
         status="succeeded",
@@ -74,7 +73,6 @@ async def test_report_endpoint(api):
     )
     await JobRun.create(
         id="j2",
-        env="development",
         queue="mail",
         job="send",
         status="failed",
@@ -84,14 +82,13 @@ async def test_report_endpoint(api):
     )
     await JobRun.create(
         id="j3",
-        env="development",
         queue="default",
         job="work",
         status="queued",
         available_at=now - timedelta(minutes=10),
     )
     await MailLog.create(
-        env="development", to=["a@example.com"], subject="Hi", status="failed", error="refused"
+        to=["a@example.com"], subject="Hi", status="failed", error="refused"
     )
     report = await api.studio.get(f"{ENV}/observability/system", params={"minutes": 60})
     assert report["window"]["minutes"] == 60 and len(report["jobs"]["series"]) >= 30

@@ -49,8 +49,7 @@ _USER_KEY = re.compile(r"^(user|owner|author|creator|created_?by|uploader|member
 class AppwriteSource:
     kind = "appwrite"
 
-    def __init__(self, credentials: dict[str, Any], *, env: str) -> None:
-        self.env = env
+    def __init__(self, credentials: dict[str, Any]) -> None:
         endpoint = str(credentials.get("endpoint") or "").strip().rstrip("/")
         if not endpoint.startswith(("http://", "https://")):
             raise SourceError("the endpoint should look like https://cloud.appwrite.io/v1")
@@ -63,7 +62,7 @@ class AppwriteSource:
             raise SourceError("the project id and an API key are required")
         self._http: httpx.AsyncClient | None = None
         self._json_queries = True
-        self.directory = Directory(user_id=lambda old: keys.user_id(env, old))
+        self.directory = Directory(user_id=lambda old: keys.user_id(old))
         self._mfa_users = 0
         self.teams: list[dict[str, Any]] = []
         self.memberships: dict[str, list[dict[str, Any]]] = {}
@@ -518,7 +517,7 @@ class AppwriteSource:
         source_id = str(user.get("$id"))
         email = str(user.get("email") or "").strip().lower()
         if not email:
-            email = f"{keys.user_id(self.env, source_id).lower()}@phone.invalid"
+            email = f"{keys.user_id(source_id).lower()}@phone.invalid"
         password, note = passwords.from_appwrite(user)
         prefs = user.get("prefs")
         record = UserRecord(

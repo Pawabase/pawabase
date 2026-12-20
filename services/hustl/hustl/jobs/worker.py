@@ -87,7 +87,7 @@ class QueueWorker:
             if job_class is None:
                 logger.error("unknown job %s", claimed.job)
             else:
-                job = job_class(claimed.env, platform=self.platform, job_id=claimed.id, **claimed.params)
+                job = job_class(platform=self.platform, job_id=claimed.id, **claimed.params)
                 await job.fire()
             await self.platform.queue.ack(claimed.id)
             self._jobs_processed += 1
