@@ -32,28 +32,16 @@ in another language as long as it keeps the same contracts.
 ## Run it
 
 ```bash
-cp .env.example .env          # fill in, or generate: see Makefile `make env`
-make up                       # db, cache, every service (and a local MinIO for development)
-make keys                     # each service's own secret key, and a publishable key for apps, into .env.services
-make up                       # again, so services pick up their keys
+git clone https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
+make up        # writes .env (fresh secrets and keys) if there is none, builds every service, starts the lot and waits until it is healthy
 ```
 
-## Self-host it
+That is all: no registry, no release, nothing to download but the base images. `make env` alone only writes `.env`; `make down` stops it
+(data stays in the volumes); `python3 deploy/setup.py key service_role` makes another API key.
 
-No registry or release is needed: the compose file builds every service from this repository.
-
-```bash
-git clone --depth 1 https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
-make env                                  # .env with fresh secrets (never overwrites)
-docker compose --env-file .env --env-file .env.services --profile objects up -d --build --wait
-```
-
-Images are also published to `ghcr.io/pawabase/<service>` (`.github/workflows/images.yml`) for those who would rather pull than build:
-set `PAWABASE_VERSION=<tag>` in `.env` and run `docker compose pull` first.
-
-Ports bind to `127.0.0.1`; set `BIND_ADDRESS=0.0.0.0` only when a gateway on another machine must reach them. Postgres and Redis are
-never published to other machines. Pawabase Cloud runs exactly this on the server it makes for a project, and signs the project's API
-keys itself (`EDGE_PUBLIC_KEYS` holds the public half, so the instance only verifies).
+Ports listen on `127.0.0.1`. Set `BIND_ADDRESS=0.0.0.0` in `.env` only when a gateway on another machine must reach them. Postgres is
+never opened to other machines. Pawabase Cloud runs exactly this on the server it makes for a project, writing the same `.env` itself and
+keeping the signing seed to itself (the instance only holds the public half and verifies).
 
 ## Test it
 

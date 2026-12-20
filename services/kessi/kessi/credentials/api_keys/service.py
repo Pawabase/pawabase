@@ -15,6 +15,7 @@ from sillo.exceptions import HTTPException
 
 from kessi.container import Kessi
 from kessi.control.settings import service as instance_settings
+from kessi.credentials.api_keys import signed
 from kessi.credentials.api_keys.models import ApiKey
 from kessi.platform.errors import require_room
 from kessi.platform.ids import utcnow
@@ -72,6 +73,11 @@ async def ensure_default_keys(k: Kessi, *, created_by: str | None = None) -> dic
 
 async def resolve(k: Kessi, raw: str) -> dict[str, Any]:
     """What *raw* allows. Raises :class:`KeyRejected`."""
+    if signed.signers(k.settings.edge_public_keys) and raw.count(".") == 2:
+        try:
+            return {**signed.resolve(k.settings.edge_public_keys, raw), "project_ref": k.settings.project_ref}
+        except signed.Rejected as exc:
+            raise KeyRejected(str(exc)) from exc
     key = await ApiKey.get_or_none(key_hash=hash_api_key(raw))
     now = utcnow()
     if key is None or key.revoked_at is not None or (key.expires_at is not None and key.expires_at <= now):

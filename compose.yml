@@ -51,10 +51,10 @@ services:
   kessi:
     <<: *service
     build: {context: ., dockerfile: services/kessi/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/kessi:${PAWABASE_VERSION:-local}
+    image: pawabase/kessi
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${KESSI_HOST_PORT:-38471}:38471"]
     environment:
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      KESSI_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       KESSI_DATABASE_URL: postgres://kessi:${KESSI_DB_PASSWORD}@db:24583/kessi
       KESSI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       KESSI_GENERATE_SCHEMAS: "true"
@@ -70,9 +70,8 @@ services:
   tablo:
     <<: *service
     build: {context: ., dockerfile: services/tablo/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/tablo:${PAWABASE_VERSION:-local}
+    image: pawabase/tablo
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${TABLO_HOST_PORT:-29653}:29653"]
-    env_file: [{path: .env.services, required: false}]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
@@ -85,7 +84,7 @@ services:
   binx:
     <<: *service
     build: {context: ., dockerfile: services/binx/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/binx:${PAWABASE_VERSION:-local}
+    image: pawabase/binx
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${BINX_HOST_PORT:-35219}:35219"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
@@ -106,7 +105,7 @@ services:
   pingr:
     <<: *service
     build: {context: ., dockerfile: services/pingr/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/pingr:${PAWABASE_VERSION:-local}
+    image: pawabase/pingr
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${PINGR_HOST_PORT:-41827}:41827"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
@@ -120,7 +119,7 @@ services:
   hustl:
     <<: *service
     build: {context: ., dockerfile: services/hustl/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/hustl:${PAWABASE_VERSION:-local}
+    image: pawabase/hustl
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${HUSTL_HOST_PORT:-46093}:46093"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
@@ -136,7 +135,7 @@ services:
   nesto:
     <<: *service
     build: {context: ., dockerfile: services/nesto/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/nesto:${PAWABASE_VERSION:-local}
+    image: pawabase/nesto
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${NESTO_HOST_PORT:-31748}:31748"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
@@ -152,7 +151,7 @@ services:
   mindr:
     <<: *service
     build: {context: ., dockerfile: services/mindr/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/mindr:${PAWABASE_VERSION:-local}
+    image: pawabase/mindr
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${MINDR_HOST_PORT:-52861}:52861"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
@@ -167,7 +166,7 @@ services:
   tendo:
     <<: *service
     build: {context: ., dockerfile: services/tendo/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/tendo:${PAWABASE_VERSION:-local}
+    image: pawabase/tendo
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${TENDO_HOST_PORT:-27364}:27364"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}

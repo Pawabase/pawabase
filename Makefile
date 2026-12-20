@@ -1,19 +1,16 @@
-COMPOSE = docker compose --env-file .env $(if $(wildcard .env.services),--env-file .env.services) --profile objects
+COMPOSE = docker compose --profile objects
 SERVICES = kessi tablo pingr binx hustl nesto tendo
 
-.PHONY: env up down keys test logs ps
+.PHONY: env up down test logs ps
 
-env: ## make a .env with fresh secrets (never overwrites)
-	@test -f .env || python3 -c "import secrets;k=[l.split('=')[0] for l in open('.env.example') if '=' in l];d={'PUBLIC_URL':'http://localhost','PROJECT_REF':'local'};open('.env','w').write(''.join(f'{x}={d.get(x) or secrets.token_urlsafe(24)}\n' for x in k))"
+env: ## make a .env with fresh secrets and keys (never overwrites); needs only Docker
+	@test -f .env || docker run --rm -v "$$PWD":/w -w /w python:3.12-slim sh -c "pip install -q --disable-pip-version-check cryptography && python deploy/setup.py"
 
-up: env ## start the instance
-	$(COMPOSE) up -d --build
+up: env ## build and start the instance
+	$(COMPOSE) up -d --build --wait
 
 down: ## stop it (data stays in the volumes)
 	$(COMPOSE) down
-
-keys: ## each service's own secret key and a publishable key, from kessi
-	python3 deploy/bootstrap.py
 
 test: ## every package's and service's own tests
 	cd packages/vetto && uv run --with pytest pytest -q

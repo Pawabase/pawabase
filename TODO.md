@@ -36,6 +36,6 @@ Done in code and tests for every service (no `{env}`, no `x-environment`, flat `
 Still open:
 - The local databases were made by the old code and still have `env` columns (tablo, kessi, hustl, nesto, binx, pingr, mindr). Writes such as `POST /rest/v1/manage/resources` return 500 until they are recreated: `docker compose down -v` then `make up`. Fresh databases are what the test suites already exercise.
 - `deploy/bootstrap.py` still calls the old `/envs` routes. It must create the service keys through `POST /platform/v1/keys` instead.
-- Start the stack with `make up` (it passes `.env` and `.env.services`); a bare `docker compose up` starts services without their keys.
+- Start the stack with `make up` (or `docker compose --profile objects up -d --build`): one `.env` holds everything.
 - CONTRACTS.md and PORT.md still describe the old route table.
 - Re-run the gatekit and kessi suites (not re-run after the nesto work).
