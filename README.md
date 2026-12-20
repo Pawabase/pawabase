@@ -38,6 +38,23 @@ make keys                     # each service's own secret key, and a publishable
 make up                       # again, so services pick up their keys
 ```
 
+## Self-host it
+
+No registry or release is needed: the compose file builds every service from this repository.
+
+```bash
+git clone --depth 1 https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
+make env                                  # .env with fresh secrets (never overwrites)
+docker compose --env-file .env --env-file .env.services --profile objects up -d --build --wait
+```
+
+Images are also published to `ghcr.io/pawabase/<service>` (`.github/workflows/images.yml`) for those who would rather pull than build:
+set `PAWABASE_VERSION=<tag>` in `.env` and run `docker compose pull` first.
+
+Ports bind to `127.0.0.1`; set `BIND_ADDRESS=0.0.0.0` only when a gateway on another machine must reach them. Postgres and Redis are
+never published to other machines. Pawabase Cloud runs exactly this on the server it makes for a project, and signs the project's API
+keys itself (`EDGE_PUBLIC_KEYS` holds the public half, so the instance only verifies).
+
 ## Test it
 
 ```bash

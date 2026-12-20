@@ -1,6 +1,7 @@
 # One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
+# Run it with the published images (`docker compose pull && docker compose up -d`) or build them here (`docker compose up -d --build`).
 # Files are not kept on the instance: binx streams them to the object store named in BINX_S3_* (the `objects` profile runs a
-# local MinIO for development only).
+# local MinIO, fine for one machine).
 name: pawabase-instance
 
 x-service: &service
@@ -26,7 +27,7 @@ services:
       MINDR_DB_PASSWORD: ${MINDR_DB_PASSWORD:?}
       TENDO_DB_PASSWORD: ${TENDO_DB_PASSWORD:?}
       PINGR_DB_PASSWORD: ${PINGR_DB_PASSWORD:?}
-    ports: ["127.0.0.1:24583:24583"]  # for local tests only; drop on a real instance
+    ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
     volumes:
       - db:/var/lib/postgresql/data
       - ./deploy/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
@@ -50,9 +51,10 @@ services:
   kessi:
     <<: *service
     build: {context: ., dockerfile: services/kessi/Dockerfile}
-    image: pawabase/kessi:local
-    ports: ["127.0.0.1:38471:38471"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/kessi:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${KESSI_HOST_PORT:-38471}:38471"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       KESSI_DATABASE_URL: postgres://kessi:${KESSI_DB_PASSWORD}@db:24583/kessi
       KESSI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       KESSI_GENERATE_SCHEMAS: "true"
@@ -68,10 +70,11 @@ services:
   tablo:
     <<: *service
     build: {context: ., dockerfile: services/tablo/Dockerfile}
-    image: pawabase/tablo:local
-    ports: ["127.0.0.1:29653:29653"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/tablo:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${TABLO_HOST_PORT:-29653}:29653"]
     env_file: [{path: .env.services, required: false}]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
       TABLO_GENERATE_SCHEMAS: "true"
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -82,9 +85,10 @@ services:
   binx:
     <<: *service
     build: {context: ., dockerfile: services/binx/Dockerfile}
-    image: pawabase/binx:local
-    ports: ["127.0.0.1:35219:35219"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/binx:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${BINX_HOST_PORT:-35219}:35219"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       BINX_DATABASE_URL: postgres://binx:${BINX_DB_PASSWORD}@db:24583/binx
       BINX_GENERATE_SCHEMAS: "true"
       BINX_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -102,9 +106,10 @@ services:
   pingr:
     <<: *service
     build: {context: ., dockerfile: services/pingr/Dockerfile}
-    image: pawabase/pingr:local
-    ports: ["127.0.0.1:41827:41827"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/pingr:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${PINGR_HOST_PORT:-41827}:41827"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       PINGR_DATABASE_URL: postgres://pingr:${PINGR_DB_PASSWORD}@db:24583/pingr
       PINGR_GENERATE_SCHEMAS: "true"
       PINGR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -115,9 +120,10 @@ services:
   hustl:
     <<: *service
     build: {context: ., dockerfile: services/hustl/Dockerfile}
-    image: pawabase/hustl:local
-    ports: ["127.0.0.1:46093:46093"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/hustl:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${HUSTL_HOST_PORT:-46093}:46093"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       HUSTL_DATABASE_URL: postgres://hustl:${HUSTL_DB_PASSWORD}@db:24583/hustl
       HUSTL_GENERATE_SCHEMAS: "true"
       HUSTL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -130,9 +136,10 @@ services:
   nesto:
     <<: *service
     build: {context: ., dockerfile: services/nesto/Dockerfile}
-    image: pawabase/nesto:local
-    ports: ["127.0.0.1:31748:31748"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/nesto:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${NESTO_HOST_PORT:-31748}:31748"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       NESTO_DATABASE_URL: postgres://nesto:${NESTO_DB_PASSWORD}@db:24583/nesto
       NESTO_GENERATE_SCHEMAS: "true"
       NESTO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -145,9 +152,10 @@ services:
   mindr:
     <<: *service
     build: {context: ., dockerfile: services/mindr/Dockerfile}
-    image: pawabase/mindr:local
-    ports: ["127.0.0.1:52861:52861"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/mindr:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${MINDR_HOST_PORT:-52861}:52861"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       MINDR_DATABASE_URL: postgres://mindr:${MINDR_DB_PASSWORD}@db:24583/mindr
       MINDR_GENERATE_SCHEMAS: "true"
       MINDR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -159,9 +167,10 @@ services:
   tendo:
     <<: *service
     build: {context: ., dockerfile: services/tendo/Dockerfile}
-    image: pawabase/tendo:local
-    ports: ["127.0.0.1:27364:27364"]
+    image: ${PAWABASE_REGISTRY:-ghcr.io/pawabase}/tendo:${PAWABASE_VERSION:-local}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${TENDO_HOST_PORT:-27364}:27364"]
     environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       TENDO_DATABASE_URL: postgres://tendo:${TENDO_DB_PASSWORD}@db:24583/tendo
       TENDO_GENERATE_SCHEMAS: "true"
       TENDO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0

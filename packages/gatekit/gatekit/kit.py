@@ -8,15 +8,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
+import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from redis.asyncio import Redis
 from vetto.engine import PolicyEngine, policy_from_definition
 
@@ -57,6 +60,19 @@ class GateSettings:
     ttl: float = 30.0
     stale_ttl: float = 300.0
     trusted_proxies: str = "private"
+    #: ``kid:public key`` entries (comma-separated) of the Ed25519 pairs that sign this project's API keys. Cloud holds the private halves; a key
+    #: signed by one of them is checked here with no lookup. Taken from ``EDGE_PUBLIC_KEYS`` unless given.
+    public_keys: str = field(default_factory=lambda: os.environ.get("EDGE_PUBLIC_KEYS", ""))
+
+
+def _signers(entries: str) -> dict[str, Ed25519PublicKey]:
+    found: dict[str, Ed25519PublicKey] = {}
+    for entry in (e.strip() for e in entries.split(",")):
+        if not entry:
+            continue
+        kid, _, raw = entry.rpartition(":")
+        found[kid] = Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    return found
 
 
 class Kit:
@@ -72,6 +88,7 @@ class Kit:
         self._revoked: set[str] = set()
         self._version: str | None = None
         self._polled = 0.0
+        self._signers = _signers(settings.public_keys)
 
     async def close(self) -> None:
         await self.http.aclose()
@@ -95,6 +112,11 @@ class Kit:
     async def resolve(self, raw: str) -> dict[str, Any]:
         """What *raw* allows. Raises :class:`KeyRejected` or :class:`Unavailable`."""
         await self._poll()
+        if self._signers and raw.count(".") == 2:
+            info = self._signed(raw)
+            if info.get("key_id") in self._revoked:
+                raise KeyRejected("invalid API key")
+            return info
         key = hashlib.sha256(raw.encode()).hexdigest()
         now = time.monotonic()
         held = self._answers.get(key)
@@ -106,6 +128,22 @@ class Kit:
         if info.get("key_id") in self._revoked:
             raise KeyRejected("invalid API key")
         return info
+
+    def _signed(self, raw: str) -> dict[str, Any]:
+        """What a key signed by the project's own key pair allows. Nothing is looked up: the signature, dates and role are the whole answer."""
+        try:
+            signer = self._signers[str(jwt.get_unverified_header(raw).get("kid") or "")]
+            claims = jwt.decode(raw, signer, algorithms=["EdDSA"], options={"verify_aud": False, "verify_iss": False, "require": ["exp"]}, leeway=5)
+        except (KeyError, jwt.PyJWTError) as exc:
+            raise KeyRejected("invalid API key") from exc
+        role = claims.get("role")
+        if role not in ("anon", "authenticated", "service_role"):
+            raise KeyRejected("invalid API key")
+        return {
+            "project_ref": "", "role": "service" if role == "service_role" else "anon", "scopes": list(claims.get("scopes") or []),
+            "allowed_ips": [], "allowed_routes": [], "key_id": str(claims.get("jti") or ""), "cors_origins": [], "ip_allowlist": [],
+            "maintenance": {}, "expires_at": None,
+        }
 
     async def _shared_lookup(self, key: str, raw: str, last: dict[str, Any] | None) -> dict[str, Any]:
         pending = self._inflight.get(key)
