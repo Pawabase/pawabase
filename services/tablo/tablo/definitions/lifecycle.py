@@ -1,6 +1,6 @@
 """What tablo does when the instance's event stream says something it cares about happened.
 
-``versions.*`` from nesto: released API versions are looked up again.
+``versions.*`` from control: released API versions are looked up again.
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ and a recorder that captures, per request: route, status, duration,
 caller, credential role, the policy decision, and whatever the
 handler noted along the way (cache hits, events emitted, jobs dispatched).
 
-Records are kept in a bounded in-memory ring and handed to sinks. :func:`gatekit.wire` adds one that sends them to nesto on the Redis
+Records are kept in a bounded in-memory ring and handed to sinks. :func:`gatekit.wire` adds one that sends them to control on the Redis
 stream ``pawabase:requests``.
 """
 

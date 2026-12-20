@@ -1,10 +1,10 @@
-"""A stand-in for kessi, so a service's tests run without it: real Ed25519 tokens and the real HTTP contract.
+"""A stand-in for idhub, so a service's tests run without it: real Ed25519 tokens and the real HTTP contract.
 
-    kessi = FakeKessi()
-    kit = kessi.kit()
-    headers = kessi.headers(user="u1", roles=["editor"])      # publishable key + a signed-in person
-    headers = kessi.headers(secret=True)                     # secret key
-    kessi.policies["editors"] = {"role": "editor"}
+    idhub = FakeIdhub()
+    kit = idhub.kit()
+    headers = idhub.headers(user="u1", roles=["editor"])      # publishable key + a signed-in person
+    headers = idhub.headers(secret=True)                     # secret key
+    idhub.policies["editors"] = {"role": "editor"}
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ PUBLISHABLE = "pb_pk_test_publishable"
 SECRET = "pb_sk_test_secret"
 
 
-class FakeKessi:
+class FakeIdhub:
     def __init__(self) -> None:
         self.policies: dict[str, Any] = {}
         #: raw key -> overrides of its answer (``role``, ``scopes``, ``allowed_ips``…).
@@ -36,7 +36,7 @@ class FakeKessi:
         self._private = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
 
     def kit(self, *, redis: Any = None, **settings: Any) -> Kit:
-        return Kit(GateSettings("http://kessi.test", SECRET, **settings), redis=redis, transport=httpx.MockTransport(self.handle))
+        return Kit(GateSettings("http://idhub.test", SECRET, **settings), redis=redis, transport=httpx.MockTransport(self.handle))
 
     def token(self, sub: str, *, ttl: int = 900, **claims: Any) -> str:
         now = int(time.time())

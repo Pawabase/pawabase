@@ -1,4 +1,4 @@
-"""Tablo's tests: a throwaway database in the instance's Postgres (definitions and the data schema), a fake kessi and
+"""Tablo's tests: a throwaway database in the instance's Postgres (definitions and the data schema), a fake idhub and
 a fake Redis. The ``api`` fixture gives the old server's test harness its old names, so the ported tests read as they did."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import asyncpg
 import fakeredis.aioredis as fakeredis
 import httpx
 import pytest
-from gatekit.testing import SECRET, FakeKessi
+from gatekit.testing import SECRET, FakeIdhub
 from sillo.testclient import AsyncTestClient
 from tablo.app import create_app
 from tablo.container import Tablo
@@ -57,8 +57,8 @@ async def _sql_roles() -> list[str]:
         await connection.close()
 
 
-class Kessi(FakeKessi):
-    """FakeKessi that also answers ``GET /platform/v1/settings``, with settings a test may change."""
+class Idhub(FakeIdhub):
+    """FakeIdhub that also answers ``GET /platform/v1/settings``, with settings a test may change."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -89,8 +89,8 @@ def database_url():
 
 
 @pytest.fixture
-def kessi() -> Kessi:
-    return Kessi()
+def idhub() -> Idhub:
+    return Idhub()
 
 
 @pytest.fixture
@@ -107,9 +107,9 @@ def settings(database_url, monkeypatch) -> Settings:
 
 
 @pytest.fixture
-def tablo(settings, kessi, outbound) -> Tablo:
+def tablo(settings, idhub, outbound) -> Tablo:
     redis = fakeredis.FakeRedis(decode_responses=True)
-    return Tablo(settings, kit=kessi.kit(redis=redis), redis=redis, transport=outbound)
+    return Tablo(settings, kit=idhub.kit(redis=redis), redis=redis, transport=outbound)
 
 
 class ServiceError(Exception):
@@ -162,19 +162,19 @@ class Api:
     studio: Studio
     settings: Settings
     platform: Tablo
-    kessi: Kessi
+    idhub: Idhub
     extra: dict[str, Any] = field(default_factory=dict)
 
     def context_headers(self, role: str = "anon", scopes=()) -> dict[str, str]:
         key = f"pb_{'sk' if role == 'service' else 'pk'}_test_{len(scopes)}_{'_'.join(sorted(scopes)).replace(':', '-').replace('*', 'all')}"
-        self.kessi.keys[key] = {"role": role, "key_id": "test", "scopes": list(scopes)}
+        self.idhub.keys[key] = {"role": role, "key_id": "test", "scopes": list(scopes)}
         return {"apikey": key}
 
     def user_headers(self, user_id: str = "1", roles=(), perms=(), email=None) -> dict[str, str]:
         claims: dict[str, Any] = {"roles": list(roles), "perms": list(perms)}
         if email is not None:
             claims["email"] = email
-        return self.kessi.headers(user_id, **claims)
+        return self.idhub.headers(user_id, **claims)
 
     @property
     def events(self) -> list[dict[str, Any]]:
@@ -182,13 +182,13 @@ class Api:
 
 
 @pytest.fixture
-async def api(tablo, settings, kessi):
+async def api(tablo, settings, idhub):
     app = create_app(settings, tablo=tablo)
     # The lifespan is driven directly: pytest-asyncio runs fixture setup and teardown in different tasks, which anyio refuses.
     await app._startup()
     http = AsyncTestClient(app, base_url="http://api.test")
     try:
-        yield Api(app=app, http=http, studio=Studio(http), settings=settings, platform=tablo, kessi=kessi)
+        yield Api(app=app, http=http, studio=Studio(http), settings=settings, platform=tablo, idhub=idhub)
     finally:
         await http.aclose()
         await app._shutdown()

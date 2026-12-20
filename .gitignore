@@ -8,3 +8,4 @@ storage/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+.runs/

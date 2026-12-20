@@ -3,8 +3,8 @@
 Every write, from the REST API, a flow, a function or a transaction, goes
 through :func:`after_write`: cached reads are invalidated by tag, a
 ``<resource>.<change>`` event goes onto the instance's stream, saying whether the
-Resource publishes ``events`` (flows, webhooks: nesto and hustl) and ``realtime``
-(the ``resource:<name>`` channel: pingr).
+Resource publishes ``events`` (flows, webhooks: control and flowrun) and ``realtime``
+(the ``resource:<name>`` channel: realtime).
 """
 
 from __future__ import annotations

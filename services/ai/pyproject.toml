@@ -1,0 +1,43 @@
+[project]
+name = "ai"
+version = "1.0.0"
+description = "Ai: AI for a Pawabase instance: the model gateway, agents, knowledge bases and Pawa, the builder"
+requires-python = ">=3.12"
+dependencies = [
+    "sillo-framework[record,cache]==1.3.1",
+    "asyncpg>=0.29",
+    "redis>=5.0",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.28,<1",
+    "httpx2==2.16.0",
+    "cryptography>=43",
+    "croniter>=2",
+    "pypdf>=5",
+    "pydantic-ai-slim[anthropic,duckduckgo,exa,google,groq,mcp,mistral,openai,tavily,web-fetch,xai]==2.66.0",
+    "openai==3.46.0",
+    "anthropic==2.5.0",
+    "mcp==2.3.0",
+    "mistralai==3.7.0",
+    "google-genai==2.34.0",
+    "xai-sdk==1.21.0",
+    "gatekit",
+    "vetto",
+    "rows",
+]
+
+[tool.uv.sources]
+gatekit = { path = "../../packages/gatekit" }
+vetto = { path = "../../packages/vetto" }
+rows = { path = "../../packages/rows" }
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "fakeredis>=2.26"]
+
+[tool.sillo]
+app = "ai.app:app"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

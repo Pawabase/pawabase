@@ -25,7 +25,7 @@ def install(app: SilloApp) -> None:
         return json(body, status_code=500)
 
     async def unavailable(ctx: HttpContext, exc: Unavailable):
-        logger.warning("kessi could not be reached: %s", exc)
+        logger.warning("idhub could not be reached: %s", exc)
         return json({"error": "service_unavailable", "message": "Try again shortly."}, status_code=503)
 
     install_errors(app)

@@ -1,7 +1,7 @@
-"""The gate's connection to kessi: resolving keys, verifying and exchanging tokens, reading named policies, all cached.
+"""The gate's connection to idhub: resolving keys, verifying and exchanging tokens, reading named policies, all cached.
 
-* An API key's answer is kept ``ttl`` seconds, a refusal ``NEGATIVE_TTL``. Concurrent requests with one key share one lookup. When kessi
-  cannot be reached the last good answer is used for ``stale_ttl`` more seconds, so a kessi restart does not turn every client away.
+* An API key's answer is kept ``ttl`` seconds, a refusal ``NEGATIVE_TTL``. Concurrent requests with one key share one lookup. When idhub
+  cannot be reached the last good answer is used for ``stale_ttl`` more seconds, so a idhub restart does not turn every client away.
 * Revocations and policy changes arrive through Redis, looked at every ``POLL`` seconds, so neither waits for a cache to expire.
 """
 
@@ -50,12 +50,12 @@ class TokenRejected(Exception):
 
 
 class Unavailable(Exception):
-    """kessi could not be reached and nothing usable is cached."""
+    """idhub could not be reached and nothing usable is cached."""
 
 
 @dataclass(slots=True)
 class GateSettings:
-    kessi_url: str
+    idhub_url: str
     service_key: str
     ttl: float = 30.0
     stale_ttl: float = 300.0
@@ -79,7 +79,7 @@ class Kit:
     def __init__(self, settings: GateSettings, *, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis
-        self.http = httpx.AsyncClient(base_url=settings.kessi_url, timeout=10, transport=transport, headers={"apikey": settings.service_key})
+        self.http = httpx.AsyncClient(base_url=settings.idhub_url, timeout=10, transport=transport, headers={"apikey": settings.service_key})
         self._answers: dict[str, tuple[float, dict[str, Any]]] = {}
         self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._keys: dict[str, Any] = {}
@@ -171,8 +171,8 @@ class Kit:
                 info: dict[str, Any] = {"rejected": "invalid API key"}
             elif reply.status_code == 401:
                 body = reply.json()
-                if isinstance(body, dict):  # kessi refused this service's own key, not the caller's
-                    raise Unavailable("kessi refused this service's key")
+                if isinstance(body, dict):  # idhub refused this service's own key, not the caller's
+                    raise Unavailable("idhub refused this service's key")
                 info = {"rejected": str(body)}
             else:
                 reply.raise_for_status()
@@ -227,7 +227,7 @@ class Kit:
             if reply.status_code == 401:
                 body = reply.json()
                 if isinstance(body, dict):
-                    raise Unavailable("kessi refused this service's key")
+                    raise Unavailable("idhub refused this service's key")
                 raise TokenRejected("invalid_credentials", str(body))
             reply.raise_for_status()
         except (httpx.HTTPError, ValueError) as exc:

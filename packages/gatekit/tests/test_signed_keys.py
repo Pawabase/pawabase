@@ -1,4 +1,4 @@
-"""A key signed by the project's own key pair is checked with the public half alone, and never asks kessi."""
+"""A key signed by the project's own key pair is checked with the public half alone, and never asks idhub."""
 
 import base64
 import json
@@ -24,10 +24,10 @@ def sign(private, kid="k1", **claims):
 
 
 def kit(public, kid="k1"):
-    return Kit(GateSettings("http://kessi.invalid", "svc", public_keys=f"{kid}:{public}"))
+    return Kit(GateSettings("http://idhub.invalid", "svc", public_keys=f"{kid}:{public}"))
 
 
-async def test_a_signed_key_resolves_without_kessi():
+async def test_a_signed_key_resolves_without_idhub():
     private, public = pair()
     info = await kit(public).resolve(sign(private, scopes=["rest:read"]))
     assert info["role"] == "service" and info["scopes"] == ["rest:read"] and info["key_id"] == "j1"

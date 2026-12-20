@@ -1,7 +1,7 @@
 """Compiling the instance's definitions into a Sillo application.
 
 The compiled application serves the tables under ``/rest/v1``. It is rebuilt when the definition version changes.
-Its OpenAPI document is Sillo's, so the Atlas documentation always matches what is enforced. Custom routes are hustl's.
+Its OpenAPI document is Sillo's, so the Atlas documentation always matches what is enforced. Custom routes are flowrun's.
 """
 
 from __future__ import annotations

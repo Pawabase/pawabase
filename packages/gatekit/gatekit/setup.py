@@ -27,10 +27,10 @@ def wire(app: SilloApp, *, service: str, kit: Kit, redis: Redis | None = None, r
     install_errors(app)
     telemetry = Telemetry(service).install(app)
 
-    async def to_nesto(item: RequestRecord) -> None:
+    async def to_control(item: RequestRecord) -> None:
         if redis is None or item.path.startswith(UNRECORDED):
             return
         await redis.xadd(REQUESTS, {"request": json.dumps(item.to_dict(), default=str)}, maxlen=50_000, approximate=True)
 
-    telemetry.add_sink(to_nesto)
+    telemetry.add_sink(to_control)
     return database

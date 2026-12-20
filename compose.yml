@@ -1,6 +1,6 @@
 # One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
 # Run it with the published images (`docker compose pull && docker compose up -d`) or build them here (`docker compose up -d --build`).
-# Files are not kept on the instance: binx streams them to the object store named in BINX_S3_* (the `objects` profile runs a
+# Files are not kept on the instance: storage_api streams them to the object store named in STORAGE_API_S3_* (the `objects` profile runs a
 # local MinIO, fine for one machine).
 name: pawabase-instance
 
@@ -19,14 +19,13 @@ services:
       PGPORT: "24583"
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      KESSI_DB_PASSWORD: ${KESSI_DB_PASSWORD:?}
+      IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
       TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
-      BINX_DB_PASSWORD: ${BINX_DB_PASSWORD:?}
-      HUSTL_DB_PASSWORD: ${HUSTL_DB_PASSWORD:?}
-      NESTO_DB_PASSWORD: ${NESTO_DB_PASSWORD:?}
-      MINDR_DB_PASSWORD: ${MINDR_DB_PASSWORD:?}
-      TENDO_DB_PASSWORD: ${TENDO_DB_PASSWORD:?}
-      PINGR_DB_PASSWORD: ${PINGR_DB_PASSWORD:?}
+      STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
+      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
+      CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?}
+      REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
     ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
     volumes:
       - db:/var/lib/postgresql/data
@@ -48,24 +47,24 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
-  kessi:
+  idhub:
     <<: *service
-    build: {context: ., dockerfile: services/kessi/Dockerfile}
-    image: pawabase/kessi
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${KESSI_HOST_PORT:-38471}:38471"]
+    build: {context: ., dockerfile: services/idhub/Dockerfile}
+    image: pawabase/idhub
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
-      KESSI_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      KESSI_DATABASE_URL: postgres://kessi:${KESSI_DB_PASSWORD}@db:24583/kessi
-      KESSI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      KESSI_GENERATE_SCHEMAS: "true"
-      KESSI_SECRET: ${INSTANCE_SECRET:?}
-      KESSI_ADMIN_TOKEN: ${ADMIN_TOKEN:?}
-      KESSI_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
-      KESSI_MAIL_URL: http://nesto:31748
-      KESSI_MAIL_KEY: ${KESSI_SERVICE_KEY:-}
-      KESSI_STORAGE_URL: http://binx:35219
-      KESSI_STORAGE_KEY: ${KESSI_SERVICE_KEY:-}
-      KESSI_PROJECT_REF: ${PROJECT_REF:-local}
+      IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/idhub
+      IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      IDHUB_GENERATE_SCHEMAS: "true"
+      IDHUB_SECRET: ${INSTANCE_SECRET:?}
+      IDHUB_ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+      IDHUB_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      IDHUB_MAIL_URL: http://control:31748
+      IDHUB_MAIL_KEY: ${IDHUB_SERVICE_KEY:-}
+      IDHUB_STORAGE_URL: http://storage_api:35219
+      IDHUB_STORAGE_KEY: ${IDHUB_SERVICE_KEY:-}
+      IDHUB_PROJECT_REF: ${PROJECT_REF:-local}
 
   tablo:
     <<: *service
@@ -77,115 +76,95 @@ services:
       TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
       TABLO_GENERATE_SCHEMAS: "true"
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      TABLO_KESSI_URL: http://kessi:38471
+      TABLO_IDHUB_URL: http://idhub:38471
       TABLO_ISSUER: ${PUBLIC_URL:-http://localhost}
       TABLO_SERVICE_KEY: ${TABLO_SERVICE_KEY:-}
 
-  binx:
+  storage_api:
     <<: *service
-    build: {context: ., dockerfile: services/binx/Dockerfile}
-    image: pawabase/binx
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${BINX_HOST_PORT:-35219}:35219"]
+    build: {context: ., dockerfile: services/storage_api/Dockerfile}
+    image: pawabase/storage_api
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      BINX_DATABASE_URL: postgres://binx:${BINX_DB_PASSWORD}@db:24583/binx
-      BINX_GENERATE_SCHEMAS: "true"
-      BINX_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      BINX_KESSI_URL: http://kessi:38471
-      BINX_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
-      BINX_SERVICE_KEY: ${BINX_SERVICE_KEY:-}
-      BINX_SECRET: ${BINX_SECRET:?}
+      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/storage_api
+      STORAGE_API_GENERATE_SCHEMAS: "true"
+      STORAGE_API_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      STORAGE_API_IDHUB_URL: http://idhub:38471
+      STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
+      STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
       # files live outside the instance; locally the `objects` profile stands in for that store
-      BINX_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
-      BINX_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
-      BINX_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
-      BINX_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
-      BINX_S3_PREFIX: ${PROJECT_REF:-local}/
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
+      STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
+      STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
+      STORAGE_API_S3_PREFIX: ${PROJECT_REF:-local}/
 
-  pingr:
+  realtime:
     <<: *service
-    build: {context: ., dockerfile: services/pingr/Dockerfile}
-    image: pawabase/pingr
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${PINGR_HOST_PORT:-41827}:41827"]
+    build: {context: ., dockerfile: services/realtime/Dockerfile}
+    image: pawabase/realtime
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      PINGR_DATABASE_URL: postgres://pingr:${PINGR_DB_PASSWORD}@db:24583/pingr
-      PINGR_GENERATE_SCHEMAS: "true"
-      PINGR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      PINGR_KESSI_URL: http://kessi:38471
-      PINGR_DATA_URL: postgres://pingr:${PINGR_DB_PASSWORD}@db:24583/tablo
-      PINGR_SERVICE_KEY: ${PINGR_SERVICE_KEY:-}
+      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/realtime
+      REALTIME_GENERATE_SCHEMAS: "true"
+      REALTIME_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      REALTIME_IDHUB_URL: http://idhub:38471
+      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/tablo
+      REALTIME_SERVICE_KEY: ${REALTIME_SERVICE_KEY:-}
 
-  hustl:
+  flowrun:
     <<: *service
-    build: {context: ., dockerfile: services/hustl/Dockerfile}
-    image: pawabase/hustl
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${HUSTL_HOST_PORT:-46093}:46093"]
+    build: {context: ., dockerfile: services/flowrun/Dockerfile}
+    image: pawabase/flowrun
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      HUSTL_DATABASE_URL: postgres://hustl:${HUSTL_DB_PASSWORD}@db:24583/hustl
-      HUSTL_GENERATE_SCHEMAS: "true"
-      HUSTL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      HUSTL_KESSI_URL: http://kessi:38471
-      HUSTL_DATA_URL: postgres://hustl:${HUSTL_DB_PASSWORD}@db:24583/tablo
-      HUSTL_NESTO_URL: http://nesto:31748
-      HUSTL_ISSUER: ${PUBLIC_URL:-http://localhost}
-      HUSTL_SERVICE_KEY: ${HUSTL_SERVICE_KEY:-}
+      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/flowrun
+      FLOWRUN_GENERATE_SCHEMAS: "true"
+      FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      FLOWRUN_IDHUB_URL: http://idhub:38471
+      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/tablo
+      FLOWRUN_CONTROL_URL: http://control:31748
+      FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
+      FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
 
-  nesto:
+  control:
     <<: *service
-    build: {context: ., dockerfile: services/nesto/Dockerfile}
-    image: pawabase/nesto
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${NESTO_HOST_PORT:-31748}:31748"]
+    build: {context: ., dockerfile: services/control/Dockerfile}
+    image: pawabase/control
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      NESTO_DATABASE_URL: postgres://nesto:${NESTO_DB_PASSWORD}@db:24583/nesto
-      NESTO_GENERATE_SCHEMAS: "true"
-      NESTO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      NESTO_SERVICE_KEY: ${NESTO_SERVICE_KEY:-}
-      NESTO_DATA_URL: postgres://nesto:${NESTO_DB_PASSWORD}@db:24583/tablo
-      NESTO_SECRET: ${INSTANCE_SECRET:?}
-      NESTO_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
-      NESTO_PROJECT_REF: ${PROJECT_REF:-local}
+      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/control
+      CONTROL_GENERATE_SCHEMAS: "true"
+      CONTROL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      CONTROL_SERVICE_KEY: ${CONTROL_SERVICE_KEY:-}
+      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/tablo
+      CONTROL_SECRET: ${INSTANCE_SECRET:?}
+      CONTROL_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
+      CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
 
-  mindr:
+  ai:
     <<: *service
-    build: {context: ., dockerfile: services/mindr/Dockerfile}
-    image: pawabase/mindr
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${MINDR_HOST_PORT:-52861}:52861"]
+    build: {context: ., dockerfile: services/ai/Dockerfile}
+    image: pawabase/ai
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${AI_HOST_PORT:-52861}:52861"]
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      MINDR_DATABASE_URL: postgres://mindr:${MINDR_DB_PASSWORD}@db:24583/mindr
-      MINDR_GENERATE_SCHEMAS: "true"
-      MINDR_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      MINDR_SERVICE_KEY: ${MINDR_SERVICE_KEY:-}
-      MINDR_DATA_URL: postgres://mindr:${MINDR_DB_PASSWORD}@db:24583/tablo
-      MINDR_SECRET: ${INSTANCE_SECRET:?}
-      MINDR_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      AI_DATABASE_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/ai
+      AI_GENERATE_SCHEMAS: "true"
+      AI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      AI_SERVICE_KEY: ${AI_SERVICE_KEY:-}
+      AI_DATA_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/tablo
+      AI_SECRET: ${INSTANCE_SECRET:?}
+      AI_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
 
-  tendo:
-    <<: *service
-    build: {context: ., dockerfile: services/tendo/Dockerfile}
-    image: pawabase/tendo
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${TENDO_HOST_PORT:-27364}:27364"]
-    environment:
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      TENDO_DATABASE_URL: postgres://tendo:${TENDO_DB_PASSWORD}@db:24583/tendo
-      TENDO_GENERATE_SCHEMAS: "true"
-      TENDO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      TENDO_SERVICE_KEY: ${TENDO_SERVICE_KEY:-}
-      TENDO_SECRET: ${INSTANCE_SECRET:?}
-      TENDO_PROJECT_REF: ${PROJECT_REF:-local}
-      TENDO_ADMIN_TOKEN: ${TENDO_TOKEN:?}
-      TENDO_STATION_URL: ${STATION_URL:-}
-      TENDO_STATION_TOKEN: ${STATION_TOKEN:-}
-      TENDO_DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:24583/postgres
-      TENDO_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
-      TENDO_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
-      TENDO_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
-      TENDO_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
 
-  # development only: a local S3-compatible store (a real instance points binx at external object storage)
+  # development only: a local S3-compatible store (a real instance points storage_api at external object storage)
   objects:
     profiles: [objects]
     image: minio/minio:latest

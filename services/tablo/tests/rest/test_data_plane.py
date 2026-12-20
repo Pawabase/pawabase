@@ -289,7 +289,7 @@ ORDERS = {
 
 async def test_input_policies_see_the_body_on_resources(api):
     """Gates decide before the body is read; `$input` conditions wait for it."""
-    api.kessi.policies["small"] = {"all": [{"authenticated": True}, {"lte": ["$input.total", 100]}]}
+    api.idhub.policies["small"] = {"all": [{"authenticated": True}, {"lte": ["$input.total", 100]}]}
     api.platform.kit._engine = None
     await api.studio.post(f"{ENV}/resources", json=ORDERS)
     await api.studio.post(f"{ENV}/resources/orders/migrate")

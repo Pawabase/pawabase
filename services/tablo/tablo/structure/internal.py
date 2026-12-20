@@ -1,4 +1,4 @@
-"""``/internal/v1/schema/*``: planning and applying tables for definitions nesto holds (import, released versions)."""
+"""``/internal/v1/schema/*``: planning and applying tables for definitions control holds (import, released versions)."""
 
 from __future__ import annotations
 

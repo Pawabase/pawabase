@@ -45,7 +45,7 @@ def refusal(status: int, message: str) -> HTTPException:
 
 
 async def embed_texts(platform: Tablo, alias: str, texts: list[str], *, source: str = "embed") -> list[list[float]]:
-    """Tablo stores and searches vectors. Turning text into a vector is the caller's, or mindr's."""
+    """Tablo stores and searches vectors. Turning text into a vector is the caller's, or ai's."""
     raise refusal(422, "send a vector; tablo does not embed text")
 
 

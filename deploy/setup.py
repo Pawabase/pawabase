@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("kessi", "tablo", "binx", "hustl", "nesto", "mindr", "tendo", "pingr")
+SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "ai", "realtime")
 ROLES = ("anon", "authenticated", "service_role")
 TEN_YEARS = 60 * 60 * 24 * 365 * 10
 
@@ -47,7 +47,7 @@ def make() -> dict[str, str]:
     public = b64(private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
     kid = f"k{secrets.token_hex(3)}"
     values = {"PROJECT_REF": "local", "PUBLIC_URL": "http://localhost", "POSTGRES_PASSWORD": token(24), "REDIS_PASSWORD": token(24),
-              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "BINX_SECRET": token(32), "TENDO_TOKEN": token(32),
+              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32),
               "OBJECTS_ACCESS_KEY": secrets.token_hex(10), "OBJECTS_SECRET_KEY": token(24)}
     for name in SERVICES:
         values[f"{name.upper()}_DB_PASSWORD"] = token(24)

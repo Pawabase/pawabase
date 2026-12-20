@@ -2,7 +2,7 @@
 
 Every definition change counts up :class:`DefinitionVersion`. A request reads the current version (one indexed
 query, at most once per ``state_ttl``) and reuses the loaded :class:`DataState`, including its compiled API, until it moves.
-Several processes therefore agree without any invalidation messages. Policies are kessi's: the engine is asked for on every use.
+Several processes therefore agree without any invalidation messages. Policies are idhub's: the engine is asked for on every use.
 """
 
 from __future__ import annotations
@@ -228,7 +228,7 @@ class StateCache:
         return state
 
     async def get_version(self, name: str) -> DataState:
-        """The state that answers ``/rest/<name>``: the live definitions for ``v1``, else a released version's frozen ones (nesto's)."""
+        """The state that answers ``/rest/<name>``: the live definitions for ``v1``, else a released version's frozen ones (control's)."""
         if name == "v1":
             return await self.get()
         instance = await self.tablo.instance.get()
@@ -245,7 +245,7 @@ class StateCache:
 
     async def _ask(self, instance: InstanceSettings, name: str, held: tuple | None) -> tuple[float, str | None, DataState | None]:
         try:
-            reply = await self.tablo.call("nesto", "GET", f"/internal/v1/versions/{name}")
+            reply = await self.tablo.call("control", "GET", f"/internal/v1/versions/{name}")
             if reply.status_code == 404:
                 return time.monotonic(), None, None
             reply.raise_for_status()
@@ -253,7 +253,7 @@ class StateCache:
         except (httpx.HTTPError, ValueError) as exc:
             if held is not None:
                 return time.monotonic(), held[1], held[2]
-            raise Unavailable(f"nesto: {exc}") from exc
+            raise Unavailable(f"control: {exc}") from exc
         if body.get("status") == "retired":
             return time.monotonic(), "retired", None
         digest = hashlib.sha256(json.dumps(body.get("definitions"), sort_keys=True, default=str).encode()).hexdigest()

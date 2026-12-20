@@ -199,7 +199,7 @@ async def test_write_only_columns_cannot_be_probed_with_filters_or_sorting(shop)
 
 async def test_a_policy_that_no_longer_exists_closes_the_door(shop):
     ada, bob, anon, service = people(shop)
-    shop.kessi.policies["temp_gate"] = {"authenticated": True}
+    shop.idhub.policies["temp_gate"] = {"authenticated": True}
     shop.platform.kit._engine = None
     await shop.studio.post(
         f"{ENV}/resources",
@@ -211,7 +211,7 @@ async def test_a_policy_that_no_longer_exists_closes_the_door(shop):
     )
     await shop.studio.post(f"{ENV}/resources/gated/migrate")
     assert (await shop.http.get("/rest/v1/gated", headers=ada)).status_code == 200
-    del shop.kessi.policies["temp_gate"]
+    del shop.idhub.policies["temp_gate"]
     shop.platform.kit._engine = None
     after = await shop.http.get("/rest/v1/gated", headers=ada)
     # The endpoint refuses; never a 5xx and never open.

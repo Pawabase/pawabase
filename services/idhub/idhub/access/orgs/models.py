@@ -1,0 +1,157 @@
+"""Organizations, their members, teams, invitations, roles, permissions, domains and activity."""
+
+from __future__ import annotations
+
+from tortoise import fields
+
+from idhub.platform.fields import AnyJSONField, Stamped
+
+#: The roles every organization has. ``owner`` is fixed; the others' permissions can be changed per environment (see
+#: :mod:`idhub.access.orgs.access`), and organizations add roles of their own.
+ORG_ROLES = ("owner", "admin", "member", "viewer")
+
+
+class Organization(Stamped):
+    """An organization **your application's users** create and belong to (a company account, a workspace).
+
+    Nothing to do with administering Pawabase itself, which has no organizations.
+    """
+
+    slug = fields.CharField(max_length=63, unique=True)
+    name = fields.CharField(max_length=200)
+    #: Details the organization's own managers edit (``org:update``); every member can read them.
+    metadata = AnyJSONField(default=dict)
+    #: Details only the application (Studio, secret keys) may change, such as a plan. Members read them; tokens carry them as ``org_app``.
+    app_metadata = AnyJSONField(default=dict)
+    created_by = fields.CharField(max_length=26, null=True)
+    #: Members must have signed in with a second factor to enter the organization.
+    require_mfa = fields.BooleanField(default=False)
+    #: The most members the organization may have (seats). Null: no limit.
+    max_members = fields.IntField(null=True)
+    #: Set while the application has suspended the organization: nobody can enter it or change it.
+    suspended_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "akz_organizations"
+
+
+class Membership(Stamped):
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="memberships", on_delete=fields.CASCADE
+    )
+    user = fields.ForeignKeyField(
+        "models.User", related_name="memberships", on_delete=fields.CASCADE
+    )
+    role = fields.CharField(max_length=32, default="member")
+
+    class Meta:
+        table = "akz_memberships"
+        unique_together = (("organization", "user"))
+
+
+class Team(Stamped):
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="teams", on_delete=fields.CASCADE
+    )
+    slug = fields.CharField(max_length=63)
+    name = fields.CharField(max_length=200)
+    description = fields.CharField(max_length=500, default="")
+    #: A role whose permissions the team's members gain, on top of their own role in the organization.
+    role = fields.CharField(max_length=63, null=True)
+
+    class Meta:
+        table = "akz_teams"
+        unique_together = (("organization", "slug"))
+
+
+class TeamMember(Stamped):
+    team = fields.ForeignKeyField("models.Team", related_name="members", on_delete=fields.CASCADE)
+    user = fields.ForeignKeyField(
+        "models.User", related_name="team_memberships", on_delete=fields.CASCADE
+    )
+
+    class Meta:
+        table = "akz_team_members"
+        unique_together = (("team", "user"))
+
+
+class Invitation(Stamped):
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="invitations", on_delete=fields.CASCADE
+    )
+    email = fields.CharField(max_length=255)
+    role = fields.CharField(max_length=32, default="member")
+    token_id = fields.CharField(max_length=32)
+    invited_by = fields.CharField(max_length=26, null=True)
+    accepted_at = fields.DatetimeField(null=True)
+    revoked_at = fields.DatetimeField(null=True)
+    expires_at = fields.DatetimeField()
+
+    class Meta:
+        table = "akz_invitations"
+
+
+class OrgRole(Stamped):
+    """A role and the permissions it grants inside an organization.
+
+    With no ``organization`` it is the instance's: a template every organization has (or the instance's version of a built-in
+    role). With one, it belongs to that organization alone.
+    """
+
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="roles", on_delete=fields.CASCADE, null=True
+    )
+    key = fields.CharField(max_length=63)
+    name = fields.CharField(max_length=120)
+    description = fields.CharField(max_length=500, default="")
+    permissions = AnyJSONField(default=list)
+
+    class Meta:
+        table = "akz_org_roles"
+        unique_together = (("organization", "key"))
+
+
+class OrgPermission(Stamped):
+    """A permission the application defines for organizations (``invoices.write``), which roles can grant."""
+
+    key = fields.CharField(max_length=100, unique=True)
+    description = fields.CharField(max_length=500, default="")
+
+    class Meta:
+        table = "akz_org_permissions"
+
+
+class OrgDomain(Stamped):
+    """An email domain an organization claims, so people with an address there can join it."""
+
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="domains", on_delete=fields.CASCADE
+    )
+    domain = fields.CharField(max_length=253, db_index=True)
+    #: The value of the DNS TXT record that proves the domain is the organization's.
+    token = fields.CharField(max_length=64)
+    verified_at = fields.DatetimeField(null=True)
+    #: ``off``, ``suggest`` (offer to join) or ``join`` (added at sign-in).
+    join = fields.CharField(max_length=16, default="off")
+    role = fields.CharField(max_length=63, default="member")
+
+    class Meta:
+        table = "akz_org_domains"
+        unique_together = (("organization", "domain"))
+
+
+class OrgAuditEvent(Stamped):
+    """Something that changed in an organization, for its own activity log."""
+
+    organization = fields.ForeignKeyField(
+        "models.Organization", related_name="audit_events", on_delete=fields.CASCADE
+    )
+    #: A user id, ``admin`` for Studio and secret keys, or ``system``.
+    actor = fields.CharField(max_length=64)
+    actor_email = fields.CharField(max_length=255, null=True)
+    action = fields.CharField(max_length=64)
+    target = fields.CharField(max_length=255, null=True)
+    data = AnyJSONField(default=dict)
+
+    class Meta:
+        table = "akz_org_audit"

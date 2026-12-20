@@ -21,7 +21,7 @@ class PlanGate(useAuth):
 
     Conditions not involving ``record`` are decided here; a request no row could ever satisfy is refused before any query. The
     remainder (SQL filters and a per-row residual) is left on the request for the handler. The engine is the state's current one, so
-    a policy changed in kessi counts without the API being compiled again.
+    a policy changed in idhub counts without the API being compiled again.
     """
 
     def __init__(self, policy: Any, *, state: DataState, scope: str) -> None:

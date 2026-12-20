@@ -49,7 +49,7 @@ class EventBus:
         return event
 
     async def audit(self, action: str, *, target: str = "", actor: str | None = None, details: dict[str, Any] | None = None) -> None:
-        """Someone managed something (``buckets.created``): nesto keeps these as the audit log."""
+        """Someone managed something (``buckets.created``): control keeps these as the audit log."""
         await self.emit("audit.recorded", {"action": action, "target": target, "details": details or {}}, actor=actor, subject=target)
 
 

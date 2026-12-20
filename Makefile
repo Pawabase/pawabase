@@ -1,5 +1,5 @@
 COMPOSE = docker compose --profile objects
-SERVICES = kessi tablo pingr binx hustl nesto tendo
+SERVICES = idhub tablo realtime storage_api flowrun control ai
 
 .PHONY: env up down test logs ps
 

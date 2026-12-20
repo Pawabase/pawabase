@@ -167,8 +167,8 @@ async def test_the_outbox_cannot_be_dropped_from_studio(orders):
 
 async def test_a_paused_instance_is_not_read(orders):
     assert await orders.capture.capturing()
-    orders.kessi.instance_settings = {
-        **orders.kessi.instance_settings,
+    orders.idhub.instance_settings = {
+        **orders.idhub.instance_settings,
         "maintenance": {"enabled": True, "paused": True},
     }
     orders.platform.instance.forget()

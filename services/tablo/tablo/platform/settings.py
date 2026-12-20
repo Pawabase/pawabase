@@ -1,4 +1,4 @@
-"""The instance's settings, as kessi keeps them: project name, request-edge settings and auth, including plan limits."""
+"""The instance's settings, as idhub keeps them: project name, request-edge settings and auth, including plan limits."""
 
 from __future__ import annotations
 
@@ -35,11 +35,11 @@ class SettingsCache:
         self._held: tuple[float, InstanceSettings] | None = None
 
     async def get(self) -> InstanceSettings:
-        """The instance's settings. The last answer is used while kessi does not answer."""
+        """The instance's settings. The last answer is used while idhub does not answer."""
         if self._held is not None and time.monotonic() - self._held[0] < TTL:
             return self._held[1]
         try:
-            found = await self._from_kessi()
+            found = await self._from_idhub()
         except (httpx.HTTPError, ValueError) as exc:
             if self._held is not None:
                 return self._held[1]
@@ -52,7 +52,7 @@ class SettingsCache:
     def forget(self) -> None:
         self._held = None
 
-    async def _from_kessi(self) -> InstanceSettings | None:
+    async def _from_idhub(self) -> InstanceSettings | None:
         reply = await self.kit.http.get("/platform/v1/settings")
         if reply.status_code == 404:
             return None

@@ -27,7 +27,7 @@ from tablo.platform.http import MANAGE, actor, changed, dump, restoring
 from tablo.structure import schema as table_schema
 
 RESERVED_RESOURCE_NAMES = {"docs", "openapi.json", "x", "rpc", "health", "internal", "platform", "manage"}
-#: The tag of the tables mindr keeps behind knowledge bases.
+#: The tag of the tables ai keeps behind knowledge bases.
 KNOWLEDGE_TAG = "knowledge"
 
 

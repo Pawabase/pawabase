@@ -1,0 +1,143 @@
+"""The instance's authentication settings, with defaults applied, as every identity module reads them."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from idhub.control.directory import rules
+from idhub.control.settings.models import InstanceSettings
+
+
+@dataclass
+class AuthConfig:
+    project_name: str = ""
+    signup_enabled: bool = True
+    require_email_verification: bool = False
+    password_policy: str = "basic"
+    password_min_length: int = 8
+    access_ttl: int = 900
+    refresh_ttl: int = 30 * 24 * 3600
+    magic_link_enabled: bool = True
+    email_code_enabled: bool = False
+    anonymous_enabled: bool = False
+    passkeys_enabled: bool = False
+    passkey_rp_id: str = ""
+    mfa_enabled: bool = True
+    site_url: str = ""
+    redirect_urls: list[str] = field(default_factory=list)
+    providers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    default_roles: list[str] = field(default_factory=list)
+    emails: dict[str, dict[str, str]] = field(default_factory=dict)
+    public_url: str = ""
+    lockout_threshold: int | None = None
+    lockout_minutes: int | None = None
+    allowed_email_domains: list[str] = field(default_factory=list)
+    blocked_email_domains: list[str] = field(default_factory=list)
+    max_sessions: int = 0
+    branding: dict[str, Any] = field(default_factory=dict)
+    signup_form: dict[str, Any] = field(default_factory=dict)
+    legal: dict[str, Any] = field(default_factory=dict)
+    directory: dict[str, Any] = field(default_factory=dict)
+    captcha: dict[str, Any] = field(default_factory=dict)
+    password_rules: dict[str, bool] = field(default_factory=dict)
+    token_profiles: list[dict[str, Any]] = field(default_factory=list)
+    #: Plan allowances the platform sets on the instance: ``max_users``, ``max_monthly_users``, ``max_auth_sessions_per_user``…
+    project_limits: dict[str, Any] = field(default_factory=dict)
+
+    #: The settings an owner may write (the rest are derived).
+    WRITABLE = frozenset(
+        {
+            "signup_enabled", "require_email_verification", "password_policy", "password_min_length", "access_ttl", "refresh_ttl",
+            "magic_link_enabled", "email_code_enabled", "anonymous_enabled", "passkeys_enabled", "passkey_rp_id", "mfa_enabled",
+            "site_url", "redirect_urls", "providers", "default_roles", "emails", "lockout_threshold", "lockout_minutes",
+            "allowed_email_domains", "blocked_email_domains", "max_sessions", "branding", "signup_form", "legal", "directory",
+            "captcha", "password_rules", "token_profiles", "project_limits",
+        }
+    )  # fmt: skip
+
+    @classmethod
+    def build(cls, row: InstanceSettings, public_url: str) -> AuthConfig:
+        auth = row.auth or {}
+        values = {k: auth[k] for k in cls.WRITABLE if k in auth and auth[k] is not None}
+        return cls(project_name=row.project_name, public_url=public_url, **values)
+
+    @classmethod
+    def from_api(cls, payload: dict[str, Any]) -> AuthConfig:
+        """From a settings payload ``{"auth": {...}, "project_name", "public_url"}``: what control hands over in an import."""
+        auth = payload.get("auth") or {}
+        values = {k: auth[k] for k in cls.WRITABLE if k in auth and auth[k] is not None}
+        return cls(project_name=payload.get("project_name", ""), public_url=payload.get("public_url", ""), **values)
+
+    def policy(self, section: str) -> dict[str, Any]:
+        return rules.section(self.directory, section)
+
+    def lockout(self, default_threshold: int, default_minutes: int) -> tuple[int, int]:
+        return self.lockout_threshold or default_threshold, self.lockout_minutes or default_minutes
+
+    def email_refused(self, email: str) -> str | None:
+        domain = email.rsplit("@", 1)[-1].strip().lower()
+        blocked = {d.strip().lower().lstrip("@") for d in self.blocked_email_domains if d.strip()}
+        allowed = {d.strip().lower().lstrip("@") for d in self.allowed_email_domains if d.strip()}
+        if domain in blocked:
+            return "sign-ups from that email domain are not allowed"
+        if allowed and domain not in allowed:
+            return "sign-ups are limited to specific email domains"
+        return None
+
+    def redirect_allowed(self, url: str | None) -> bool:
+        """Whether *url* may receive tokens: the site URL or an allowlisted prefix."""
+        if not url:
+            return True
+        allowed = [u for u in [self.site_url, *self.redirect_urls] if u]
+        return any(url == base or url.startswith(base.rstrip("/") + "/") or url.startswith(base + "?") for base in allowed)
+
+    def enabled_providers(self) -> list[str]:
+        return enabled_provider_names(self.providers)
+
+    def allowance(self, name: str) -> int:
+        """A plan allowance; 0 or absent means no limit."""
+        try:
+            return max(0, int(self.project_limits.get(name) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+
+#: Provider types that are company identity providers: organizations' enterprise connections now (:mod:`idhub.federation.sso`).
+ENTERPRISE_TYPES = ("oidc", "saml")
+
+
+def enabled_provider_names(providers: dict[str, dict[str, Any]]) -> list[str]:
+    def usable(name: str, conf: dict[str, Any]) -> bool:
+        if conf.get("type") in ENTERPRISE_TYPES:
+            return False
+        if name == "apple":
+            return all(conf.get(key) for key in ("client_id", "team_id", "key_id", "private_key"))
+        return bool(conf.get("client_id"))
+
+    return sorted(
+        name for name, conf in (providers or {}).items() if isinstance(conf, dict) and conf.get("enabled", True) and usable(name, conf)
+    )
+
+
+class ConfigCache:
+    """The instance's :class:`AuthConfig`, kept briefly in the process. A write through idhub clears it at once."""
+
+    def __init__(self, public_url: str, ttl: float) -> None:
+        self.public_url = public_url
+        self.ttl = ttl
+        self._held: tuple[float, dict[str, Any]] | None = None
+
+    async def load(self) -> AuthConfig:
+        if self._held is not None and self._held[0] > time.monotonic():
+            return AuthConfig(**self._held[1])
+        row = await InstanceSettings.all().first()
+        if row is None:
+            row = await InstanceSettings.create()
+        config = AuthConfig.build(row, self.public_url)
+        self._held = (time.monotonic() + self.ttl, asdict(config))
+        return config
+
+    def forget(self) -> None:
+        self._held = None

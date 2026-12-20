@@ -6,13 +6,13 @@ in another language as long as it keeps the same contracts.
 
 | Service | Job | Port | Owns |
 | --- | --- | --- | --- |
-| `kessi` | Sign-in, sessions, tokens, API keys, the policy store | 38471 | database `kessi` |
+| `idhub` | Sign-in, sessions, tokens, API keys, the policy store | 38471 | database `idhub` |
 | `tablo` | Every table as a REST API, schema changes with plans | 29653 | database `tablo` (your tables) |
-| `pingr` | Realtime: record changes, channels, presence, history | 41827 | Redis keys `pingr:*` |
-| `binx` | Storage API: rules per bucket, links; files live in object storage | 35219 | database `binx` |
-| `hustl` | Flows, jobs, schedules, webhooks in and out | 46093 | database `hustl` |
-| `nesto` | Central API: activity, health, mail, AI gateway, MCP, settings | 31748 | database `nesto` |
-| `tendo` | Instance agent: health, heartbeats to Pawabase Cloud, backups | 27364 | (none) |
+| `realtime` | Realtime: record changes, channels, presence, history | 41827 | Redis keys `realtime:*` |
+| `storage_api` | Storage API: rules per bucket, links; files live in object storage | 35219 | database `storage_api` |
+| `flowrun` | Flows, jobs, schedules, webhooks in and out | 46093 | database `flowrun` |
+| `control` | Central API: activity, health, mail, AI gateway, MCP, settings | 31748 | database `control` |
+| `backups` | Instance agent: health, heartbeats to Pawabase Cloud, backups | 27364 | (none) |
 | `db` | Postgres 16 + pgvector, one database and role per service | 24583 | |
 | `cache` | Redis: the event stream, revoked keys, realtime | 22917 | |
 
@@ -21,13 +21,13 @@ in another language as long as it keeps the same contracts.
 
 ## How they fit
 
-- **Identity.** kessi signs every token (people's access tokens and API keys) with Ed25519. Every service checks them itself with
-  kessi's public keys at `/.well-known/jwks.json`. A revoked key is in the Redis set `pawabase:revoked_keys`.
-- **Rules.** Named policies live in kessi (`/access/v1/policies`); services cache them and refresh when `pawabase:policy_version`
+- **Identity.** idhub signs every token (people's access tokens and API keys) with Ed25519. Every service checks them itself with
+  idhub's public keys at `/.well-known/jwks.json`. A revoked key is in the Redis set `pawabase:revoked_keys`.
+- **Rules.** Named policies live in idhub (`/access/v1/policies`); services cache them and refresh when `pawabase:policy_version`
   changes. tablo turns a list rule into a SQL `WHERE`, so a list only ever contains rows the caller may read.
-- **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. pingr pushes `record.*` to subscribers who
-  may read the row, hustl starts flows and webhook deliveries (consumer group `hustl`), and nesto keeps them all as activity.
-- **Files** never touch the instance: binx streams them to the S3-compatible store in `OBJECTS_*`. Backups go there too.
+- **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. realtime pushes `record.*` to subscribers who
+  may read the row, flowrun starts flows and webhook deliveries (consumer group `flowrun`), and control keeps them all as activity.
+- **Files** never touch the instance: storage_api streams them to the S3-compatible store in `OBJECTS_*`. Backups go there too.
 
 ## Run it
 
@@ -49,4 +49,4 @@ keeping the signing seed to itself (the instance only holds the public half and 
 make test                     # every package's and service's own tests
 ```
 
-tablo and hustl test against a throwaway database in the instance's Postgres (`make up` first); the others need nothing running.
+tablo and flowrun test against a throwaway database in the instance's Postgres (`make up` first); the others need nothing running.

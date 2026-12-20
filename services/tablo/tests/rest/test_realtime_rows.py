@@ -1,6 +1,6 @@
 """Resource notifications: the event tablo emits carries the public record, without write-only fields.
 
-Subscriber filtering, history and publish rules belong to pingr.
+Subscriber filtering, history and publish rules belong to realtime.
 """
 
 import pytest
