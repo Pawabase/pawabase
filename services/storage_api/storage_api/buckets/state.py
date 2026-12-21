@@ -9,7 +9,7 @@ from typing import Any
 from gatekit import Kit, PawabaseError, Unavailable
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from vetto.engine import PolicyEngine
+from gatekit.policy.engine import PolicyEngine
 
 from storage_api.buckets.models import Bucket
 from storage_api.platform.secrets import REFERENCE, Secrets

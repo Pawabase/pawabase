@@ -16,8 +16,10 @@ in another language as long as it keeps the same contracts.
 | `db` | Postgres 16 + pgvector, one database (`pawabase`): `public` holds the users' tables, `meta` the policies and data definitions, and each service has a schema and a role of its own | 24583 | |
 | `cache` | Redis: the event stream, revoked keys, realtime | 22917 | |
 
-`packages/vetto` is the policy system: one condition format, an evaluator and a compiler to SQL. Services install it as a package;
-`packages/vetto/spec.md` and `vectors/` are the contract an implementation in another language must pass.
+`packages/gatekit` is the one shared package every service installs: `gatekit.identity` side (keys, tokens, the gate), `gatekit.policy` (one
+condition format, an evaluator and a compiler to SQL; `policy/spec.md` and `tests/policy/vectors/` are the contract an implementation in another
+language must pass) and `gatekit.data` (reading the project's tables). Policies, signing keys and stored API keys are read from `meta` in the
+project's own database; idhub is asked only to mint a token for a personal or machine key.
 
 ## How they fit
 
@@ -27,7 +29,7 @@ in another language as long as it keeps the same contracts.
   changes. tablo turns a list rule into a SQL `WHERE`, so a list only ever contains rows the caller may read.
 - **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. realtime pushes `record.*` to subscribers who
   may read the row, flowrun starts flows and webhook deliveries (consumer group `flowrun`), and control keeps them all as activity.
-- **Files** never touch the instance: storage_api streams them to the shared bucket on Nobus object storage (`OBJECTS_*`). Backups go there too.
+- **Files** never touch the instance: storage_api streams them to the shared private S3 bucket on AWS (`OBJECTS_*`), under the project's own folder. The instance holds no S3 key: `FILES_TOKEN` only buys a temporary key for that folder from Cloud (`FILES_URL`), renewed before it lapses. Self-hosted, set `OBJECTS_ACCESS_KEY` and `OBJECTS_SECRET_KEY` for your own store instead.
 
 ## Run it
 

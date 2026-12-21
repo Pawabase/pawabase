@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from vetto.engine import Policy, PolicyEngine, validate_condition
+from gatekit.policy.engine import Policy, PolicyEngine, validate_condition
 
 from realtime.platform.templating import render
 

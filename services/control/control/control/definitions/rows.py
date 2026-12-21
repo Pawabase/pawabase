@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from rows import DataUnavailable
+from gatekit.data import DataUnavailable
 
 from control.container import Control
 from control.control.definitions.client import problem_text

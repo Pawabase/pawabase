@@ -1,6 +1,6 @@
 """Python policies: the escape hatch for rules a JSON condition cannot express.
 
-    from vetto.registry import policy
+    from gatekit.policy.registry import policy
 
     @policy("same-team", description="Callers on the record's team")
     async def same_team(context):
@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from vetto.engine import Policy
+from gatekit.policy.engine import Policy
 
 _registry: dict[str, Policy] = {}
 

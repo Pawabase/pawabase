@@ -13,7 +13,7 @@ down: ## stop it (data stays in the volumes)
 	$(COMPOSE) down
 
 test: ## every package's and service's own tests
-	cd packages/vetto && uv run --with pytest pytest -q
+	cd packages/gatekit && uv run pytest -q
 	@for s in $(SERVICES); do echo "== $$s"; (cd services/$$s && uv run pytest -q) || exit 1; done
 
 logs:

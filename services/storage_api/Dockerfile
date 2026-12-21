@@ -2,8 +2,6 @@
 FROM python:3.12-slim
 RUN pip install --no-cache-dir uv==0.11.32
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
-# vetto is installed from its own package, not imported from a sibling folder
-COPY packages/vetto /srv/packages/vetto
 COPY packages/gatekit /srv/packages/gatekit
 WORKDIR /srv/services/storage_api
 COPY services/storage_api/pyproject.toml services/storage_api/uv.lock ./

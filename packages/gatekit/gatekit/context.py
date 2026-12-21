@@ -100,7 +100,7 @@ def _plain(mapping: Any) -> dict[str, Any]:
 
 
 def policy_context(ctx: Any, *, record: Mapping[str, Any] | None = None, input: Any = None, extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The evaluation context for ``vetto.engine.PolicyEngine.check`` and ``.plan``: the old server's, key for key."""
+    """The evaluation context for ``gatekit.policy.engine.PolicyEngine.check`` and ``.plan``: the old server's, key for key."""
     out: dict[str, Any] = {
         "auth": policy_auth(principal_of(ctx)),
         "credential": credential_context(ctx),

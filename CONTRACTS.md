@@ -82,5 +82,5 @@ management change calls it.
 - backups tells everyone: after a database restore it emits `database.restored` (data `{"backup_id"}`): drop every cached definition, setting and key.
 - flowrun asks tablo: `POST /internal/v1/transaction {"operations": [{"op": "create|update|delete|increment", "resource", "id", "data"}], "actor"}` -> `{"results": [...]}`, so a flow's transaction and increment blocks write atomically.
 - control (observe) asks storage_api: `GET /internal/v1/storage/usage` (secret key) -> `{"driver", "bytes", "truncated"}`, so capacity can report the project's stored bytes.
-- realtime reads rows through `packages/rows` with no `env` argument and one schema.
+- realtime reads rows through `gatekit.data` with no `env` argument and one schema.
 - realtime tells callers of `POST /internal/v1/publish`: body is `{"channel", "event", "payload"}` with no `env`. Management is `/realtime/v1/manage/realtime-channels`. Inspection is `/internal/v1/realtime/…` with no `{env}` in the path.

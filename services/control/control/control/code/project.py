@@ -21,7 +21,7 @@ from jinja2.sandbox import SandboxedEnvironment
 from pydantic import ValidationError
 from sillo.exceptions import HTTPException
 from sillo.work.scheduler import CronTrigger
-from vetto.engine import PolicyError, validate_condition
+from gatekit.policy.engine import PolicyError, validate_condition
 
 from control.container import Control
 from control.control.code import app as apps

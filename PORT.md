@@ -29,7 +29,7 @@ Who owns which route and how services call each other: `CONTRACTS.md`.
 | Old module | Lines | New home | Status |
 | --- | ---: | --- | --- |
 | `identity/*`, `routes/identity/*`, `db/models/users.py`, `orgs.py` | 13.7k | **idhub** `identity/ security/ federation/ access/ credentials/ control/` | **done**: 174/174 old routes, 162 old tests ported + 11 new (173 pass), live-checked |
-| `policies/*` | 1.0k | **idhub** stores roles/permissions; evaluation → `packages/vetto` + tablo | **done**: the old engine is `vetto.engine`, kept in idhub `access/policies`, checked through gatekit |
+| `policies/*` | 1.0k | **idhub** stores roles/permissions; evaluation → `gatekit.policy` + tablo | **done**: the old engine is `gatekit.policy.engine`, kept in idhub `access/policies`, checked through gatekit |
 | `core/tokens.py`, `principal.py`, `ulid_auth.py` | | **idhub** `platform/tokens`; verify side copied per service | **done** |
 | `data/*`, `db/models/definitions.py`, `schema_history.py` | 5.4k | **tablo** `definitions/ rest/ structure/ database/ capture/` | **done** |
 | `compiler/*` (routes, OpenAPI scope, typegen) | 1.7k | **tablo** `rest/` | **done** |

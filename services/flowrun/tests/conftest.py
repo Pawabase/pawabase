@@ -17,7 +17,7 @@ import fakeredis.aioredis as fakeredis
 import httpx
 import pytest
 from gatekit.testing import SECRET, FakeIdhub
-from rows import MemoryData
+from gatekit.data import MemoryData
 from sillo.testclient import AsyncTestClient
 
 from flowrun.app import create_app

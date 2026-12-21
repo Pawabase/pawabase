@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from tortoise.exceptions import IntegrityError
-from vetto.engine import evaluate
+from gatekit.policy.engine import evaluate
 
 from flowrun.events.envelope import PlatformEvent
 from flowrun.events.models import EventLog

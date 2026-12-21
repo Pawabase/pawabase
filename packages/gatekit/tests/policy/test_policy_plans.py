@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from vetto.engine import (
+from gatekit.policy.engine import (
     ListPlan,
     PolicyEngine,
     evaluate,

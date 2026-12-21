@@ -17,14 +17,10 @@ dependencies = [
     "sqlglot>=30,<31",
     "maxminddb>=2.6",
     "gatekit",
-    "vetto",
-    "rows",
 ]
 
 [tool.uv.sources]
 gatekit = { path = "../../packages/gatekit" }
-vetto = { path = "../../packages/vetto" }
-rows = { path = "../../packages/rows" }
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "fakeredis>=2.26"]

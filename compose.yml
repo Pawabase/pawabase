@@ -1,6 +1,6 @@
 # One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
 # Run it with the published images (`docker compose pull && docker compose up -d`) or build them here (`docker compose up -d --build`).
-# Files are not kept on the instance: storage_api streams them to the S3 store named in OBJECTS_* (the shared bucket on Nobus object storage).
+# Files are not kept on the instance: storage_api streams them to the S3 store named in OBJECTS_* (the shared private AWS bucket, one folder per project, opened with a temporary key from Cloud).
 name: pawabase-instance
 
 x-service: &service
@@ -101,14 +101,17 @@ services:
       STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
       STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
-      # files live outside the instance, in the shared Nobus bucket under the project's own prefix
+      # files live outside the instance, in the shared S3 bucket under the project's own prefix
       STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?}
       STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:?}
       STORAGE_API_S3_REGION: ${OBJECTS_REGION:-us-east-1}
       STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?}
-      STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
-      STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
-      STORAGE_API_S3_PREFIX: ${PROJECT_REF:-local}/
+      # No S3 key lives here. FILES_TOKEN only buys a short-lived key from Cloud (FILES_URL) that opens this project's folder, FILES_PREFIX, and nothing else.
+      STORAGE_API_S3_LEASE_URL: ${FILES_URL:-}
+      STORAGE_API_S3_LEASE_TOKEN: ${FILES_TOKEN:-}
+      STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:-}   # only for a self-hosted store without Cloud
+      STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:-}
+      STORAGE_API_S3_PREFIX: ${FILES_PREFIX:-${PROJECT_REF:-local}/}
 
   realtime:
     <<: *service

@@ -1,13 +1,13 @@
-"""Runs the language-neutral cases in vectors/: any implementation of vetto must pass the same files."""
+"""Runs the language-neutral cases in vectors/: any implementation of the policy engine must pass the same files."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from vetto import Context, PolicyError, compile_filter, evaluate, normalize
+from gatekit.policy import Context, PolicyError, compile_filter, evaluate, normalize
 
-VECTORS = Path(__file__).resolve().parent.parent / "vectors"
+VECTORS = Path(__file__).resolve().parent / "vectors"
 EVALUATE = json.loads((VECTORS / "evaluate.json").read_text())
 COMPILE = json.loads((VECTORS / "compile.json").read_text())
 

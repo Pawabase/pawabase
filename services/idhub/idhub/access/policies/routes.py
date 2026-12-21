@@ -1,6 +1,6 @@
 """Managing named policies (``/platform/v1/policies``), and reading them for the other services' gates (``/access/v1``).
 
-Conditions are written in ``vetto.engine``'s language, the old server's. Services evaluate them; idhub only keeps them and announces a
+Conditions are written in ``gatekit.policy.engine``'s language, the old server's. Services evaluate them; idhub only keeps them and announces a
 change by raising ``pawabase:policy_version``.
 """
 
@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
-from vetto.engine import PolicyError, validate_condition
+from gatekit.policy.engine import PolicyError, validate_condition
 
 from idhub.access.policies.models import PolicyDef
 from idhub.container import idhub_of

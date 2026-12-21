@@ -16,7 +16,7 @@ condition is JSON::
 Operands beginning with ``$`` are paths into the evaluation context. Everything
 else is a literal (write ``$$`` for a literal dollar). There are no functions and
 no variables. When a rule needs code, it is written in Python and registered with
-:func:`~vetto.registry.policy`.
+:func:`~gatekit.policy.registry.policy`.
 
 Two evaluation modes exist:
 

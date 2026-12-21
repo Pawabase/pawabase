@@ -17,7 +17,7 @@ from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
 from sillo import HttpContext
 from tortoise.exceptions import IntegrityError
-from vetto.engine import PolicyEngine
+from gatekit.policy.engine import PolicyEngine
 
 from flowrun.definitions.models import DefinitionVersion
 from flowrun.endpoints.models import RouteDef
@@ -95,7 +95,7 @@ class Flowrun:
     def __init__(self, settings: Settings, *, kit: Kit | None = None, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
-        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key), redis=self.redis)
+        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key, database_url=settings.database_url), redis=self.redis)
         self.box = SecretBox(settings.secret)
         self.events = EventBus("flowrun", self.redis)
         self.services = Services(settings, transport=transport, data=getattr(settings, "_data", None))

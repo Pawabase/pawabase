@@ -1,7 +1,7 @@
 import pytest
 
-from vetto.engine import Policy, PolicyEngine, PolicyError, evaluate, partial, pushdown, validate_condition
-from vetto.registry import clear_python_policies, policy, python_policies
+from gatekit.policy.engine import Policy, PolicyEngine, PolicyError, evaluate, partial, pushdown, validate_condition
+from gatekit.policy.registry import clear_python_policies, policy, python_policies
 
 
 def ctx(user_id="7", roles=(), perms=(), authenticated=True, service=False, record=None, **extra):

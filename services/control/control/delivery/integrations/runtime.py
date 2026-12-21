@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from rows import DataUnavailable
+from gatekit.data import DataUnavailable
 
 from control.container import Control
 from control.delivery.integrations.models import Integration

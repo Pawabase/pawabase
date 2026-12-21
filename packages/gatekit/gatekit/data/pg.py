@@ -10,8 +10,8 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 import asyncpg
 
-from rows.ids import new_ulid
-from rows.schema import data_schema_name, quote
+from gatekit.data.ids import new_ulid
+from gatekit.data.schema import data_schema_name, quote
 
 __all__ = ["DataUnavailable", "PostgresData", "data_schema_name"]
 

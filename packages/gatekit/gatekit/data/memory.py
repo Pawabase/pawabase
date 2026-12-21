@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from rows.pg import DataUnavailable
+from gatekit.data.pg import DataUnavailable
 
 
 class MemoryData:
-    """The same methods as :class:`~rows.pg.PostgresData`, over dictionaries the tests already fill."""
+    """The same methods as :class:`~gatekit.data.pg.PostgresData`, over dictionaries the tests already fill."""
 
     def __init__(
         self,

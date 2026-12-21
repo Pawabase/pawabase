@@ -11,7 +11,7 @@ from typing import Any
 
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
-from vetto.engine import PolicyEngine, PolicyError
+from gatekit.policy.engine import PolicyEngine, PolicyError
 
 from tablo.capture import cdc
 from tablo.container import Tablo

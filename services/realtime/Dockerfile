@@ -2,10 +2,8 @@
 FROM python:3.12-slim
 RUN pip install --no-cache-dir uv==0.11.32
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
-# vetto and gatekit are installed from their own packages, not imported from a sibling folder
-COPY packages/vetto /srv/packages/vetto
+# gatekit is installed from their own packages, not imported from a sibling folder
 COPY packages/gatekit /srv/packages/gatekit
-COPY packages/rows /srv/packages/rows
 WORKDIR /srv/services/realtime
 COPY services/realtime/pyproject.toml services/realtime/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

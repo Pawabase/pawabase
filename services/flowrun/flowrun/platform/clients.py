@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from rows import DataUnavailable, MemoryData, PostgresData
+from gatekit.data import DataUnavailable, MemoryData, PostgresData
 
 from flowrun.platform.errors import ServiceError
 from flowrun.settings import Settings

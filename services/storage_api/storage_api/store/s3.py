@@ -30,6 +30,8 @@ from gatekit import span
 from sillo.storage.base import Driver, FileInfo, Page, Stored
 from sillo.storage.errors import FileNotFound, StorageError
 
+from storage_api.store.lease import Lease, LeaseError
+
 #: How long to wait for a connection to open before trying again, and how many tries. Some object stores (Nobus's, seen
 #: 2026-11-23) now and then leave a new connection unanswered; a short connect timeout and a retry hide that from uploads.
 CONNECT_TIMEOUT = 5.0
@@ -84,6 +86,7 @@ class S3Driver(Driver):
         public_endpoint: str = "",
         timeout: float = 60.0,
         ca_cert: str = "",
+        lease: Lease | None = None,
     ) -> None:
         super().__init__()
         if not bucket:
@@ -93,6 +96,7 @@ class S3Driver(Driver):
         self.endpoint = (endpoint or f"https://s3.{self.region}.amazonaws.com").rstrip("/")
         self.access_key = access_key
         self.secret_key = secret_key
+        self.lease = lease  # when set, the keys are the lease's (temporary, from Cloud) and the two above are unused
         self.prefix = prefix.strip("/") + "/" if prefix.strip("/") else ""
         self.path_style = path_style
         self.public_endpoint = public_endpoint.rstrip("/")
@@ -116,8 +120,20 @@ class S3Driver(Driver):
             path = f"/{object_path}"
         return f"{parsed.scheme}://{host}{path}", path
 
+    def _keys(self) -> tuple[str, str, str]:
+        """``(access key, secret key, session token)`` to sign with now."""
+        return self.lease.current() if self.lease else (self.access_key, self.secret_key, "")
+
+    async def _renew(self) -> None:
+        """Make sure a leased key is in date before signing."""
+        if self.lease is not None:
+            try:
+                await self.lease.ensure()
+            except LeaseError as error:
+                raise StorageUnreachable(f"the storage key could not be renewed: {error}") from error
+
     def _signing_key(self, day: str) -> bytes:
-        key = _sign(f"AWS4{self.secret_key}".encode(), day)
+        key = _sign(f"AWS4{self._keys()[1]}".encode(), day)
         key = _sign(key, self.region)
         key = _sign(key, "s3")
         return _sign(key, "aws4_request")
@@ -142,6 +158,9 @@ class S3Driver(Driver):
             "x-amz-content-sha256": payload_hash,
             **{k.lower(): v for k, v in (extra or {}).items()},
         }
+        access, _, token = self._keys()
+        if token:
+            headers["x-amz-security-token"] = token
         signed = ";".join(sorted(headers))
         canonical_headers = "".join(f"{name}:{headers[name].strip()}\n" for name in sorted(headers))
         canonical_query = urlencode(sorted((query or {}).items()), quote_via=quote, safe="~")
@@ -154,7 +173,7 @@ class S3Driver(Driver):
         )
         signature = hmac.new(self._signing_key(day), to_sign.encode(), hashlib.sha256).hexdigest()
         headers["authorization"] = (
-            f"AWS4-HMAC-SHA256 Credential={self.access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
+            f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed}, Signature={signature}"
         )
         headers.pop("host")
         return headers
@@ -170,6 +189,7 @@ class S3Driver(Driver):
         extra: dict[str, str] | None = None,
     ) -> httpx.Response:
         url, path = self._url(key)
+        await self._renew()
         with span("storage", f"s3 {method} {key or self.bucket}") as step:
             for attempt in range(TRIES):
                 # signed again each time: the signature carries the time
@@ -207,6 +227,8 @@ class S3Driver(Driver):
         Raises:
             StorageError: The service refused (bad credentials, no permission).
         """
+        if self.lease is not None:  # the shared bucket is made by Cloud; a project's key could not make or inspect it anyway
+            return False
         head = await self._request("HEAD")
         if head.status_code < 300:
             return False
@@ -325,6 +347,7 @@ class S3Driver(Driver):
     ) -> AsyncIterator[bytes]:
         """A GET streamed in chunks. Opening it is retried like any request; once bytes flow it is not (they were sent)."""
         url, path = self._url(key)
+        await self._renew()
         for attempt in range(TRIES):
             headers = self._headers("GET", url, path, extra=extra)
             try:
@@ -458,11 +481,13 @@ class S3Driver(Driver):
         signed_headers = "host"
         query = {
             "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-            "X-Amz-Credential": f"{self.access_key}/{scope}",
+            "X-Amz-Credential": f"{self._keys()[0]}/{scope}",
             "X-Amz-Date": stamp,
             "X-Amz-Expires": str(max(1, min(expires_in, 604800))),
             "X-Amz-SignedHeaders": signed_headers,
         }
+        if self._keys()[2]:
+            query["X-Amz-Security-Token"] = self._keys()[2]
         if content_type and method.upper() == "PUT":
             query["X-Amz-SignedHeaders"] = signed_headers = "content-type;host"
         canonical_query = urlencode(sorted(query.items()), quote_via=quote, safe="~")

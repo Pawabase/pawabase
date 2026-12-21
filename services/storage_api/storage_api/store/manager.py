@@ -161,6 +161,7 @@ class StorageManager:
             path_style=bool(config.get("path_style", True)),
             public_endpoint=str(config.get("public_endpoint") or ""),
             ca_cert=str(config.get("ca_cert") or ""),
+            lease=config.get("lease"),
         )
 
     def driver(self, state: StorageState, bucket: str) -> Any:

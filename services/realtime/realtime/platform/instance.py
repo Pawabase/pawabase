@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 from gatekit import EventBus, Kit, Unavailable
-from vetto.engine import BUILTIN_POLICIES, PolicyEngine
+from gatekit.policy.engine import BUILTIN_POLICIES, PolicyEngine
 
 from realtime.channels.models import RealtimeChannelConfig
 from realtime.platform.definitions import Definitions, Resource

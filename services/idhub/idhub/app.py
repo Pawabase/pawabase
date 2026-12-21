@@ -31,7 +31,7 @@ from idhub.identity.accounts import routes as accounts_routes
 from idhub.identity.guests import routes as guests_routes
 from idhub.identity.recovery import routes as recovery_routes
 from idhub.identity.sessions import routes as sessions_routes
-from idhub.platform import errors
+from idhub.platform import errors, views
 from idhub.security.captcha import routes as captcha_routes
 from idhub.security.mfa import routes as mfa_routes
 from idhub.security.passkeys import routes as passkeys_routes
@@ -137,6 +137,7 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     @app.on_startup
     async def ready():
         await instance_settings.row()
+        await views.publish()
         await api_keys.ensure_default_keys(k, created_by="platform")
 
     @app.on_shutdown

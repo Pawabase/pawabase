@@ -1,4 +1,6 @@
-"""The gate's connection to idhub: resolving keys, verifying and exchanging tokens, reading named policies, all cached.
+"""The gate's view of identity: resolving keys, verifying and exchanging tokens, reading named policies, all cached. Policies, signing keys and
+stored keys are read from the project's database (``meta``) when the service gives its URL; idhub is asked only to make a token for a personal or
+machine key, and as the fallback.
 
 * An API key's answer is kept ``ttl`` seconds, a refusal ``NEGATIVE_TTL``. Concurrent requests with one key share one lookup. When idhub
   cannot be reached the last good answer is used for ``stale_ttl`` more seconds, so a idhub restart does not turn every client away.
@@ -15,14 +17,17 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from redis.asyncio import Redis
-from vetto.engine import PolicyEngine, policy_from_definition
+from sillo.auth.apikey import hash_api_key
+from gatekit.policy.engine import PolicyEngine, policy_from_definition
 
+from gatekit.direct import Directory, as_json
 from gatekit.principal import Principal
 
 logger = logging.getLogger("gatekit")
@@ -57,6 +62,10 @@ class Unavailable(Exception):
 class GateSettings:
     idhub_url: str
     service_key: str
+    #: The service's own database. When set, policies, signing keys and API keys are read from it (``meta``), and idhub is asked only for what
+    #: has to be made (a token for a personal or machine key), or when the database cannot answer.
+    database_url: str = ""
+    project_ref: str = field(default_factory=lambda: os.environ.get("PROJECT_REF", ""))
     ttl: float = 30.0
     stale_ttl: float = 300.0
     trusted_proxies: str = "private"
@@ -89,9 +98,12 @@ class Kit:
         self._version: str | None = None
         self._polled = 0.0
         self._signers = _signers(settings.public_keys)
+        self.directory = Directory(settings.database_url) if settings.database_url else None
 
     async def close(self) -> None:
         await self.http.aclose()
+        if self.directory is not None:
+            await self.directory.close()
 
     async def _poll(self) -> None:
         if self.redis is None or time.monotonic() - self._polled < POLL:
@@ -165,6 +177,16 @@ class Kit:
 
     async def _lookup(self, key: str, raw: str, last: dict[str, Any] | None) -> dict[str, Any]:
         now = time.monotonic()
+        if self.directory is not None:
+            try:
+                info = await self._stored(raw) | {"resolved_at": now}
+            except Exception as exc:  # noqa: BLE001 - the database could not answer: idhub can
+                logger.warning("could not read the key from the database; asking idhub: %s", exc)
+            else:
+                if len(self._answers) >= LIMIT:
+                    self._answers.clear()
+                self._answers[key] = (now + (NEGATIVE_TTL if info.get("rejected") else self.settings.ttl), info)
+                return info
         try:
             reply = await self.http.post("/internal/v1/keys/resolve", json={"key": raw})
             if reply.status_code == 422:  # not shaped like a key at all
@@ -187,6 +209,20 @@ class Kit:
         self._answers[key] = (now + (NEGATIVE_TTL if info.get("rejected") else self.settings.ttl), info)
         return info
 
+    async def _stored(self, raw: str) -> dict[str, Any]:
+        """What a stored key allows, answered from the database the way idhub answers it."""
+        found = await self.directory.api_key(hash_api_key(raw))
+        row = found["key"] if found else None
+        if row is None or row["revoked_at"] is not None or (row["expires_at"] is not None and row["expires_at"] <= datetime.now(UTC)):
+            return {"rejected": "invalid API key"}
+        rules = found["rules"]
+        return {
+            "project_ref": self.settings.project_ref, "role": "service" if row["role"] == "secret" else "anon", "scopes": as_json(row["scopes"]) or [],
+            "allowed_ips": as_json(row["allowed_ips"]) or [], "allowed_routes": as_json(row["allowed_routes"]) or [], "key_id": str(row["id"]),
+            "cors_origins": rules.get("cors_origins") or [], "ip_allowlist": rules.get("ip_allowlist") or [], "maintenance": rules.get("maintenance") or {},
+            "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
+        }
+
     # ── tokens ──────────────────────────────────────────────────────────────────
 
     async def principal(self, token: str, ip: str | None = None) -> Principal:
@@ -206,6 +242,12 @@ class Kit:
         return Principal("user", claims)
 
     async def _public_key(self, kid: str) -> Any:
+        if kid not in self._keys and self.directory is not None:
+            try:
+                if (jwk := await self.directory.public_key(kid)) is not None:
+                    self._keys[kid] = jwt.PyJWK(jwk).key
+            except Exception as exc:  # noqa: BLE001 - the database could not answer: idhub can
+                logger.warning("could not read the signing key from the database; asking idhub: %s", exc)
         if kid not in self._keys:
             try:
                 reply = await self.http.get("/.well-known/jwks.json")
@@ -249,9 +291,16 @@ class Kit:
         if held is not None and held[0] > now:
             return held[1]
         try:
-            reply = await self.http.get("/access/v1/policies")
-            reply.raise_for_status()
-            rows = reply.json()["data"]
+            rows = None
+            if self.directory is not None:
+                try:
+                    rows = await self.directory.policies()
+                except Exception as exc:  # noqa: BLE001 - the database could not answer: idhub can
+                    logger.warning("could not read the policies from the database; asking idhub: %s", exc)
+            if rows is None:
+                reply = await self.http.get("/access/v1/policies")
+                reply.raise_for_status()
+                rows = reply.json()["data"]
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             if held is not None:
                 logger.warning("could not refresh policies; using the last ones: %s", exc)

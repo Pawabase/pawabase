@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from rows import DataUnavailable
+from gatekit.data import DataUnavailable
 
 
 class FakeTabloData:

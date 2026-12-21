@@ -19,7 +19,7 @@ from gatekit import Unavailable
 from sillo.exceptions import HTTPException
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import F
-from vetto.engine import PolicyEngine, policy_from_definition
+from gatekit.policy.engine import PolicyEngine, policy_from_definition
 
 from tablo.definitions.fields import compile_schemas
 from tablo.definitions.models import (

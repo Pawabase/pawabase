@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext
 from sillo.exceptions import HTTPException
 from tortoise.exceptions import IntegrityError
-from vetto.engine import PolicyError
+from gatekit.policy.engine import PolicyError
 
 from storage_api.buckets.models import Bucket
 from storage_api.container import StorageApi, storage_api_of

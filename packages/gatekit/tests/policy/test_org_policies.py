@@ -1,4 +1,4 @@
-from vetto.engine import PolicyEngine
+from gatekit.policy.engine import PolicyEngine
 
 
 def test_policies_read_organization_permissions_and_scope_rows_to_the_organization():
