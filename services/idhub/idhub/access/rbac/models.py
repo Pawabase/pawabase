@@ -13,7 +13,7 @@ class Role(Stamped):
     permissions = AnyJSONField(default=list)
 
     class Meta:
-        table = "idhub_roles"
+        table = "roles"
 
 
 class Permission(Stamped):
@@ -22,7 +22,7 @@ class Permission(Stamped):
     name = fields.CharField(max_length=150, unique=True)
 
     class Meta:
-        table = "idhub_permissions"
+        table = "permissions"
 
 
 class UserRole(Stamped):
@@ -30,7 +30,7 @@ class UserRole(Stamped):
     role = fields.ForeignKeyField("models.Role", related_name="user_links", on_delete=fields.CASCADE)
 
     class Meta:
-        table = "idhub_user_roles"
+        table = "user_roles"
         unique_together = (("user", "role"))
 
 
@@ -41,5 +41,5 @@ class UserPermission(Stamped):
     name = fields.CharField(max_length=150)
 
     class Meta:
-        table = "idhub_user_permissions"
+        table = "user_permissions"
         unique_together = (("user", "name"))

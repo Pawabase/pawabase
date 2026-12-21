@@ -605,7 +605,7 @@ _FIELD_TYPES = {
 }
 
 #: Tables Pawabase or its framework own; they are never offered as resources.
-INTERNAL_TABLE_PREFIXES = ("pb_", "akz_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise")
+INTERNAL_TABLE_PREFIXES = ("pb_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise")
 
 
 def field_type_for(declared: str, dialect: str = "sqlite", existing: str | None = None) -> str:

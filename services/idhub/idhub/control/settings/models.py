@@ -16,4 +16,4 @@ class InstanceSettings(Stamped):
     auth = AnyJSONField(default=dict)
 
     class Meta:
-        table = "idhub_settings"
+        table = "settings"

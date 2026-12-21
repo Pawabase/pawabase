@@ -26,7 +26,7 @@ class Machine(Stamped):
     disabled_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "pb_machines"
+        table = "machines"
         ordering = ["-id"]
 
 
@@ -47,5 +47,5 @@ class MachineKey(Stamped):
     revoked_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "pb_machine_keys"
+        table = "machine_keys"
         ordering = ["-id"]

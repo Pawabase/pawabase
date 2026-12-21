@@ -41,4 +41,4 @@ class SsoConnection(Stamped):
     required = fields.BooleanField(default=False)
 
     class Meta:
-        table = "akz_sso_connections"
+        table = "sso_connections"

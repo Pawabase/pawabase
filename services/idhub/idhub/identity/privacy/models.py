@@ -23,5 +23,5 @@ class PrivacyRequest(Stamped):
     completed_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "pb_privacy_requests"
+        table = "privacy_requests"
         ordering = ["-id"]

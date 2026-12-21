@@ -33,4 +33,4 @@ class ApiKey(Model):
     created_by = fields.CharField(max_length=255, null=True)
 
     class Meta:
-        table = "pb_api_keys"
+        table = "api_keys"

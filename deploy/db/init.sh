@@ -9,6 +9,8 @@
 #   control    mail, domains, activity, dashboards, secrets
 #   realtime   channels and messages
 #
+# studio is the one role that may read every schema, and only read: Studio uses it to let the project's owner browse the platform's own tables.
+#
 # Every service still has a role of its own and owns only its schema: it cannot read another's tables. A role's search_path starts at its own
 # schema, then meta, then public, so a service names its own tables bare and reads shared ones with a schema prefix where it matters.
 set -eu
@@ -22,10 +24,19 @@ CREATE ROLE $svc LOGIN PASSWORD '$pass';
 SQL
 done
 
+# the read-only role Studio browses with (reads every schema, writes nothing: every transaction it opens is read-only)
+studio_pass="${STUDIO_DB_PASSWORD:-}"
+if [ -n "$studio_pass" ]; then
+  $PSQL <<SQL
+CREATE ROLE studio LOGIN PASSWORD '$studio_pass';
+SQL
+fi
+
 $PSQL <<'SQL'
 CREATE DATABASE pawabase;
 REVOKE ALL ON DATABASE pawabase FROM PUBLIC;
 GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN GRANT CONNECT ON DATABASE pawabase TO studio; END IF; END $$;
 GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
 SQL
 
@@ -53,6 +64,13 @@ ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT SELECT ON TABLES TO
 ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT SELECT ON TABLES TO tablo, storage_api, flowrun, control, realtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO idhub;
 ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO tablo;
+
+-- studio: read every table in every schema, present and future, and never write
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN
+  GRANT pg_read_all_data TO studio;
+  ALTER ROLE studio IN DATABASE pawabase SET default_transaction_read_only = on;
+  ALTER ROLE studio IN DATABASE pawabase SET search_path = public, meta;
+END IF; END $$;
 
 -- where each role looks first
 ALTER ROLE tablo       IN DATABASE pawabase SET search_path = public, meta;

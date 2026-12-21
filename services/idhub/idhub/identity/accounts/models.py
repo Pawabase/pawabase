@@ -1,6 +1,6 @@
 """People and the identities, passwords and history attached to them.
 
-Table names are the old server's (``akz_*``), so a project's identity data moves across with a plain copy.
+Table names are plain (``users``, ``sessions``...): the schema they live in, ``idhub``, is the namespace.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class User(Stamped):
     last_sign_in_ip = fields.CharField(max_length=64, null=True)
 
     class Meta:
-        table = "akz_users"
+        table = "users"
 
     @property
     def is_disabled(self) -> bool:
@@ -55,7 +55,7 @@ class Identity(Stamped):
     last_sign_in_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_identities"
+        table = "identities"
         unique_together = (("provider", "subject"))
 
 
@@ -66,7 +66,7 @@ class PasswordHistory(Stamped):
     password_hash = fields.CharField(max_length=256)
 
     class Meta:
-        table = "akz_password_history"
+        table = "password_history"
         ordering = ["-id"]
 
 
@@ -83,5 +83,5 @@ class LoginEvent(Stamped):
     user_agent = fields.CharField(max_length=512, null=True)
 
     class Meta:
-        table = "akz_login_events"
+        table = "login_events"
         ordering = ["-id"]

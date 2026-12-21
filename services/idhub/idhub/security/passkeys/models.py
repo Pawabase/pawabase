@@ -28,4 +28,4 @@ class Passkey(Stamped):
     last_used_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_passkeys"
+        table = "passkeys"

@@ -11,6 +11,8 @@ class Settings(Config):
     #: Tablo's own tables (definitions, migrations, saved queries), and the default home of resource data.
     database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
+    #: A read-only login that can see every schema. Studio browses the platform's own tables (auth, storage, flows...) with it; empty shows only what tablo can read.
+    studio_database_url: str = ""
     redis_url: str = ""
     service_key: str = ""
     #: Seals what tablo keeps secret and derives the SQL role password.

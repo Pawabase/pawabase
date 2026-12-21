@@ -86,6 +86,11 @@ class DataState:
     async def source(self) -> DataSource:
         return await self.platform.sources.get(self.platform.tuned(self.database_url()), alias="data")
 
+    async def reader(self) -> DataSource | None:
+        """A read-only connection that can see every schema, or ``None`` when the instance has none."""
+        url = self.platform.settings.studio_database_url
+        return await self.platform.sources.get(url, alias="studio") if url else None
+
     def spec(self, name: str) -> ResourceSpec:
         spec = self.specs.get(name)
         if spec is None:

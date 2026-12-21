@@ -29,7 +29,7 @@ project's own database; idhub is asked only to mint a token for a personal or ma
   changes. tablo turns a list rule into a SQL `WHERE`, so a list only ever contains rows the caller may read.
 - **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. realtime pushes `record.*` to subscribers who
   may read the row, flowrun starts flows and webhook deliveries (consumer group `flowrun`), and control keeps them all as activity.
-- **Files** never touch the instance: storage_api streams them to the shared private S3 bucket on AWS (`OBJECTS_*`), under the project's own folder. The instance holds no S3 key: `FILES_TOKEN` only buys a temporary key for that folder from Cloud (`FILES_URL`), renewed before it lapses. Self-hosted, set `OBJECTS_ACCESS_KEY` and `OBJECTS_SECRET_KEY` for your own store instead.
+- **Files** never touch the instance: storage_api streams them to the shared private S3 bucket on AWS (`OBJECTS_*`), under the project's own folder. The instance holds no S3 key: `FILES_TOKEN` is the project's identity token, which AWS swaps (for `FILES_ROLE_ARN`) for a temporary key to that folder, renewed before it lapses, with no call to Cloud. Self-hosted, set `OBJECTS_ACCESS_KEY` and `OBJECTS_SECRET_KEY` for your own store instead.
 
 ## Run it
 

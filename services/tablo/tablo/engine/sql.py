@@ -108,6 +108,13 @@ def quote(dialect: str, name: str) -> str:
     return f"`{name}`" if dialect == "mysql" else f'"{name}"'
 
 
+def qualified(dialect: str, table: str, schema: str | None = None) -> str:
+    """A table name, schema-qualified when Studio is looking outside the search path."""
+    if schema:
+        return f"{quote(dialect, schema)}.{quote(dialect, table)}"
+    return quote(dialect, table)
+
+
 def primary_key_column(dialect: str, name: str, id_type: str) -> str:
     column = quote(dialect, name)
     if id_type == "uuid":

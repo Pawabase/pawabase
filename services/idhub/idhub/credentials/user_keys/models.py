@@ -29,4 +29,4 @@ class UserApiKey(Stamped):
     revoked_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_user_api_keys"
+        table = "user_api_keys"
