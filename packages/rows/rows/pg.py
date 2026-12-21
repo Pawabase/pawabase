@@ -104,7 +104,7 @@ class PostgresData:
     async def resources(self) -> list[dict[str, Any]]:
         pool = await self._ready()
         try:
-            rows = await pool.fetch("SELECT * FROM pb_resources ORDER BY name")
+            rows = await pool.fetch("SELECT * FROM meta.pb_resources ORDER BY name")
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
         return [_definition(row) for row in rows]
@@ -112,7 +112,7 @@ class PostgresData:
     async def schemas(self) -> dict[str, list[dict[str, Any]]]:
         pool = await self._ready()
         try:
-            rows = await pool.fetch("SELECT name, fields FROM pb_schemas")
+            rows = await pool.fetch("SELECT name, fields FROM meta.pb_schemas")
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
         return {row["name"]: list(_json(row["fields"]) or []) for row in rows}

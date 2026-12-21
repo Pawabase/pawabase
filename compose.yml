@@ -1,7 +1,6 @@
 # One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
 # Run it with the published images (`docker compose pull && docker compose up -d`) or build them here (`docker compose up -d --build`).
-# Files are not kept on the instance: storage_api streams them to the object store named in STORAGE_API_S3_* (the `objects` profile runs a
-# local MinIO, fine for one machine).
+# Files are not kept on the instance: storage_api streams them to the S3 store named in OBJECTS_* (the shared bucket on Nobus object storage).
 name: pawabase-instance
 
 x-service: &service
@@ -56,7 +55,7 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/idhub
+      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/pawabase
       IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       IDHUB_GENERATE_SCHEMAS: "true"
       IDHUB_SECRET: ${INSTANCE_SECRET:?}
@@ -78,7 +77,7 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
+      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/pawabase
       TABLO_GENERATE_SCHEMAS: "true"
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       TABLO_IDHUB_URL: http://idhub:38471
@@ -95,16 +94,18 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/storage_api
+      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/pawabase
       STORAGE_API_GENERATE_SCHEMAS: "true"
       STORAGE_API_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       STORAGE_API_IDHUB_URL: http://idhub:38471
       STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
       STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
-      # files live outside the instance; locally the `objects` profile stands in for that store
-      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
-      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
+      # files live outside the instance, in the shared Nobus bucket under the project's own prefix
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      STORAGE_API_S3_REGION: ${OBJECTS_REGION:-us-east-1}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?}
       STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
       STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
       STORAGE_API_S3_PREFIX: ${PROJECT_REF:-local}/
@@ -119,11 +120,11 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/realtime
+      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
       REALTIME_GENERATE_SCHEMAS: "true"
       REALTIME_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       REALTIME_IDHUB_URL: http://idhub:38471
-      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/tablo
+      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
       REALTIME_SERVICE_KEY: ${REALTIME_SERVICE_KEY:-}
 
   flowrun:
@@ -136,11 +137,11 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/flowrun
+      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
       FLOWRUN_GENERATE_SCHEMAS: "true"
       FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       FLOWRUN_IDHUB_URL: http://idhub:38471
-      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/tablo
+      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
       FLOWRUN_CONTROL_URL: http://control:31748
       FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
       FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
@@ -155,11 +156,11 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:-}
       LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/control
+      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
       CONTROL_GENERATE_SCHEMAS: "true"
       CONTROL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       CONTROL_SERVICE_KEY: ${CONTROL_SERVICE_KEY:-}
-      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/tablo
+      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
       CONTROL_SECRET: ${INSTANCE_SECRET:?}
       CONTROL_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
@@ -185,17 +186,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # development only: a local S3-compatible store (a real instance points storage_api at external object storage)
-  objects:
-    profiles: [objects]
-    image: minio/minio:latest
-    command: ["server", "/data", "--address", ":39062", "--console-address", ":39063"]
-    environment:
-      MINIO_ROOT_USER: ${OBJECTS_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${OBJECTS_SECRET_KEY}
-    volumes: [objects:/data]
 
 volumes:
   db:
   cache:
-  objects:

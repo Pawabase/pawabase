@@ -39,5 +39,6 @@ class SchemaMigration(Model):
 
     class Meta:
         table = "pb_schema_migrations"
+        schema = "meta"
         unique_together = (("resource", "number"),)
         ordering = ["-number"]

@@ -1,19 +1,64 @@
 #!/bin/sh
-# One database and one role per service: no service can read another's tables. Runs once, when the volume is new.
+# One database for the whole project, split into schemas. Runs once, when the volume is new.
+#
+#   public     the tables the project's users make (owned by tablo)
+#   meta       what the project is made of: its policies and its data definitions (written by idhub and tablo, read by every service)
+#   idhub      sign-in: users, sessions, keys, organisations
+#   storage    buckets and share links
+#   flows      flows, runs, schedules, webhooks, queues
+#   control    mail, domains, activity, dashboards, secrets
+#   realtime   channels and messages
+#
+# Every service still has a role of its own and owns only its schema: it cannot read another's tables. A role's search_path starts at its own
+# schema, then meta, then public, so a service names its own tables bare and reads shared ones with a schema prefix where it matters.
 set -eu
+PSQL="psql -v ON_ERROR_STOP=1 -p 24583 --username $POSTGRES_USER"
+
 for svc in idhub tablo storage_api flowrun control realtime; do
   pass_var="$(echo "$svc" | tr a-z A-Z)_DB_PASSWORD"
   pass="$(eval echo "\${$pass_var}")"
-  psql -v ON_ERROR_STOP=1 -p 24583 --username "$POSTGRES_USER" <<SQL
+  $PSQL <<SQL
 CREATE ROLE $svc LOGIN PASSWORD '$pass';
-CREATE DATABASE $svc OWNER $svc;
-REVOKE ALL ON DATABASE $svc FROM PUBLIC;
 SQL
 done
-psql -v ON_ERROR_STOP=1 -p 24583 --username "$POSTGRES_USER" -d tablo -c "CREATE EXTENSION IF NOT EXISTS vector;"
-psql -v ON_ERROR_STOP=1 -p 24583 --username "$POSTGRES_USER" -d tablo <<'SQL'
-GRANT CONNECT ON DATABASE tablo TO flowrun, realtime, control;
-GRANT USAGE ON SCHEMA public TO flowrun, realtime, control;
+
+$PSQL <<'SQL'
+CREATE DATABASE pawabase;
+REVOKE ALL ON DATABASE pawabase FROM PUBLIC;
+GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime;
+GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
+SQL
+
+$PSQL -d pawabase <<'SQL'
+CREATE EXTENSION IF NOT EXISTS vector;  -- in public, so every role's search_path finds its types and operators
+
+-- each service's own schema, owned by its role
+CREATE SCHEMA idhub    AUTHORIZATION idhub;
+CREATE SCHEMA storage  AUTHORIZATION storage_api;
+CREATE SCHEMA flows    AUTHORIZATION flowrun;
+CREATE SCHEMA control  AUTHORIZATION control;
+CREATE SCHEMA realtime AUTHORIZATION realtime;
+
+-- public holds the project's own tables: tablo makes them, the services that run flows, channels and mail may read them
+ALTER SCHEMA public OWNER TO tablo;
+GRANT USAGE ON SCHEMA public TO idhub, storage_api, flowrun, control, realtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA public GRANT SELECT ON TABLES TO flowrun, realtime, control;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO flowrun, realtime, control;
+
+-- meta: idhub writes the policies, tablo writes the data definitions, everyone reads both
+CREATE SCHEMA meta;
+GRANT USAGE, CREATE ON SCHEMA meta TO idhub, tablo;
+GRANT USAGE ON SCHEMA meta TO storage_api, flowrun, control, realtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT SELECT ON TABLES TO idhub, storage_api, flowrun, control, realtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT SELECT ON TABLES TO tablo, storage_api, flowrun, control, realtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO idhub;
+ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO tablo;
+
+-- where each role looks first
+ALTER ROLE tablo       IN DATABASE pawabase SET search_path = public, meta;
+ALTER ROLE idhub       IN DATABASE pawabase SET search_path = idhub, meta, public;
+ALTER ROLE storage_api IN DATABASE pawabase SET search_path = storage, meta, public;
+ALTER ROLE flowrun     IN DATABASE pawabase SET search_path = flows, meta, public;
+ALTER ROLE control     IN DATABASE pawabase SET search_path = control, meta, public;
+ALTER ROLE realtime    IN DATABASE pawabase SET search_path = realtime, meta, public;
 SQL

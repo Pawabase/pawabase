@@ -8,7 +8,7 @@ from sillo.config import Config
 
 
 class Settings(Config):
-    database_url: str = "postgres://storage_api:storage_api@127.0.0.1:24583/storage_api"
+    database_url: str = "postgres://storage_api:storage_api@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     idhub_url: str = "http://idhub:38471"

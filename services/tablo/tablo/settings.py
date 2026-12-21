@@ -9,7 +9,7 @@ from sillo.config import Config
 
 class Settings(Config):
     #: Tablo's own tables (definitions, migrations, saved queries), and the default home of resource data.
-    database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
+    database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     service_key: str = ""

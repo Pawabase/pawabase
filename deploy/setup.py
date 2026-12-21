@@ -47,8 +47,7 @@ def make() -> dict[str, str]:
     public = b64(private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
     kid = f"k{secrets.token_hex(3)}"
     values = {"PROJECT_REF": "local", "PUBLIC_URL": "http://localhost", "POSTGRES_PASSWORD": token(24), "REDIS_PASSWORD": token(24),
-              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32),
-              "OBJECTS_ACCESS_KEY": secrets.token_hex(10), "OBJECTS_SECRET_KEY": token(24)}
+              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32)}  # OBJECTS_* (the S3 bucket) are the owner's to fill in
     for name in SERVICES:
         values[f"{name.upper()}_DB_PASSWORD"] = token(24)
     values["EDGE_PUBLIC_KEYS"] = f"{kid}:{public}"

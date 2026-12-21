@@ -1,24 +1,19 @@
-"""The public status page: settings, incidents, samples and what the gateway reads."""
+"""The public status page: its settings, the samples behind each part, and what is shown."""
 
 from control.observe.status import service as status
-from control.observe.status.models import StatusPage
 
 ENV = "/platform/v1/envs/development"
 
 
-async def enabled_environments() -> list[str]:
-    return ["development" for row in await StatusPage.filter(enabled=True)]
-
-
-async def test_a_page_is_hidden_until_it_is_enabled(api):
+async def test_a_page_exists_from_the_start_and_hides_when_turned_off(api):
     settings = (await api.studio.get(f"{ENV}/status-page"))["settings"]
-    assert settings["enabled"] is False and len(settings["components"]) == 4
-    assert await status.build() is None  # a page nobody enabled does not exist
+    assert settings["enabled"] is True and [c["source"] for c in settings["components"]] == ["data", "auth", "storage", "realtime", "flows", "workers"]
+    assert (await status.build())["overall"] == "operational"  # nothing was set up, and the page is already there
 
+    await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": False})
+    assert await status.build() is None  # turned off, it does not exist
     await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": True, "title": "Acme"})
-    page = await status.build()
-    assert page["title"] == "Acme" and page["overall"] == "operational"
-    assert await enabled_environments() == ["development"]
+    assert (await status.build())["title"] == "Acme"
 
 
 async def test_samples_decide_a_components_state_and_uptime(api):
@@ -39,28 +34,14 @@ async def test_samples_decide_a_components_state_and_uptime(api):
     assert auth["status"] == "outage" and page["overall"] == "outage"
 
 
-async def test_incidents_degrade_components_until_resolved(api):
-    settings = (await api.studio.get(f"{ENV}/status-page"))["settings"]
-    await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": True})
-    incident = await api.studio.post(
-        f"{ENV}/incidents",
-        json={
-            "title": "Slow sign-in",
-            "impact": "minor",
-            "components": ["Sign-in"],
-            "message": "Looking",
-        },
-    )
-    page = await status.build()
-    states = {c["name"]: c["status"] for c in page["components"]}
-    assert states["Sign-in"] == "degraded" and states["API"] == "operational"
-    assert page["overall"] == "degraded" and page["active"][0]["title"] == "Slow sign-in"
-
-    await api.studio.post(
-        f"{ENV}/incidents/{incident['id']}/updates",
-        json={"status": "resolved", "message": "Fixed"},
-    )
-    page = await status.build()
-    assert page["overall"] == "operational" and page["active"] == []
-    assert page["recent"][0]["updates"][-1]["message"] == "Fixed"
-    assert (await api.studio.get(f"{ENV}/incidents"))["data"][0]["resolved_at"]
+def test_an_older_pages_parts_become_the_ones_watched_today():
+    older = [
+        {"name": "API", "source": "gateway"},
+        {"name": "Sign-in", "source": "auth"},
+        {"name": "Realtime", "source": "realtime"},
+        {"name": "Background jobs", "source": "workers"},
+    ]
+    assert status.normalise(older) == status.DEFAULT_COMPONENTS
+    mixed = [{"name": "Mine", "source": "api"}, {"name": "By hand", "source": "manual"}, {"name": "Mail", "source": "mail"}]
+    assert status.normalise(mixed) == [{"name": "Mine", "source": "data"}]
+    assert status.normalise([]) == status.DEFAULT_COMPONENTS

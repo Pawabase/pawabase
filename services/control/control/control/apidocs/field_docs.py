@@ -474,18 +474,6 @@ MODELS: dict[str, dict[str, str]] = {
         "contact_url": "Where people can reach you.",
         "components": "The parts of your service shown, each `{name, description, group}`.",
     },
-    "IncidentBody": {
-        "title": "Short summary.",
-        "status": "Where the incident is in its life cycle.",
-        "impact": "How bad it is.",
-        "components": "Names of the affected components.",
-        "message": "The first public update.",
-    },
-    "UpdateBody": {
-        "status": "New status of the incident.",
-        "message": "What changed, shown publicly.",
-        "impact": "Change the impact, if it changed.",
-    },
     "VersionRelease": {
         "from_env": "The environment whose definitions become the new API version.",
         "name": "Version name: `v2`, `v3`… (`v1` is the live API).",

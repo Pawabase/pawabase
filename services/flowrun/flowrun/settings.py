@@ -6,7 +6,7 @@ from sillo.config import Config
 
 
 class Settings(Config):
-    database_url: str = "postgres://flowrun:flowrun@127.0.0.1:24583/flowrun"
+    database_url: str = "postgres://flowrun:flowrun@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     service_key: str = ""
@@ -17,7 +17,7 @@ class Settings(Config):
     project_name: str = "Pawabase"
     idhub_url: str = "http://idhub:38471"
     #: Tablo's database: definitions and the tables. Empty keeps the in-memory store tests inject.
-    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
+    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     tablo_url: str = "http://tablo:29653"
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"

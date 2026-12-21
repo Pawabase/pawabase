@@ -7,7 +7,7 @@ import asyncio
 from typing import Any
 
 from gatekit import current_context
-from sillo import HttpContext, SilloApp, html
+from sillo import HttpContext, SilloApp, html, json
 from sillo.exceptions import HTTPException
 from tortoise import connections
 
@@ -27,12 +27,12 @@ def mount(app: SilloApp) -> None:
     @app.get("/status", exclude_from_schema=True)
     @public
     async def default_page(ctx: HttpContext):
-        return html(render(await page_data()))
+        return html(render(await page_data()), headers={"cache-control": "public, max-age=15"})
 
     @app.get("/status.json", exclude_from_schema=True)
     @public
     async def page_json(ctx: HttpContext):
-        return await page_data()
+        return json(await page_data(), headers={"cache-control": "public, max-age=15", "access-control-allow-origin": "*"})
 
     async def run(name: str, check: Any) -> tuple[str, dict[str, Any]]:
         try:

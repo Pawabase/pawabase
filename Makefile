@@ -1,4 +1,4 @@
-COMPOSE = docker compose --profile objects
+COMPOSE = docker compose
 SERVICES = idhub tablo realtime storage_api flowrun control
 
 .PHONY: env up down test logs ps

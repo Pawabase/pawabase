@@ -9,7 +9,7 @@ class Settings(Config):
     #: Public keys of whoever signs this project's API keys, as ``kid:key`` entries (comma separated). A key they signed needs no lookup here.
     edge_public_keys: str = ""
     #: Idhub's own database (its own role, its own database in the instance's Postgres).
-    database_url: str = "postgres://idhub:idhub@127.0.0.1:24583/idhub"
+    database_url: str = "postgres://idhub:idhub@127.0.0.1:24583/pawabase"
     #: The instance's Redis: events, revoked keys, rate limits. Empty keeps them in memory (tests, a lone process).
     redis_url: str = ""
     #: Create tables at start instead of through migrations: tests and throwaway setups only.

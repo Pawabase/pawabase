@@ -13,7 +13,7 @@ in another language as long as it keeps the same contracts.
 | `flowrun` | Flows, jobs, schedules, webhooks in and out | 46093 | database `flowrun` |
 | `control` | Central API: activity, health, mail, AI gateway, MCP, settings | 31748 | database `control` |
 | `backups` | Instance agent: health, heartbeats to Pawabase Cloud, backups | 27364 | (none) |
-| `db` | Postgres 16 + pgvector, one database and role per service | 24583 | |
+| `db` | Postgres 16 + pgvector, one database (`pawabase`): `public` holds the users' tables, `meta` the policies and data definitions, and each service has a schema and a role of its own | 24583 | |
 | `cache` | Redis: the event stream, revoked keys, realtime | 22917 | |
 
 `packages/vetto` is the policy system: one condition format, an evaluator and a compiler to SQL. Services install it as a package;
@@ -27,7 +27,7 @@ in another language as long as it keeps the same contracts.
   changes. tablo turns a list rule into a SQL `WHERE`, so a list only ever contains rows the caller may read.
 - **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. realtime pushes `record.*` to subscribers who
   may read the row, flowrun starts flows and webhook deliveries (consumer group `flowrun`), and control keeps them all as activity.
-- **Files** never touch the instance: storage_api streams them to the S3-compatible store in `OBJECTS_*`. Backups go there too.
+- **Files** never touch the instance: storage_api streams them to the shared bucket on Nobus object storage (`OBJECTS_*`). Backups go there too.
 
 ## Run it
 

@@ -303,7 +303,6 @@ FAMILIES: tuple[Family, ...] = (
                 "metric-catalog",
                 "alarms",
                 "alarm-events",
-                "incidents",
                 "service-health",
                 "analytics",
                 "advisor",

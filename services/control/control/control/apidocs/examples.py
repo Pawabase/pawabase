@@ -171,7 +171,6 @@ _BY_MODEL: dict[str, dict[str, Any]] = {
     "ReplayBody": {"job": "mail.send"},
     "InvalidateBody": {"resources": ["orders"]},
     "ConnectionBody": {"password_secret": "DB_PASSWORD"},
-    "IncidentBody": {"components": ["API", "Dashboard"]},
     "AdminDomain": {"join": "suggest"},
     "AdminDomainUpdate": {"join": "suggest"},
     "OrgDomainBody": {"join": "suggest"},

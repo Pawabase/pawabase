@@ -24,6 +24,7 @@ class SchemaDef(_Definition):
 
     class Meta:
         table = "pb_schemas"
+        schema = "meta"
         ordering = ["name"]
 
 
@@ -34,6 +35,7 @@ class TransformerDef(_Definition):
 
     class Meta:
         table = "pb_transformers"
+        schema = "meta"
         ordering = ["name"]
 
 
@@ -78,6 +80,7 @@ class Resource(_Definition):
 
     class Meta:
         table = "pb_resources"
+        schema = "meta"
         ordering = ["name"]
 
 
@@ -89,3 +92,4 @@ class DefinitionVersion(Model):
 
     class Meta:
         table = "pb_definition_versions"
+        schema = "meta"
