@@ -12,7 +12,6 @@ from sillo import HttpContext
 from sillo.cache import MemoryCache, RedisCache
 from sillo.cache import base as cache_base
 
-from tablo.connectors.hub import ConnectorHub
 from tablo.definitions.state import DataState, StateCache
 from tablo.engine.source import DataSourcePool
 from tablo.platform.crypto import SecretBox
@@ -33,7 +32,6 @@ class Tablo:
         self.instance = SettingsCache(self.kit)
         self.sources = DataSourcePool()
         self.states = StateCache(self)
-        self.connectors = ConnectorHub(self)
         self.cache = RedisCache(namespace="tablo", client=self.redis) if self.redis is not None else MemoryCache(namespace="tablo")
         #: The change-capture poller (``capture.cdc.ChangeCapture``), when this process runs one.
         self.capture: Any = None
@@ -55,7 +53,6 @@ class Tablo:
     async def close(self) -> None:
         if self.capture is not None:
             await self.capture.stop()
-        await self.connectors.close()
         await self.sources.close()
         await self.http.aclose()
         await self.kit.close()

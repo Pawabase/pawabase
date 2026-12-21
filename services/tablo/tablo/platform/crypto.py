@@ -1,4 +1,4 @@
-"""Sealing the few secrets tablo stores (a connector's session secret) with a key derived from the instance secret."""
+"""Sealing the few secrets tablo stores with a key derived from the instance secret."""
 
 from __future__ import annotations
 

@@ -37,7 +37,6 @@ Who owns which route and how services call each other: `CONTRACTS.md`.
 | `realtime/*`, `routes/realtime/*` (ws, sse, internal), live queries | 2.7k | **realtime** | **done** |
 | `automation/*`, `flows/*`, `routes/data/hooks.py`, `invoke.py` | 5.8k | **flowrun** | **done** |
 | `ai/*`, `builder/*` (Pawa), AI/agent routes | 5.8k | **ai** | **done** |
-| `connectors/*` (bring-your-own Postgres tunnel) | 0.6k | **tablo** `connectors/` | **done** |
 | `observability/*` (traces, metrics, insights, advisor, alarms, geo, audit, status) | 4.4k | **control** observe | **done** |
 | `issues/*` | 0.9k | **control** observe | **done** |
 | `infra/mail.py`, `sendly*.py`, `outbound.py` | 3.0k | **control** delivery | **done** |

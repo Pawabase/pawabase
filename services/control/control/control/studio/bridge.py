@@ -33,14 +33,12 @@ BRIDGE: dict[str, str] = {
     "auth": "/admin/v1/",
     "realtime": "/internal/v1/realtime/",
     "telemetry": "/internal/v1/telemetry/",
-    "gateway": "/internal/v1/gateway/",
 }
 
 #: The public data-plane prefixes the explorer and the terminal's ``http`` command may call, beyond ``/rest``. Never ``/platform``,
 #: ``/admin`` or ``/internal``: those are management, and this request carries no operator.
 PUBLIC_PREFIXES = (
     "/flows/v1/",
-    "/ai/v1/",
     "/auth/v1/",
     "/storage/v1/",
     "/files/v1/",
@@ -255,22 +253,6 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
                 ],
             }
         )
-
-    @app.get("/studio/api/project/usage", exclude_from_schema=True)
-    async def project_usage(ctx: HttpContext):
-        """Usage for the confined project, never installation-wide counters."""
-        project = ctx.scope.get("studio_project")
-        if not project:
-            return JSONResponse(
-                {"detail": "project-scoped Studio access is required"}, status_code=403
-            )
-        try:
-            result = await core.request(
-                "GET", "/internal/v1/gateway/usage", params={"project": project}
-            )
-        except ServiceError as exc:
-            return error_response(exc)
-        return JSONResponse(result)
 
     @app.post("/studio/api/explorer/sign-in", exclude_from_schema=True)
     async def explorer_sign_in(ctx: HttpContext):
@@ -562,17 +544,6 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
                 {"detail": "this setting is managed by your hosting service"}, status_code=403
             )
         params = dict(ctx.query_params)
-        # A tab that loaded the old Usage page asks the generic gateway bridge.
-        # Keep it working, but narrow the answer exactly as the dedicated route
-        # above does—never return the installation's other project counters.
-        if confined and target == "gateway" and clean == "usage" and ctx.method == "GET":
-            try:
-                scoped = await core.request(
-                    "GET", "/internal/v1/gateway/usage", params={"project": confined}
-                )
-            except ServiceError as exc:
-                return error_response(exc)
-            return JSONResponse((scoped.get("project") or {}).get("usage") or {})
         call: dict[str, Any] = {"json": body, "params": params or None}
         if target == "platform" and ctx.scope.get("studio_person"):
             # Who is signed in to Studio, signed into the service token: the platform records them as the one who acted. It grants

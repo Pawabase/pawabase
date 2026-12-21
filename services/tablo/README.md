@@ -13,7 +13,6 @@ Port **29653**.
 - Studio's table browser, record editor, import and export
 - A SQL console and saved queries
 - OpenAPI and TypeScript types for the environment's API
-- Database connectors, so a project can use a Postgres of its own
 
 Apps call `/rest/v1/{resource}`. Studio manages definitions under `/rest/v1/manage/`.
 

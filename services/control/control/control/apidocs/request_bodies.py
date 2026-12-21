@@ -15,43 +15,10 @@ from pydantic import BaseModel, Field
 from control.control.apidocs.examples import ULID
 
 
-# The bodies ai's handlers parse themselves, as they read them.
-class AgentRunBody(BaseModel):
-    input: str = Field(min_length=1, max_length=200_000)
-    thread: str | None = None
-    stream: bool = False
-    background: bool = False
-
-
-class AgentDecideBody(BaseModel):
-    decisions: dict[str, bool] = Field(default_factory=dict)
-    approve: bool | None = None
-
-
-class KnowledgeSearchBody(BaseModel):
-    query: str = Field(min_length=1, max_length=8000)
-    limit: int = Field(default=5, ge=1, le=20)
-
-
-class TextDocument(BaseModel):
-    title: str = ""
-    #: What identifies it, so adding it again replaces it.
-    source: str = Field(default="", max_length=1000)
-    text: str | None = None
-    #: A web page to read instead of sending text.
-    url: str | None = None
-    #: Set, only this user's searches find it.
-    owner_id: str = ""
-
 STAND_IN = {"example": "This is an example request body"}
 
 #: Routes that validate the body with a model inside the handler.
 MODELS: dict[str, type[BaseModel]] = {
-    "POST /ai/v1/agents/{name}/runs": AgentRunBody,
-    "POST /ai/v1/agent-runs/{run_id}/decide": AgentDecideBody,
-    "POST /ai/v1/knowledge/{name}/search": KnowledgeSearchBody,
-    "POST /ai/v1/knowledge/{name}/documents": TextDocument,
-    "POST /platform/v1/knowledge-bases/{name}/documents": TextDocument,
 }
 
 #: Routes that take a file as the raw body (or, where noted by the handler, a multipart ``file``).
@@ -67,35 +34,6 @@ RECORD = {"title": "Algebra", "enrolled": 0, "teacher_id": ULID}
 
 #: Routes that read JSON without a model: an example and what each field means.  ``fields`` empty means free-form JSON.
 JSON: dict[str, dict[str, Any]] = {
-    "POST /ai/v1/chat/completions": {
-        "description": "An OpenAI-compatible chat request. Settings other than these are passed to the provider as they are.",
-        "example": {
-            "model": "assistant",
-            "messages": [
-                {"role": "system", "content": "You answer in one sentence."},
-                {"role": "user", "content": "What is a webhook?"},
-            ],
-            "temperature": 0.2,
-            "max_tokens": 200,
-        },
-        "fields": {
-            "model": "The alias of a chat model added to this environment.",
-            "messages": "The conversation so far, oldest first, as `{role, content}` with role `system`, `user` or `assistant`.",
-            "temperature": "How varied the answer is, from 0 (most predictable) to 2. Overrides the model's saved setting.",
-            "max_tokens": "The longest answer to generate, in tokens.",
-            "stream": "When `true`, the answer arrives as server-sent events in OpenAI's `chat.completion.chunk` shape.",
-        },
-        "required": ["model", "messages"],
-    },
-    "POST /ai/v1/embeddings": {
-        "description": "An OpenAI-compatible embeddings request.",
-        "example": {"model": "embed", "input": ["Shipping takes three days.", "Returns are free."]},
-        "fields": {
-            "model": "The alias of an embedding model added to this environment.",
-            "input": "The text to turn into a vector, or a list of texts.",
-        },
-        "required": ["model", "input"],
-    },
     "POST /auth/v1/anonymous": {
         "description": "Optional. Only needed when bot protection is on for guest sign-in; the pass can go in the `x-captcha-token` header instead.",
         "example": {"captcha_token": "pass_7d1f0c9b2a4e4c5f9d3e"},

@@ -24,7 +24,6 @@ services:
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
       FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
-      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
     ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
     volumes:
@@ -51,8 +50,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/idhub/Dockerfile}
     image: pawabase/idhub
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${IDHUB_HOST_PORT:-38471}:38471"]
+    ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/idhub
       IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -70,8 +72,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/tablo/Dockerfile}
     image: pawabase/tablo
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${TABLO_HOST_PORT:-29653}:29653"]
+    ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
       TABLO_GENERATE_SCHEMAS: "true"
@@ -84,8 +89,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/storage_api/Dockerfile}
     image: pawabase/storage_api
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${STORAGE_API_HOST_PORT:-35219}:35219"]
+    ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/storage_api
       STORAGE_API_GENERATE_SCHEMAS: "true"
@@ -105,8 +113,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/realtime/Dockerfile}
     image: pawabase/realtime
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${REALTIME_HOST_PORT:-41827}:41827"]
+    ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/realtime
       REALTIME_GENERATE_SCHEMAS: "true"
@@ -119,8 +130,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/flowrun/Dockerfile}
     image: pawabase/flowrun
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${FLOWRUN_HOST_PORT:-46093}:46093"]
+    ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/flowrun
       FLOWRUN_GENERATE_SCHEMAS: "true"
@@ -135,8 +149,11 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/control/Dockerfile}
     image: pawabase/control
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${CONTROL_HOST_PORT:-31748}:31748"]
+    ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
+      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
+      LOGS_TOKEN: ${LOGS_TOKEN:-}
+      LOGS_PROJECT: ${LOGS_PROJECT:-}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/control
       CONTROL_GENERATE_SCHEMAS: "true"
@@ -148,21 +165,25 @@ services:
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
 
-  ai:
-    <<: *service
-    build: {context: ., dockerfile: services/ai/Dockerfile}
-    image: pawabase/ai
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${AI_HOST_PORT:-52861}:52861"]
-    environment:
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      AI_DATABASE_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/ai
-      AI_GENERATE_SCHEMAS: "true"
-      AI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      AI_SERVICE_KEY: ${AI_SERVICE_KEY:-}
-      AI_DATA_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/tablo
-      AI_SECRET: ${INSTANCE_SECRET:?}
-      AI_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
-
+  # The one way in: everything outside reaches the services through here. Routes are in deploy/front/routes.yml.
+  front:
+    image: traefik:v3.1
+    restart: unless-stopped
+    command:
+      - --providers.file.filename=/front/routes.yml
+      - --entrypoints.web.address=:36107
+      - --entrypoints.web.forwardedHeaders.insecure=true   # the edge in front names the real client
+      - --entrypoints.web.transport.respondingTimeouts.readTimeout=0s   # uploads and long streams must not be cut after a minute
+      - --entrypoints.web.transport.respondingTimeouts.idleTimeout=600s
+      - --entrypoints.ping.address=:8082
+      - --ping.entryPoint=ping
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${FRONT_HOST_PORT:-36107}:36107"]
+    volumes: ["./deploy/front:/front:ro"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8082/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   # development only: a local S3-compatible store (a real instance points storage_api at external object storage)
   objects:

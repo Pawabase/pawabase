@@ -150,7 +150,7 @@ class DataSource:
                         f'CREATE SCHEMA IF NOT EXISTS "{str(schema).replace(chr(34), "")}"'
                     )
                 quoted = str(schema).replace(chr(34), "")
-                for role, rights in (("flowrun", "SELECT, INSERT, UPDATE, DELETE"), ("ai", "SELECT, INSERT, UPDATE, DELETE"), ("control", "SELECT, INSERT, UPDATE, DELETE"), ("realtime", "SELECT")):
+                for role, rights in (("flowrun", "SELECT, INSERT, UPDATE, DELETE"), ("control", "SELECT, INSERT, UPDATE, DELETE"), ("realtime", "SELECT")):
                     try:
                         await client.execute_script(f'GRANT USAGE ON SCHEMA "{quoted}" TO {role}')
                         await client.execute_script(f'GRANT {rights} ON ALL TABLES IN SCHEMA "{quoted}" TO {role}')
@@ -235,13 +235,6 @@ class DataSourcePool:
         if source is None:
             source = self._sources[url] = DataSource(url, alias)
         return await source.connect()
-
-    async def forget(self, fragment: str) -> int:
-        """Close and drop every connection whose address contains *fragment* (a database connector's tunnel that ended). Returns how many."""
-        gone = [url for url in self._sources if fragment in url]
-        for url in gone:
-            await self._sources.pop(url).close()
-        return len(gone)
 
     async def close(self) -> None:
         for source in list(self._sources.values()):

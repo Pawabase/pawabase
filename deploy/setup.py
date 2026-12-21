@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "ai", "realtime")
+SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime")
 ROLES = ("anon", "authenticated", "service_role")
 TEN_YEARS = 60 * 60 * 24 * 365 * 10
 

@@ -17,8 +17,13 @@ from tortoise.context import _current_context
 
 from control.app import create_app
 from control.observe import registry
-from control.observe.mcp.client import ServiceError
-from control.observe.mcp.routing import owner
+from control.manage import owner
+
+
+class ServiceError(Exception):
+    def __init__(self, status, body, *, service=''):
+        super().__init__(f'{service or "service"} answered {status}')
+        self.status, self.body, self.service = status, body, service
 from tests.paths import for_control
 
 env = "development"

@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
 from gatekit.kit import decode_event
+from gatekit.ship import action
 
 STREAM = "pawabase:events"
 logger = logging.getLogger("gatekit.events")
@@ -40,6 +41,9 @@ class EventBus:
             "data": data,
         }
         self.memory.append(event)
+        # what happened is also a line in the project's logs, with who did it (an audit entry is named by what was done)
+        done = data.get("action") if type_ == "audit.recorded" and isinstance(data, dict) else None
+        action(str(done or type_), subject or "", user_id=actor, **{k: v for k, v in (data if isinstance(data, dict) else {}).items() if k not in ("action", "user_id", "role", "level") and isinstance(v, (str, int, float, bool))})
         del self.memory[:-500]
         if self.redis is not None:
             try:

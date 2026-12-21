@@ -1,7 +1,7 @@
 """Tablo, the instance's data service: ``uvicorn tablo.app:app --port 29653``.
 
 ``/rest/vN`` is the compiled data API (see ``rest.dispatch``); ``/rest/v1/manage/…`` manages definitions,
-tables and the database; ``/internal/v1`` serves the other services; ``/connect/v1`` is where database connectors call in.
+tables and the database; ``/internal/v1`` serves the other services.
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ from sillo.record import DatabaseConfig, Record
 from tortoise import connections
 
 from tablo.capture.cdc import ChangeCapture
-from tablo.connectors import routes as connector_routes
-from tablo.connectors import tunnel
 from tablo.container import STATE_KEY, Tablo
 from tablo.database import internal as sql_internal
 from tablo.database import routes as database_routes
@@ -36,10 +34,9 @@ MODEL_MODULES = (
     "tablo.definitions.models",
     "tablo.structure.models",
     "tablo.database.models",
-    "tablo.connectors.models",
 )
 #: What ``/platform/v1`` carries, in the old server's order.
-PLATFORM = (definition_routes.register, database_routes.register, connector_routes.register, structure_routes.register, types.register)
+PLATFORM = (definition_routes.register, database_routes.register, structure_routes.register, types.register)
 INTERNAL = (sql_internal.register, schema_internal.register)
 
 
@@ -65,7 +62,6 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     for router in (internal, manage):
         app.mount_router(router)
     public.register(app)
-    tunnel.register(app, t)
     tasks: list[asyncio.Task[None]] = []
 
     @app.on_startup

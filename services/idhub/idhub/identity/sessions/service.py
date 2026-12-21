@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from gatekit.ship import action
 from sillo.exceptions import HTTPException
 
 from idhub.access.orgs import access as org_access
@@ -43,6 +44,8 @@ async def log_event(
     reason: str | None = None,
     ctx: Any = None) -> None:
     ip, agent = client_info(ctx)
+    # also a line in the project's logs, by the person it happened to (nobody yet when a sign-in failed for an unknown address)
+    action(f"auth.{kind}", reason or kind.replace("_", " "), user_id=str(user.id) if user else None, level="info" if success else "warning", method=method, success=success, email=email or (user.email if user else None), ip=ip)
     await LoginEvent.create(
         user_id=user.id if user else None,
         email=email or (user.email if user else None),

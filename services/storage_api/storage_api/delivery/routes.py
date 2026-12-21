@@ -6,6 +6,7 @@ on ``/object``.
 
 from __future__ import annotations
 
+from gatekit.public import public as keyless
 from gatekit import TokenRejected, Unavailable, client_ip, current_context
 from sillo import HttpContext, Router
 
@@ -14,6 +15,9 @@ from storage_api.delivery.delivery import error
 from storage_api.delivery.reader import ANONYMOUS, read
 from storage_api.objects import folders
 from storage_api.objects.routes import download
+
+
+@keyless
 
 
 async def files(ctx: HttpContext, bucket: str, key: str):
@@ -30,6 +34,9 @@ async def files(ctx: HttpContext, bucket: str, key: str):
             user = None
     held = storage_api.storage.bucket(state, bucket, credential=ANONYMOUS)
     return await read(ctx, state, held, bucket, key, user=user, anonymous=user is None, open_access=True)
+
+
+@keyless
 
 
 async def public(ctx: HttpContext, bucket: str, key: str):

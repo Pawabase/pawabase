@@ -16,7 +16,6 @@ from control.container import Control
 from control.observe import registry
 from control.observe.activity.models import ActivityEvent, AuditEntry
 from control.observe.health.models import AlarmEvent
-from control.observe.issues.models import IssueOccurrence
 from control.observe.requests.models import RequestLog
 
 logger = logging.getLogger("control.retention")
@@ -37,8 +36,6 @@ KINDS = (
     Kind("audit_retention_days", AuditEntry),
     Kind("alarm_event_retention_days", AlarmEvent),
     Kind("activity_retention_days", ActivityEvent, at="occurred_at"),
-    # An issue's occurrences point at requests, runs and deliveries: they go when the request log does. The issue and its count stay.
-    Kind("request_retention_days", IssueOccurrence, at="at"),
 )
 
 

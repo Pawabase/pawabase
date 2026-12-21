@@ -552,26 +552,6 @@ CURATED: dict[str, dict[str, Any]] = {
         },
     ),
     # ── needs a real AI provider, an outside service or a solved check ─────────
-    "POST /ai/v1/chat/completions": one(
-        200,
-        {
-            "id": "chatcmpl-01M5Y1G7AF0N78A9EP71BV68MT",
-            "object": "chat.completion",
-            "created": 1793085600,
-            "model": "assistant",
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": "A webhook is a request one service sends another when something happens.",
-                    },
-                    "finish_reason": "stop",
-                }
-            ],
-            "usage": {"prompt_tokens": 24, "completion_tokens": 16, "total_tokens": 40},
-        },
-    ),
     "POST /auth/v1/captcha/redeem": one(
         200, {"pass": "pass_7d1f0c9b2a4e4c5f9d3e", "action": "signup", "expires_at": 1793085900}
     ),

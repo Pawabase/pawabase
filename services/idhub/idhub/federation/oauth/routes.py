@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from gatekit import public
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -80,6 +81,7 @@ def register(r: Router) -> None:
     # ── OAuth (browser navigations: the environment is in the path) ──────
 
     @r.get("/authorize/{provider}", summary="Start a social sign-in", tags=["oauth"])
+    @public
     async def start(ctx: HttpContext, provider: str):
         config = await idhub_of(ctx).config()
         redirect_to = ctx.query_params.get("redirect_to") or config.site_url or None
@@ -286,6 +288,7 @@ def register(r: Router) -> None:
         summary="Finish a social sign-in",
         tags=["oauth"],
         exclude_from_schema=True)
+    @public
     async def callback(ctx: HttpContext, provider: str):
         return await finish_oauth(ctx, provider, dict(ctx.query_params))
 
@@ -294,6 +297,7 @@ def register(r: Router) -> None:
         summary="Finish a social sign-in that answers with a posted form (Apple)",
         tags=["oauth"],
         exclude_from_schema=True)
+    @public
     async def callback_form(ctx: HttpContext, provider: str):
         form = await ctx.form
         values = {
@@ -338,6 +342,7 @@ def register(r: Router) -> None:
         "/saml/{provider}/metadata",
         summary="SAML service provider metadata",
         tags=["saml"])
+    @public
     async def saml_metadata(ctx: HttpContext, provider: str):
         config = await idhub_of(ctx).config()
         connection = await sso.by_name(provider)
@@ -352,6 +357,7 @@ def register(r: Router) -> None:
         summary="SAML assertion consumer service",
         tags=["saml"],
         exclude_from_schema=True)
+    @public
     async def saml_acs(ctx: HttpContext, provider: str):
         config, connection = await provider_config(idhub_of(ctx), await idhub_of(ctx).config(), provider)
         if connection is None or connection.type != "saml" or not sso.usable(connection):

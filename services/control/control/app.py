@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from typing import Any
 
-from gatekit import wire
+import httpx
+from gatekit import open_routes, public, wire
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -18,6 +21,7 @@ from control.settings import Settings
 
 VERSION = "1.0.0"
 DOMAINS = (observe, delivery, control)
+SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun")
 
 
 def create_app(settings: Settings | None = None, *, control: Control | None = None) -> SilloApp:
@@ -55,6 +59,27 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await n.close()
+
+    listed: dict[str, Any] = {"until": 0.0, "routes": []}
+
+    @app.get("/.well-known/pawabase-open-routes", exclude_from_schema=True)
+    @public
+    async def open_list(ctx: HttpContext):
+        """Every route of the instance that works without a key, as the services declare them. The edge reads this to know what to let through.
+        Held for a minute (a few seconds after a service did not answer), so asking often costs the services nothing."""
+        if time.monotonic() >= listed["until"]:
+            found = set(open_routes(app)) | {"GET /healthz/{service}"}  # the front serves the health checks, one per service
+            complete = True
+            for service in SERVICES:
+                try:
+                    reply = await n.call(service, "GET", "/internal/v1/open-routes")
+                    reply.raise_for_status()
+                    found.update(reply.json().get("routes", []))
+                except (httpx.HTTPError, ValueError):
+                    complete = False
+            listed["routes"] = sorted(found)
+            listed["until"] = time.monotonic() + (60 if complete else 5)
+        return {"routes": listed["routes"]}
 
     @app.get("/healthz", summary="Liveness and database reachability", tags=["service"])
     async def healthz(ctx: HttpContext):

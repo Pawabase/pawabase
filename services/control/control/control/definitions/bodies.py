@@ -195,45 +195,6 @@ class ScheduleBody(BaseModel):
     catch_up: bool = False
 
 
-class AgentBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    #: The chat model's alias.
-    model: str = Field(min_length=1)
-    instructions: str = Field(default="", max_length=50_000)
-    tools: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
-    knowledge: list[str] = Field(default_factory=list)
-    #: Who may run it.
-    policy: Any = "service"
-    #: ``caller`` holds its tools to the rules of whoever asked; ``service`` trusts them.
-    run_as: Literal["caller", "service"] = "caller"
-    #: Who may approve its calls, besides whoever started the run.
-    approval_policy: Any = None
-    limits: dict[str, Any] = Field(default_factory=dict)
-    params: dict[str, Any] = Field(default_factory=dict)
-    enabled: bool = True
-
-
-class KnowledgeBaseBody(BaseModel):
-    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,59}$")
-    description: str = ""
-    embedding_model: str = Field(min_length=1)
-    #: Who may search it.
-    policy: Any = "service"
-    chunk_size: int = Field(default=1200, ge=200, le=8000)
-    chunk_overlap: int = Field(default=150, ge=0, le=2000)
-
-
-class AgentConnectionBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    kind: Literal["web_search", "notion", "mcp"]
-    config: dict[str, Any] = Field(default_factory=dict)
-    #: The name of the environment secret that holds its key, never the key.
-    secret: str = Field(default="", max_length=128)
-    enabled: bool = True
-
-
 class RoleBody(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_:-]{0,62}$")
     description: str = ""
@@ -258,29 +219,6 @@ class MachineCreate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=200)
     org: str | None = Field(default=None, max_length=63)
     app_metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class ProviderBody(BaseModel):
-    name: str = Field(pattern=NAME)
-    kind: str
-    base_url: str = Field(default="", max_length=500)
-    #: The provider's API key. Sealed on arrival and never returned.
-    key: str = Field(default="", max_length=2000)
-
-
-class ModelBody(BaseModel):
-    alias: str = Field(pattern=NAME)
-    provider: str
-    upstream: str = Field(min_length=1, max_length=200)
-    kind: str = "chat"
-    description: str = Field(default="", max_length=300)
-    policy: Any = "service"
-    params: dict[str, Any] = Field(default_factory=dict)
-    dimensions: int | None = Field(default=None, ge=1, le=16000)
-    input_price: float | None = Field(default=None, ge=0)
-    output_price: float | None = Field(default=None, ge=0)
-    fallback: str | None = Field(default=None, pattern=NAME)
-    enabled: bool = True
 
 
 class DashboardBody(BaseModel):

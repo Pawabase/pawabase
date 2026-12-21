@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from flowrun.flows.blocks import ai, control, data, platform, triggers
+from flowrun.flows.blocks import control, data, platform, triggers
 from flowrun.flows.registry import BlockRegistry
 
-ALL_BLOCKS = [*triggers.BLOCKS, *control.BLOCKS, *data.BLOCKS, *platform.BLOCKS, *ai.BLOCKS]
+ALL_BLOCKS = [*triggers.BLOCKS, *control.BLOCKS, *data.BLOCKS, *platform.BLOCKS]
 
 
 def register(registry: BlockRegistry) -> None:

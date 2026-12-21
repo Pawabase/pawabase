@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from gatekit import public
 import time
 
 from gatekit import credential_context, principal_of
@@ -30,6 +31,9 @@ class SignRequest(BaseModel):
     expires_in: int = Field(default=300, ge=1, le=7 * 24 * 3600)
     content_type: str = ""
     max_bytes: int = Field(default=0, ge=0)
+
+
+@public
 
 
 async def share(ctx: HttpContext, token: str):
@@ -65,6 +69,9 @@ async def share(ctx: HttpContext, token: str):
     if getattr(response, "status_code", 500) < 400:
         await shares.touch(row)
     return response
+
+
+@public
 
 
 async def signed(ctx: HttpContext, bucket: str, key: str):

@@ -1,0 +1,59 @@
+# The instance's route table: which service answers which path. /healthz/<service> is that service's own health check.
+http:
+  middlewares:
+    health:
+      replacePath: {path: /healthz}
+  routers:
+    idhub:
+      rule: "PathPrefix(`/auth/v1`) || PathPrefix(`/.well-known`)"
+      service: idhub
+    idhub-health:
+      rule: "Path(`/healthz/idhub`)"
+      service: idhub
+      middlewares: [health]
+    tablo:
+      rule: "PathPrefix(`/rest`) || PathPrefix(`/schemas/v1`)"
+      service: tablo
+    tablo-health:
+      rule: "Path(`/healthz/tablo`)"
+      service: tablo
+      middlewares: [health]
+    storage_api:
+      rule: "PathPrefix(`/storage/v1`)"
+      service: storage_api
+    storage_api-health:
+      rule: "Path(`/healthz/storage_api`)"
+      service: storage_api
+      middlewares: [health]
+    realtime:
+      rule: "PathPrefix(`/realtime/v1`) || PathPrefix(`/push/v1`)"
+      service: realtime
+    realtime-health:
+      rule: "Path(`/healthz/realtime`)"
+      service: realtime
+      middlewares: [health]
+    flowrun:
+      rule: "PathPrefix(`/flows/v1`) || PathPrefix(`/hooks/v1`)"
+      service: flowrun
+    flowrun-health:
+      rule: "Path(`/healthz/flowrun`)"
+      service: flowrun
+      middlewares: [health]
+    control:
+      rule: "PathPrefix(`/ops/v1`) || PathPrefix(`/mail/v1`) || PathPrefix(`/dashboards/v1`) || PathPrefix(`/docs/v1`) || PathPrefix(`/studio`) || PathPrefix(`/status`)"
+      service: control
+    control-open-routes:
+      rule: "Path(`/.well-known/pawabase-open-routes`)"
+      priority: 100
+      service: control
+    control-health:
+      rule: "Path(`/healthz/control`)"
+      service: control
+      middlewares: [health]
+  services:
+    idhub: {loadBalancer: {servers: [{url: "http://idhub:38471"}]}}
+    tablo: {loadBalancer: {servers: [{url: "http://tablo:29653"}]}}
+    storage_api: {loadBalancer: {servers: [{url: "http://storage_api:35219"}]}}
+    realtime: {loadBalancer: {servers: [{url: "http://realtime:41827"}]}}
+    flowrun: {loadBalancer: {servers: [{url: "http://flowrun:46093"}]}}
+    control: {loadBalancer: {servers: [{url: "http://control:31748"}]}}

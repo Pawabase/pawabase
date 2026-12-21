@@ -21,7 +21,6 @@ class Settings(Config):
     tablo_url: str = "http://tablo:29653"
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
-    ai_url: str = "http://ai:52861"
     control_url: str = "http://control:31748"
     #: ``local`` and ``testing`` let webhooks reach private addresses.
     app_env: str = "production"

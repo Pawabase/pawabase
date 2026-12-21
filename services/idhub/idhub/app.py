@@ -6,6 +6,9 @@ Four routers carry every route: ``/auth/v1`` for people (with a publishable or s
 
 from __future__ import annotations
 
+from gatekit import open_routes, require_service
+from gatekit.ship import install as ship
+from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -91,6 +94,8 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
         Record(DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas), model_modules=MODEL_MODULES)
     )
     errors.install(app)
+    if (shipper := ship(app, "idhub")) is not None:
+        Telemetry("idhub").install(app).add_sink(shipper.trace)
 
     public = Router(prefix="/auth/v1", tags=["auth"])
     for add in PUBLIC:
@@ -110,6 +115,12 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     policies_routes.register_access(access)
     for router in (access, internal, platform, admin, manage, public):
         app.mount_router(router)
+
+    @app.get("/internal/v1/open-routes", exclude_from_schema=True)
+    async def listed(ctx: HttpContext):
+        """The routes that may be called without a key, for the front to publish to the edge."""
+        require_service(ctx)
+        return {"routes": open_routes(app)}
 
     @app.get("/.well-known/jwks.json", summary="The public keys every token is signed with", tags=["auth"])
     async def jwks(ctx: HttpContext):

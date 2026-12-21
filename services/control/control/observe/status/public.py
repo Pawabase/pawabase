@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from gatekit import public
 import asyncio
 from typing import Any
 
@@ -24,10 +25,12 @@ def mount(app: SilloApp) -> None:
         return data
 
     @app.get("/status", exclude_from_schema=True)
+    @public
     async def default_page(ctx: HttpContext):
         return html(render(await page_data()))
 
     @app.get("/status.json", exclude_from_schema=True)
+    @public
     async def page_json(ctx: HttpContext):
         return await page_data()
 

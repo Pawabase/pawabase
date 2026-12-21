@@ -78,19 +78,13 @@ class ApiRuntime(BaseRuntime):
     async def resource_get(self, resource, record_id):
         return await self.services.record(resource, self._key(resource), record_id)
 
-    # ── AI ───────────────────────────────────────────────────────────────
+    # ── vector search ────────────────────────────────────────────────────
 
-    async def ai_chat(self, model, body):
-        return await self.services.chat(model, body)
-
-    async def ai_embed(self, model, texts):
-        return await self.services.embed(model, list(texts))
-
-    async def resource_similar(self, resource, *, text=None, vector=None, field=None, metric=None, limit=10, max_distance=None, filters=None):
-        if vector is None and not text:
-            raise FlowError("search needs text or a vector", code="bad_config")
+    async def resource_similar(self, resource, *, vector=None, field=None, metric=None, limit=10, max_distance=None, filters=None):
+        if vector is None:
+            raise FlowError("search needs a vector", code="bad_config")
         rows = await self.services.search(
-            resource, query=None if vector is not None else str(text), vector=vector, field=field, metric=metric,
+            resource, query=None, vector=vector, field=field, metric=metric,
             limit=max(1, min(int(limit), 200)), max_distance=max_distance, filter=dict(filters or {}) or None,
         )
         return {"data": rows, "count": len(rows)}
@@ -185,33 +179,6 @@ class ApiRuntime(BaseRuntime):
             request_id=self.request_id, depth=self.depth + 1,
         )
         return child.result()
-
-    # ── agents and knowledge (ai) ─────────────────────────────────────
-
-    async def agent_run(self, agent, input, *, thread=None, wait=True, as_user=False):
-        """Run an agent. A flow is trusted server code, so the agent's tools are too, unless the flow asks to act as its user."""
-        run = await self.services.run_agent(agent, {
-            "input": str(input), "thread": thread, "wait": wait, "background": not wait, "source": "flow",
-            "as_user": as_user, "auth": self.auth if as_user else None,
-        })
-        return {
-            "run_id": run.get("run_id") or run.get("id"),
-            "thread_id": run.get("thread_id"),
-            "status": run.get("status"),
-            "output": run.get("output"),
-            "error": run.get("error"),
-            "pending": [item.get("name") if isinstance(item, dict) else item for item in run.get("pending") or []],
-            "cost": run.get("cost"),
-        }
-
-    async def knowledge_search(self, base, query, *, limit=5):
-        return await self.services.search_knowledge(base, str(query), limit)
-
-    async def knowledge_add(self, base, text, *, title="", source_ref="", owner_id=""):
-        document = await self.services.add_knowledge(
-            base, {"text": str(text), "title": title, "source_ref": source_ref, "owner_id": owner_id, "created_by": "flow"}
-        )
-        return {"document_id": document.get("document_id") or document.get("id"), "status": document.get("status")}
 
     async def publish(self, channel, event, payload):
         return await self.platform.publish(self.state, channel, event, payload)

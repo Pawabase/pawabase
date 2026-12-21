@@ -343,7 +343,6 @@ def register(r: Router, platform: Tablo) -> None:
         managed = {spec.table: name for name, spec in state.specs.items()}
         return {
             "dialect": source.dialect,
-            "configured": state.database_source() != "default",
             "tables": [{"name": table, "resource": managed.get(table)} for table in tables],
         }
 

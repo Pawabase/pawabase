@@ -19,10 +19,12 @@ dependencies = [
     "dnspython>=2.6",
     "signxml>=4.0",
     "httpx>=0.27",
+    "gatekit",
     "vetto",
 ]
 
 [tool.uv.sources]
+gatekit = { path = "../../packages/gatekit" }
 vetto = { path = "../../packages/vetto" }
 
 [dependency-groups]

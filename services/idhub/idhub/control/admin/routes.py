@@ -115,10 +115,20 @@ def register_admin(r: Router, *, prefix: str = "", tag: str = "admin", internal:
         offset = max(0, int(q.get("offset", 0)))
         query = User.filter(deleted_at=None)
         if q.get("search"):
-            term = q["search"]
-            query = query.filter(
-                Q(email__icontains=term) | Q(username__icontains=term) | Q(name__icontains=term)
-            )
+            term = q["search"].strip()
+            field = q.get("field", "any")
+            if field == "email":
+                query = query.filter(email__icontains=term)
+            elif field == "username":
+                query = query.filter(username__icontains=term)
+            elif field == "name":
+                query = query.filter(name__icontains=term)
+            elif field == "id":
+                query = query.filter(id=term)
+            else:
+                query = query.filter(
+                    Q(email__icontains=term) | Q(username__icontains=term) | Q(name__icontains=term)
+                )
         if q.get("status") == "disabled":
             query = query.filter(disabled_at__not_isnull=True)
         elif q.get("status") == "unverified":

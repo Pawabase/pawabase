@@ -23,7 +23,6 @@ REST_MANAGE = "/rest/v1/manage/"
 STORAGE_MANAGE = "/storage/v1/manage/"
 REALTIME_MANAGE = "/realtime/v1/manage/"
 FLOWS_MANAGE = "/flows/v1/manage/"
-AI_MANAGE = "/ai/v1/manage/"
 OPS_MANAGE = "/ops/v1/manage/"
 MAIL_MANAGE = "/mail/v1/manage/"
 STUDIO_MANAGE = "/studio/v1/manage/"
@@ -87,15 +86,6 @@ FAMILIES: tuple[Family, ...] = (
         ("/flows/v1/*",),
         read="Read a run's result",
         write="Start a flow",
-    ),
-    Family(
-        "ai",
-        "Your app",
-        "AI models",
-        "Chat and embedding models behind your AI gateway.",
-        ("/ai/v1/*",),
-        read="List models",
-        write="Run chat and embedding requests",
     ),
     Family(
         "realtime",
@@ -196,26 +186,6 @@ FAMILIES: tuple[Family, ...] = (
         True,
         "List backups",
         "Take backups and restore",
-    ),
-    Family(
-        "agents",
-        "Automation",
-        "AI agents",
-        "Agents, their knowledge bases and connections, and the runs they leave.",
-        _under(AI_MANAGE, "agents", "agent-runs", "agent-tools", "knowledge-bases", "connections"),
-        True,
-        "See agents, knowledge and runs",
-        "Build agents, add documents and run them",
-    ),
-    Family(
-        "aimodels",
-        "Automation",
-        "AI gateway",
-        "Providers, models and usage of your AI gateway.",
-        _under(AI_MANAGE, "ai"),
-        True,
-        "See providers, models and usage",
-        "Connect providers, expose models and try them",
     ),
     Family(
         "webhooks",
@@ -363,7 +333,6 @@ FAMILIES: tuple[Family, ...] = (
             "/storage/v1/manage/*",
             "/realtime/v1/manage/*",
             "/flows/v1/manage/*",
-            "/ai/v1/manage/*",
             "/ops/v1/manage/*",
             "/mail/v1/manage/*",
             "/studio/v1/manage/*",
@@ -462,8 +431,6 @@ PRESETS: tuple[dict[str, Any], ...] = (
             "templates:read",
             "mail:read",
             "webhooks:read",
-            "aimodels:read",
-            "agents:read",
             "monitoring:read",
         ],
     },
@@ -481,7 +448,6 @@ PRESETS: tuple[dict[str, Any], ...] = (
             "templates:*",
             "mail:read",
             "webhooks:*",
-            "aimodels:read",
             "agents:*",
             "monitoring:read",
         ],
