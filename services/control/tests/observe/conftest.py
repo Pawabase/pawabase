@@ -92,6 +92,40 @@ def _legacy(path: str) -> str:
     return path
 
 
+def _when(row: dict[str, Any]) -> datetime | None:
+    stamp = row.get("created_at")
+    if stamp is None:
+        return None
+    moment = stamp if isinstance(stamp, datetime) else datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _flow_stats(rows: list[dict[str, Any]], query: dict[str, str]) -> httpx.Response:
+    """What flowrun's ``/flow-stats`` answers: runs per step since a time, the busiest flows and latest failures from another."""
+    since = datetime.fromisoformat(query["since"])
+    start = datetime.fromisoformat(query["start"])
+    step = int(query["step_seconds"])
+    buckets: dict[int, list[int]] = {}
+    flows: dict[str, int] = {}
+    failures = []
+    for row in sorted(rows, key=lambda r: _when(r) or since, reverse=True):
+        moment = _when(row) or since
+        if moment < since:
+            continue
+        bucket = buckets.setdefault(int(moment.timestamp() // step * step), [0, 0])
+        bucket[0] += 1
+        bucket[1] += row.get("status") == "failed"
+        if moment >= start:
+            flows[row.get("flow")] = flows.get(row.get("flow"), 0) + 1
+            if row.get("status") == "failed" and len(failures) < 5:
+                failures.append({"id": row.get("id"), "flow": row.get("flow"), "error": (row.get("error") or "")[:200], "at": moment.isoformat()})
+    return _json(200, {
+        "buckets": [{"t": t, "runs": v[0], "failed": v[1]} for t, v in sorted(buckets.items())],
+        "top_flows": [{"name": f, "count": n} for f, n in sorted(flows.items(), key=lambda item: (-item[1], item[0]))[:6]],
+        "failures": failures,
+    })
+
+
 def handle(request: httpx.Request) -> httpx.Response:
     path = _legacy(request.url.path)
     env = request.headers.get("x-environment") or "development"
@@ -129,6 +163,8 @@ def handle(request: httpx.Request) -> httpx.Response:
         rest = parts[4:]
         kind = rest[0] if rest else ""
         name = rest[1] if len(rest) > 1 else None
+        if kind == "flow-stats":
+            return _flow_stats(WORLD.flow_runs.get(env, []), query)
         if kind in ("jobs", "flow-runs", "events", "webhook-deliveries", "webhooks", "schedules", "failed-jobs", "queues"):
             store = {
                 "jobs": WORLD.jobs, "failed-jobs": WORLD.jobs, "flow-runs": WORLD.flow_runs, "events": WORLD.events,
@@ -144,6 +180,11 @@ def handle(request: httpx.Request) -> httpx.Response:
                 rows = [row for row in rows if row.get("request_id") == query["request_id"]]
             if query.get("job_id"):
                 rows = [row for row in rows if row.get("job_id") == query["job_id"]]
+            if query.get("since"):
+                floor = datetime.fromisoformat(query["since"].replace("Z", "+00:00"))
+                rows = [row for row in rows if _when(row) is None or _when(row) >= floor]
+            if query.get("count") == "1":
+                return _json(200, {"total": len(rows)})
             if name:
                 found = next((row for row in rows if str(row.get("id")) == name or row.get("name") == name), None)
                 return _json(200, found) if found else _json(404, {"detail": "not found"})

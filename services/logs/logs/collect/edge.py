@@ -27,7 +27,7 @@ def _time(text: str) -> dt.datetime:
 
 
 #: Which service answers a path: the edge has one route for a whole project, and its front door picks the service (pawabase-instance deploy/front/routes.yml).
-SERVICES = {"auth": "idhub", ".well-known": "idhub", "rest": "tablo", "schemas": "tablo", "storage": "storage_api", "realtime": "realtime", "push": "realtime", "flows": "flowrun", "hooks": "flowrun", "ai": "ai",
+SERVICES = {"auth": "idhub", "platform": "idhub", ".well-known": "idhub", "rest": "tablo", "schemas": "tablo", "storage": "storage_api", "realtime": "realtime", "push": "realtime", "flows": "flowrun", "hooks": "flowrun", "ai": "ai",
             "ops": "control", "mail": "control", "mcp": "control", "dashboards": "control", "docs": "control", "studio": "control", "status": "control"}  # fmt: skip
 
 

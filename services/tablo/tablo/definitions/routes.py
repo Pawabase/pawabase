@@ -117,7 +117,7 @@ async def validate_resource(platform, body: ResourceBody) -> dict[str, Any]:
         declared = declared_indexes.clean(body.indexes or [], names, dialect=dialect)
     except SqlError as exc:
         raise _invalid(f"indexes: {exc}") from exc
-    data = body.model_dump(exclude={"provision_table", "apply_schema"})
+    data = body.model_dump(exclude={"provision_table", "apply_schema", "confirm"})
     data["indexes"] = [index.view() for index in declared]
     data["fields_"] = data.pop("fields")
     data["table"] = body.table or body.name
@@ -201,7 +201,7 @@ def _register(r: Router, platform: Tablo, kind: dict[str, Any]) -> None:
 
     async def create_item(ctx: HttpContext, payload):
         migration = None
-        provision_table = model is Resource and bool(getattr(payload, "provision_table", False))
+        provision_table = model is Resource and bool(getattr(payload, "provision_table", True))
         data = await validate(platform, payload)
         if kind.get("on_create") and not restoring(ctx):
             kind["on_create"](data)
@@ -235,30 +235,36 @@ def _register(r: Router, platform: Tablo, kind: dict[str, Any]) -> None:
         data = await validate(platform, payload)
         if model is Resource:
             keep_key_type(item.id_type, data, payload)
+        before = {field: getattr(item, field) for field in data} if model is Resource else None
         for field, value in data.items():
             setattr(item, field, value)
+        migration = None
+        if model is Resource and bool(getattr(payload, "apply_schema", True)):
+            # the table is changed first: when it can't be, the definition is not saved either
+            try:
+                state = await platform.state()
+                source = await state.source()
+                spec = ResourceSpec.from_model(item)
+                report = await table_schema.status(source, spec)
+                wanted = [change for change in report["changes"] if change["safe"] or getattr(payload, "confirm", None) == item.name]
+                risky = [change for change in report["changes"] if not change["safe"]]
+                if risky and getattr(payload, "confirm", None) != item.name:
+                    raise HTTPException(status_code=409, detail={"error": "confirm_required", "message": f"This change deletes or rewrites data. Send confirm: {item.name!r} to go ahead.", "confirm": item.name, "changes": risky})
+                if wanted:
+                    migration = await table_schema.apply(
+                        source,
+                        spec,
+                        select=[change["id"] for change in wanted],
+                        allow_destructive=True,
+                        actor=actor(ctx),
+                        origin="studio",
+                        before=before,
+                    )
+            except table_schema.SchemaError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         await item.save()
         await changed(ctx, f"{path}.updated", key)
-        migration = None
         if model is Resource:
-            if bool(getattr(payload, "apply_schema", False)):
-                try:
-                    state = await platform.state()
-                    source = await state.source()
-                    spec = ResourceSpec.from_model(item)
-                    report = await table_schema.status(source, spec)
-                    change_ids = [change["id"] for change in report["changes"]]
-                    if change_ids:
-                        migration = await table_schema.apply(
-                            source,
-                            spec,
-                            select=change_ids,
-                            allow_destructive=True,
-                            actor=actor(ctx),
-                            origin="studio",
-                        )
-                except table_schema.SchemaError as exc:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
             await cdc.apply(platform)
         result = view(item)
         if model is Resource and migration is not None:

@@ -327,12 +327,22 @@ def register(r: Router, platform: Tablo) -> None:
     async def roll_back(ctx: HttpContext, name: str, migration_id: str):
         state = await platform.state()
         store = await state.store(name)
+        undone = await SchemaMigration.get_or_none(id=migration_id, resource=name)
         try:
             entry = await schema.roll_back(
                 store.source, store.spec, migration_id, actor=actor(ctx)
             )
         except schema.SchemaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if undone is not None and undone.before:
+            # the table is back as it was, so the definition goes back with it (or the two would disagree)
+            item = await Resource.get_or_none(name=name)
+            if item is not None:
+                for field, value in undone.before.items():
+                    setattr(item, field, value)
+                await item.save()
+                await cdc.apply(platform)
+                await changed(ctx, "resources.updated", name)
         await audit(
             ctx,
             "resource.rolled_back",

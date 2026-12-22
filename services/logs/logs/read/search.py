@@ -2,7 +2,7 @@
 
     status:5xx route:/rest/v1/orders/:id duration:>500 -country:US "connection reset"
 
-A leading ``-`` excludes, ``*`` matches anything inside a value, numbers take ``>``, ``>=``, ``<``, ``<=``, and anything without a field is looked
+A leading ``-`` excludes, ``*`` matches anything inside a value, commas list alternatives (``service:tablo,idhub``), numbers take ``>``, ``>=``, ``<``, ``<=``, and anything without a field is looked
 for in the path (requests) or the message (logs). Every value is a query parameter; only names from the tables below reach the SQL.
 """
 
@@ -62,6 +62,9 @@ def compile(text: str, fields: dict[str, str], free: str, args: list[Any]) -> li
             clause = "user_id IS NULL"
         elif column in CONTAINS:
             clause = f"{column} ILIKE {arg('%' + like(value) + '%')}"
+        elif "," in value and "*" not in value:  # any of several: service:tablo,idhub
+            choices = [v.strip() for v in value.split(",") if v.strip()]
+            clause = f"{column} = ANY({arg([v.upper() if column in ('method', 'country') else v.lower() if column == 'level' else v for v in choices])})"
         elif "*" in value:
             clause = f"{column} ILIKE {arg(like(value))}"
         else:

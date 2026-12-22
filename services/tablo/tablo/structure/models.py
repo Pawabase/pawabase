@@ -32,6 +32,8 @@ class SchemaMigration(Model):
     needs = AnyJSONField(default=list)
     #: The columns the table had once this was applied.
     columns = AnyJSONField(default=list)
+    #: The resource's definition as it was before this change, so reverting the table also puts the definition back.
+    before = AnyJSONField(null=True)
     error = fields.TextField(null=True)
     actor = fields.CharField(max_length=120, null=True)
     #: The migration this rolled back, or the rollback that undid this one.

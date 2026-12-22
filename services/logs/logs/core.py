@@ -12,7 +12,7 @@ import asyncpg
 from sillo import HttpContext
 
 from logs.auth import Auth
-from logs.collect import tail
+from logs.collect import postgres, tail
 from logs.collect.live import Hub
 from logs.settings import Settings
 from logs.store import retention, schema
@@ -39,7 +39,7 @@ class Core:
 
     def work(self) -> list[Coroutine[Any, Any, None]]:
         s = self.settings
-        return [tail.run(self.pool, self.hub, s), alerts.run(self.pool, s.alert_interval), detect.run(self.pool, s.detect_interval), outbox.run(self.pool, s.private_webhooks), retention.run(self.pool, s)]
+        return [tail.run(self.pool, self.hub, s), postgres.run(self.pool, self.hub, s), alerts.run(self.pool, s.alert_interval), detect.run(self.pool, s.detect_interval), outbox.run(self.pool, s.private_webhooks), retention.run(self.pool, s)]
 
     async def lead(self) -> None:
         """Do the background work while holding a database lock, so during a deploy the old and the new copy never both send an alert.

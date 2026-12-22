@@ -8,10 +8,10 @@ summed for the "vs previous period" comparisons.
 
 from __future__ import annotations
 
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from tortoise import connections
 from tortoise.functions import Count
 
 from control.container import Control
@@ -166,26 +166,34 @@ async def environment_analytics(
         if bucket["requests"]:
             bucket["latency_ms"] = round(latency[index] / bucket["requests"], 1)
 
-    for moment in await ActivityEvent.filter(occurred_at__gte=since).values_list(
-        "occurred_at", flat=True
-    ):
-        bucket, totals = place(moment)
+    _, counted = await connections.get("default").execute_query(
+        "SELECT floor(extract(epoch FROM occurred_at) / $1) * $1 AS t, count(*) AS n FROM pb_activity WHERE occurred_at >= $2 GROUP BY 1",
+        [int(step.total_seconds()), since],
+    )
+    for row in counted:
+        bucket, totals = place(datetime.fromtimestamp(int(row["t"]), UTC))
         if totals is not None:
-            totals["events"] += 1
+            totals["events"] += row["n"]
         if bucket is not None:
-            bucket["events"] += 1
+            bucket["events"] += row["n"]
 
     down: set[str] = set()
-    runs = await feeds.or_empty(feeds.rows(n, "flow_runs", since=since), down)
-    for run in runs:
-        bucket, totals = place(run.created_at)
-        failed = run.status == "failed"
+    stats: dict[str, Any] = {"buckets": [], "top_flows": [], "failures": []}
+    try:
+        stats = await feeds.ask(
+            n, "flowrun", "/platform/v1/flow-stats",
+            params={"since": since.isoformat(), "start": start.isoformat(), "step_seconds": str(int(step.total_seconds()))},
+        )
+    except feeds.SourceDown as exc:
+        down.add(exc.service)
+    for item in stats["buckets"]:
+        bucket, totals = place(datetime.fromtimestamp(item["t"], UTC))
         if totals is not None:
-            totals["flow_runs"] += 1
-            totals["flow_failures"] += failed
+            totals["flow_runs"] += item["runs"]
+            totals["flow_failures"] += item["failed"]
         if bucket is not None:
-            bucket["flow_runs"] += 1
-            bucket["flow_failures"] += failed
+            bucket["flow_runs"] += item["runs"]
+            bucket["flow_failures"] += item["failed"]
 
     top_events = (
         await ActivityEvent.filter(occurred_at__gte=start)
@@ -195,9 +203,8 @@ async def environment_analytics(
         .limit(6)
         .values("name", "total")
     )
-    current_runs = [run for run in runs if _aware(run.created_at) >= start]
-    top_flows = Counter(run.flow for run in current_runs).most_common(6)
-    failures = [run for run in current_runs if run.status == "failed"][:5]
+    top_flows = [(item["name"], item["count"]) for item in stats["top_flows"]]
+    failures = stats["failures"]
     return {
         "range": range_name,
         "step_seconds": int(step.total_seconds()),
@@ -208,13 +215,5 @@ async def environment_analytics(
         "series": series,
         "top_events": [{"name": r["name"], "count": r["total"]} for r in top_events],
         "top_flows": [{"name": flow, "count": total} for flow, total in top_flows],
-        "recent_failures": [
-            {
-                "id": r.id,
-                "flow": r.flow,
-                "error": (r.error or "")[:200],
-                "at": _aware(r.created_at).isoformat(),
-            }
-            for r in failures
-        ],
+        "recent_failures": failures,
     }

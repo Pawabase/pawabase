@@ -15,7 +15,9 @@ from flowrun.platform.http import (
     MANAGE,
     audit,
     dump,
+    narrow,
     page_params,
+    total_if_asked,
 )
 
 
@@ -51,10 +53,9 @@ def register(r: Router, platform: Flowrun) -> None:
     @r.get(f"{base}/jobs", auth=MANAGE, tags=["queues"], summary="Jobs, newest first")
     async def jobs(ctx: HttpContext):
         limit, offset = page_params(ctx)
-        query = JobRun.all()
-        for field in ("queue", "status", "job", "source"):
-            if ctx.query_params.get(field):
-                query = query.filter(**{field: ctx.query_params[field]})
+        query = narrow(ctx, JobRun.all(), "queue", "status", "job", "source", "target", "request_id")
+        if (counted := await total_if_asked(ctx, query)) is not None:
+            return counted
         return {"data": [dump(job) for job in await query.order_by("-created_at").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/jobs/{{job_id}}", auth=MANAGE, tags=["queues"], summary="One job")

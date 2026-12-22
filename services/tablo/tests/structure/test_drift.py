@@ -14,6 +14,8 @@ async def books(api):
             "name": "books",
             "fields": [{"name": "title", "type": "string"}],
             "operations": {"list": {"enabled": True, "policy": "public"}},
+            "provision_table": False,
+            "apply_schema": False,
         },
     )
     drift.forget()
@@ -39,3 +41,23 @@ async def test_a_change_made_in_the_database_is_noticed_as_outside_change(books)
     drift.forget()
     seen = await drift.scan(books.platform)
     assert seen["external"] == ["books"]
+
+
+def test_a_notification_names_the_tables_to_read_again():
+    from tablo.structure import watch
+
+    assert watch.tables_of('{"tag": "ALTER TABLE", "objects": [["table", "public.books"]]}') == {"books"}
+    assert watch.tables_of('{"tag": "DROP TABLE", "objects": [["table", "public.books"], ["type", "public.books"], ["index", "public.i"]]}') == {"books"}
+    assert watch.tables_of('{"tag": "CREATE INDEX", "objects": [["index", "public.i"]]}') is None
+    assert watch.tables_of("not json") is None
+
+
+async def test_the_scan_reads_only_what_changed_until_told(books):
+    await drift.heal(books.platform, actor="test", origin="studio")
+    first = await drift.scan(books.platform)
+    assert first["in_sync"] == ["books"]
+    state = await books.platform.state()
+    await (await state.source()).execute('ALTER TABLE "books" ADD COLUMN "shelf" text')
+    assert (await drift.scan(books.platform))["external"] == []  # kept: nothing has said the table changed
+    drift.touch({"books"})
+    assert (await drift.scan(books.platform))["external"] == ["books"]

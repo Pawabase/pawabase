@@ -16,7 +16,7 @@ http:
           openRoutesUrl: "http://control:31748/.well-known/pawabase-open-routes"
   routers:
     idhub:
-      rule: "PathPrefix(`/auth/v1`) || PathPrefix(`/.well-known`)"
+      rule: "PathPrefix(`/auth/v1`) || PathPrefix(`/platform/v1`) || PathPrefix(`/.well-known`)"
       service: idhub
       middlewares: [gateway]
     idhub-health:

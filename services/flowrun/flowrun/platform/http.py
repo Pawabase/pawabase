@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from gatekit import actor, manage
@@ -48,6 +49,32 @@ def page_params(ctx: HttpContext, *, default: int = 50, maximum: int = 500) -> t
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="limit and offset must be integers") from exc
     return limit, offset
+
+
+def narrow(ctx: HttpContext, query: Any, *fields: str) -> Any:
+    """*query* kept to the rows the caller asked for: those named fields equal to what was sent, and ``since`` / ``updated_since``.
+
+    The database does the choosing, so a request id or a day's window is one indexed query rather than every row sent over to be sorted out.
+    """
+    asked = ctx.query_params
+    for name in fields:
+        if asked.get(name):
+            query = query.filter(**{name: asked[name]})
+    for param, column in (("since", "created_at"), ("updated_since", "updated_at")):
+        if asked.get(param):
+            try:
+                stamp = datetime.fromisoformat(asked[param].replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"{param} must be an ISO date and time") from exc
+            query = query.filter(**{f"{column}__gte": stamp})
+    return query
+
+
+async def total_if_asked(ctx: HttpContext, query: Any) -> dict[str, int] | None:
+    """``{"total": n}`` when the caller sent ``count=1``: how many rows match, without sending them."""
+    if ctx.query_params.get("count") in ("1", "true"):
+        return {"total": await query.count()}
+    return None
 
 
 def dump(instance: Any, *, exclude: tuple[str, ...] = ()) -> dict[str, Any]:

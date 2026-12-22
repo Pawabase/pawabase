@@ -27,7 +27,7 @@ from flowrun.hooks import routes as hook_routes
 from flowrun.jobs import internal as job_internal
 from flowrun.jobs import routes as job_routes
 from flowrun.jobs.worker import start_inline_worker
-from flowrun.platform import errors
+from flowrun.platform import errors, indexes
 from flowrun.schedules.scheduler import PlatformScheduler
 from flowrun.settings import Settings
 
@@ -80,6 +80,7 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
 
     @app.on_startup
     async def start():
+        await indexes.ensure()
         if settings.worker_mode == "inline" or settings.inline_worker:
             app.state["inline_worker"] = start_inline_worker(h)
         leader = elected("flowrun")

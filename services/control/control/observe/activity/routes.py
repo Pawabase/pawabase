@@ -170,8 +170,10 @@ def register(r: Router) -> None:
                 down.add(exc.service)
                 counts[name] = None
         counts["secrets"] = await Secret.all().count()
-        runs = await feeds.or_empty(feeds.rows(n, "flow_runs", since=day), down)
-        jobs = await feeds.or_empty(feeds.rows(n, "jobs", since=day), down)
+        runs = await feeds.or_zero(feeds.count(n, "flow_runs", since=day), down)
+        run_failures = await feeds.or_zero(feeds.count(n, "flow_runs", since=day, status="failed"), down)
+        jobs = await feeds.or_zero(feeds.count(n, "jobs", since=day), down)
+        job_failures = await feeds.or_zero(feeds.count(n, "jobs", since=day, status="failed"), down)
         telemetry = ctx.base_app.state.get("pawabase.telemetry")
         mail = await mail_setup(ctx)
         return {
@@ -179,10 +181,10 @@ def register(r: Router) -> None:
             "counts": {**{name: counts[name] for name, _, _ in COUNTED[:-1]}, "secrets": counts["secrets"], "keys": counts["keys"]},
             "last_24h": {
                 "events": await ActivityEvent.filter(occurred_at__gte=day).count(),
-                "flow_runs": len(runs),
-                "flow_failures": sum(1 for run in runs if run.status == "failed"),
-                "jobs": len(jobs),
-                "job_failures": sum(1 for job in jobs if job.status == "failed"),
+                "flow_runs": runs,
+                "flow_failures": run_failures,
+                "jobs": jobs,
+                "job_failures": job_failures,
                 "mail": await MailLog.filter(created_at__gte=day).count(),
             },
             "requests": telemetry.summary() if telemetry else None,

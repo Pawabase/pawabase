@@ -14,6 +14,7 @@ class Settings:
     public_keys: str = ""  # the project's public signing keys (``kid:key,...``): a Studio token is valid when one of them signed it
     access_log: str = "/front-logs/access.log"  # the front door's access log, read as it grows ("" = off)
     access_log_max_mb: int = 100  # emptied once read when it grows past this
+    postgres_log: str = "/pg-logs/postgres.json"  # the database's own log (JSON lines), read as it grows ("" = off)
     max_ok_per_batch: int = 2000
     requests_days: int = 7
     logs_days: int = 7

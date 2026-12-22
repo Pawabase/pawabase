@@ -68,7 +68,13 @@ def client(database, key, tmp_path):
         {"RouterName": "logs@file", "RequestHost": "p.example.com", "RequestPath": "/logs/v1/overview", "DownstreamStatus": 200, "StartUTC": "2026-12-20T10:00:03Z"},
     ]
     log.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    settings = Settings(database_url=database, project="test", token=TOKEN, public_keys=key[1], access_log=str(log), requests_days=36500, logs_days=36500, minute_days=36500, hour_days=36500)
+    pg = tmp_path / "postgres.json"
+    now = time.strftime("%Y-%m-%d %H:%M:%S.000 UTC", time.gmtime())
+    pg.write_text("".join(json.dumps(line) + "\n" for line in (
+        {"timestamp": now, "user": "tablo", "dbname": "pawabase", "pid": 41, "error_severity": "ERROR", "message": 'relation "nope" does not exist', "statement": "SELECT * FROM nope", "state_code": "42P01"},
+        {"timestamp": now, "error_severity": "LOG", "message": "checkpoint complete", "backend_type": "checkpointer"},
+    )) + "not json\n")
+    settings = Settings(database_url=database, project="test", token=TOKEN, public_keys=key[1], access_log=str(log), postgres_log=str(pg), requests_days=36500, logs_days=36500, minute_days=36500, hour_days=36500)
     with TestClient(create_app(settings)) as client:
         yield client
 
@@ -103,6 +109,18 @@ def test_the_front_doors_access_log_becomes_requests(client, key):
     assert overview["totals"]["requests"] == 2 and overview["totals"]["server_errors"] == 1
 
 
+def test_the_databases_own_log_becomes_lines_from_the_service_postgres(client, key):
+    time.sleep(3.5)
+    found = read(client, key, "/v1/logs?minutes=100000&source=postgres").json()["data"]
+    by_message = {row["message"]: row for row in found}
+    assert set(by_message) == {'relation "nope" does not exist', "checkpoint complete"}  # the line that is not JSON is left out
+    assert by_message['relation "nope" does not exist']["level"] == "error" and by_message["checkpoint complete"]["level"] == "info"
+    assert all(row["source"] == "postgres" for row in found)
+    assert by_message['relation "nope" does not exist']["fields"]["statement"] == "SELECT * FROM nope"
+    time.sleep(2)  # read again: nothing is counted twice
+    assert len(read(client, key, "/v1/logs?minutes=100000&source=postgres").json()["data"]) == 2
+
+
 @pytest.mark.parametrize("path", ["/v1/overview?minutes=60", "/v1/breakdown?minutes=60&by=route", "/v1/stream?minutes=60", "/v1/stream/volume?minutes=60", "/v1/errors", "/v1/usage", "/v1/compute", "/v1/slow-queries", "/v1/metrics", "/v1/detections", "/v1/alerts"])
 def test_every_read_route_answers(client, key, path):
     answer = read(client, key, path)
@@ -125,3 +143,13 @@ def test_an_alert_can_be_made_and_removed(client, key):
     assert [r["name"] for r in read(client, key, "/v1/alerts").json()["rules"]] == ["errors"]
     assert client.delete(f"/v1/alerts/{made.json()['id']}", headers=auth).status_code == 200
     assert read(client, key, "/v1/alerts").json()["rules"] == []
+
+
+def test_a_logged_statement_keeps_its_time_and_text():
+    from logs.collect import postgres
+
+    line = json.dumps({"timestamp": "2026-12-22 10:00:00.123 UTC", "error_severity": "LOG", "message": "duration: 12.5 ms  statement: SELECT 1", "user": "tablo"}).encode()
+    event = postgres.parse(line)
+    assert event["message"] == "SELECT 1" and event["fields"]["duration_ms"] == 12.5 and event["fields"]["statement"] == "SELECT 1"
+    extended = postgres.parse(json.dumps({"timestamp": "2026-12-22 10:00:00.123 UTC", "error_severity": "LOG", "message": "duration: 0.3 ms  execute <unnamed>: SELECT $1"}).encode())
+    assert extended["message"] == "SELECT $1" and extended["fields"]["duration_ms"] == 0.3
