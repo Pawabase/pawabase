@@ -141,17 +141,18 @@ services:
       STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
       STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
-      # files live outside the instance, in the shared S3 bucket under the project's own prefix
-      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?}
-      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      # Files go to an S3 store when OBJECTS_* (or FILES_ROLE_ARN) are set, under the project's own prefix; otherwise they are kept on this instance's disk (the files volume)
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-}
+      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:-}
       STORAGE_API_S3_REGION: ${OBJECTS_REGION:-us-east-1}
-      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
       # No S3 key lives here. FILES_TOKEN says which project this is; AWS swaps it (FILES_ROLE_ARN) for a key that opens this project's folder, FILES_PREFIX, and nothing else.
       STORAGE_API_S3_ROLE_ARN: ${FILES_ROLE_ARN:-}
       STORAGE_API_S3_WEB_IDENTITY_TOKEN: ${FILES_TOKEN:-}
       STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:-}   # only for a self-hosted store without Cloud
       STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:-}
       STORAGE_API_S3_PREFIX: ${FILES_PREFIX:-${PROJECT_REF:-local}/}
+    volumes: ["files:/data/files"]
 
   realtime:
     <<: *service
@@ -247,7 +248,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
-    mem_limit: 128m
+    mem_limit: 256m
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${STUDIO_HOST_PORT:-43519}:43519"]
     environment:
       STUDIO_PROJECT: ${PROJECT_REF:-local}
@@ -286,5 +287,6 @@ volumes:
   frontlogs:
   pglogs:
   pgblogs:
+  files:
   db:
   cache:

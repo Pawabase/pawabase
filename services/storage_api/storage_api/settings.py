@@ -22,8 +22,11 @@ class Settings(Config):
     project_ref: str = "local"
 
     # ── the object store (outside the instance) ──
-    #: ``s3``, or ``memory`` for tests. Files are never kept on the instance's disk.
-    backend: str = "s3"
+    #: ``s3``, ``local`` (files on this instance's disk) or ``memory`` (tests). Empty picks: ``s3`` when an endpoint, a role or a key is given,
+    #: otherwise ``local``, so a self-hosted instance works before anyone sets up a store.
+    backend: str = ""
+    #: Where the ``local`` backend keeps files; mount a volume here.
+    local_path: str = "/data/files"
     #: Empty is AWS.
     s3_endpoint: str = ""
     #: Where browsers reach the store, for presigned URLs.
@@ -49,9 +52,16 @@ class Settings(Config):
     class Env:
         env_prefix = "STORAGE_API_"
 
+    def resolved_backend(self) -> str:
+        if self.backend:
+            return self.backend
+        return "s3" if (self.s3_endpoint or self.s3_role_arn or self.s3_access_key) else "local"
+
     def default_storage(self) -> dict[str, Any]:
         """The instance's object store, as a storage configuration."""
-        if self.backend != "s3":
+        if self.resolved_backend() == "local":
+            return {"driver": "local", "path": self.local_path, "prefix": self.s3_prefix}
+        if self.backend and self.backend != "s3":
             return {"driver": self.backend}
         return {
             "driver": "s3",

@@ -1,0 +1,300 @@
+{
+  "app/shell/Bar.jsx": {
+    "shadow": 1,
+    "raw-button": 8
+  },
+  "app/shell/CommandSearch.jsx": {
+    "shadow": 2,
+    "raw-button": 3
+  },
+  "app/shell/Console.jsx": {
+    "raw-colour": 33,
+    "raw-button": 10
+  },
+  "app/shell/DataNav.jsx": {
+    "raw-button": 2
+  },
+  "app/shell/Layout.jsx": {
+    "shadow": 2,
+    "raw-button": 12
+  },
+  "app/shell/StatusPage.jsx": {
+    "raw-button": 6
+  },
+  "app/shell/TopBar.jsx": {
+    "raw-button": 3
+  },
+  "app/shell/Tour.jsx": {
+    "raw-colour": 2,
+    "raw-button": 5
+  },
+  "features/analytics/Database.jsx": {
+    "raw-button": 1
+  },
+  "features/analytics/Engine.jsx": {
+    "raw-button": 1
+  },
+  "features/analytics/Live.jsx": {
+    "raw-button": 1
+  },
+  "features/analytics/NewDashboard.jsx": {
+    "raw-button": 2
+  },
+  "features/analytics/Overview.jsx": {
+    "raw-button": 3
+  },
+  "features/analytics/Panes.jsx": {
+    "raw-button": 5
+  },
+  "features/analytics/Service.jsx": {
+    "raw-button": 1
+  },
+  "features/code/CodePage.jsx": {
+    "raw-button": 9
+  },
+  "features/connect/Connect.jsx": {
+    "raw-button": 8
+  },
+  "features/connect/rest.js": {
+    "raw-table": 1
+  },
+  "features/connect/sdk.js": {
+    "raw-button": 10
+  },
+  "features/dashboards/Dashboards.jsx": {
+    "raw-button": 2
+  },
+  "features/database/DatabasePage.jsx": {
+    "raw-table": 1
+  },
+  "features/definitions/FieldsEditor.jsx": {
+    "shadow": 1,
+    "raw-button": 7
+  },
+  "features/definitions/PolicyPicker.jsx": {
+    "raw-button": 1
+  },
+  "features/definitions/PolicyTry.jsx": {
+    "raw-button": 1
+  },
+  "features/definitions/forms.jsx": {
+    "raw-button": 3
+  },
+  "features/docs/Assistant.jsx": {
+    "raw-button": 2
+  },
+  "features/docs/Reference.jsx": {
+    "raw-button": 14,
+    "raw-table": 3
+  },
+  "features/enterprise-sign-in/EnterpriseSignInPage.jsx": {
+    "raw-button": 1
+  },
+  "features/explorer/ExplorerPage.jsx": {
+    "raw-button": 2
+  },
+  "features/explorer/components/StudioTryIt.jsx": {
+    "raw-button": 1
+  },
+  "features/flows/FlowEditorPage.jsx": {
+    "raw-button": 2
+  },
+  "features/flows/FlowsPage.jsx": {
+    "raw-button": 2
+  },
+  "features/flows/SqlBlock.jsx": {
+    "raw-button": 5
+  },
+  "features/flows/TagFilter.jsx": {
+    "raw-button": 3
+  },
+  "features/flows/TagInput.jsx": {
+    "raw-button": 1
+  },
+  "features/flows/fields.jsx": {
+    "raw-button": 12
+  },
+  "features/logs/LogsPage.jsx": {
+    "raw-button": 3
+  },
+  "features/mail/Activity.jsx": {
+    "shadow": 1,
+    "raw-colour": 1,
+    "raw-button": 1
+  },
+  "features/mail/Composer.jsx": {
+    "raw-button": 7
+  },
+  "features/mail/Delivery.jsx": {
+    "raw-colour": 1,
+    "raw-button": 2
+  },
+  "features/mail/Kit.jsx": {
+    "raw-colour": 7,
+    "raw-button": 5
+  },
+  "features/mail/Library.jsx": {
+    "raw-button": 9
+  },
+  "features/mail/Overview.jsx": {
+    "raw-button": 2
+  },
+  "features/mail/TemplateWorkspace.jsx": {
+    "radius": 1,
+    "raw-colour": 5,
+    "raw-button": 18
+  },
+  "features/mail/common.jsx": {
+    "raw-colour": 3
+  },
+  "features/mail/editor/EmailEditor.jsx": {
+    "raw-colour": 8,
+    "raw-button": 21
+  },
+  "features/mail/editor/menus.jsx": {
+    "raw-button": 1
+  },
+  "features/mail/editor/nodes.jsx": {
+    "raw-colour": 28,
+    "raw-button": 1
+  },
+  "features/mail/editor/render.js": {
+    "raw-colour": 12,
+    "raw-table": 6
+  },
+  "features/mail/editor/starters.js": {
+    "raw-colour": 23
+  },
+  "features/observability/RequestTrace.jsx": {
+    "raw-table": 1
+  },
+  "features/observability/Waterfall.jsx": {
+    "raw-button": 1
+  },
+  "features/observability/kit.jsx": {
+    "raw-button": 1
+  },
+  "features/observability/system.jsx": {
+    "raw-button": 1
+  },
+  "features/overview/OverviewPage.jsx": {
+    "raw-colour": 6,
+    "raw-button": 2
+  },
+  "features/overview/components/DateRange.jsx": {
+    "raw-button": 3
+  },
+  "features/pawa/components/Builder.jsx": {
+    "shadow": 1,
+    "raw-button": 2
+  },
+  "features/realtime/Realtime.jsx": {
+    "raw-button": 6,
+    "raw-table": 1
+  },
+  "features/realtime/RealtimePage.jsx": {
+    "raw-button": 1
+  },
+  "features/settings/ApiDocsSettings.jsx": {
+    "raw-button": 2
+  },
+  "features/settings/UsageLimits.jsx": {
+    "raw-button": 1
+  },
+  "features/settings/components/compute.jsx": {
+    "raw-button": 2
+  },
+  "features/sql/SqlEditor.jsx": {
+    "raw-button": 11,
+    "raw-table": 1
+  },
+  "features/sql/components/SqlBuilder.jsx": {
+    "raw-button": 8
+  },
+  "features/storage/StoragePage.jsx": {
+    "raw-button": 2
+  },
+  "features/tables/TablesPage.jsx": {
+    "shadow": 1,
+    "raw-button": 13,
+    "raw-table": 1
+  },
+  "features/tables/components/SchemaPanels.jsx": {
+    "raw-table": 1
+  },
+  "features/topology/TopologyPage.jsx": {
+    "raw-button": 4
+  },
+  "features/traffic/Bandwidth.jsx": {
+    "raw-colour": 1
+  },
+  "features/traffic/TimeRange.jsx": {
+    "raw-button": 1
+  },
+  "features/traffic/TrafficPage.jsx": {
+    "raw-button": 1
+  },
+  "features/usage/UsagePage.jsx": {
+    "shadow": 1,
+    "raw-button": 2
+  },
+  "features/users/auth/BotProtection.jsx": {
+    "raw-button": 1
+  },
+  "features/users/auth/Organizations.jsx": {
+    "raw-button": 1
+  },
+  "features/users/auth/Webhooks.jsx": {
+    "raw-button": 1
+  },
+  "features/users/components/AccessPickers.jsx": {
+    "raw-button": 3,
+    "raw-table": 1
+  },
+  "features/users/components/ActivityGrid.jsx": {
+    "shadow": 3
+  },
+  "features/users/components/UserActivity.jsx": {
+    "raw-button": 1
+  },
+  "routes/__root.tsx": {
+    "raw-colour": 2
+  },
+  "shared/components/DockedTable.jsx": {
+    "raw-button": 2,
+    "raw-table": 1
+  },
+  "shared/components/ProviderLogo.jsx": {
+    "raw-colour": 3
+  },
+  "shared/components/illustrations.jsx": {
+    "shadow": 8
+  },
+  "shared/ui/bar.jsx": {
+    "raw-button": 1
+  },
+  "shared/ui/celebrate.jsx": {
+    "raw-colour": 2
+  },
+  "shared/ui/controls.jsx": {
+    "raw-button": 10
+  },
+  "shared/ui/data.jsx": {
+    "raw-button": 4,
+    "raw-table": 3
+  },
+  "shared/ui/loader.jsx": {
+    "shadow": 1,
+    "raw-colour": 1
+  },
+  "shared/ui/navigation.jsx": {
+    "shadow": 1,
+    "raw-button": 3
+  },
+  "shared/ui/overlays.jsx": {
+    "raw-button": 1
+  },
+  "shared/ui/surfaces.jsx": {
+    "shadow": 2
+  }
+}

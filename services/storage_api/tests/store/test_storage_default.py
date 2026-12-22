@@ -39,11 +39,11 @@ def driver_with(handler, **kwargs) -> S3Driver:
 # ── the platform default ─────────────────────────────────────────────────
 
 
-def test_no_endpoint_means_aws_and_never_the_local_disk():
-    assert settings().default_storage()["driver"] == "s3"
-    assert manager().driver(state(), "avatars").endpoint == "https://s3.us-east-1.amazonaws.com"
-    with pytest.raises(ValueError, match="S3-compatible"):
-        manager(backend="local").driver(state(), "avatars")
+def test_s3_without_an_endpoint_means_aws():
+    assert settings(backend="s3").default_storage()["driver"] == "s3"
+    assert manager(backend="s3").driver(state(), "avatars").endpoint == "https://s3.us-east-1.amazonaws.com"
+    with pytest.raises(ValueError, match="unknown storage driver"):
+        manager(backend="floppy").driver(state(), "avatars")
 
 
 def test_an_endpoint_selects_s3():
@@ -180,3 +180,26 @@ async def test_against_a_real_s3_compatible_service():
         assert await driver.delete("dir/a.txt") is True
     finally:
         await driver.close()
+
+
+# ── local disk: what a self-hosted instance uses until a store is set up ────
+def test_without_any_store_files_stay_on_the_instance(tmp_path):
+    assert settings(local_path=str(tmp_path)).resolved_backend() == "local"
+    assert settings(s3_endpoint="http://x").resolved_backend() == "s3"
+    assert settings(s3_role_arn="arn:aws:iam::1:role/r").resolved_backend() == "s3"
+    assert settings(s3_access_key="k").resolved_backend() == "s3"
+
+
+@pytest.mark.asyncio
+async def test_the_local_backend_keeps_objects_under_the_prefix_and_bucket(tmp_path):
+    storage = manager(local_path=str(tmp_path), s3_prefix="proj/")
+    assert (await storage.prepare_default()).startswith("storage: local ")
+    driver = storage.driver(state(), "avatars")
+
+    async def body():
+        yield b"hello"
+
+    await driver.write("a/b.txt", body(), content_type="text/plain")
+    assert (tmp_path / "proj" / "avatars" / "a" / "b.txt").read_bytes() == b"hello"
+    assert b"".join([chunk async for chunk in driver.read("a/b.txt")]) == b"hello"
+    assert (await driver.stat("a/b.txt")).size == 5

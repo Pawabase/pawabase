@@ -7,7 +7,7 @@ WORKDIR /srv/services/storage_api
 COPY services/storage_api/pyproject.toml services/storage_api/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY services/storage_api/storage_api ./storage_api
-RUN useradd --system --uid 10001 storage_api
+RUN useradd --system --uid 10001 storage_api && mkdir -p /data/files && chown storage_api /data/files
 USER storage_api
 EXPOSE 35219
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:35219/healthz').status==200 else 1)"
