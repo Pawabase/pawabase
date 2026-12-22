@@ -1,0 +1,13 @@
+# Files in an S3-compatible store instead of this instance's disk. Set OBJECTS_ENDPOINT, OBJECTS_BUCKET and either OBJECTS_ACCESS_KEY / OBJECTS_SECRET_KEY
+# or FILES_ROLE_ARN with FILES_TOKEN (a temporary key from AWS, no long-lived secret kept here).
+#   docker compose -f compose.yml -f docker/compose/s3.yml up -d
+name: pawabase-instance
+
+services:
+  storage_api:
+    environment:
+      STORAGE_API_BACKEND: s3
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?set OBJECTS_ENDPOINT for the S3 store}
+      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?set OBJECTS_BUCKET}
+    volumes: !reset []

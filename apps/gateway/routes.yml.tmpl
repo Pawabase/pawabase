@@ -1,0 +1,124 @@
+# The instance's route table: which service answers which path, behind the gateway (the Pawabase plugin: signed-key check, CORS, per-key rate limit).
+# /healthz/<service> is that service's own health check and needs no key. The __NAME__ values are filled in at start from the project's .env (apps/gateway/entrypoint.sh).
+http:
+  middlewares:
+    health:
+      replacePath: {path: /healthz}
+    status-root:
+      replacePath: {path: /status}
+    logs-prefix:
+      stripPrefix: {prefixes: [/logs]}
+    gateway:
+      plugin:
+        pawabase_gateway:
+          publicKeys: [__PUBLIC_KEYS__]
+          allowedOrigins: [__ORIGINS__]
+          denied: [__DENIED__]
+          defaultPerMinute: __RATE__
+          openRoutesUrl: "http://control:31748/.well-known/pawabase-open-routes"
+  routers:
+    idhub:
+      rule: "PathPrefix(`/auth/v1`) || PathPrefix(`/platform/v1`) || PathPrefix(`/.well-known`)"
+      service: idhub
+      middlewares: [gateway]
+    # a service on its own subdomain (auth.<project host>, rest.<project host> …): the same service, whatever the path
+    idhub-host:
+      rule: "HostRegexp(`^auth\\..+$`)"
+      priority: 1000
+      service: idhub
+      middlewares: [gateway]
+    tablo-host:
+      rule: "HostRegexp(`^rest\\..+$`)"
+      priority: 1000
+      service: tablo
+      middlewares: [gateway]
+    storage_api-host:
+      rule: "HostRegexp(`^storage\\..+$`)"
+      priority: 1000
+      service: storage_api
+      middlewares: [gateway]
+    realtime-host:
+      rule: "HostRegexp(`^realtime\\..+$`)"
+      priority: 1000
+      service: realtime
+      middlewares: [gateway]
+    flowrun-host:
+      rule: "HostRegexp(`^flows\\..+$`)"
+      priority: 1000
+      service: flowrun
+      middlewares: [gateway]
+    # the public status page on its own address: status.<project host>/ (and /status.json), no key
+    status-host:
+      rule: "HostRegexp(`^status\\..+$`) && Path(`/`)"
+      priority: 1000
+      service: control
+      middlewares: [status-root]
+    status-host-json:
+      rule: "HostRegexp(`^status\\..+$`) && Path(`/status.json`)"
+      priority: 1000
+      service: control
+    idhub-health:
+      rule: "Path(`/healthz/idhub`)"
+      service: idhub
+      middlewares: [health]
+    tablo:
+      rule: "PathPrefix(`/rest`) || PathPrefix(`/schemas/v1`)"
+      service: tablo
+      middlewares: [gateway]
+    tablo-health:
+      rule: "Path(`/healthz/tablo`)"
+      service: tablo
+      middlewares: [health]
+    storage_api:
+      rule: "PathPrefix(`/storage/v1`)"
+      service: storage_api
+      middlewares: [gateway]
+    storage_api-health:
+      rule: "Path(`/healthz/storage_api`)"
+      service: storage_api
+      middlewares: [health]
+    realtime:
+      rule: "PathPrefix(`/realtime/v1`) || PathPrefix(`/push/v1`)"
+      service: realtime
+      middlewares: [gateway]
+    realtime-health:
+      rule: "Path(`/healthz/realtime`)"
+      service: realtime
+      middlewares: [health]
+    flowrun:
+      rule: "PathPrefix(`/flows/v1`) || PathPrefix(`/hooks/v1`)"
+      service: flowrun
+      middlewares: [gateway]
+    flowrun-health:
+      rule: "Path(`/healthz/flowrun`)"
+      service: flowrun
+      middlewares: [health]
+    control:
+      rule: "PathPrefix(`/ops/v1`) || PathPrefix(`/mail/v1`) || PathPrefix(`/dashboards/v1`) || PathPrefix(`/docs/v1`) || PathPrefix(`/studio`) || PathPrefix(`/status`)"
+      service: control
+      middlewares: [gateway]
+    logs:
+      rule: "PathPrefix(`/logs/v1`)"
+      service: logs
+      middlewares: [gateway, logs-prefix]
+    logs-health:
+      rule: "Path(`/healthz/logs`)"
+      service: logs
+      middlewares: [health]
+    control-open-routes:
+      rule: "Path(`/.well-known/pawabase-open-routes`)"
+      priority: 100
+      service: control
+      middlewares: [gateway]
+    control-health:
+      rule: "Path(`/healthz/control`)"
+      service: control
+      middlewares: [health]
+  services:
+    idhub: {loadBalancer: {servers: [{url: "http://idhub:38471"}]}}
+    tablo: {loadBalancer: {servers: [{url: "http://tablo:29653"}]}}
+    storage_api: {loadBalancer: {servers: [{url: "http://storage_api:35219"}]}}
+    realtime: {loadBalancer: {servers: [{url: "http://realtime:41827"}]}}
+    flowrun: {loadBalancer: {servers: [{url: "http://flowrun:46093"}]}}
+    control: {loadBalancer: {servers: [{url: "http://control:31748"}]}}
+    logs: {loadBalancer: {servers: [{url: "http://logs:44219"}]}}

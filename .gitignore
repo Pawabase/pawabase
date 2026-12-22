@@ -9,3 +9,6 @@ storage/
 .ruff_cache/
 .DS_Store
 .runs/
+backups/
+ENV-REMOVAL-PROMPT.md
+node_modules/

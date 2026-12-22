@@ -1,0 +1,52 @@
+# Development: the Python apps run from your working tree and reload when a file changes; every port is published on localhost.
+#   docker compose -f compose.yml -f docker/compose/dev.yml up -d --build
+name: pawabase-instance
+
+services:
+  idhub:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/idhub/idhub:/srv/apps/idhub/idhub
+    command: ["/srv/apps/idhub/.venv/bin/uvicorn", "idhub.app:app", "--host", "0.0.0.0", "--port", "38471", "--reload", "--reload-dir", "/srv/apps/idhub/idhub"]
+  tablo:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/tablo/tablo:/srv/apps/tablo/tablo
+    command: ["/srv/apps/tablo/.venv/bin/uvicorn", "tablo.app:app", "--host", "0.0.0.0", "--port", "29653", "--reload", "--reload-dir", "/srv/apps/tablo/tablo"]
+  storage_api:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/storage_api/storage_api:/srv/apps/storage_api/storage_api
+    command: ["/srv/apps/storage_api/.venv/bin/uvicorn", "storage_api.app:app", "--host", "0.0.0.0", "--port", "35219", "--reload", "--reload-dir", "/srv/apps/storage_api/storage_api"]
+  realtime:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/realtime/realtime:/srv/apps/realtime/realtime
+    command: ["/srv/apps/realtime/.venv/bin/uvicorn", "realtime.app:app", "--host", "0.0.0.0", "--port", "41827", "--reload", "--reload-dir", "/srv/apps/realtime/realtime"]
+  flowrun:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/flowrun/flowrun:/srv/apps/flowrun/flowrun
+    command: ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--port", "46093", "--reload", "--reload-dir", "/srv/apps/flowrun/flowrun"]
+  control:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/control/control:/srv/apps/control/control
+    command: ["/srv/apps/control/.venv/bin/uvicorn", "control.app:app", "--host", "0.0.0.0", "--port", "31748", "--reload", "--reload-dir", "/srv/apps/control/control"]
+  logs:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/logs/logs:/srv/apps/logs/logs
+    command: ["/srv/apps/logs/.venv/bin/uvicorn", "logs.app:app", "--host", "0.0.0.0", "--port", "44219", "--reload", "--reload-dir", "/srv/apps/logs/logs"]
+  db:
+    environment:
+      PG_LOG_MIN_DURATION: "0"
+  pgbouncer:
+    ports: ["127.0.0.1:${PGBOUNCER_HOST_PORT:-6432}:6432"]

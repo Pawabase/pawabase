@@ -1,0 +1,22 @@
+# Scale out: two copies of the stateless apps behind the same name (the gateway reaches them by Docker's DNS, so connections spread across both).
+# Host ports are not published for scaled apps, since two containers cannot share one. Worker processes per copy are set in .env (TABLO_WORKERS ...).
+#   docker compose -f compose.yml -f docker/compose/scale.yml up -d
+name: pawabase-instance
+
+services:
+  idhub:
+    ports: !reset []
+    deploy:
+      replicas: ${PAWABASE_REPLICAS_IDHUB:-2}
+  tablo:
+    ports: !reset []
+    deploy:
+      replicas: ${PAWABASE_REPLICAS_TABLO:-2}
+  storage_api:
+    ports: !reset []
+    deploy:
+      replicas: ${PAWABASE_REPLICAS_STORAGE_API:-2}
+  control:
+    ports: !reset []
+    deploy:
+      replicas: ${PAWABASE_REPLICAS_CONTROL:-2}

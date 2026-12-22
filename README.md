@@ -1,56 +1,60 @@
-# Pawabase instance
+<p align="center"><img src="badges/dist/banner.png" alt="Pawabase" width="100%"></p>
 
-One Pawabase project's backend, as separate services. Each service is its own package with its own tests, its own database and its
-own Dockerfile; they talk only through HTTP contracts, JWTs and events, never by importing each other. Any of them can be rewritten
-in another language as long as it keeps the same contracts.
+<p align="center"><a href="https://nobus.io"><img src="badges/dist/host-on-nobus.png" alt="Host Pawabase on Nobus" height="44"></a></p>
 
-| Service | Job | Port | Owns |
-| --- | --- | --- | --- |
-| `idhub` | Sign-in, sessions, tokens, API keys, the policy store | 38471 | database `idhub` |
-| `tablo` | Every table as a REST API, schema changes with plans | 29653 | database `tablo` (your tables) |
-| `realtime` | Realtime: record changes, channels, presence, history | 41827 | Redis keys `realtime:*` |
-| `storage_api` | Storage API: rules per bucket, links; files live in object storage | 35219 | database `storage_api` |
-| `flowrun` | Flows, jobs, schedules, webhooks in and out | 46093 | database `flowrun` |
-| `control` | Central API: activity, health, mail, AI gateway, MCP, settings | 31748 | database `control` |
-| `backups` | Instance agent: health, heartbeats to Pawabase Cloud, backups | 27364 | (none) |
-| `db` | Postgres 16 + pgvector, one database (`pawabase`): `public` holds the users' tables, `meta` the policies and data definitions, and each service has a schema and a role of its own | 24583 | |
-| `cache` | Redis: the event stream, revoked keys, realtime | 22917 | |
+# Pawabase
 
-`packages/gatekit` is the one shared package every service installs: `gatekit.identity` side (keys, tokens, the gate), `gatekit.policy` (one
-condition format, an evaluator and a compiler to SQL; `policy/spec.md` and `tests/policy/vectors/` are the contract an implementation in another
-language must pass) and `gatekit.data` (reading the project's tables). Policies, signing keys and stored API keys are read from `meta` in the
-project's own database; idhub is asked only to mint a token for a personal or machine key.
+**Your whole backend, in one place.**
 
-## How they fit
+Every app we've built started the same way: two months of sign-in, a database with an API on top, file uploads, live updates, jobs that
+run at night, and some way to find out what broke. None of it was the app, and all of it had to exist first.
 
-- **Identity.** idhub signs every token (people's access tokens and API keys) with Ed25519. Every service checks them itself with
-  idhub's public keys at `/.well-known/jwks.json`. A revoked key is in the Redis set `pawabase:revoked_keys`.
-- **Rules.** Named policies live in idhub (`/access/v1/policies`); services cache them and refresh when `pawabase:policy_version`
-  changes. tablo turns a list rule into a SQL `WHERE`, so a list only ever contains rows the caller may read.
-- **Events.** Every service writes CloudEvents to the Redis stream `pawabase:events`. realtime pushes `record.*` to subscribers who
-  may read the row, flowrun starts flows and webhook deliveries (consumer group `flowrun`), and control keeps them all as activity.
-- **Files** never touch the instance: storage_api streams them to the shared private S3 bucket on AWS (`OBJECTS_*`), under the project's own folder. The instance holds no S3 key: `FILES_TOKEN` is the project's identity token, which AWS swaps (for `FILES_ROLE_ARN`) for a temporary key to that folder, renewed before it lapses, with no call to Cloud. Self-hosted, set `OBJECTS_ACCESS_KEY` and `OBJECTS_SECRET_KEY` for your own store instead.
+So we built it once, properly, and put it here for anyone to use. Pawabase is the backend of a project, ready on the first day, with a
+dashboard called Studio where you and the people you work with can see and change all of it.
 
-## Run it
+## What's in the box
+
+- **Sign-in and accounts.** Sign-up, sessions, API keys and the rules for who can do what.
+- **Your data, with an API.** Make a table in Studio and it's available to your app straight away.
+- **Files.** Upload, store and share them, on your own disk or any S3-compatible store.
+- **Realtime.** Push changes to everyone who's looking, the moment they happen.
+- **Automations.** Send the email, run the nightly job, call the webhook.
+- **Logs.** Every request and every error in one place you can search.
+- **Studio.** One dashboard for all of the above.
+
+It all runs on plain Postgres, so your data is never stuck here.
+
+## Quick start
+
+You only need Docker.
 
 ```bash
-git clone https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
-make up        # writes .env (fresh secrets and keys) if there is none, builds every service, starts the lot and waits until it is healthy
+git clone https://github.com/Pawabase/pawabase && cd pawabase
+bin/pawabase up
 ```
 
-That is all: no registry, no release, nothing to download but the base images. `make env` alone only writes `.env`; `make down` stops it
-(data stays in the volumes); `python3 deploy/setup.py key service_role` makes another API key.
+Give it a minute, then open Studio at <http://localhost:43519>. `bin/pawabase studio` tells you how to sign in.
 
-The `gateway` service is the instance's one way in, and its own gateway: a single container (Traefik with the Pawabase plugin, built from `services/gateway`) that listens on 80 and 443, checks the signed API key, answers CORS preflights, applies the per-key rate limit and passes the caller's role and key id on to the services. For HTTPS with your own certificate (Cloudflare's origin certificate, say) put `origin.pem` and `origin.key` in `deploy/certs`; without them it serves a self-signed one. Its settings (`EDGE_PUBLIC_KEYS`, `ALLOWED_ORIGINS`, `DENIED_KEYS`, `RATE_PER_MINUTE`) come from `.env`. Nothing global sits in front of an instance.
+## Pawabase Cloud
 
-Ports listen on `127.0.0.1`. Set `BIND_ADDRESS=0.0.0.0` in `.env` only when a gateway on another machine must reach them. Postgres is
-never opened to other machines. Pawabase Cloud runs exactly this on the server it makes for a project, writing the same `.env` itself and
-keeping the signing seed to itself (the instance only holds the public half and verifies).
+Would rather not run it yourself? [Pawabase Cloud](https://pawabase.com) is this same project, hosted for you, with backups and updates
+taken care of. If you'd rather run it on your own server, we like [Nobus](https://nobus.io), a cloud in Lagos. It works well there.
 
-## Test it
+## Who's behind this
 
-```bash
-make test                     # every package's and service's own tests
-```
+A handful of developers with very little money and a lot of care. There's no company behind Pawabase with a marketing team, so if it
+helps you, tell someone, star it, or send us a bug or an idea. It matters more than you'd think.
 
-tablo and flowrun test against a throwaway database in the instance's Postgres (`make up` first); the others need nothing running.
+## Contributing
+
+- Found a bug, or want something it doesn't do yet? [Open an issue](https://github.com/Pawabase/pawabase/issues/new/choose).
+- Want to help build it? [CONTRIBUTING.md](CONTRIBUTING.md) is the place to start.
+- Found a security problem? Please tell us privately: [SECURITY.md](SECURITY.md).
+
+Everyone is welcome here, and we ask everyone to be kind: [code of conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE).
+
+<sub>Running it for real? `bin/pawabase help` lists every command, and [docker/README.md](docker/README.md) covers production, backups and monitoring. Working on the code with an AI agent? Start at [AGENTS.md](AGENTS.md).</sub>
