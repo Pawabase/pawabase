@@ -13,7 +13,7 @@ services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
-    command: ["postgres", "-c", "max_connections=300"]
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=768MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "wal_compression=on", "-c", "max_wal_size=2GB", "-c", "checkpoint_completion_target=0.9"]
     environment:
       PGPORT: "24583"
       POSTGRES_USER: postgres
@@ -24,6 +24,7 @@ services:
       FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
+      LOGS_DB_PASSWORD: ${LOGS_DB_PASSWORD:?}
       STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}   # the read-only role Studio browses with; empty = none
     ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
     volumes:
@@ -52,9 +53,10 @@ services:
     image: pawabase/idhub
     ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${IDHUB_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/pawabase
       IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -74,9 +76,10 @@ services:
     image: pawabase/tablo
     ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${TABLO_WORKERS:-5}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/pawabase
       TABLO_STUDIO_DATABASE_URL: ${STUDIO_DB_PASSWORD:+postgres://studio:${STUDIO_DB_PASSWORD}@db:24583/pawabase}   # read-only, every schema: Studio's schema browser
@@ -92,9 +95,10 @@ services:
     image: pawabase/storage_api
     ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${STORAGE_API_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/pawabase
       STORAGE_API_GENERATE_SCHEMAS: "true"
@@ -121,9 +125,10 @@ services:
     image: pawabase/realtime
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${REALTIME_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
       REALTIME_GENERATE_SCHEMAS: "true"
@@ -138,10 +143,14 @@ services:
     image: pawabase/flowrun
     ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
+      FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
+      FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-3}   # worker processes, each running the concurrency above
       FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
       FLOWRUN_GENERATE_SCHEMAS: "true"
       FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
@@ -157,9 +166,10 @@ services:
     image: pawabase/control
     ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
-      LOGS_URL: ${LOGS_URL:-}   # logs and traces go here when all three are set; empty = off
-      LOGS_TOKEN: ${LOGS_TOKEN:-}
-      LOGS_PROJECT: ${LOGS_PROJECT:-}
+      WEB_CONCURRENCY: ${CONTROL_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
       CONTROL_GENERATE_SCHEMAS: "true"
@@ -171,27 +181,49 @@ services:
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
 
-  # The one way in: everything outside reaches the services through here. Routes are in deploy/front/routes.yml.
-  front:
-    image: traefik:v3.1
-    restart: unless-stopped
-    command:
-      - --providers.file.filename=/front/routes.yml
-      - --entrypoints.web.address=:36107
-      - --entrypoints.web.forwardedHeaders.insecure=true   # the edge in front names the real client
-      - --entrypoints.web.transport.respondingTimeouts.readTimeout=0s   # uploads and long streams must not be cut after a minute
-      - --entrypoints.web.transport.respondingTimeouts.idleTimeout=600s
-      - --entrypoints.ping.address=:8082
-      - --ping.entryPoint=ping
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${FRONT_HOST_PORT:-36107}:36107"]
-    volumes: ["./deploy/front:/front:ro"]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8082/ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
+  # This project's requests, errors, logs, traces and alerts, in its own `logs` schema. Reads the gateway's access log; Studio reaches it at /logs/v1.
+  logs:
+    <<: *service
+    build: {context: ., dockerfile: services/logs/Dockerfile}
+    image: pawabase/logs
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      WEB_CONCURRENCY: ${LOGS_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_DATABASE_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@db:24583/pawabase
+      LOGS_PROJECT: ${PROJECT_REF:-local}
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      LOGS_ACCESS_LOG: /front-logs/access.log
+      LOGS_REQUESTS_DAYS: ${LOGS_DAYS:-7}
+      LOGS_LOGS_DAYS: ${LOGS_DAYS:-7}
+    volumes: ["frontlogs:/front-logs"]
 
+  # The gateway: the one container everything outside reaches the services through. Listens on 80 and 443, checks the signed API key (the Pawabase plugin),
+  # answers CORS preflights, rate-limits per key, and sends each request to the service that answers it. Its routes, plugin and startup are in the image
+  # (services/gateway); the values come from .env. For HTTPS with your own certificate, put origin.pem and origin.key in deploy/certs.
+  gateway:
+    build: {context: ., dockerfile: services/gateway/Dockerfile}
+    image: pawabase/gateway
+    restart: unless-stopped
+    environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:?}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      DENIED_KEYS: ${DENIED_KEYS:-}
+      RATE_PER_MINUTE: ${RATE_PER_MINUTE:-0}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_HOST_PORT:-80}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_TLS_HOST_PORT:-443}:443"
+    volumes: ["frontlogs:/front-logs", "./deploy/certs:/certs:ro"]
+    depends_on:
+      idhub: {condition: service_healthy}
+      tablo: {condition: service_healthy}
+      storage_api: {condition: service_healthy}
+      realtime: {condition: service_healthy}
+      flowrun: {condition: service_healthy}
+      control: {condition: service_healthy}
 
 volumes:
+  frontlogs:
   db:
   cache:

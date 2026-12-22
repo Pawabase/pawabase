@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 from gatekit import open_routes, public, wire
+from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -50,7 +51,7 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
 
     @app.on_startup
     async def start():
-        if settings.run_workers:
+        if settings.run_workers and elected("control"):
             tasks.extend(asyncio.create_task(loop(n)) for domain in DOMAINS for loop in domain.loops)
 
     @app.on_shutdown
@@ -92,4 +93,6 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
     return app
 
 
+_boot = boot("control")
 app = create_app()
+_boot.until_started(app)

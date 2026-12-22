@@ -1,0 +1,46 @@
+"""Retention: how many days of each kind are kept (``LOGS_*_DAYS``). Older rows are deleted in small batches, so a sweep never holds the tables for long."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+
+import asyncpg
+
+from logs.settings import Settings
+
+logger = logging.getLogger("logs.retention")
+BATCH = 20_000
+
+
+def rules(settings: Settings) -> tuple[tuple[str, str, int], ...]:
+    """``(table, time column, days to keep)``."""
+    return (("requests", "ts", settings.requests_days), ("logs", "ts", settings.logs_days), ("traces", "ts", settings.requests_days), ("metrics", "ts", settings.logs_days),
+            ("rollup_minute", "bucket", settings.minute_days), ("rollup_dim", "bucket", settings.minute_days), ("rollup_hour", "bucket", settings.hour_days),
+            ("error_groups", "last_seen", settings.minute_days), ("detections", "closed_at", settings.minute_days), ("alert_events", "at", settings.minute_days), ("deliveries", "created_at", 14))  # fmt: skip
+
+
+async def sweep(pool: asyncpg.Pool, settings: Settings) -> int:
+    removed = 0
+    now = dt.datetime.now(dt.UTC)
+    async with pool.acquire() as conn:
+        for table, column, days in rules(settings):
+            cutoff = now - dt.timedelta(days=days)
+            while True:
+                done = await conn.execute(f"DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM {table} WHERE {column} < $1 LIMIT {BATCH})", cutoff)
+                count = int(done.split()[-1])
+                removed += count
+                if count < BATCH:
+                    break
+    return removed
+
+
+async def run(pool: asyncpg.Pool, settings: Settings) -> None:
+    while True:
+        try:
+            if removed := await sweep(pool, settings):
+                logger.info("retention: removed %s old rows", removed)
+        except Exception:  # noqa: BLE001 - try again next round
+            logger.exception("retention sweep failed")
+        await asyncio.sleep(settings.retention_interval)

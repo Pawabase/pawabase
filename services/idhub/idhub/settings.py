@@ -31,7 +31,9 @@ class Settings(Config):
     config_ttl: int = 30
     #: Password hashing threads (0: half the CPUs) and how long a sign-in waits for one before 503.
     hash_workers: int = 0
-    hash_wait_seconds: float = 10.0
+    hash_wait_seconds: float = 3.0
+    #: bcrypt cost for new passwords (10 is about 0.1 s of CPU, 12 about 0.4 s). Existing hashes keep working.
+    hash_rounds: int = 10
     #: Guests nobody used for this many days are removed; 0 keeps them.
     guest_retention_days: int = 30
     #: control, which sends the instance's mail, and the secret key idhub calls it with. Empty keeps mail in the outbox only.

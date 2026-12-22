@@ -11,4 +11,4 @@ RUN useradd --system --uid 10001 idhub && mkdir -p storage && chown idhub storag
 USER idhub
 EXPOSE 38471
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:38471/healthz').status==200 else 1)"
-CMD ["/srv/services/idhub/.venv/bin/uvicorn", "idhub.app:app", "--host", "0.0.0.0", "--port", "38471", "--proxy-headers"]
+CMD ["/srv/services/idhub/.venv/bin/uvicorn", "idhub.app:app", "--host", "0.0.0.0", "--port", "38471", "--timeout-keep-alive", "65", "--limit-concurrency", "250", "--proxy-headers"]

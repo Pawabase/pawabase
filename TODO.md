@@ -1,15 +1,10 @@
 # Open work (2026-12-19)
 
-## Edge (`~/sillo.build/pawabase_gateway`, server 102.201.166.37)
-- [ ] Origin certificate: create in Cloudflare (`pawabase.cloud`, `*.pawabase.cloud`), put `origin.pem` / `origin.key` in `/opt/pawabase_gateway/certs`, copy `dynamic/tls.yml.example` to `tls.yml`, then set SSL mode to Full (strict). Today Traefik serves its own self-signed certificate.
-- [ ] Delete the two firewall rules for the operator's IP on 80/443 (security group `pawabase_gateway-edge`) once testing is finished, so only Cloudflare reaches the origin.
-- [ ] WebSocket through the edge is unproven: test against a running `realtime`.
-- [ ] First byte is ~2 s from Lagos via Cloudflare London: find out why (routing, Argo, TLS handshakes).
-- [ ] Per-host route files are written by hand with `pawabase_gateway route`; Cloud needs to write them (HTTP provider or file push) when a project or environment is created.
-- [ ] Rate limits are per Traefik node; billing quotas need the access log shipped to observability.
-- [ ] Revocation: `denied` lives in each host's route file; Cloud has to push changes.
-- [ ] The plugin is loaded as a local plugin; publish it (public repo with `.traefik.yml`) or keep syncing it with `deploy/sync-plugin.sh`.
-- [ ] Nothing in `~/sillo.build/pawabase_gateway` is committed.
+## Gateway (`services/gateway`, one container per instance on 80/443)
+- [ ] Public HTTPS: Cloudflare origin certificate for the project's host into `deploy/certs` (`origin.pem`, `origin.key`), SSL mode Full (strict), firewall to Cloudflare IPs only; Cloud creates the DNS record.
+- [ ] WebSocket through the gateway is unproven: test against a running `realtime`.
+- [ ] Revocation: `DENIED_KEYS` is read when the gateway starts; a live push is not built.
+- [ ] Rate limits are per gateway (one per instance), which is enough; billing quotas come from the logs service.
 
 ## Instance (`~/sillo.build/pawabase-instance`)
 - [ ] Services verify the signed key themselves (`gatekit` stops resolving keys through `idhub`); API keys, the environment registry and data policies leave `idhub`.

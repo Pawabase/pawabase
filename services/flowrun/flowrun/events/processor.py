@@ -75,6 +75,22 @@ def flow_event_entries(state: State, event: PlatformEvent) -> list[tuple[str, st
     return matches
 
 
+#: Events that exist for the services that count and measure, not for flows. Without a consumer they are not even recorded.
+UNLOGGED_EVENTS = frozenset({"metric.incremented"})
+
+
+def has_consumers(state: State, event: PlatformEvent) -> bool:
+    """Whether anything could be handed *event*: a subscription, a flow trigger or an outbound webhook.
+
+    Conditions are not evaluated here; a subscription whose pattern matches counts, and the routing job decides the rest.
+    """
+    if any(fnmatch.fnmatchcase(event.name, s.event) for s in state.subscriptions):
+        return True
+    if flow_event_entries(state, event):
+        return True
+    return any(w.enabled and endpoint_matches(w.events, event.name) for w in state.webhooks)
+
+
 def matches_condition(condition: Any, context: Mapping[str, Any]) -> bool:
     if condition in (None, {}, True):
         return True

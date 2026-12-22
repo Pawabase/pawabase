@@ -9,6 +9,7 @@ import asyncio
 import logging
 
 from gatekit import require_service, wire
+from gatekit.leader import boot
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -81,4 +82,6 @@ def create_app(settings: Settings | None = None, *, storage_api: StorageApi | No
     return app
 
 
+_boot = boot("storage_api")
 app = create_app()
+_boot.until_started(app)

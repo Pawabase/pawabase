@@ -1,0 +1,81 @@
+"""Observability: what each service costs to run, and the database statements that took longest."""
+
+from __future__ import annotations
+
+import datetime as dt
+import statistics
+from typing import Any
+
+import asyncpg
+
+#: The process numbers every service sends (see gatekit ``Shipper.sample``), in the order Compute shows them.
+COMPUTE = ("cpu_percent", "memory_mb", "memory_limit_mb", "threads", "tasks", "open_files", "loop_lag_ms")
+
+
+def step_for(minutes: int) -> int:
+    return 60 if minutes <= 180 else 300 if minutes <= 1440 else 3600
+
+
+async def compute(pool: asyncpg.Pool, minutes: int) -> dict[str, Any]:
+    """Per service: the latest process numbers, how they moved over the window, and whether it has been reporting."""
+    now = dt.datetime.now(dt.UTC)
+    since, step = now - dt.timedelta(minutes=minutes), step_for(minutes)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            f"SELECT source, name, to_timestamp(floor(extract(epoch FROM ts) / {step}) * {step}) AS t, avg(value) AS avg, max(value) AS max FROM metrics "
+            "WHERE ts >= $1 AND name = ANY($2::text[]) GROUP BY 1, 2, 3 ORDER BY 3", since, [*COMPUTE, "memory_container_mb", "up"])
+        seen = await conn.fetch("SELECT source, max(ts) AS last FROM metrics WHERE name = 'up' AND ts >= $1 GROUP BY 1", now - dt.timedelta(days=1))
+    services: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        one = services.setdefault(r["source"], {"service": r["source"], "series": {}})
+        one["series"].setdefault(r["name"], []).append({"t": r["t"].isoformat(), "avg": r["avg"], "max": r["max"]})
+    last = {r["source"]: r["last"] for r in seen}
+    out = []
+    for name, one in sorted(services.items()):
+        latest = {k: v[-1]["avg"] for k, v in one["series"].items() if v}
+        peaks = {k: max(p["max"] for p in v) for k, v in one["series"].items() if v}
+        age = (now - last[name]).total_seconds() if name in last else None
+        # memory_container_mb is what the whole container holds; it is the number to compare with the limit
+        out.append({"service": name, "latest": latest, "peak": peaks, "series": one["series"], "seconds_since_seen": age, "reporting": age is not None and age < 150})
+    return {"window_minutes": minutes, "step_seconds": step, "services": out}
+
+
+async def slow_queries(pool: asyncpg.Pool, minutes: int, over_ms: float, limit: int, service: str | None = None) -> dict[str, Any]:
+    """Database statements grouped by their text: how often, how long, and how many rows, slowest first."""
+    since = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT message AS sql, fields->>'service' AS service, count(*) AS calls, avg((fields->>'duration_ms')::float) AS avg_ms, max((fields->>'duration_ms')::float) AS max_ms, "
+            "percentile_cont(0.95) WITHIN GROUP (ORDER BY (fields->>'duration_ms')::float) AS p95_ms, sum((fields->>'duration_ms')::float) AS total_ms, "
+            "avg((fields->>'rows')::float) AS rows, count(*) FILTER (WHERE level = 'error') AS failed, max(ts) AS last, (array_agg(request_id ORDER BY (fields->>'duration_ms')::float DESC))[1] AS slowest_request "
+            "FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms' AND ($3::text IS NULL OR fields->>'service' = $3) "
+            "GROUP BY 1, 2 HAVING max((fields->>'duration_ms')::float) >= $2 ORDER BY max_ms DESC LIMIT $4", since, over_ms, service, limit)
+        total = await conn.fetchrow("SELECT count(*) AS calls, avg((fields->>'duration_ms')::float) AS avg_ms FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms'", since)
+        spread = await conn.fetch(
+            "SELECT to_timestamp(floor(extract(epoch FROM ts) / $2) * $2) AS t, count(*) AS calls, count(*) FILTER (WHERE (fields->>'duration_ms')::float >= $3) AS slow, "
+            "avg((fields->>'duration_ms')::float) AS avg_ms FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms' GROUP BY 1 ORDER BY 1",
+            since, step_for(minutes), over_ms)
+    return {"window_minutes": minutes, "over_ms": over_ms, "total_queries": total["calls"], "avg_ms": total["avg_ms"] or 0.0,
+            "data": [{**dict(r), "last": r["last"].isoformat()} for r in rows],
+            "series": [{"t": r["t"].isoformat(), "calls": r["calls"], "slow": r["slow"], "avg_ms": r["avg_ms"]} for r in spread]}  # fmt: skip
+
+
+async def series(pool: asyncpg.Pool, name: str, source: str | None, minutes: int) -> dict[str, Any]:
+    """One metric over time, for a custom dashboard panel; ``source`` narrows it to one service."""
+    since, step = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes), step_for(minutes)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            f"SELECT source, to_timestamp(floor(extract(epoch FROM ts) / {step}) * {step}) AS t, avg(value) AS avg, max(value) AS max FROM metrics WHERE name = $1 AND ts >= $2 "
+            "AND ($3::text IS NULL OR source = $3) GROUP BY 1, 2 ORDER BY 2", name, since, source)
+    lines: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        lines.setdefault(r["source"], []).append({"t": r["t"].isoformat(), "avg": r["avg"], "max": r["max"]})
+    return {"name": name, "step_seconds": step, "lines": [{"source": k, "points": v, "mean": statistics.fmean(p["avg"] for p in v)} for k, v in sorted(lines.items())]}
+
+
+async def catalogue(pool: asyncpg.Pool) -> list[dict[str, Any]]:
+    """Every metric name that has been sent in the last day, with who sends it."""
+    since = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT name, array_agg(DISTINCT source ORDER BY source) AS sources FROM metrics WHERE ts >= $1 GROUP BY 1 ORDER BY 1", since)
+    return [{"name": r["name"], "sources": r["sources"]} for r in rows]

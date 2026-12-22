@@ -50,6 +50,8 @@ def make() -> dict[str, str]:
               "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32)}  # OBJECTS_* (the S3 bucket) are the owner's to fill in
     for name in SERVICES:
         values[f"{name.upper()}_DB_PASSWORD"] = token(24)
+    values["LOGS_DB_PASSWORD"] = token(24)
+    values["LOGS_TOKEN"] = token(32)  # what the services send their logs with, on the instance's own network
     values["EDGE_PUBLIC_KEYS"] = f"{kid}:{public}"
     values["EDGE_SEED"] = seed
     for name in SERVICES:

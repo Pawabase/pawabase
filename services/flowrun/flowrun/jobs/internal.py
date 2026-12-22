@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from gatekit import public
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 from tortoise.functions import Count
 
 from flowrun.container import Flowrun
+from flowrun.endpoints.models import RouteDef
 from flowrun.flows.models import FlowRun
 from flowrun.hooks.models import InboundHook, WebhookDelivery, WebhookEndpoint
 from flowrun.jobs.base import PawabaseJob
@@ -47,7 +50,32 @@ class CallbackJob(PawabaseJob):
         return {"status": response.status_code}
 
 
+PATH_PARAM = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(?::path)?\}")
+
+
+def gateway_routes(routes: list[tuple[str, str]], upstream: str = "flowrun@file", middleware: str = "gateway@file") -> dict[str, Any]:
+    """The gateway's routers for the custom routes: each ``(method, path)`` goes to flowrun on any ``/rest/vN`` version."""
+    routers: dict[str, Any] = {}
+    for method, path in routes:
+        pattern = "".join(PATH_PARAM.sub("[^/]+", part) if "{" in part else re.escape(part) for part in re.split(r"(\{[^}]*\})", path))
+        name = "custom-" + re.sub(r"[^a-z0-9]+", "-", f"{method}{path}".lower()).strip("-")
+        routers[name] = {
+            "rule": f"Method(`{method}`) && PathRegexp(`^/rest/v[0-9]+{pattern}$`)",
+            "service": upstream,
+            "middlewares": [middleware],
+            "priority": 200,
+        }
+    return {"http": {"routers": routers}}
+
+
 def register(r: Router, platform: Flowrun) -> None:
+    @r.get("/gateway-routes", tags=["internal"], exclude_from_schema=True)
+    @public
+    async def custom_routes(ctx: HttpContext):
+        """What the instance's gateway reads (on a timer) to know which ``/rest`` paths are custom routes and belong to flowrun, not tablo."""
+        rows = await RouteDef.filter(enabled=True).values_list("method", "path")
+        return gateway_routes([(m.upper(), p) for m, p in rows])
+
     @r.post("/jobs", auth=SERVICE, tags=["internal"], summary="Queue a durable job that calls back until it answers 2xx")
     async def enqueue(ctx: HttpContext, payload: JobBody):
         delay = 0.0

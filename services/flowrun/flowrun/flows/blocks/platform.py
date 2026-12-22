@@ -17,6 +17,7 @@ from typing import Any
 
 from sillo.storage.errors import PolicyRefused, StorageError
 
+from flowrun.platform.http import json_safe
 from flowrun.flows.engine import FlowError, FlowResponse, observable
 from flowrun.flows.registry import Block, BlockResult
 
@@ -249,7 +250,7 @@ class DatabaseQuery(Block):
 
     async def run(self, config, run):
         rows = await run.runtime.db_query(config["sql"], list(config.get("params") or []))
-        return BlockResult(output=rows)
+        return BlockResult(output=json_safe(rows))
 
 
 class DatabaseTransaction(Block):

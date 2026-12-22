@@ -545,6 +545,7 @@ class Api:
         deadline = asyncio.get_running_loop().time() + timeout
         while asyncio.get_running_loop().time() < deadline:
             await self._flush_tablo_events()
+            await self.platform.flush_unconsumed()  # events nobody consumes reach the log in batches
             sizes = [await self.platform.queue.size(q) for q in PLATFORM_QUEUES]
             busy = await JobRun.filter(status__in=["queued", "active", "retrying"]).count()
             if not any(sizes) and not busy:

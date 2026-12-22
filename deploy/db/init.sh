@@ -8,6 +8,7 @@
 #   flows      flows, runs, schedules, webhooks, queues
 #   control    mail, domains, activity, dashboards, secrets
 #   realtime   channels and messages
+#   logs       this project's requests, log lines, traces, errors and alerts (written by the logs service)
 #
 # studio is the one role that may read every schema, and only read: Studio uses it to let the project's owner browse the platform's own tables.
 #
@@ -16,7 +17,7 @@
 set -eu
 PSQL="psql -v ON_ERROR_STOP=1 -p 24583 --username $POSTGRES_USER"
 
-for svc in idhub tablo storage_api flowrun control realtime; do
+for svc in idhub tablo storage_api flowrun control realtime logs; do
   pass_var="$(echo "$svc" | tr a-z A-Z)_DB_PASSWORD"
   pass="$(eval echo "\${$pass_var}")"
   $PSQL <<SQL
@@ -35,13 +36,14 @@ fi
 $PSQL <<'SQL'
 CREATE DATABASE pawabase;
 REVOKE ALL ON DATABASE pawabase FROM PUBLIC;
-GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime;
+GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime, logs;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN GRANT CONNECT ON DATABASE pawabase TO studio; END IF; END $$;
 GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
 SQL
 
 $PSQL -d pawabase <<'SQL'
 CREATE EXTENSION IF NOT EXISTS vector;  -- in public, so every role's search_path finds its types and operators
+CREATE EXTENSION IF NOT EXISTS pg_trgm;  -- the same, for the logs service's message search
 
 -- each service's own schema, owned by its role
 CREATE SCHEMA idhub    AUTHORIZATION idhub;
@@ -49,10 +51,11 @@ CREATE SCHEMA storage  AUTHORIZATION storage_api;
 CREATE SCHEMA flows    AUTHORIZATION flowrun;
 CREATE SCHEMA control  AUTHORIZATION control;
 CREATE SCHEMA realtime AUTHORIZATION realtime;
+CREATE SCHEMA logs     AUTHORIZATION logs;
 
 -- public holds the project's own tables: tablo makes them, the services that run flows, channels and mail may read them
 ALTER SCHEMA public OWNER TO tablo;
-GRANT USAGE ON SCHEMA public TO idhub, storage_api, flowrun, control, realtime;
+GRANT USAGE ON SCHEMA public TO idhub, storage_api, flowrun, control, realtime, logs;
 ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA public GRANT SELECT ON TABLES TO flowrun, realtime, control;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO flowrun, realtime, control;
 
@@ -79,4 +82,5 @@ ALTER ROLE storage_api IN DATABASE pawabase SET search_path = storage, meta, pub
 ALTER ROLE flowrun     IN DATABASE pawabase SET search_path = flows, meta, public;
 ALTER ROLE control     IN DATABASE pawabase SET search_path = control, meta, public;
 ALTER ROLE realtime    IN DATABASE pawabase SET search_path = realtime, meta, public;
+ALTER ROLE logs        IN DATABASE pawabase SET search_path = logs, public;
 SQL

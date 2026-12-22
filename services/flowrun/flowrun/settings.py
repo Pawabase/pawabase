@@ -35,6 +35,10 @@ class Settings(Config):
     inline_worker: bool = False
     inline_scheduler: bool = False
     worker_concurrency: int = 4
+    #: Worker processes the app starts (each runs ``worker_concurrency`` jobs at once); one process is one CPU core.
+    worker_processes: int = 1
+    #: Events of one read from the stream that are taken in at once.
+    event_parallel: int = 25
     #: Extra queues the worker serves, comma-separated.
     worker_queues: str = ""
     drain_grace: float = 5.0

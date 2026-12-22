@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import bcrypt
 from sillo.exceptions import HTTPException
 from sillo.hashing.utils import UNUSABLE_PASSWORD_PREFIX as UNUSABLE_PREFIX
 from sillo.users.protocol import check_password as _check
@@ -40,12 +41,23 @@ def cpus() -> int:
         return os.cpu_count() or 1
 
 
-class Hasher:
-    """This process's hashing threads and how they are used."""
+def make(password: str, rounds: int) -> str:
+    """Sillo's hash with bcrypt's cost set here (Sillo fixes it at 12, about 0.4 s of CPU); 10 is about four times cheaper."""
+    return _make(password, salt=bcrypt.gensalt(rounds=rounds))
 
-    def __init__(self, size: int = 0, wait: float = 10.0) -> None:
-        self.size = size if size > 0 else max(1, cpus() // 2)
+
+class Hasher:
+    """This process's hashing threads and how they are used.
+
+    Hashing may use half of the machine's CPUs in all; with several server processes each gets its share, so a flood of sign-ups cannot
+    take the cores every other request needs.
+    """
+
+    def __init__(self, size: int = 0, wait: float = 3.0, rounds: int = 10) -> None:
+        processes = max(1, int(os.environ.get("WEB_CONCURRENCY", "1") or 1))
+        self.size = size if size > 0 else max(1, cpus() // 2 // processes)
         self.wait = wait
+        self.rounds = rounds
         self._pool = ThreadPoolExecutor(max_workers=self.size, thread_name_prefix="idhub-hash")
         self._slots: asyncio.Semaphore | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -79,7 +91,7 @@ class Hasher:
             slots.release()
 
     async def make(self, password: str) -> str:
-        return str(await self._run(_make, password))
+        return str(await self._run(make, password, self.rounds))
 
     async def check(self, password: str, stored: str) -> bool:
         if not usable(stored):

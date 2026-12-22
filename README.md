@@ -41,6 +41,8 @@ make up        # writes .env (fresh secrets and keys) if there is none, builds e
 That is all: no registry, no release, nothing to download but the base images. `make env` alone only writes `.env`; `make down` stops it
 (data stays in the volumes); `python3 deploy/setup.py key service_role` makes another API key.
 
+The `gateway` service is the instance's one way in, and its own gateway: a single container (Traefik with the Pawabase plugin, built from `services/gateway`) that listens on 80 and 443, checks the signed API key, answers CORS preflights, applies the per-key rate limit and passes the caller's role and key id on to the services. For HTTPS with your own certificate (Cloudflare's origin certificate, say) put `origin.pem` and `origin.key` in `deploy/certs`; without them it serves a self-signed one. Its settings (`EDGE_PUBLIC_KEYS`, `ALLOWED_ORIGINS`, `DENIED_KEYS`, `RATE_PER_MINUTE`) come from `.env`. Nothing global sits in front of an instance.
+
 Ports listen on `127.0.0.1`. Set `BIND_ADDRESS=0.0.0.0` in `.env` only when a gateway on another machine must reach them. Postgres is
 never opened to other machines. Pawabase Cloud runs exactly this on the server it makes for a project, writing the same `.env` itself and
 keeping the signing seed to itself (the instance only holds the public half and verifies).

@@ -39,7 +39,7 @@ class Idhub:
         self.signer = Signer(self.keys.signing_box, ISSUER)
         self.events = Events(self.redis)
         self.mail = Mailer(settings.mail_url, settings.mail_key, transport=mail_transport)
-        self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds)
+        self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds, settings.hash_rounds)
         self.configs = ConfigCache(settings.public_url, settings.config_ttl)
         self.limiter = Limiter(self.redis)
         #: control keeps instance secrets; mail_url is control's address.

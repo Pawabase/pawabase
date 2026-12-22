@@ -7,6 +7,7 @@ Four routers carry every route: ``/auth/v1`` for people (with a publishable or s
 from __future__ import annotations
 
 from gatekit import open_routes, require_service
+from gatekit.leader import boot
 from gatekit.ship import install as ship
 from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
@@ -147,4 +148,6 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     return app
 
 
+_boot = boot("idhub")
 app = create_app()
+_boot.until_started(app)

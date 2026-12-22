@@ -32,7 +32,9 @@ class Tablo:
         self.instance = SettingsCache(self.kit)
         self.sources = DataSourcePool()
         self.states = StateCache(self)
-        self.cache = RedisCache(namespace="tablo", client=self.redis) if self.redis is not None else MemoryCache(namespace="tablo")
+        # Sillo's cache stores bytes and reads them back as bytes: it needs a client that does not decode, unlike the shared one.
+        self._cache_client = Redis.from_url(settings.redis_url) if self.redis is not None and settings.redis_url else None
+        self.cache = RedisCache(namespace="tablo", client=self._cache_client) if self._cache_client is not None else MemoryCache(namespace="tablo")
         #: The change-capture poller (``capture.cdc.ChangeCapture``), when this process runs one.
         self.capture: Any = None
         #: Calls to the other services. Tests swap the transport.
@@ -56,6 +58,8 @@ class Tablo:
         await self.sources.close()
         await self.http.aclose()
         await self.kit.close()
+        if self._cache_client is not None:
+            await self._cache_client.aclose()
         if self.redis is not None:
             await self.redis.aclose()
 

@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import socket
 
 from gatekit import consume, wire
+from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -66,13 +68,13 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
 
     @app.on_startup
     async def start():
-        if not settings.run_workers:
+        if not settings.run_workers or not elected("tablo"):
             return
         if settings.change_capture:
             t.capture = ChangeCapture(t)
             await t.capture.start()
         if t.redis is not None:
-            consumer = f"{socket.gethostname()}-{id(t)}"
+            consumer = f"{socket.gethostname()}-{os.getpid()}"
             tasks.append(asyncio.create_task(consume(t.redis, lifecycle.GROUP, consumer, lambda event: lifecycle.handle(t, event))))
 
     @app.on_shutdown
@@ -94,4 +96,6 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     return app
 
 
+_boot = boot("tablo")
 app = create_app()
+_boot.until_started(app)
