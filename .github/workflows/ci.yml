@@ -7,7 +7,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Every overlay is valid
         run: |
           python3 bin/setup.py >/dev/null 2>&1 || (pip install -q cryptography && python3 bin/setup.py)
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: {run: {working-directory: apps/studio}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm, cache-dependency-path: apps/studio/package-lock.json}
       - run: npm ci
@@ -35,6 +35,6 @@ jobs:
       matrix:
         app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
       - run: cd ${{ matrix.app }} && uv run pytest -q
