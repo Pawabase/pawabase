@@ -8,7 +8,7 @@ target "_base" {
   context = "."
   args    = { VERSION = TAG }
   labels  = {
-    "org.opencontainers.image.source"  = "https://github.com/Pawabase/pawabase-instance"
+    "org.opencontainers.image.source"  = "https://github.com/Pawabase/pawabase"
     "org.opencontainers.image.licenses" = "MIT"
     "org.opencontainers.image.version" = TAG
   }

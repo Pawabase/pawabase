@@ -20,7 +20,7 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="Pawabase Studio" \
       org.opencontainers.image.description="Studio for one Pawabase instance" \
       org.opencontainers.image.version=$VERSION \
-      org.opencontainers.image.source="https://github.com/Pawabase/pawabase-instance"
+      org.opencontainers.image.source="https://github.com/Pawabase/pawabase"
 WORKDIR /app
 COPY --from=build /app/.output ./
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=43519

@@ -5,7 +5,7 @@ Thank you. Pawabase is kept up by a small team, so a clear, small pull request g
 ## Set up
 
 ```bash
-git clone https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
+git clone https://github.com/Pawabase/pawabase && cd pawabase
 bin/pawabase up          # the whole instance, with Studio
 PAWABASE_STACKS=dev bin/pawabase up   # source mounted, reload on change
 bin/pawabase doctor      # if something does not start

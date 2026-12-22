@@ -26,7 +26,7 @@ It is open source and free to run yourself. Or let us run it for you.
 You need Docker. That is all.
 
 ```bash
-git clone https://github.com/Pawabase/pawabase-instance && cd pawabase-instance
+git clone https://github.com/Pawabase/pawabase && cd pawabase
 bin/pawabase up
 ```
 
@@ -46,7 +46,7 @@ Prefer to run it on your own server? Host Pawabase on Nobus, a cloud in Lagos:
 Pawabase is built by a small team of independent developers, with very little funding and a lot of love. There is no big company behind it,
 so every star, bug report, idea and pull request genuinely moves it forward. Thank you for being here.
 
-- Found a bug or have an idea? [Open an issue](https://github.com/Pawabase/pawabase-instance/issues/new/choose).
+- Found a bug or have an idea? [Open an issue](https://github.com/Pawabase/pawabase/issues/new/choose).
 - Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Found something that should stay private? See [SECURITY.md](SECURITY.md).
 - Everyone is welcome here: [code of conduct](CODE_OF_CONDUCT.md).
