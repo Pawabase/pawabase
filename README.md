@@ -1,6 +1,6 @@
-<p align="center"><a href="https://nobus.io"><img src="badges/dist/host-on-nobus.png" alt="Host Pawabase on Nobus" height="44"></a></p>
-
 <p align="center"><img src="badges/dist/banner.png" alt="Pawabase" width="100%"></p>
+
+<p align="center"><a href="https://nobus.io"><img src="badges/dist/host-on-nobus.png" alt="Host Pawabase on Nobus" height="44"></a></p>
 
 # Pawabase
 
