@@ -11,7 +11,7 @@ from typing import Any
 
 import jwt
 from pydantic import ValidationError
-from vetto.engine import evaluate, lookup, validate_condition
+from gatekit.policy.engine import evaluate, lookup, validate_condition
 
 from flowrun.flows.engine import FlowError
 from flowrun.flows.registry import Block, BlockResult

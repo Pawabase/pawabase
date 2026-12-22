@@ -1,23 +1,23 @@
 """Tablo, the instance's data service: ``uvicorn tablo.app:app --port 29653``.
 
 ``/rest/vN`` is the compiled data API (see ``rest.dispatch``); ``/rest/v1/manage/…`` manages definitions,
-tables and the database; ``/internal/v1`` serves the other services; ``/connect/v1`` is where database connectors call in.
+tables and the database; ``/internal/v1`` serves the other services.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import socket
 
 from gatekit import consume, wire
+from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
 
 from tablo.capture.cdc import ChangeCapture
-from tablo.connectors import routes as connector_routes
-from tablo.connectors import tunnel
 from tablo.container import STATE_KEY, Tablo
 from tablo.database import internal as sql_internal
 from tablo.database import routes as database_routes
@@ -29,6 +29,7 @@ from tablo.rest.dispatch import DataPlaneDispatcher
 from tablo.settings import Settings
 from tablo.structure import internal as schema_internal
 from tablo.structure import routes as structure_routes
+from tablo.structure.watch import Watch
 
 VERSION = "1.0.0"
 
@@ -36,10 +37,9 @@ MODEL_MODULES = (
     "tablo.definitions.models",
     "tablo.structure.models",
     "tablo.database.models",
-    "tablo.connectors.models",
 )
 #: What ``/platform/v1`` carries, in the old server's order.
-PLATFORM = (definition_routes.register, database_routes.register, connector_routes.register, structure_routes.register, types.register)
+PLATFORM = (definition_routes.register, database_routes.register, structure_routes.register, types.register)
 INTERNAL = (sql_internal.register, schema_internal.register)
 
 
@@ -65,22 +65,26 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     for router in (internal, manage):
         app.mount_router(router)
     public.register(app)
-    tunnel.register(app, t)
     tasks: list[asyncio.Task[None]] = []
+
+    watch = Watch(settings.database_url)
 
     @app.on_startup
     async def start():
-        if not settings.run_workers:
+        if settings.run_workers:
+            watch.start()  # every process: each keeps its own reading of the tables
+        if not settings.run_workers or not elected("tablo"):
             return
         if settings.change_capture:
             t.capture = ChangeCapture(t)
             await t.capture.start()
         if t.redis is not None:
-            consumer = f"{socket.gethostname()}-{id(t)}"
+            consumer = f"{socket.gethostname()}-{os.getpid()}"
             tasks.append(asyncio.create_task(consume(t.redis, lifecycle.GROUP, consumer, lambda event: lifecycle.handle(t, event))))
 
     @app.on_shutdown
     async def stop():
+        await watch.stop()
         for task in tasks:
             task.cancel()
         with contextlib.suppress(BaseException):
@@ -98,4 +102,6 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     return app
 
 
+_boot = boot("tablo")
 app = create_app()
+_boot.until_started(app)

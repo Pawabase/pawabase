@@ -23,15 +23,14 @@ from typing import Any
 from sillo.exceptions import HTTPException
 
 #: The parts a reference can show, in the order it shows them.
-SECTIONS = ("tables", "routes", "flows", "auth", "storage", "realtime", "ai")
-#: Shown unless the owner chooses: everything but AI, which only helps once the environment has models.
+SECTIONS = ("tables", "routes", "flows", "auth", "storage", "realtime")
+#: Shown unless the owner chooses: everything.
 DEFAULT_SECTIONS = ("tables", "routes", "flows", "auth", "storage", "realtime")
 #: The platform's own APIs every environment has, by the part of the reference they belong to. Never /admin, /platform, /internal.
 SERVICES = {
     "auth": "/auth/v1/",
     "storage": "/storage/v1/",
     "realtime": "/realtime/v1/",
-    "ai": "/ai/v1/",
 }
 #: The languages a reader can pick; the SDKs first.
 LANGUAGES = (
@@ -101,30 +100,6 @@ def _text(value: Any, name: str, limit: int) -> str:
     return value.strip()
 
 
-def _clean_ai(value: Any) -> dict[str, Any]:
-    """The reader's assistant: on or off, the owner's words for it, and how many questions an hour. Readers bring the model and key."""
-    if value in (None, {}):
-        return {"enabled": False, "instructions": "", "per_hour": 60}
-    if not isinstance(value, dict):
-        raise ValueError("ai must be an object")
-    unknown = set(value) - {
-        "enabled",
-        "model",
-        "instructions",
-        "per_hour",
-    }  # "model": what earlier versions stored, now unused
-    if unknown:
-        raise ValueError(f"unknown ai option {sorted(unknown)[0]!r}")
-    per_hour = value.get("per_hour", 60)
-    if not isinstance(per_hour, int) or isinstance(per_hour, bool) or not 1 <= per_hour <= 10_000:
-        raise ValueError("ai.per_hour is a whole number from 1 to 10000")
-    return {
-        "enabled": bool(value.get("enabled")),
-        "instructions": _text(value.get("instructions"), "ai.instructions", 2000),
-        "per_hour": per_hour,
-    }
-
-
 def clean_options(value: Any) -> dict[str, Any]:
     """``api_docs``: what the reference says and shows, how readers use it, and its assistant. Raises ``ValueError`` with the reason."""
     if not isinstance(value, dict):
@@ -138,12 +113,12 @@ def clean_options(value: Any) -> dict[str, Any]:
         "default_language",
         "try_it",
         "support",
-        "ai",
+        "ai",  # what earlier versions stored (a reader assistant): accepted and ignored
     }
     unknown = set(value) - known
     if unknown:
         raise ValueError(f"unknown option {sorted(unknown)[0]!r}")
-    sections = value.get("sections", list(DEFAULT_SECTIONS))
+    sections = [s for s in value.get("sections", list(DEFAULT_SECTIONS)) if s != "ai"] if isinstance(value.get("sections"), list) else value.get("sections", list(DEFAULT_SECTIONS))
     if not isinstance(sections, list) or any(s not in SECTIONS for s in sections):
         raise ValueError(f"sections are some of {', '.join(SECTIONS)}")
     hidden = value.get("hidden") or []
@@ -177,7 +152,6 @@ def clean_options(value: Any) -> dict[str, Any]:
         "default_language": language,
         "try_it": bool(value.get("try_it", True)),
         "support": _text(value.get("support"), "support", 300),
-        "ai": _clean_ai(value.get("ai")),
     }
 
 
@@ -406,8 +380,7 @@ def reference(
         "default_language": chosen["default_language"],
         "try_it": chosen["try_it"],
         "support": chosen["support"],
-        # Whether readers can ask (with their own AI key); the owner's instructions stay on the server.
-        "assistant": bool(chosen["ai"]["enabled"]),
+        "assistant": False,
         "flows": shown_flows,
         "route_inputs": route_inputs(routes or [], flows or {}),
         "document": with_services(

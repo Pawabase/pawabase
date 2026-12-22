@@ -7,6 +7,7 @@ services and Studio (publishing past the rules, inspecting connections), and ``/
 from __future__ import annotations
 
 from gatekit import wire
+from gatekit.leader import boot
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -61,4 +62,6 @@ def create_app(settings: Settings | None = None, *, realtime: RealtimeService | 
     return app
 
 
+_boot = boot("realtime")
 app = create_app()
+_boot.until_started(app)

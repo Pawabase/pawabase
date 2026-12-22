@@ -6,7 +6,7 @@ from sillo.config import Config
 
 
 class Settings(Config):
-    database_url: str = "postgres://control:control@127.0.0.1:24583/control"
+    database_url: str = "postgres://control:control@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     service_key: str = ""
@@ -21,7 +21,6 @@ class Settings(Config):
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
     flowrun_url: str = "http://flowrun:46093"
-    ai_url: str = "http://ai:52861"
     #: Background loops (event readers, schedulers). Off in tests, which call them directly.
     run_workers: bool = True
     debug: bool = False
@@ -33,8 +32,7 @@ class Settings(Config):
     alarm_event_retention_days: int = 0
     activity_retention_days: int = 90
     #: Seconds between looks at each service for the status page's history. 0 never looks.
-    status_probe_interval: float = 300
-    mcp_enabled: bool = True
+    status_probe_interval: float = 60
     #: Where a request came from: the header a CDN writes its country in (``cf-ipcountry``), and/or a MaxMind-format country database.
     #: The header is believed only from ``trusted_proxies`` (``private``, ``none``, or addresses and ranges separated by commas).
     country_header: str = ""

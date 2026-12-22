@@ -6,9 +6,11 @@ from typing import Any
 
 from sillo.config import Config
 
+from storage_api.store.lease import lease_for
+
 
 class Settings(Config):
-    database_url: str = "postgres://storage_api:storage_api@127.0.0.1:24583/storage_api"
+    database_url: str = "postgres://storage_api:storage_api@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     idhub_url: str = "http://idhub:38471"
@@ -30,6 +32,9 @@ class Settings(Config):
     s3_bucket: str = "pawabase"
     s3_access_key: str = ""
     s3_secret_key: str = ""
+    #: The project's identity token and the AWS role it may take. When both are set, no S3 key is held here: AWS swaps the token for a temporary key.
+    s3_role_arn: str = ""
+    s3_web_identity_token: str = ""
     #: Every key starts with this, so one store can hold many instances. Then comes the bucket.
     s3_prefix: str = ""
     #: Address the bucket in the URL path (MinIO, Ceph).
@@ -59,4 +64,5 @@ class Settings(Config):
             "prefix": self.s3_prefix,
             "path_style": self.s3_path_style,
             "ca_cert": self.s3_ca_cert,
+            **({"lease": lease_for(self.s3_region, self.s3_role_arn, self.s3_web_identity_token, self.s3_prefix.strip("/"))} if self.s3_role_arn and self.s3_web_identity_token else {}),
         }

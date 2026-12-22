@@ -446,6 +446,34 @@ wheels = [
 ]
 
 [[package]]
+name = "gatekit"
+version = "0.1.0"
+source = { directory = "../../packages/gatekit" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "httpx" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "redis" },
+    { name = "sillo-framework" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.29" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
+    { name = "redis", specifier = ">=5.0" },
+    { name = "sillo-framework", specifier = "==1.3.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "fakeredis", specifier = ">=2.26" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -569,6 +597,63 @@ wheels = [
 ]
 
 [[package]]
+name = "idhub"
+version = "1.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "argon2-cffi" },
+    { name = "asyncpg" },
+    { name = "bcrypt" },
+    { name = "cbor2" },
+    { name = "cryptography" },
+    { name = "dnspython" },
+    { name = "gatekit" },
+    { name = "httpx" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "pyotp" },
+    { name = "redis" },
+    { name = "signxml" },
+    { name = "sillo-framework", extra = ["cache", "record"] },
+    { name = "sillo-oauth" },
+    { name = "uvicorn", extra = ["standard"] },
+    { name = "webauthn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "fakeredis" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "argon2-cffi", specifier = ">=23.1" },
+    { name = "asyncpg", specifier = ">=0.29" },
+    { name = "bcrypt", specifier = ">=4.2" },
+    { name = "cbor2", specifier = ">=5.6,<6" },
+    { name = "cryptography", specifier = ">=43" },
+    { name = "dnspython", specifier = ">=2.6" },
+    { name = "gatekit", directory = "../../packages/gatekit" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
+    { name = "pyotp", specifier = ">=2.9" },
+    { name = "redis", specifier = ">=5.0" },
+    { name = "signxml", specifier = ">=4.0" },
+    { name = "sillo-framework", extras = ["record", "cache"], specifier = "==1.3.1" },
+    { name = "sillo-oauth", specifier = ">=1.0.0" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
+    { name = "webauthn", specifier = ">=2.5" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "fakeredis", specifier = ">=2.26" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+]
+
+[[package]]
 name = "idna"
 version = "3.22"
 source = { registry = "https://pypi.org/simple" }
@@ -593,63 +678,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/b9/f3/ef59cee614d5e0accf6fd0cbba025b93b272e626ca89fb70a3e9187c5d15/iso8601-2.1.0.tar.gz", hash = "sha256:6b1d3829ee8921c4301998c909f7829fa9ed3cbdac0d3b16af2d743aed1ba8df", size = 6522, upload-time = "2023-10-03T00:25:39.317Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6c/0c/f37b6a241f0759b7653ffa7213889d89ad49a2b76eb2ddf3b57b2738c347/iso8601-2.1.0-py3-none-any.whl", hash = "sha256:aac4145c4dcb66ad8b648a02830f5e2ff6c24af20f4f482689be402db2429242", size = 7545, upload-time = "2023-10-03T00:25:32.304Z" },
-]
-
-[[package]]
-name = "idhub"
-version = "1.0.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "argon2-cffi" },
-    { name = "asyncpg" },
-    { name = "bcrypt" },
-    { name = "cbor2" },
-    { name = "cryptography" },
-    { name = "dnspython" },
-    { name = "httpx" },
-    { name = "pyjwt", extra = ["crypto"] },
-    { name = "pyotp" },
-    { name = "redis" },
-    { name = "signxml" },
-    { name = "sillo-framework", extra = ["cache", "record"] },
-    { name = "sillo-oauth" },
-    { name = "uvicorn", extra = ["standard"] },
-    { name = "vetto" },
-    { name = "webauthn" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "fakeredis" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "argon2-cffi", specifier = ">=23.1" },
-    { name = "asyncpg", specifier = ">=0.29" },
-    { name = "bcrypt", specifier = ">=4.2" },
-    { name = "cbor2", specifier = ">=5.6,<6" },
-    { name = "cryptography", specifier = ">=43" },
-    { name = "dnspython", specifier = ">=2.6" },
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
-    { name = "pyotp", specifier = ">=2.9" },
-    { name = "redis", specifier = ">=5.0" },
-    { name = "signxml", specifier = ">=4.0" },
-    { name = "sillo-framework", extras = ["record", "cache"], specifier = "==1.3.1" },
-    { name = "sillo-oauth", specifier = ">=1.0.0" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
-    { name = "vetto", directory = "../../packages/vetto" },
-    { name = "webauthn", specifier = ">=2.5" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "fakeredis", specifier = ">=2.26" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
 ]
 
 [[package]]
@@ -1269,19 +1297,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/56/9a/84042ba1da4cf9eb43c02e905eb814be9c6cbb35bf1f581b1cad363c52ee/uvloop-0.24.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:021c94e41ec70a78f3d4f473e537291d01e2908fe1f73bd2c242d7bc0c469bf2", size = 4673979, upload-time = "2026-12-08T21:15:05.776Z" },
     { url = "https://files.pythonhosted.org/packages/f4/93/a0a3bb796c8252814e3f88d035b7ffead38c42cd05b7d9a1f4105f2d0b38/uvloop-0.24.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:4008b001772102029cba6279f94318c4bd749ec45c231addff3d9ae081aa8384", size = 4430330, upload-time = "2026-12-08T21:15:07.184Z" },
     { url = "https://files.pythonhosted.org/packages/dc/8f/07da1a09ffd2c329ea79a1e97200b332fc35383d93f82dd9d115085751e0/uvloop-0.24.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:08253e5d14f28c275a5ab8c20a7ff4e2f523714dc67cda8dba8152fcb5260a73", size = 4475348, upload-time = "2026-12-08T21:15:09.319Z" },
-]
-
-[[package]]
-name = "vetto"
-version = "0.1.0"
-source = { directory = "../../packages/vetto" }
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
 ]
 
 [[package]]

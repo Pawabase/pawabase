@@ -7,13 +7,13 @@ from sillo.config import Config
 
 class Settings(Config):
     #: Realtime's own database: channel rules, durable messages, usage.
-    database_url: str = "postgres://realtime:realtime@127.0.0.1:24583/realtime"
+    database_url: str = "postgres://realtime:realtime@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     #: The instance's Redis: the event stream, and the fan-out between realtime's processes. Empty keeps one process to itself.
     redis_url: str = ""
     idhub_url: str = "http://idhub:38471"
     #: Tablo's database: definitions and resource tables. Empty keeps the store tests inject.
-    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
+    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     tablo_url: str = "http://tablo:29653"
     service_key: str = ""
     #: Read the instance's event stream (record changes, definitions). Off in tests, which call the handler directly.

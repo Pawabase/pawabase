@@ -11,6 +11,7 @@ from gatekit import policy_auth
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
+from tortoise import connections
 
 from flowrun.container import Flowrun
 from flowrun.events.envelope import PlatformEvent
@@ -36,7 +37,9 @@ from flowrun.platform.http import (
     audit,
     changed,
     dump,
+    narrow,
     page_params,
+    total_if_asked,
 )
 from flowrun.schedules.models import Schedule, ScheduleRun
 from flowrun.schedules.scheduler import PlatformScheduler
@@ -112,13 +115,38 @@ def register(r: Router, platform: Flowrun) -> None:
     @r.get(f"{base}/flow-runs", auth=MANAGE, tags=["flows"], summary="Recent flow runs")
     async def flow_runs(ctx: HttpContext):
         limit, offset = page_params(ctx)
-        query = FlowRun.all()
-        if ctx.query_params.get("flow"):
-            query = query.filter(flow=ctx.query_params["flow"])
-        if ctx.query_params.get("status"):
-            query = query.filter(status=ctx.query_params["status"])
+        query = narrow(ctx, FlowRun.all(), "flow", "status", "trigger", "request_id")
+        if (counted := await total_if_asked(ctx, query)) is not None:
+            return counted
         runs = await query.order_by("-created_at").offset(offset).limit(limit)
         return {"data": [dump(run, exclude=("trace", "logs")) for run in runs]}
+
+    @r.get(f"{base}/flow-stats", auth=MANAGE, tags=["flows"], summary="Flow runs counted over time, by flow, and the latest failures")
+    async def flow_stats(ctx: HttpContext):
+        """What Studio's charts need, worked out by the database: runs per ``step_seconds`` since ``since``, and for the window from ``start``
+        the busiest flows and the latest failures."""
+        asked = ctx.query_params
+        try:
+            since = datetime.fromisoformat(asked["since"].replace("Z", "+00:00"))
+            start = datetime.fromisoformat(asked["start"].replace("Z", "+00:00"))
+            step = max(1, int(asked["step_seconds"]))
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="since, start and step_seconds are required") from exc
+        db = connections.get("default")
+        _, buckets = await db.execute_query(
+            "SELECT floor(extract(epoch FROM created_at) / $1) * $1 AS t, count(*) AS runs, count(*) FILTER (WHERE status = 'failed') AS failed "
+            "FROM pb_flow_runs WHERE created_at >= $2 GROUP BY 1 ORDER BY 1",
+            [step, since],
+        )
+        _, flows = await db.execute_query(
+            "SELECT flow, count(*) AS total FROM pb_flow_runs WHERE created_at >= $1 GROUP BY flow ORDER BY total DESC, flow LIMIT 6", [start]
+        )
+        failures = await FlowRun.filter(status="failed", created_at__gte=start).order_by("-created_at").limit(5).values("id", "flow", "error", "created_at")
+        return {
+            "buckets": [{"t": int(row["t"]), "runs": row["runs"], "failed": row["failed"]} for row in buckets],
+            "top_flows": [{"name": row["flow"], "count": row["total"]} for row in flows],
+            "failures": [{"id": f["id"], "flow": f["flow"], "error": (f["error"] or "")[:200], "at": f["created_at"].isoformat()} for f in failures],
+        }
 
     @r.get(f"{base}/flow-runs/{{run_id}}", auth=MANAGE, tags=["flows"], summary="One flow run with its trace")
     async def flow_run(ctx: HttpContext, run_id: str):
@@ -130,11 +158,9 @@ def register(r: Router, platform: Flowrun) -> None:
     @r.get(f"{base}/events", auth=MANAGE, tags=["events"], summary="Recent events and their consumers")
     async def events(ctx: HttpContext):
         limit, offset = page_params(ctx)
-        query = EventLog.all()
-        if ctx.query_params.get("name"):
-            query = query.filter(name=ctx.query_params["name"])
-        if ctx.query_params.get("source"):
-            query = query.filter(source=ctx.query_params["source"])
+        query = narrow(ctx, EventLog.all(), "name", "source", "request_id")
+        if (counted := await total_if_asked(ctx, query)) is not None:
+            return counted
         return {"data": [dump(e) for e in await query.order_by("-id").offset(offset).limit(limit)]}
 
     @r.get(f"{base}/events/{{event_id}}", auth=MANAGE, tags=["events"], summary="One event")
@@ -203,11 +229,11 @@ def register(r: Router, platform: Flowrun) -> None:
     async def deliveries(ctx: HttpContext):
         await platform.state()
         limit, offset = page_params(ctx)
-        query = WebhookDelivery.all()
+        query = narrow(ctx, WebhookDelivery.all(), "status", "event")
         if ctx.query_params.get("endpoint"):
             query = query.filter(endpoint__name=ctx.query_params["endpoint"])
-        if ctx.query_params.get("status"):
-            query = query.filter(status=ctx.query_params["status"])
+        if (counted := await total_if_asked(ctx, query)) is not None:
+            return counted
         rows = await query.prefetch_related("endpoint").order_by("-id").offset(offset).limit(limit)
         return {"data": [{**dump(row), "endpoint": row.endpoint.name} for row in rows]}
 

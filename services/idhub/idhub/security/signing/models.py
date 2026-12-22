@@ -18,4 +18,4 @@ class SigningKey(Model):
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
-        table = "idhub_signing_keys"
+        table = "signing_keys"

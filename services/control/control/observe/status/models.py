@@ -1,4 +1,4 @@
-"""The public status page: its settings, its incidents and the history behind its uptime."""
+"""The public status page: its settings and the history behind its uptime."""
 
 from __future__ import annotations
 
@@ -20,22 +20,6 @@ class StatusPage(Stamped):
 
     class Meta:
         table = "pb_status_pages"
-
-
-class StatusIncident(Stamped):
-    title = fields.CharField(max_length=200)
-    #: ``investigating``, ``identified``, ``monitoring`` or ``resolved``.
-    status = fields.CharField(max_length=16, default="investigating")
-    #: ``none``, ``minor``, ``major`` or ``critical``.
-    impact = fields.CharField(max_length=16, default="minor")
-    components = AnyJSONField(default=list)
-    #: ``[{"at", "status", "message"}]``, oldest first.
-    updates = AnyJSONField(default=list)
-    resolved_at = fields.DatetimeField(null=True)
-
-    class Meta:
-        table = "pb_status_incidents"
-        ordering = ["-id"]
 
 
 class StatusSample(Stamped):

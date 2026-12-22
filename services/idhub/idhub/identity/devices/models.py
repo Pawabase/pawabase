@@ -29,5 +29,5 @@ class Device(Stamped):
     revoked_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_devices"
+        table = "devices"
         unique_together = (("user", "key"))

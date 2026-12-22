@@ -24,4 +24,4 @@ class OneTimeToken(Stamped):
     used_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_one_time_tokens"
+        table = "one_time_tokens"

@@ -605,7 +605,7 @@ _FIELD_TYPES = {
 }
 
 #: Tables Pawabase or its framework own; they are never offered as resources.
-INTERNAL_TABLE_PREFIXES = ("pb_", "akz_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise")
+INTERNAL_TABLE_PREFIXES = ("pb_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise")
 
 
 def field_type_for(declared: str, dialect: str = "sqlite", existing: str | None = None) -> str:
@@ -1019,6 +1019,7 @@ async def history(
                 "actor": row.actor,
                 "related_id": row.related_id,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
+                "restores_definition": row.before is not None,
                 "can_roll_back": reason is None,
                 "cannot_roll_back": reason,
             }
@@ -1054,6 +1055,7 @@ async def apply(
     actor: str | None = None,
     origin: str = "studio",
     detect_renames: bool = True,
+    before: dict[str, Any] | None = None,
 ) -> SchemaMigration | None:
     """Make the planned changes (the safe ones, or those named in ``select``) and record them.
 
@@ -1141,6 +1143,7 @@ async def apply(
         + ([spec.table] if any(change.op == "create_table" for change in chosen) else []),
         columns=snapshot_of(after.columns),
         actor=actor,
+        before=before,
     )
 
 

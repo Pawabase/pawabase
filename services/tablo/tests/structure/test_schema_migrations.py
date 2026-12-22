@@ -15,6 +15,8 @@ def definition(*fields):
         "name": "books",
         "fields": [{"name": n, "type": t} for n, t in fields],
         "operations": {"list": {"enabled": True, "policy": "public"}},
+        "provision_table": False,  # these tests drive the manual path
+        "apply_schema": False,
     }
 
 
@@ -426,3 +428,41 @@ async def test_a_required_column_is_fine_on_an_empty_table_and_an_optional_one_o
     fields = [*with_field(required=True)["fields"], {"name": "note", "type": "string"}]
     await api.studio.put(BOOKS, json={**with_field(required=True), "fields": fields})
     assert (await schema(api))["changes"][0].get("blocked") is None
+
+
+# ── saving is enough: the table follows, the history records it, and a revert puts the definition back ──
+
+
+def saved(*fields):
+    """What the Studio sends: nothing about migrating."""
+    return {"name": "books", "fields": [{"name": n, "type": t} for n, t in fields], "operations": {"list": {"enabled": True, "policy": "public"}}}
+
+
+async def test_saving_changes_the_table_and_writes_the_history(api):
+    created = await api.studio.post(f"{ENV}/resources", json=saved(("title", "string")))
+    assert created["migration"]["number"] == 1
+    updated = await api.studio.put(BOOKS, json=saved(("title", "string"), ("isbn", "string")))
+    assert updated["migration"]["number"] == 2
+    assert (await schema(api))["state"] == "in_sync"
+    history = (await api.studio.get(f"{BOOKS}/migrations"))["data"]
+    assert history[0]["restores_definition"] and history[0]["changes"][0]["op"] == "add_column"
+
+
+async def test_a_save_that_would_delete_data_asks_first_and_changes_nothing(api):
+    await api.studio.post(f"{ENV}/resources", json=saved(("title", "string"), ("isbn", "string")))
+    with pytest.raises(ServiceError) as refused:
+        await api.studio.put(BOOKS, json=saved(("title", "string")))
+    assert refused.value.status == 409
+    assert "isbn" in [f["name"] for f in (await api.studio.get(BOOKS))["fields"]]  # not saved
+    assert (await schema(api))["state"] == "in_sync"
+    done = await api.studio.put(BOOKS, json={**saved(("title", "string")), "confirm": "books"})
+    assert done["migration"]["number"] == 2
+
+
+async def test_reverting_a_change_puts_the_definition_back_with_the_table(api):
+    await api.studio.post(f"{ENV}/resources", json=saved(("title", "string")))
+    await api.studio.put(BOOKS, json=saved(("title", "string"), ("isbn", "string")))
+    latest = (await api.studio.get(f"{BOOKS}/migrations"))["data"][0]
+    await api.studio.post(f"{BOOKS}/migrations/{latest['id']}/rollback")
+    assert [f["name"] for f in (await api.studio.get(BOOKS))["fields"]] == ["title"]
+    assert (await schema(api))["state"] == "in_sync"

@@ -65,10 +65,11 @@ class ResourceBody(BaseModel):
     #: ``null`` is what a resource saved before indexes existed reports; it means none.
     indexes: list[dict[str, Any]] | None = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
-    #: The Table editor sets this so creation produces an applied create-table migration.
-    provision_table: bool = False
-    #: The Studio table editor sets this to reconcile the saved definition immediately.
-    apply_schema: bool = False
+    #: Saving a resource makes its table match (and records it in the history). Send ``false`` to save the definition alone.
+    provision_table: bool = True
+    apply_schema: bool = True
+    #: The resource's name, required when the save would delete or rewrite data (dropping a column, narrowing a type).
+    confirm: str | None = None
 
 
 class RouteBody(BaseModel):

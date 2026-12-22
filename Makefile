@@ -1,5 +1,5 @@
-COMPOSE = docker compose --profile objects
-SERVICES = idhub tablo realtime storage_api flowrun control ai
+COMPOSE = docker compose
+SERVICES = idhub tablo realtime storage_api flowrun control
 
 .PHONY: env up down test logs ps
 
@@ -13,7 +13,7 @@ down: ## stop it (data stays in the volumes)
 	$(COMPOSE) down
 
 test: ## every package's and service's own tests
-	cd packages/vetto && uv run --with pytest pytest -q
+	cd packages/gatekit && uv run pytest -q
 	@for s in $(SERVICES); do echo "== $$s"; (cd services/$$s && uv run pytest -q) || exit 1; done
 
 logs:

@@ -29,7 +29,7 @@ Who owns which route and how services call each other: `CONTRACTS.md`.
 | Old module | Lines | New home | Status |
 | --- | ---: | --- | --- |
 | `identity/*`, `routes/identity/*`, `db/models/users.py`, `orgs.py` | 13.7k | **idhub** `identity/ security/ federation/ access/ credentials/ control/` | **done**: 174/174 old routes, 162 old tests ported + 11 new (173 pass), live-checked |
-| `policies/*` | 1.0k | **idhub** stores roles/permissions; evaluation → `packages/vetto` + tablo | **done**: the old engine is `vetto.engine`, kept in idhub `access/policies`, checked through gatekit |
+| `policies/*` | 1.0k | **idhub** stores roles/permissions; evaluation → `gatekit.policy` + tablo | **done**: the old engine is `gatekit.policy.engine`, kept in idhub `access/policies`, checked through gatekit |
 | `core/tokens.py`, `principal.py`, `ulid_auth.py` | | **idhub** `platform/tokens`; verify side copied per service | **done** |
 | `data/*`, `db/models/definitions.py`, `schema_history.py` | 5.4k | **tablo** `definitions/ rest/ structure/ database/ capture/` | **done** |
 | `compiler/*` (routes, OpenAPI scope, typegen) | 1.7k | **tablo** `rest/` | **done** |
@@ -37,7 +37,6 @@ Who owns which route and how services call each other: `CONTRACTS.md`.
 | `realtime/*`, `routes/realtime/*` (ws, sse, internal), live queries | 2.7k | **realtime** | **done** |
 | `automation/*`, `flows/*`, `routes/data/hooks.py`, `invoke.py` | 5.8k | **flowrun** | **done** |
 | `ai/*`, `builder/*` (Pawa), AI/agent routes | 5.8k | **ai** | **done** |
-| `connectors/*` (bring-your-own Postgres tunnel) | 0.6k | **tablo** `connectors/` | **done** |
 | `observability/*` (traces, metrics, insights, advisor, alarms, geo, audit, status) | 4.4k | **control** observe | **done** |
 | `issues/*` | 0.9k | **control** observe | **done** |
 | `infra/mail.py`, `sendly*.py`, `outbound.py` | 3.0k | **control** delivery | **done** |

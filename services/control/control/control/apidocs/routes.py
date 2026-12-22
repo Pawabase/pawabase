@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from gatekit import public
 import json
 import re
 from typing import Any
@@ -13,7 +14,7 @@ from sillo.responses import BaseResponse
 
 from control.container import control_of
 from control.control.access import project_row
-from control.control.apidocs import assistant, contracts, published
+from control.control.apidocs import contracts, published
 from control.control.apidocs.assemble import (
     assembled,
     environment_openapi,
@@ -108,60 +109,15 @@ def mount(app) -> None:
     d = Router(prefix="/docs/v1", tags=["docs"], exclude_from_schema=True)
 
     @d.get("/reference")
+    @public
     async def public_reference(ctx: HttpContext):
         n = control_of(ctx)
         settings = await _public(n)
         _let_in(ctx, settings)
         return await _reference(n, settings)
 
-    @d.post("/ask")
-    async def public_ask(ctx: HttpContext):
-        n = control_of(ctx)
-        settings = await _public(n)
-        _let_in(ctx, settings)
-        try:
-            body = json.loads(await ctx.body or b"null")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="send JSON") from exc
-        question, history = assistant.clean_question(body)
-        kind, key, model = assistant.clean_credentials(body)
-        reference = await _reference(n, settings)
-        return await assistant.ask(
-            n,
-            ai=published.options(settings)["ai"],
-            reference=reference,
-            question=question,
-            history=history,
-            address=_headers(ctx).get("x-forwarded-for") or "",
-            kind=kind,
-            key=key,
-            model=model,
-        )
-
-    @d.get("/ask/providers")
-    async def public_ask_providers(ctx: HttpContext):
-        n = control_of(ctx)
-        settings = await _public(n)
-        _let_in(ctx, settings)
-        if not published.options(settings)["ai"]["enabled"]:
-            raise HTTPException(status_code=404, detail="This reference has no assistant.")
-        return {"data": assistant.providers_offered()}
-
-    @d.post("/ask/models")
-    async def public_ask_models(ctx: HttpContext):
-        n = control_of(ctx)
-        settings = await _public(n)
-        _let_in(ctx, settings)
-        if not published.options(settings)["ai"]["enabled"]:
-            raise HTTPException(status_code=404, detail="This reference has no assistant.")
-        try:
-            body = json.loads(await ctx.body or b"null")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="send JSON") from exc
-        kind, key, _ = assistant.clean_credentials(body, model=False)
-        return {"data": await assistant.models(n, kind, key)}
-
     @d.get("/openapi.json")
+    @public
     async def public_openapi(ctx: HttpContext):
         n = control_of(ctx)
         settings = await _public(n)
@@ -171,6 +127,7 @@ def mount(app) -> None:
         return BaseResponse(body=json.dumps(spec).encode(), content_type="application/json")
 
     @d.get("")
+    @public
     async def public_docs(ctx: HttpContext):
         n = control_of(ctx)
         settings = await _public(n)

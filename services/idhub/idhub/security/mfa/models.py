@@ -20,7 +20,7 @@ class MfaFactor(Stamped):
     friendly_name = fields.CharField(max_length=100, default="Authenticator app")
 
     class Meta:
-        table = "akz_mfa_factors"
+        table = "mfa_factors"
 
 
 class RecoveryCode(Stamped):
@@ -33,4 +33,4 @@ class RecoveryCode(Stamped):
     used_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_recovery_codes"
+        table = "recovery_codes"

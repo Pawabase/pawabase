@@ -9,7 +9,7 @@ class Settings(Config):
     #: Public keys of whoever signs this project's API keys, as ``kid:key`` entries (comma separated). A key they signed needs no lookup here.
     edge_public_keys: str = ""
     #: Idhub's own database (its own role, its own database in the instance's Postgres).
-    database_url: str = "postgres://idhub:idhub@127.0.0.1:24583/idhub"
+    database_url: str = "postgres://idhub:idhub@127.0.0.1:24583/pawabase"
     #: The instance's Redis: events, revoked keys, rate limits. Empty keeps them in memory (tests, a lone process).
     redis_url: str = ""
     #: Create tables at start instead of through migrations: tests and throwaway setups only.
@@ -31,7 +31,9 @@ class Settings(Config):
     config_ttl: int = 30
     #: Password hashing threads (0: half the CPUs) and how long a sign-in waits for one before 503.
     hash_workers: int = 0
-    hash_wait_seconds: float = 10.0
+    hash_wait_seconds: float = 3.0
+    #: bcrypt cost for new passwords (10 is about 0.1 s of CPU, 12 about 0.4 s). Existing hashes keep working.
+    hash_rounds: int = 10
     #: Guests nobody used for this many days are removed; 0 keeps them.
     guest_retention_days: int = 30
     #: control, which sends the instance's mail, and the secret key idhub calls it with. Empty keeps mail in the outbox only.

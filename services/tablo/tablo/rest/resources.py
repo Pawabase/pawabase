@@ -24,7 +24,7 @@ from sillo import HttpContext, Query, no_content
 from sillo import json as json_response
 from sillo.exceptions import HTTPException
 from sillo.helpers.strings import pascal_case
-from vetto.engine import record_columns
+from gatekit.policy.engine import record_columns
 
 from tablo.definitions.fields import compile_model
 from tablo.engine import embedding

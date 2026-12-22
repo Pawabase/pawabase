@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "ai", "realtime")
+SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime")
 ROLES = ("anon", "authenticated", "service_role")
 TEN_YEARS = 60 * 60 * 24 * 365 * 10
 
@@ -47,10 +47,11 @@ def make() -> dict[str, str]:
     public = b64(private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
     kid = f"k{secrets.token_hex(3)}"
     values = {"PROJECT_REF": "local", "PUBLIC_URL": "http://localhost", "POSTGRES_PASSWORD": token(24), "REDIS_PASSWORD": token(24),
-              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32),
-              "OBJECTS_ACCESS_KEY": secrets.token_hex(10), "OBJECTS_SECRET_KEY": token(24)}
+              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32)}  # OBJECTS_* (the S3 bucket) are the owner's to fill in
     for name in SERVICES:
         values[f"{name.upper()}_DB_PASSWORD"] = token(24)
+    values["LOGS_DB_PASSWORD"] = token(24)
+    values["LOGS_TOKEN"] = token(32)  # what the services send their logs with, on the instance's own network
     values["EDGE_PUBLIC_KEYS"] = f"{kid}:{public}"
     values["EDGE_SEED"] = seed
     for name in SERVICES:

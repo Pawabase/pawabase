@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-#: Resource tables live in this schema, apart from the platform's own tables in ``public``.
-DATA_SCHEMA = "pb"
+#: The project's own tables live in ``public``; the platform keeps its tables in ``meta`` and one schema per service.
+DATA_SCHEMA = "public"
 
 
 def data_schema_name() -> str:

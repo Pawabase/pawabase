@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
-from vetto.engine import PolicyEngine, PolicyError, validate_condition
+from gatekit.policy.engine import PolicyEngine, PolicyError, validate_condition
 
 from flowrun.container import Flowrun
 from flowrun.endpoints.compile import shadows_resource

@@ -139,6 +139,10 @@ async def test_an_interrupted_event_resumes_without_serving_a_consumer_twice(api
 
 
 async def test_events_are_published_as_durable_jobs(api):
+    await api.studio.post(
+        f"{ENV}/subscriptions",
+        json={"name": "watch", "event": "thing.*", "target_type": "flow", "target": "a"},
+    )
     state = await api.platform.state()
     event_id = await api.platform.emit(state, "thing.happened", {"n": 1})
     record = (
@@ -150,6 +154,20 @@ async def test_events_are_published_as_durable_jobs(api):
     await api.drain()
     log = await EventLog.get(event_id=event_id)
     assert log.routed_at is not None
+
+
+async def test_an_event_nobody_consumes_is_recorded_without_a_job(api):
+    state = await api.platform.state()
+    before = await JobRun.filter(job="ProcessEventJob").count()
+    event_id = await api.platform.emit(state, "nobody.listens", {"n": 1})
+    await api.platform.flush_unconsumed()
+    assert await JobRun.filter(job="ProcessEventJob").count() == before
+    log = await EventLog.get(event_id=event_id)
+    assert log.routed_at is not None and log.consumers == []
+    # Counters kept for the metrics service are not recorded at all.
+    metric_id = await api.platform.emit(state, "metric.incremented", {"name": "x", "value": 1})
+    await api.platform.flush_unconsumed()
+    assert await EventLog.get_or_none(event_id=metric_id) is None
 
 
 async def make_endpoint(api, attempts):

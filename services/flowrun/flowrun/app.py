@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import socket
 from typing import Any
 
 from gatekit import consume, wire
+from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -19,15 +21,13 @@ from tortoise import connections
 from flowrun.container import STATE_KEY, Flowrun
 from flowrun.definitions import routes as definition_routes
 from flowrun.endpoints.dispatch import CustomRouteDispatcher
-from flowrun.events.envelope import PlatformEvent
 from flowrun.flows import invoke
 from flowrun.flows import manage as flow_manage
 from flowrun.hooks import routes as hook_routes
 from flowrun.jobs import internal as job_internal
 from flowrun.jobs import routes as job_routes
-from flowrun.jobs.events import ProcessEventJob
 from flowrun.jobs.worker import start_inline_worker
-from flowrun.platform import errors
+from flowrun.platform import errors, indexes
 from flowrun.schedules.scheduler import PlatformScheduler
 from flowrun.settings import Settings
 
@@ -76,18 +76,19 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
     async def handle_event(event: dict[str, Any]) -> None:
         if (event.get("type") or "") == "database.restored":
             h.forget()
-        envelope = PlatformEvent.from_dict(event)
-        await h.dispatch(ProcessEventJob, target=envelope.name, source="event", event=event)
+        await h.intake(event)
 
     @app.on_startup
     async def start():
+        await indexes.ensure()
         if settings.worker_mode == "inline" or settings.inline_worker:
             app.state["inline_worker"] = start_inline_worker(h)
-        if settings.inline_scheduler:
+        leader = elected("flowrun")
+        if settings.inline_scheduler and leader:
             scheduler = PlatformScheduler(h)
             await scheduler.start()
             app.state["inline_scheduler"] = scheduler
-        if settings.worker_mode == "process":
+        if settings.worker_mode == "process" and leader:
             from flowrun.cli import planned_children
             from flowrun.jobs.supervisor import Supervisor
 
@@ -98,8 +99,8 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
                 supervisor.start()
                 app.state["supervisor"] = supervisor
         if h.redis is not None and settings.worker_mode != "external":
-            consumer = f"{socket.gethostname()}-{id(h)}"
-            tasks.append(asyncio.create_task(consume(h.redis, GROUP, consumer, handle_event)))
+            consumer = f"{socket.gethostname()}-{os.getpid()}"
+            tasks.append(asyncio.create_task(consume(h.redis, GROUP, consumer, handle_event, parallel=settings.event_parallel)))
 
     @app.on_shutdown
     async def halt():
@@ -133,4 +134,6 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
     return app
 
 
+_boot = boot("flowrun")
 app = create_app()
+_boot.until_started(app)

@@ -71,7 +71,9 @@ class DeliverWebhookJob(PawabaseJob):
         started = time.perf_counter()
         try:
             check_target(
-                endpoint.url, allow_private=platform.settings.app_env in ("local", "testing")
+                endpoint.url,
+                allow_private=platform.settings.app_env in ("local", "testing"),
+                allow_hosts=[h.strip() for h in platform.settings.outbound_allow_hosts.split(",") if h.strip()],
             )
             response = await request_once(
                 platform.outbound, "POST", endpoint.url, headers=headers, content=body, timeout=15.0

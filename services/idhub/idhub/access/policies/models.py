@@ -14,4 +14,5 @@ class PolicyDef(Stamped):
 
     class Meta:
         table = "pb_policies"
+        schema = "meta"
         ordering = ["name"]

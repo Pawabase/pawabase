@@ -13,7 +13,8 @@ def planned_children(settings: Settings) -> list[tuple[str, str]]:
         return []
     children = []
     if not settings.inline_worker:
-        children.append(("worker", "worker"))
+        count = max(1, settings.worker_processes)
+        children.extend(((f"worker-{n}" if count > 1 else "worker"), "worker") for n in range(1, count + 1))
     if not settings.inline_scheduler:
         children.append(("scheduler", "scheduler"))
     return children

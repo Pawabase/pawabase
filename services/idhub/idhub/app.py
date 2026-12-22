@@ -6,6 +6,10 @@ Four routers carry every route: ``/auth/v1`` for people (with a publishable or s
 
 from __future__ import annotations
 
+from gatekit import open_routes, require_service
+from gatekit.leader import boot
+from gatekit.ship import install as ship
+from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import DatabaseConfig, Record
 from tortoise import connections
@@ -28,7 +32,7 @@ from idhub.identity.accounts import routes as accounts_routes
 from idhub.identity.guests import routes as guests_routes
 from idhub.identity.recovery import routes as recovery_routes
 from idhub.identity.sessions import routes as sessions_routes
-from idhub.platform import errors
+from idhub.platform import errors, views
 from idhub.security.captcha import routes as captcha_routes
 from idhub.security.mfa import routes as mfa_routes
 from idhub.security.passkeys import routes as passkeys_routes
@@ -91,6 +95,8 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
         Record(DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas), model_modules=MODEL_MODULES)
     )
     errors.install(app)
+    if (shipper := ship(app, "idhub")) is not None:
+        Telemetry("idhub").install(app).add_sink(shipper.trace)
 
     public = Router(prefix="/auth/v1", tags=["auth"])
     for add in PUBLIC:
@@ -111,6 +117,12 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     for router in (access, internal, platform, admin, manage, public):
         app.mount_router(router)
 
+    @app.get("/internal/v1/open-routes", exclude_from_schema=True)
+    async def listed(ctx: HttpContext):
+        """The routes that may be called without a key, for the front to publish to the edge."""
+        require_service(ctx)
+        return {"routes": open_routes(app)}
+
     @app.get("/.well-known/jwks.json", summary="The public keys every token is signed with", tags=["auth"])
     async def jwks(ctx: HttpContext):
         return json(await k.signer.jwks(), headers={"cache-control": "public, max-age=300"})
@@ -126,6 +138,7 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     @app.on_startup
     async def ready():
         await instance_settings.row()
+        await views.publish()
         await api_keys.ensure_default_keys(k, created_by="platform")
 
     @app.on_shutdown
@@ -135,4 +148,6 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     return app
 
 
+_boot = boot("idhub")
 app = create_app()
+_boot.until_started(app)

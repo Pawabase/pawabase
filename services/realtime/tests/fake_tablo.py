@@ -9,7 +9,7 @@ import httpx
 import jwt
 from gatekit import Principal, policy_auth
 from gatekit.testing import SECRET
-from vetto.engine import PolicyEngine
+from gatekit.policy.engine import PolicyEngine
 
 OPERATORS = {"eq": lambda a, b: a == b, "neq": lambda a, b: a != b, "gt": lambda a, b: a > b, "lt": lambda a, b: a < b}
 

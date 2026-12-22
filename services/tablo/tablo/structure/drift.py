@@ -19,15 +19,33 @@ from tablo.structure import schema
 
 logger = logging.getLogger("pawabase.drift")
 
-#: How long a reading is kept: the advisor and the sidebar both ask every minute or so, and a reading opens every table.
-TTL = 45.0
+#: The reading is kept until the database says a table changed (see ``structure/watch.py``). This only bounds how long a missed message could matter.
+TTL = 600.0
 _seen: tuple[float, dict[str, Any]] | None = None
+#: What each resource's table was last found to be, so a change to one table reads that table and not all of them.
+_groups: dict[str, str] = {}
+_unreadable: set[str] = set()
 
 
 def forget() -> None:
-    """Drop the kept reading, after something that changes tables (a migration, a restore)."""
+    """Drop everything kept: after something that can change any table (a restore, a changed definition)."""
     global _seen
     _seen = None
+    _groups.clear()
+    _unreadable.clear()
+
+
+def touch(tables: set[str]) -> None:
+    """The database changed these tables (bare names): read them again next time, and nothing else."""
+    global _seen
+    _seen = None
+    for name in [n for n, table in _tables.items() if table in tables]:
+        _groups.pop(name, None)
+        _unreadable.discard(name)
+
+
+#: Resource name to its table, as of the last reading.
+_tables: dict[str, str] = {}
 
 
 async def scan(platform: Any, *, fresh: bool = False) -> dict[str, Any]:
@@ -45,14 +63,23 @@ async def scan(platform: Any, *, fresh: bool = False) -> dict[str, Any]:
         "in_sync": [],
     }
     unreadable: list[str] = []
+    for gone in set(_groups) - set(state.specs):
+        _groups.pop(gone, None)
+        _tables.pop(gone, None)
     for name in sorted(state.specs):
+        if name in _groups:
+            groups.setdefault(_groups[name], []).append(name)
+            continue
         try:
-            report = await schema.status(source, (await state.store(name)).spec)
+            spec = (await state.store(name)).spec
+            report = await schema.status(source, spec)
         except Exception as error:  # noqa: BLE001 - one table that can't be read must not hide the rest
             logger.warning("drift: could not read %s: %s", name, error)
             unreadable.append(name)
             continue
         group = {"no_table": "missing", "dropped": "in_sync"}.get(report["state"], report["state"])
+        _groups[name] = group
+        _tables[name] = spec.table
         groups.setdefault(group, []).append(name)
     result = {
         **groups,

@@ -7,6 +7,7 @@ registered.
 
 from __future__ import annotations
 
+from gatekit import public
 import html as html_text
 from datetime import UTC, datetime
 from typing import Literal
@@ -267,6 +268,7 @@ def register(r: Router) -> None:
 
     # Links opened from an email carry no API key: the environment is in the path.
     @r.get("/links/{kind}", exclude_from_schema=True)
+    @public
     async def open_link(
         ctx: HttpContext,
         kind: Literal["verify", "magic", "email_change", "recovery"]):
@@ -298,6 +300,7 @@ def register(r: Router) -> None:
 
 def register_keyless_recovery(r: Router) -> None:
     @r.post("/links/recovery", request_model=ResetBody, exclude_from_schema=True)
+    @public
     async def recovery_submit(ctx: HttpContext, payload: ResetBody):
         config = await idhub_of(ctx).config()
         result = await complete(

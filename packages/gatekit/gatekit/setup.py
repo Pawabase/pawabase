@@ -9,9 +9,12 @@ from typing import Any
 from redis.asyncio import Redis
 from sillo import SilloApp
 
+from gatekit.context import require_service
 from gatekit.errors import install_errors
 from gatekit.kit import Kit
 from gatekit.middleware import GateMiddleware
+from gatekit.public import open_routes
+from gatekit.ship import install as ship
 from gatekit.telemetry import RequestRecord, Telemetry
 
 REQUESTS = "pawabase:requests"
@@ -27,10 +30,18 @@ def wire(app: SilloApp, *, service: str, kit: Kit, redis: Redis | None = None, r
     install_errors(app)
     telemetry = Telemetry(service).install(app)
 
+    @app.get("/internal/v1/open-routes", exclude_from_schema=True)
+    async def listed(ctx):
+        """The routes that may be called without a key, for the front to publish to the edge."""
+        require_service(ctx)
+        return {"routes": open_routes(app)}
+
     async def to_control(item: RequestRecord) -> None:
         if redis is None or item.path.startswith(UNRECORDED):
             return
         await redis.xadd(REQUESTS, {"request": json.dumps(item.to_dict(), default=str)}, maxlen=50_000, approximate=True)
 
     telemetry.add_sink(to_control)
+    if (shipper := ship(app, service)) is not None:
+        telemetry.add_sink(shipper.trace)
     return database

@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
 from gatekit.kit import decode_event
+from gatekit.ship import action
 
 STREAM = "pawabase:events"
 logger = logging.getLogger("gatekit.events")
@@ -40,6 +41,9 @@ class EventBus:
             "data": data,
         }
         self.memory.append(event)
+        # what happened is also a line in the project's logs, with who did it (an audit entry is named by what was done)
+        done = data.get("action") if type_ == "audit.recorded" and isinstance(data, dict) else None
+        action(str(done or type_), subject or "", user_id=actor, **{k: v for k, v in (data if isinstance(data, dict) else {}).items() if k not in ("action", "user_id", "role", "level") and isinstance(v, (str, int, float, bool))})
         del self.memory[:-500]
         if self.redis is not None:
             try:
@@ -53,12 +57,26 @@ class EventBus:
         await self.emit("audit.recorded", {"action": action, "target": target, "details": details or {}}, actor=actor, subject=target)
 
 
-async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dict[str, Any]], Awaitable[None]], *, claim_after_ms: int = 60_000) -> None:
+async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dict[str, Any]], Awaitable[None]], *, claim_after_ms: int = 60_000, parallel: int = 1) -> None:
     """Deliver every event to *handle* at least once, as consumer group *group*, until cancelled.
 
     An event is acknowledged only after *handle* returns. One whose consumer died is claimed by another after ``claim_after_ms``, so
     handlers must be idempotent (dedupe on ``event["id"]``). An event that raises is logged and retried the same way.
+
+    With ``parallel`` above 1 the events of one read are handled together (up to that many at once), so a handler that waits on a
+    database no longer holds up the ones behind it; order within a batch is then not guaranteed.
     """
+    gate = asyncio.Semaphore(max(1, parallel))
+
+    async def one(entry_id: Any, fields: Any) -> Any:
+        async with gate:
+            try:
+                await handle(decode_event(fields))
+            except Exception:
+                logger.exception("event %s failed in %s; it will be retried", entry_id, group)
+                return None
+        return entry_id
+
     try:
         await redis.xgroup_create(STREAM, group, id="$", mkstream=True)
     except ResponseError as exc:
@@ -71,13 +89,9 @@ async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dic
             if not entries:
                 found = await redis.xreadgroup(group, consumer, {STREAM: ">"}, count=50, block=2000)
                 entries = found[0][1] if found else []
-            for entry_id, fields in entries:
-                try:
-                    await handle(decode_event(fields))
-                except Exception:
-                    logger.exception("event %s failed in %s; it will be retried", entry_id, group)
-                    continue
-                await redis.xack(STREAM, group, entry_id)
+            done = [i for i in await asyncio.gather(*(one(i, f) for i, f in entries)) if i is not None]
+            if done:
+                await redis.xack(STREAM, group, *done)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - Redis away: try again

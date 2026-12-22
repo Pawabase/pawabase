@@ -23,7 +23,7 @@ class SessionInfo(Model):
     revoked_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_sessions"
+        table = "sessions"
 
 
 class SessionToken(Stamped):
@@ -38,4 +38,4 @@ class SessionToken(Stamped):
     revoked = fields.BooleanField(default=False)
 
     class Meta:
-        table = "idhub_session_tokens"
+        table = "session_tokens"

@@ -455,22 +455,6 @@ MODELS: dict[str, dict[str, str]] = {
         "renotify_minutes": "Minutes between reminders.",
         "mute_minutes": "Silence notifications for this many minutes.",
     },
-    "IssueChange": {
-        "action": "`resolve` (fixed; a new failure reopens it as a regression), `ignore` (hide it), `reopen`, `assign` or `delete` (remove it and its occurrences).",
-        "minutes": "With `ignore`: hide it for this many minutes; a failure after that brings it back. Leave out to ignore it for good.",
-        "assignee": "With `assign`: who is looking at it, as an email. Empty clears it.",
-    },
-    "BulkChange": {
-        "action": "The change to make to every issue named: `resolve`, `ignore`, `reopen`, `assign` or `delete`.",
-        "minutes": "With `ignore`: for how many minutes. Leave out to ignore for good.",
-        "assignee": "With `assign`: who, as an email. Empty clears it.",
-        "ids": "The issues to change (at most 500). Ids from another environment are skipped.",
-    },
-    "IssueSettingsBody": {
-        "recipients": "Email addresses told about this environment's issues (at most 20). An empty list tells nobody.",
-        "notify_new": "Email when a problem is seen for the first time.",
-        "notify_regressions": "Email when a resolved problem happens again.",
-    },
     "DomainBody": {
         "hostname": "A host name you control, such as `api.example.com`. Point its DNS at the gateway, then verify."
     },
@@ -489,18 +473,6 @@ MODELS: dict[str, dict[str, str]] = {
         "title": "Title of the page.",
         "contact_url": "Where people can reach you.",
         "components": "The parts of your service shown, each `{name, description, group}`.",
-    },
-    "IncidentBody": {
-        "title": "Short summary.",
-        "status": "Where the incident is in its life cycle.",
-        "impact": "How bad it is.",
-        "components": "Names of the affected components.",
-        "message": "The first public update.",
-    },
-    "UpdateBody": {
-        "status": "New status of the incident.",
-        "message": "What changed, shown publicly.",
-        "impact": "Change the impact, if it changed.",
     },
     "VersionRelease": {
         "from_env": "The environment whose definitions become the new API version.",

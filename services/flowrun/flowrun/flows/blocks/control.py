@@ -12,7 +12,7 @@ import asyncio
 from typing import Any
 
 from sillo.helpers.retry import async_retry
-from vetto.engine import evaluate, validate_condition
+from gatekit.policy.engine import evaluate, validate_condition
 
 from flowrun.flows.engine import FlowError
 from flowrun.flows.registry import Block, BlockResult

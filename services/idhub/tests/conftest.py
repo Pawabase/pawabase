@@ -52,7 +52,19 @@ def database_url():
         pytest.skip("no Postgres for idhub's tests")
     name = "idhub_test_" + uuid.uuid4().hex[:10]
     asyncio.run(_run(f'CREATE DATABASE "{name}"'))
-    yield ADMIN_URL.rsplit("/", 1)[0] + "/" + name
+    url = ADMIN_URL.rsplit("/", 1)[0] + "/" + name
+    # the project's layout (deploy/db/init.sh): idhub's tables live in the idhub schema, shared views in meta
+    asyncio.run(_run(f'ALTER DATABASE "{name}" SET search_path = idhub, meta, public'))
+
+    async def schemas() -> None:
+        connection = await asyncpg.connect(url)
+        try:
+            await connection.execute("CREATE SCHEMA IF NOT EXISTS idhub; CREATE SCHEMA IF NOT EXISTS meta")
+        finally:
+            await connection.close()
+
+    asyncio.run(schemas())
+    yield url
     asyncio.run(_run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
 
 

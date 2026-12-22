@@ -18,12 +18,13 @@ from gatekit.events import EventBus, consume
 from gatekit.kit import GateSettings, KeyRejected, Kit, TokenRejected, Unavailable
 from gatekit.middleware import GateMiddleware
 from gatekit.principal import Principal, policy_auth
+from gatekit.public import open_routes, public
 from gatekit.setup import wire
 from gatekit.telemetry import note, span
 
 __all__ = [
     "EventBus", "GateMiddleware", "GateSettings", "KeyRejected", "Kit", "PawabaseError", "PlatformContext", "Principal", "TokenRejected",
-    "Unavailable", "actor", "client_ip", "consume", "credential_context", "current_context", "install_errors", "manage", "note", "policy_auth",
+    "Unavailable", "actor", "client_ip", "consume", "credential_context", "current_context", "install_errors", "manage", "note", "open_routes", "public", "policy_auth",
     "policy_context", "principal_of", "require_context", "require_principal", "require_service",
     "span", "wire",
 ]  # fmt: skip

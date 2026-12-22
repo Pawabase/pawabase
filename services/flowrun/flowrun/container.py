@@ -17,12 +17,14 @@ from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
 from sillo import HttpContext
 from tortoise.exceptions import IntegrityError
-from vetto.engine import PolicyEngine
+from gatekit.policy.engine import PolicyEngine
 
 from flowrun.definitions.models import DefinitionVersion
 from flowrun.endpoints.models import RouteDef
 from flowrun.endpoints.mounted_code import load_mounted_code
-from flowrun.events.models import EventSubscription
+from flowrun.events.envelope import PlatformEvent
+from flowrun.events.models import EventLog, EventSubscription
+from flowrun.events.processor import UNLOGGED_EVENTS, has_consumers
 from flowrun.flows.models import Flow
 from flowrun.hooks.models import InboundHook, WebhookEndpoint
 from flowrun.jobs.models import JobRun
@@ -60,6 +62,8 @@ class State:
     compiled_schemas: dict[str, Any] = field(default_factory=dict)
     schema_problems: list[str] = field(default_factory=list)
     loaded_at: float = field(default_factory=time.monotonic)
+    #: When the definitions' version was last compared with the database; it is asked about once a second, not on every use.
+    checked_at: float = field(default_factory=time.monotonic)
     _app: Any = None
 
     @property
@@ -95,7 +99,7 @@ class Flowrun:
     def __init__(self, settings: Settings, *, kit: Kit | None = None, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
-        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key), redis=self.redis)
+        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key, database_url=settings.database_url), redis=self.redis)
         self.box = SecretBox(settings.secret)
         self.events = EventBus("flowrun", self.redis)
         self.services = Services(settings, transport=transport, data=getattr(settings, "_data", None))
@@ -108,6 +112,9 @@ class Flowrun:
         self._state: State | None = None
         self._memory_cache: dict[str, tuple[float, Any]] = {}
         self._event_locks: dict[str, asyncio.Lock] = {}
+        #: Events nobody consumes, waiting to be recorded for Studio's inspector in one insert.
+        self._unconsumed: list[PlatformEvent] = []
+        self._unconsumed_flush: asyncio.Task[None] | None = None
 
     def event_lock(self, event_id: str) -> asyncio.Lock:
         """One router at a time for an event, so a stream delivery and the local dispatch cannot both run its consumers."""
@@ -117,10 +124,58 @@ class Flowrun:
             self._event_locks[event_id] = lock
         return lock
 
+    async def intake(self, event: dict[str, Any]) -> None:
+        """Take in one event: queue its routing only when something consumes it, otherwise just record it (in batches).
+
+        Every service publishes every table change, sign-in and counter here; most have no flow, subscription or webhook, and a queued job
+        plus two writes for each of them once buried the events that did matter.
+        """
+        envelope = PlatformEvent.from_dict(event)
+        payload = envelope.payload if isinstance(envelope.payload, dict) else {}
+        if payload.get("resource") and payload.get("events") is False:
+            return  # tablo said this change is for realtime, not for flows
+        state = await self.state()
+        if has_consumers(state, envelope):
+            from flowrun.jobs.events import (
+                ProcessEventJob,  # cycle: the job runs the processor, which uses this module
+            )
+
+            await self.dispatch(ProcessEventJob, target=envelope.name, source="event", event=event)
+            return
+        if envelope.name in UNLOGGED_EVENTS:
+            return
+        self._unconsumed.append(envelope)
+        if len(self._unconsumed) >= 200:
+            await self.flush_unconsumed()
+        elif self._unconsumed_flush is None or self._unconsumed_flush.done():
+            self._unconsumed_flush = asyncio.create_task(self._flush_soon())
+
+    async def _flush_soon(self) -> None:
+        await asyncio.sleep(0.5)
+        await self.flush_unconsumed()
+
+    async def flush_unconsumed(self) -> None:
+        batch, self._unconsumed = self._unconsumed, []
+        if not batch:
+            return
+        now = datetime.now(UTC)
+        rows = [
+            EventLog(
+                event_id=e.id, name=e.name, source=e.source, actor=e.actor, payload=e.payload,
+                request_id=e.request_id, occurred_at=e.occurred_at, consumers=[], routed_at=now,
+            )
+            for e in batch
+        ]
+        try:
+            await self.in_db(lambda: EventLog.bulk_create(rows, ignore_conflicts=True))
+        except Exception as exc:  # noqa: BLE001 - a record nobody consumes is not worth failing for
+            logger.warning("%d unconsumed events were not recorded: %s", len(rows), exc)
+
     async def in_db(self, work: Callable[[], Awaitable[Any]]) -> Any:
         return await self.db.ensure_context(None, work)
 
     async def close(self) -> None:
+        await self.flush_unconsumed()
         await self.services.close()
         await self.outbound.aclose()
         await self.kit.close()
@@ -143,10 +198,13 @@ class Flowrun:
         self._state = None
 
     async def state(self) -> State:
+        held = self._state
+        if held is not None and time.monotonic() - held.checked_at < 1.0:
+            return held  # the version was read less than a second ago; events and requests by the hundred do not each ask again
         row = await DefinitionVersion.first()
         version = row.version if row else 0
-        held = self._state
         if held is not None and held.version == version and time.monotonic() - held.loaded_at < self.settings.remote_ttl:
+            held.checked_at = time.monotonic()
             return held
         try:
             engine = await self.kit.engine()
@@ -221,11 +279,7 @@ class Flowrun:
         event = await self.events.emit(name, data, actor=actor)
         if request_id:
             event["request_id"] = request_id
-        from flowrun.jobs.events import (
-            ProcessEventJob,  # cycle: the job runs the processor, which uses this module
-        )
-
-        await self.dispatch(ProcessEventJob, target=name, source="event", event=event)
+        await self.intake(event)
         return event["id"]
 
     async def publish(self, state: State, channel: str, event: str, payload: Any) -> dict[str, Any]:

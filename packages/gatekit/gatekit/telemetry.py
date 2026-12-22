@@ -44,6 +44,29 @@ _open_span: contextvars.ContextVar[int | None] = contextvars.ContextVar(
     "pawabase_open_span", default=None
 )
 
+#: The request being served, so a log line written while it runs can name it.
+_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("pawabase_request_id", default=None)
+
+
+#: The scope of the request being served. The caller is worked out later than the request starts (the auth middleware is inside this one), so it is read from here when needed.
+_scope: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("pawabase_scope", default=None)
+
+
+def current_request_id() -> str | None:
+    return _request_id.get()
+
+
+def current_caller() -> tuple[str | None, str | None]:
+    """Who is making the request being served, as ``(user id, role)``: no user id means nobody signed in. ``(None, None)`` outside a request."""
+    scope = _scope.get()
+    if scope is None:
+        return None, None
+    user = scope.get(PRINCIPAL_KEY)
+    context = scope.get(SCOPE_KEY)
+    who = getattr(user, "identity", None) if getattr(user, "is_authenticated", False) else None
+    return who or None, getattr(context, "role", None) or getattr(user, "kind", None)
+
+
 SKIP_PREFIXES = ("/internal/v1/telemetry",)
 #: Caps that keep one runaway request (a loop of queries) from bloating its record.
 MAX_SPANS = 200
@@ -337,6 +360,11 @@ class TelemetryRecorder:
         trace: dict[str, Any] = {}
         token = _trace.set(trace)
         origin_token = _origin.set(started)
+        scope_token = _scope.set(scope)
+        try:
+            id_token = _request_id.set(get_request_id_from_request(HttpContext(scope, receive)))
+        except Exception:  # telemetry must never fail a request
+            id_token = _request_id.set(None)
         error: str | None = None
         traffic = {"in": 0, "out": 0}
 
@@ -365,6 +393,8 @@ class TelemetryRecorder:
         finally:
             _trace.reset(token)
             _origin.reset(origin_token)
+            _scope.reset(scope_token)
+            _request_id.reset(id_token)
             await self.telemetry.record(
                 self._build(
                     scope,

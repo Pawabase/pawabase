@@ -23,4 +23,5 @@ class SavedQuery(Model):
 
     class Meta:
         table = "pb_saved_queries"
+        schema = "meta"
         ordering = ["name"]

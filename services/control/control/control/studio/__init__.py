@@ -38,7 +38,7 @@ def mount(app: SilloApp) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
-    console.register(app, secret=n.settings.secret, server_url=n.settings.realtime_url, prefix="/studio")
+    console.register(app, secret=n.settings.secret, server_url=n.settings.realtime_url, service_key=n.settings.service_key, prefix="/studio")
     health.register(app, core)
     bridge.register(app, core, scope)
 

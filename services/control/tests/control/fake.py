@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
-from vetto.engine import evaluate
+from gatekit.policy.engine import evaluate
 
 from control.platform.ids import new_ulid
 

@@ -32,7 +32,7 @@ class Organization(Stamped):
     suspended_at = fields.DatetimeField(null=True)
 
     class Meta:
-        table = "akz_organizations"
+        table = "organizations"
 
 
 class Membership(Stamped):
@@ -45,7 +45,7 @@ class Membership(Stamped):
     role = fields.CharField(max_length=32, default="member")
 
     class Meta:
-        table = "akz_memberships"
+        table = "memberships"
         unique_together = (("organization", "user"))
 
 
@@ -60,7 +60,7 @@ class Team(Stamped):
     role = fields.CharField(max_length=63, null=True)
 
     class Meta:
-        table = "akz_teams"
+        table = "teams"
         unique_together = (("organization", "slug"))
 
 
@@ -71,7 +71,7 @@ class TeamMember(Stamped):
     )
 
     class Meta:
-        table = "akz_team_members"
+        table = "team_members"
         unique_together = (("team", "user"))
 
 
@@ -88,7 +88,7 @@ class Invitation(Stamped):
     expires_at = fields.DatetimeField()
 
     class Meta:
-        table = "akz_invitations"
+        table = "invitations"
 
 
 class OrgRole(Stamped):
@@ -107,7 +107,7 @@ class OrgRole(Stamped):
     permissions = AnyJSONField(default=list)
 
     class Meta:
-        table = "akz_org_roles"
+        table = "org_roles"
         unique_together = (("organization", "key"))
 
 
@@ -118,7 +118,7 @@ class OrgPermission(Stamped):
     description = fields.CharField(max_length=500, default="")
 
     class Meta:
-        table = "akz_org_permissions"
+        table = "org_permissions"
 
 
 class OrgDomain(Stamped):
@@ -136,7 +136,7 @@ class OrgDomain(Stamped):
     role = fields.CharField(max_length=63, default="member")
 
     class Meta:
-        table = "akz_org_domains"
+        table = "org_domains"
         unique_together = (("organization", "domain"))
 
 
@@ -154,4 +154,4 @@ class OrgAuditEvent(Stamped):
     data = AnyJSONField(default=dict)
 
     class Meta:
-        table = "akz_org_audit"
+        table = "org_audit"

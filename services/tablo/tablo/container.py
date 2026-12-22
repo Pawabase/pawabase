@@ -12,7 +12,6 @@ from sillo import HttpContext
 from sillo.cache import MemoryCache, RedisCache
 from sillo.cache import base as cache_base
 
-from tablo.connectors.hub import ConnectorHub
 from tablo.definitions.state import DataState, StateCache
 from tablo.engine.source import DataSourcePool
 from tablo.platform.crypto import SecretBox
@@ -27,14 +26,15 @@ class Tablo:
     def __init__(self, settings: Settings, *, kit: Kit | None = None, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
-        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key), redis=self.redis)
+        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key, database_url=settings.database_url), redis=self.redis)
         self.box = SecretBox(settings.secret)
         self.events = EventBus("tablo", self.redis)
         self.instance = SettingsCache(self.kit)
         self.sources = DataSourcePool()
         self.states = StateCache(self)
-        self.connectors = ConnectorHub(self)
-        self.cache = RedisCache(namespace="tablo", client=self.redis) if self.redis is not None else MemoryCache(namespace="tablo")
+        # Sillo's cache stores bytes and reads them back as bytes: it needs a client that does not decode, unlike the shared one.
+        self._cache_client = Redis.from_url(settings.redis_url) if self.redis is not None and settings.redis_url else None
+        self.cache = RedisCache(namespace="tablo", client=self._cache_client) if self._cache_client is not None else MemoryCache(namespace="tablo")
         #: The change-capture poller (``capture.cdc.ChangeCapture``), when this process runs one.
         self.capture: Any = None
         #: Calls to the other services. Tests swap the transport.
@@ -55,10 +55,11 @@ class Tablo:
     async def close(self) -> None:
         if self.capture is not None:
             await self.capture.stop()
-        await self.connectors.close()
         await self.sources.close()
         await self.http.aclose()
         await self.kit.close()
+        if self._cache_client is not None:
+            await self._cache_client.aclose()
         if self.redis is not None:
             await self.redis.aclose()
 

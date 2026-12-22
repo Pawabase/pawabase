@@ -101,6 +101,14 @@ async def rows(
     return found[:cap]
 
 
+async def count(n: Control, kind: str, *, since: datetime | None = None, **fields: str) -> int:
+    """How many rows of *kind* match, counted by the service that holds them: nothing is sent over but the number."""
+    params = {name: value for name, value in fields.items() if isinstance(value, str)}
+    params |= {"since": since.isoformat()} if since else {}
+    answer = await ask(n, "flowrun", f"/platform/v1/{PATHS[kind]}", params={**params, "count": "1"})
+    return int(answer.get("total") or 0)
+
+
 async def one(n: Control, kind: str, key: str) -> Row | None:
     """One row in full (a run with its steps and logs), or ``None``."""
     answer = await ask(n, "flowrun", f"/platform/v1/{PATHS[kind]}/{key}", missing=False)
@@ -132,6 +140,15 @@ async def workers(n: Control) -> list[Row]:
 async def queue_depths(n: Control) -> dict[str, int]:
     answer = await ask(n, "flowrun", "/platform/v1/queues")
     return {item.get("queue") or item.get("name"): int(item.get("depth") or 0) for item in answer.get("data") or []}
+
+
+async def or_zero(work: Awaitable[int], down: set[str]) -> int:
+    """A count, or 0 with the service noted in *down*."""
+    try:
+        return await work
+    except SourceDown as exc:
+        down.add(exc.service)
+        return 0
 
 
 async def or_empty(work: Awaitable[Iterable[Any]], down: set[str]) -> list[Any]:

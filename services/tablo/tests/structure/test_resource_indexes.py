@@ -21,6 +21,8 @@ def definition(*indexes, fields=FIELDS):
         "fields": [{"name": n, "type": t} for n, t in fields],
         "indexes": list(indexes),
         "operations": {"list": {"enabled": True, "policy": "public"}},
+        "provision_table": False,  # these tests drive the manual path
+        "apply_schema": False,
     }
 
 

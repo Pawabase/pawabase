@@ -16,14 +16,66 @@ from tablo.engine.sql import check_identifier
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
 
-async def list_tables(source: DataSource) -> list[str]:
+# Catalogues and temporary schemas are not part of the database a person browses.
+_HIDDEN_SCHEMAS = ("pg_catalog", "information_schema", "pg_toast")
+
+
+def _schema_expr(schema: str | None) -> str:
+    """A SQL expression for the schema a catalogue query should read. ``None`` is the connection's current schema."""
+    if not schema:
+        return "current_schema()"
+    check_identifier(schema)
+    return "'" + schema + "'"
+
+
+def writable_schemas(source: DataSource) -> set[str]:
+    """Schemas Studio may change.
+
+    ``public`` is the one people edit. The environment's own schema stays writable as well when
+    Pawabase keeps its tables there, so the editor does not lock the tables it creates.
+    """
+    return {source.schema or "public", "public"}
+
+
+def schema_is_locked(name: str, source: DataSource) -> bool:
+    if source.dialect != "postgres":
+        return False
+    return name not in writable_schemas(source)
+
+
+# Columns that hold a secret are shown as dots when a person browses the platform's own tables: hashes, tokens, keys, codes.
+SENSITIVE = re.compile(r"(password|passwd|secret|token|hash|salt|private|otp|totp|recovery|cipher|signature)", re.IGNORECASE)
+MASK = "••••••"
+
+
+def mask_secrets(row: dict[str, Any]) -> dict[str, Any]:
+    return {name: (MASK if value not in (None, "") and SENSITIVE.search(name) else value) for name, value in row.items()}
+
+
+async def list_schema_names(source: DataSource) -> list[str]:
+    """Every schema a person can open, ``public`` first. SQLite and MySQL have the one schema they already use."""
+    if source.dialect != "postgres":
+        return ["main"] if source.dialect == "sqlite" else ["public"]
+    hidden = ", ".join(f"'{name}'" for name in _HIDDEN_SCHEMAS)
+    rows = await source.fetch(
+        "SELECT nspname AS name FROM pg_namespace "
+        f"WHERE nspname NOT IN ({hidden}) AND nspname NOT LIKE 'pg_temp_%' AND nspname NOT LIKE 'pg_toast_temp_%' "
+        "AND has_schema_privilege(oid, 'USAGE') "  # a schema this connection may not enter (auth, storage, flows...) is not offered: it could not be opened
+        "ORDER BY nspname"
+    )
+    names = [row["name"] for row in rows]
+    return sorted(names, key=lambda name: (name != "public", name))
+
+
+async def list_tables(source: DataSource, schema: str | None = None) -> list[str]:
     if source.dialect == "sqlite":
         rows = await source.fetch(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
         )
     elif source.dialect == "postgres":
         rows = await source.fetch(
-            "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
+            "SELECT table_name AS name FROM information_schema.tables "
+            f"WHERE table_schema = {_schema_expr(schema)} AND table_type = 'BASE TABLE' ORDER BY table_name"
         )
     else:
         rows = await source.fetch(
@@ -32,7 +84,48 @@ async def list_tables(source: DataSource) -> list[str]:
     return [row["name"] for row in rows]
 
 
-async def list_columns(source: DataSource, table: str) -> list[dict[str, Any]]:
+async def catalog(source: DataSource, reader: DataSource | None = None) -> dict[str, Any]:
+    """Schemas and every base table in them that this connection can read. ``schema`` is the one Pawabase manages; the others are locked.
+
+    Anything the connection has no right to (the platform's own auth, storage and flows schemas) is left out, so every table offered can be opened.
+    """
+    if source.dialect != "postgres":
+        name = "main" if source.dialect == "sqlite" else "public"
+        tables = await list_tables(source)
+        return {
+            "schema": name,
+            "schemas": [{"name": name, "locked": False}],
+            "tables": [{"name": table, "schema": name, "locked": False} for table in tables],
+        }
+    own = source.schema or "public"
+    looking = reader or source  # a read-only login that can enter every schema sees more than the one tablo works as
+    schemas = await list_schema_names(looking)
+    if own not in schemas:
+        schemas = sorted([*schemas, own], key=lambda name: (name != "public", name))
+    hidden = ", ".join(f"'{name}'" for name in _HIDDEN_SCHEMAS)
+    rows = await looking.fetch(
+        "SELECT n.nspname AS schema, c.relname AS name "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        f"WHERE c.relkind = 'r' AND n.nspname NOT IN ({hidden}) "
+        "AND n.nspname NOT LIKE 'pg_temp_%' AND n.nspname NOT LIKE 'pg_toast_temp_%' "
+        "AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT') "  # only what can really be opened
+        "ORDER BY n.nspname, c.relname"
+    )
+    return {
+        "schema": own,
+        "schemas": [{"name": name, "locked": schema_is_locked(name, source)} for name in schemas],
+        "tables": [
+            {
+                "name": row["name"],
+                "schema": row["schema"],
+                "locked": schema_is_locked(row["schema"], source),
+            }
+            for row in rows
+        ],
+    }
+
+
+async def list_columns(source: DataSource, table: str, schema: str | None = None) -> list[dict[str, Any]]:
     check_identifier(table)
     if source.dialect == "sqlite":
         rows = await source.fetch(f'PRAGMA table_info("{table}")')
@@ -46,15 +139,15 @@ async def list_columns(source: DataSource, table: str) -> list[dict[str, Any]]:
             }
             for r in rows
         ]
-    schema = "current_schema()" if source.dialect == "postgres" else "DATABASE()"
+    schema_sql = _schema_expr(schema) if source.dialect == "postgres" else "DATABASE()"
     placeholder = "$1" if source.dialect == "postgres" else "%s"
     rows = await source.fetch(
         "SELECT column_name AS name, data_type AS type, character_maximum_length AS length, "
         "is_nullable AS nullable, column_default AS dflt "
-        f"FROM information_schema.columns WHERE table_schema = {schema} AND table_name = {placeholder} ORDER BY ordinal_position",
+        f"FROM information_schema.columns WHERE table_schema = {schema_sql} AND table_name = {placeholder} ORDER BY ordinal_position",
         [table],
     )
-    keys = await _primary_keys(source, table)
+    keys = await _primary_keys(source, table, schema)
     return [
         {
             "name": r["name"],
@@ -74,19 +167,19 @@ def _declared_type(kind: str, length: Any) -> str:
     return kind
 
 
-async def _primary_keys(source: DataSource, table: str) -> set[str]:
+async def _primary_keys(source: DataSource, table: str, schema: str | None = None) -> set[str]:
     placeholder = "$1" if source.dialect == "postgres" else "%s"
-    schema = "current_schema()" if source.dialect == "postgres" else "DATABASE()"
+    schema_sql = _schema_expr(schema) if source.dialect == "postgres" else "DATABASE()"
     rows = await source.fetch(
         "SELECT kcu.column_name AS name FROM information_schema.table_constraints tc "
         "JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_name = kcu.table_name "
-        f"WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = {schema} AND tc.table_name = {placeholder}",
+        f"WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = {schema_sql} AND tc.table_name = {placeholder}",
         [table],
     )
     return {row["name"] for row in rows}
 
 
-async def list_indexes(source: DataSource, table: str) -> list[dict[str, Any]]:
+async def list_indexes(source: DataSource, table: str, schema: str | None = None) -> list[dict[str, Any]]:
     """Every index on *table*: ``name``, ``unique``, ``columns`` and, where the database says, ``partial``, ``method``, ``size``, ``auto``.
 
     ``auto`` marks what the database made for a primary key or a UNIQUE constraint: not something to drop as an index.
@@ -127,7 +220,7 @@ async def list_indexes(source: DataSource, table: str) -> list[dict[str, Any]]:
             "EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.oid) AS from_constraint "
             "FROM pg_index ix JOIN pg_class i ON i.oid = ix.indexrelid JOIN pg_class t ON t.oid = ix.indrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_am am ON am.oid = i.relam "
-            "WHERE t.relname = $1 AND n.nspname = current_schema()",
+            f"WHERE t.relname = $1 AND n.nspname = {_schema_expr(schema)}",
             [table],
         )
         return [
@@ -170,7 +263,7 @@ async def list_indexes(source: DataSource, table: str) -> list[dict[str, Any]]:
     return list(grouped.values())
 
 
-async def list_foreign_keys(source: DataSource, table: str) -> list[dict[str, Any]]:
+async def list_foreign_keys(source: DataSource, table: str, schema: str | None = None) -> list[dict[str, Any]]:
     check_identifier(table)
     if source.dialect == "sqlite":
         rows = await source.fetch(f'PRAGMA foreign_key_list("{table}")')
@@ -184,7 +277,7 @@ async def list_foreign_keys(source: DataSource, table: str) -> list[dict[str, An
         "FROM information_schema.table_constraints tc "
         "JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name "
         "JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name "
-        f"WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_name = {placeholder}",
+        f"WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = {_schema_expr(schema) if source.dialect == 'postgres' else 'DATABASE()'} AND tc.table_name = {placeholder}",
         [table],
     )
     return [
@@ -193,12 +286,13 @@ async def list_foreign_keys(source: DataSource, table: str) -> list[dict[str, An
     ]
 
 
-async def describe_table(source: DataSource, table: str) -> dict[str, Any]:
+async def describe_table(source: DataSource, table: str, schema: str | None = None) -> dict[str, Any]:
     return {
         "name": table,
-        "columns": await list_columns(source, table),
-        "indexes": await list_indexes(source, table),
-        "foreign_keys": await list_foreign_keys(source, table),
+        "schema": schema,
+        "columns": await list_columns(source, table, schema),
+        "indexes": await list_indexes(source, table, schema),
+        "foreign_keys": await list_foreign_keys(source, table, schema),
     }
 
 

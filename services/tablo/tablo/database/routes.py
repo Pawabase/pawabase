@@ -26,7 +26,7 @@ from tablo.engine import inspect as db_inspect
 from tablo.engine.inspect import is_read_only, removes_data
 from tablo.engine.isolation import developer_source
 from tablo.engine.search import raw_search
-from tablo.engine.sql import PARKED, SqlError, decode_value, drop_table_sql, quote
+from tablo.engine.sql import PARKED, SqlError, check_identifier, decode_value, drop_table_sql, qualified, quote
 from tablo.engine.store import parse_filters, parse_sort
 from tablo.platform import quotas
 from tablo.platform.http import MANAGE, actor, audit, dump, restoring
@@ -339,12 +339,20 @@ def register(r: Router, platform: Tablo) -> None:
     async def database_overview(ctx: HttpContext):
         state = await platform.state()
         source = await state.source()
-        tables = await db_inspect.list_tables(source)
+        found = await db_inspect.catalog(source, await state.reader())
         managed = {spec.table: name for name, spec in state.specs.items()}
+        own = found["schema"]
         return {
             "dialect": source.dialect,
-            "configured": state.database_source() != "default",
-            "tables": [{"name": table, "resource": managed.get(table)} for table in tables],
+            "schema": own,
+            "schemas": found["schemas"],
+            "tables": [
+                {
+                    **table,
+                    "resource": managed.get(table["name"]) if table["schema"] == own else None,
+                }
+                for table in found["tables"]
+            ],
         }
 
     @r.get(
@@ -356,11 +364,15 @@ def register(r: Router, platform: Tablo) -> None:
     async def describe(ctx: HttpContext, table: str):
         state = await platform.state()
         source = await state.source()
-        if table not in await db_inspect.list_tables(source):
+        schema, view = await _opened_schema(state, source, _requested_schema(ctx))
+        if table not in await db_inspect.list_tables(view, schema):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
-        description = await db_inspect.describe_table(source, table)
-        rows = await source.fetch(f"SELECT COUNT(*) AS total FROM {quote(source.dialect, table)}")
+        description = await db_inspect.describe_table(view, table, schema)
+        rows = await view.fetch(
+            f"SELECT COUNT(*) AS total FROM {qualified(source.dialect, table, schema)}"
+        )
         description["rows"] = int(rows[0]["total"]) if rows else 0
+        description["locked"] = db_inspect.schema_is_locked(schema, source) if schema else False
         return description
 
     @r.get(
@@ -372,7 +384,8 @@ def register(r: Router, platform: Tablo) -> None:
     async def table_rows(ctx: HttpContext, table: str):
         state = await platform.state()
         source = await state.source()
-        if table not in await db_inspect.list_tables(source):
+        schema, view = await _opened_schema(state, source, _requested_schema(ctx))
+        if table not in await db_inspect.list_tables(view, schema):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
         q = ctx.query_params
         limit = max(1, min(int(q.get("limit", 50)), 500))
@@ -380,7 +393,8 @@ def register(r: Router, platform: Tablo) -> None:
         dialect = source.dialect
         # Sorting and filtering name columns, which cannot be bound as parameters, so only the table's real
         # columns are accepted; values are always bound.
-        columns = {c["name"] for c in (await db_inspect.describe_table(source, table))["columns"]}
+        columns = {c["name"] for c in (await db_inspect.describe_table(view, table, schema))["columns"]}
+        relation = qualified(dialect, table, schema)
 
         def param(n: int) -> str:
             return f"${n}"
@@ -448,18 +462,20 @@ def register(r: Router, platform: Tablo) -> None:
                 else:
                     order_args = []
         n = len(args) + len(order_args)
-        rows = await source.fetch(
-            f"SELECT * FROM {quote(dialect, table)}{where}{order} LIMIT {param(n + 1)} OFFSET {param(n + 2)}",
+        rows = await view.fetch(
+            f"SELECT * FROM {relation}{where}{order} LIMIT {param(n + 1)} OFFSET {param(n + 2)}",
             [*args, *order_args, limit, offset],
         )
         total = None
         if where:
-            counted = await source.fetch(
-                f"SELECT COUNT(*) AS total FROM {quote(dialect, table)}{where}", args
+            counted = await view.fetch(
+                f"SELECT COUNT(*) AS total FROM {relation}{where}", args
             )
             total = int(counted[0]["total"]) if counted else 0
+        # Browsing the platform's own tables: what holds a secret (hashes, tokens, keys) is shown as dots, never sent.
+        locked = bool(schema) and db_inspect.schema_is_locked(schema, source)
         return {
-            "data": [{k: decode_value(None, v) for k, v in row.items()} for row in rows],
+            "data": [{k: decode_value(None, v) for k, v in (db_inspect.mask_secrets(row) if locked else row).items()} for row in rows],
             "limit": limit,
             "offset": offset,
             # Set when a filter applies: how many rows match it.
@@ -475,6 +491,12 @@ def register(r: Router, platform: Tablo) -> None:
     async def drop_table(ctx: HttpContext, table: str):
         state = await platform.state()
         source = await state.source()
+        opened, view = await _opened_schema(state, source, _requested_schema(ctx))
+        if opened and db_inspect.schema_is_locked(opened, source):
+            raise HTTPException(
+                status_code=403,
+                detail=f"schema {opened!r} is read-only; only public can be changed",
+            )
         if table.startswith(schema.INTERNAL_TABLE_PREFIXES):
             # A parked rollback table is still protected while its resource
             # exists, but once that definition is gone it is an orphan and can
@@ -485,16 +507,21 @@ def register(r: Router, platform: Tablo) -> None:
                 raise HTTPException(
                     status_code=403, detail=f"table {table!r} is managed by Pawabase"
                 )
-        if table not in await db_inspect.list_tables(source):
+        if table not in await db_inspect.list_tables(view, opened):
             raise HTTPException(status_code=404, detail=f"no table {table!r}")
-        managed = {spec.table: name for name, spec in state.specs.items()}
+        managed = {spec.table: name for name, spec in state.specs.items()} if not opened or opened == (source.schema or "public") else {}
         if (resource := managed.get(table)) is not None:
             raise HTTPException(
                 status_code=409,
                 detail=f"table {table!r} backs resource {resource!r}; delete that definition first",
             )
         confined = await developer_source(platform, state)
-        await confined.execute(drop_table_sql(source.dialect, table))
+        statement = (
+            drop_table_sql(source.dialect, table)
+            if not opened
+            else f"DROP TABLE IF EXISTS {qualified(source.dialect, table, opened)}"
+        )
+        await confined.execute(statement)
         await audit(ctx, "database.table_dropped", target=table)
         await platform.cache_invalidate(state, [f"resource:{name}" for name in state.specs])
         return no_content()
@@ -620,3 +647,27 @@ def register(r: Router, platform: Tablo) -> None:
         await row.delete()
         await audit(ctx, "database.query_deleted", target=row.name)
         return no_content()
+
+
+def _requested_schema(ctx: HttpContext) -> str | None:
+    """The schema named on the request, or none when Studio is on the connection's own schema."""
+    raw = (ctx.query_params.get("schema") or "").strip()
+    if not raw:
+        return None
+    try:
+        check_identifier(raw)
+    except SqlError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return raw
+
+
+async def _opened_schema(state: Any, source: Any, schema: str | None) -> tuple[str | None, Any]:
+    """Confirm *schema* exists, and answer it with the connection to read it with. A schema other than the one tablo works in (auth, storage, flows...)
+    is read through the read-only login that can enter it, when the instance has one. ``None`` keeps the old search-path behaviour."""
+    if not schema or source.dialect != "postgres":
+        return None, source
+    reader = await state.reader()
+    view = reader if reader is not None and db_inspect.schema_is_locked(schema, source) else source
+    if schema not in await db_inspect.list_schema_names(reader or source):
+        raise HTTPException(status_code=404, detail=f"no schema {schema!r}")
+    return schema, view

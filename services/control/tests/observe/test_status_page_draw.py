@@ -1,10 +1,8 @@
 """The status page's drawing and the probing behind it."""
 
 from control.observe.status import service as status
-from control.observe.status.models import StatusPage
 
 DATA = {
-    "env": "main",
     "enabled": True,
     "title": "Acme status",
     "description": "How Acme is doing",
@@ -12,60 +10,44 @@ DATA = {
     "overall": "degraded",
     "components": [
         {
-            "name": "API",
+            "name": "Data API",
             "description": "",
-            "source": "gateway",
+            "source": "data",
             "status": "degraded",
             "uptime": 99.5,
             "days": [{"date": "2026-10-10", "uptime": 99.5}],
         }
     ],
-    "active": [
-        {
-            "title": "Slow responses",
-            "status": "investigating",
-            "impact": "minor",
-            "components": [],
-            "updates": [
-                {"at": "2026-10-10T10:00:00", "status": "investigating", "message": "Looking"}
-            ],
-        }
-    ],
-    "recent": [],
 }
 
 
-def test_the_page_names_the_incident_and_the_overall_state():
+def test_the_page_names_the_part_and_the_overall_state():
     page = status.render(DATA)
-    assert "Acme status" in page and "Slow responses" in page
+    assert "Acme status" in page and "Data API" in page
     assert "Some systems are degraded" in page
 
 
-async def test_a_prober_records_each_component_when_the_page_is_enabled(monkeypatch):
-    recorded = []
+async def test_a_part_that_does_not_answer_its_health_check_is_down():
+    class Silent:
+        async def call(self, service, method, path, **kwargs):
+            raise ConnectionError(service)
 
-    class Rows:
-        def __init__(self, found):
-            self.found = found
+    class Answering:
+        async def call(self, service, method, path, **kwargs):
+            assert (method, path) == ("GET", "/healthz")
 
-        async def exists(self):
-            return self.found
+            class Reply:
+                status_code = 200
 
-    async def record(samples):
-        recorded.append(samples)
-        return len(samples)
+            return Reply()
 
-    monkeypatch.setattr(status, "record", record)
+    assert await status.probe(Silent(), "data") is False
+    assert await status.probe(Answering(), "storage") is True
+    assert await status.probe(Silent(), "manual") is True  # nothing is watched, so nothing can be down
 
-    async def up():
-        return True
 
-    async def down():
-        return False
-
-    prober = status.StatusProber({"gateway": up, "auth": up, "realtime": down})
-    monkeypatch.setattr(StatusPage, "filter", lambda **kw: Rows(False))
-    assert await prober.probe_once() == 0 and recorded == []
-    monkeypatch.setattr(StatusPage, "filter", lambda **kw: Rows(True))
-    assert await prober.probe_once() == 1
-    assert {s["component"]: s["ok"] for s in recorded[0]} == {"gateway": True, "auth": True, "realtime": False}
+def test_the_page_draws_every_part_with_ninety_days_and_shows_no_traffic_numbers():
+    part = {**DATA["components"][0], "days": [{"date": "2026-10-10", "uptime": 100.0}] * 90}
+    page = status.render({**DATA, "components": [part], "overall": "operational"})
+    assert page.count("<i class=") >= 90 and "All systems operational" in page
+    assert "requests" not in page and " ms" not in page and "errors" not in page

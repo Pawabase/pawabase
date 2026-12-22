@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from vetto.engine import lookup
+from gatekit.policy.engine import lookup
 
 _TEMPLATE = re.compile(r"\{\{\s*(.+?)\s*\}\}")
 # One expression and nothing else. The expression may not contain "}}": otherwise "{{ a }} · {{ b }}" would match as a single expression "a }} · {{ b".

@@ -1,7 +1,7 @@
 """Studio's realtime console: a genuine client of the realtime socket protocol, relayed for the browser.
 
 The browser opens one WebSocket here and this handler relays it to the server's ``/realtime/v1/socket`` (its internal listener), signed
-with a *service* platform context. A service credential bypasses every channel policy, so the console can watch, subscribe to presence on, and publish to any
+with the service key (a service credential). A service credential bypasses every channel policy, so the console can watch, subscribe to presence on, and publish to any
 channel in the environment: a developer's tool, the same way an Ably control-plane key can see every channel.
 
 A WebSocket handshake cannot carry Studio's CSRF header, so the browser first fetches a short-lived, signed **ticket** over a normal HTTP
@@ -140,7 +140,7 @@ async def relay(browser: WebSocketContext, remote) -> None:
             await remote.close()
 
 
-def register(app: SilloApp, *, secret: str, server_url: str, prefix: str = "") -> None:
+def register(app: SilloApp, *, secret: str, server_url: str, service_key: str = "", prefix: str = "") -> None:
     """Add the ticket route (under *prefix*) and the relay. *server_url* is the internal listener, *secret* the internal secret."""
     url = websocket_url(server_url)
     book = TicketBook()
@@ -166,7 +166,7 @@ def register(app: SilloApp, *, secret: str, server_url: str, prefix: str = "") -
         try:
             remote = await websockets.connect(
                 url,
-                additional_headers={"x-pawabase-console": "studio"},
+                additional_headers={"x-pawabase-console": "studio", "apikey": service_key},
                 open_timeout=10,
                 max_size=MAX_FRAME,
             )

@@ -1,0 +1,375 @@
+"""Postgres access to tablo's definition tables and each environment's resource schema."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+import asyncpg
+
+from gatekit.data.ids import new_ulid
+from gatekit.data.schema import data_schema_name, quote
+
+__all__ = ["DataUnavailable", "PostgresData", "data_schema_name"]
+
+
+class DataUnavailable(Exception):
+    """The data database could not be reached or answered."""
+
+
+def _plain_url(url: str) -> str:
+    parts = urlsplit(url)
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key != "schema"]
+    return urlunsplit(parts._replace(query="&".join(f"{k}={v}" for k, v in query)))
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _row(record: asyncpg.Record) -> dict[str, Any]:
+    out = {}
+    for key, value in dict(record).items():
+        if hasattr(value, "isoformat"):
+            out[key] = value.isoformat()
+        elif isinstance(value, uuid.UUID):
+            out[key] = str(value)
+        elif isinstance(value, str) and value[:1] in "[{":
+            out[key] = _json(value)
+        else:
+            out[key] = value
+    return out
+
+
+def _vector(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return "[" + ",".join(str(float(item)) for item in value) + "]"
+
+
+def _bind(definition: dict[str, Any], name: str, value: Any) -> Any:
+    field = next((item for item in (definition.get("fields") or []) if item.get("name") == name), None)
+    if field and field.get("type") == "vector" and value is not None:
+        return _vector(value)
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)
+    return value
+
+
+def _placeholder(definition: dict[str, Any], name: str, index: int) -> str:
+    field = next((item for item in (definition.get("fields") or []) if item.get("name") == name), None)
+    if field and field.get("type") == "vector":
+        return f"${index}::vector"
+    return f"${index}"
+
+
+def _definition(record: asyncpg.Record) -> dict[str, Any]:
+    row = _row(record)
+    for key in ("fields", "operations", "relations", "indexes", "tags", "transformer", "rate_limit"):
+        if key in row:
+            row[key] = _json(row[key])
+    if "fields_" in row and "fields" not in row:
+        row["fields"] = _json(row.pop("fields_"))
+    return row
+
+
+class PostgresData:
+    """One connection pool on the database that holds definitions and resource tables."""
+
+    def __init__(self, url: str) -> None:
+        self.url = _plain_url(url)
+        self._pool: asyncpg.Pool | None = None
+
+    async def _ready(self) -> asyncpg.Pool:
+        if self._pool is None:
+            try:
+                self._pool = await asyncpg.create_pool(self.url, min_size=0, max_size=5)
+            except Exception as exc:  # noqa: BLE001
+                raise DataUnavailable(str(exc)) from exc
+        return self._pool
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
+
+    async def resources(self) -> list[dict[str, Any]]:
+        pool = await self._ready()
+        try:
+            rows = await pool.fetch("SELECT * FROM meta.pb_resources ORDER BY name")
+        except Exception as exc:  # noqa: BLE001
+            raise DataUnavailable(str(exc)) from exc
+        return [_definition(row) for row in rows]
+
+    async def schemas(self) -> dict[str, list[dict[str, Any]]]:
+        pool = await self._ready()
+        try:
+            rows = await pool.fetch("SELECT name, fields FROM meta.pb_schemas")
+        except Exception as exc:  # noqa: BLE001
+            raise DataUnavailable(str(exc)) from exc
+        return {row["name"]: list(_json(row["fields"]) or []) for row in rows}
+
+    async def resource(self, name: str) -> dict[str, Any] | None:
+        for row in await self.resources():
+            if row.get("name") == name:
+                return row
+        return None
+
+    def _table(self, resource: dict[str, Any]) -> str:
+        return quote(resource.get("table") or resource["name"])
+
+    def _key(self, resource: dict[str, Any]) -> str:
+        return resource.get("primary_key") or "id"
+
+    async def _with_schema(self, work):
+        pool = await self._ready()
+        schema = data_schema_name()
+        try:
+            async with pool.acquire() as conn:
+                try:
+                    await conn.execute(f"SET search_path TO {quote(schema)}, public")
+                    return await work(conn)
+                finally:
+                    await conn.execute("SET search_path TO public")
+        except DataUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise DataUnavailable(str(exc)) from exc
+
+    async def list(
+        self,
+        
+        resource: str,
+        *,
+        filters: dict[str, Any] | None = None,
+        sort: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        select: list[str] | None = None,
+    ) -> dict[str, Any]:
+        definition = await self.resource(resource)
+        if definition is None:
+            raise KeyError(resource)
+        table = self._table(definition)
+        clauses, params = [], []
+        for name, value in (filters or {}).items():
+            params.append(value)
+            clauses.append(f"{quote(name)} = ${len(params)}")
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = ""
+        if sort:
+            parts = []
+            for item in str(sort).split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                desc = item.startswith("-")
+                parts.append(f"{quote(item[1:] if desc else item)} {'DESC' if desc else 'ASC'}")
+            if parts:
+                order = " ORDER BY " + ", ".join(parts)
+        columns = ", ".join(quote(name) for name in select) if select else "*"
+        limit, offset = max(1, int(limit)), max(0, int(offset))
+
+        async def work(conn):
+            total = await conn.fetchval(f"SELECT count(*) FROM {table}{where}", *params)
+            rows = await conn.fetch(f"SELECT {columns} FROM {table}{where}{order} LIMIT {limit} OFFSET {offset}", *params)
+            return {"data": [_row(row) for row in rows], "total": int(total or 0)}
+
+        return await self._with_schema(work)
+
+    async def get(self, resource: str, record_id: Any) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
+        if definition is None:
+            return None
+        key = self._key(definition)
+
+        async def work(conn):
+            row = await conn.fetchrow(f"SELECT * FROM {self._table(definition)} WHERE {quote(key)} = $1", record_id)
+            return _row(row) if row else None
+
+        return await self._with_schema(work)
+
+    def _fresh(self, definition: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+        out = dict(data)
+        key, kind = self._key(definition), definition.get("id_type") or "ulid"
+        if out.get(key) in (None, ""):
+            if kind == "uuid":
+                out[key] = str(uuid.uuid4())
+            elif kind != "integer":
+                out[key] = new_ulid()
+        if definition.get("timestamps", True):
+            now = datetime.now(UTC)
+            out.setdefault("created_at", now)
+            out.setdefault("updated_at", now)
+        return out
+
+    async def create(self, resource: str, data: dict[str, Any]) -> dict[str, Any]:
+        definition = await self.resource(resource)
+        if definition is None:
+            raise KeyError(resource)
+        row = self._fresh(definition, data)
+        columns = list(row)
+        values = [_bind(definition, name, row[name]) for name in columns]
+        placeholders = ", ".join(_placeholder(definition, name, i) for i, name in enumerate(columns, start=1))
+        sql = f"INSERT INTO {self._table(definition)} ({', '.join(quote(c) for c in columns)}) VALUES ({placeholders}) RETURNING *"
+
+        async def work(conn):
+            return _row(await conn.fetchrow(sql, *values))
+
+        return await self._with_schema(work)
+
+    async def update(self, resource: str, record_id: Any, data: dict[str, Any]) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
+        if definition is None:
+            return None
+        payload = dict(data)
+        if definition.get("timestamps", True):
+            payload["updated_at"] = datetime.now(UTC)
+        if not payload:
+            return await self.get(resource, record_id)
+        sets = ", ".join(f"{quote(name)} = {_placeholder(definition, name, i)}" for i, name in enumerate(payload, start=1))
+        values = [_bind(definition, name, payload[name]) for name in payload]
+        values.append(record_id)
+        sql = f"UPDATE {self._table(definition)} SET {sets} WHERE {quote(self._key(definition))} = ${len(values)} RETURNING *"
+
+        async def work(conn):
+            row = await conn.fetchrow(sql, *values)
+            return _row(row) if row else None
+
+        return await self._with_schema(work)
+
+    async def delete(self, resource: str, record_id: Any) -> dict[str, Any] | None:
+        definition = await self.resource(resource)
+        if definition is None:
+            return None
+
+        async def work(conn):
+            row = await conn.fetchrow(
+                f"DELETE FROM {self._table(definition)} WHERE {quote(self._key(definition))} = $1 RETURNING *",
+                record_id,
+            )
+            return _row(row) if row else None
+
+        return await self._with_schema(work)
+
+    async def sql(self, statement: str, params: list[Any] | None = None, *, write: bool = False) -> dict[str, Any]:
+        params = list(params or [])
+
+        text = statement.lstrip().split(None, 1)[0].upper() if statement.strip() else ""
+        returns = "RETURNING" in statement.upper() or text in {"SELECT", "WITH", "SHOW", "VALUES", "EXPLAIN"}
+
+        async def work(conn):
+            if write and not returns:
+                status = await conn.execute(statement, *params)
+                count = int(status.split()[-1]) if status and status.split()[-1].isdigit() else 0
+                return {"columns": [], "rows": [], "row_count": count}
+            rows = await conn.fetch(statement, *params)
+            decoded = [_row(row) for row in rows]
+            return {"columns": list(decoded[0]) if decoded else [], "rows": decoded, "row_count": len(decoded)}
+
+        return await self._with_schema(work)
+
+    async def search(
+        self,
+        
+        resource: str,
+        *,
+        query: str | None = None,
+        vector: list[float] | None = None,
+        field: str | None = None,
+        limit: int = 10,
+        filter: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        definition = await self.resource(resource)
+        if definition is None:
+            raise KeyError(resource)
+        fields = list(definition.get("fields") or [])
+        vectors = [f for f in fields if f.get("type") == "vector"]
+        column = field or (vectors[0]["name"] if vectors else None)
+        if vector is not None and column:
+            table = self._table(definition)
+            clauses, params = [], [_vector(vector)]
+            for name, value in (filter or {}).items():
+                params.append(value)
+                clauses.append(f"{quote(name)} = ${len(params)}")
+            where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+            params.append(max(1, int(limit)))
+            sql = (
+                f"SELECT *, ({quote(column)} <=> $1::vector) AS distance FROM {table}{where} "
+                f"ORDER BY {quote(column)} <=> $1::vector LIMIT ${len(params)}"
+            )
+
+            async def work(conn):
+                rows = [_row(row) for row in await conn.fetch(sql, *params)]
+                out = []
+                for row in rows:
+                    distance = float(row.pop("distance", 0) or 0)
+                    out.append({"record": row, "score": 1 - distance, "distance": distance})
+                return out
+
+            return await self._with_schema(work)
+        page = await self.list(resource, filters=filter, limit=limit)
+        text = (query or "").lower()
+        rows = page["data"]
+        if text:
+            rows = [row for row in rows if text in json.dumps(row, default=str).lower()]
+        return [{"record": row, "score": 1 / (1 + i), "distance": i} for i, row in enumerate(rows[:limit])]
+
+    async def transaction(self, operations: list[dict[str, Any]]) -> list[Any]:
+        async def work(conn):
+            results = []
+            async with conn.transaction():
+                for item in operations:
+                    kind, name, record_id, data = item.get("op"), item.get("resource"), item.get("id"), dict(item.get("data") or {})
+                    definition = await self.resource(name) if name else None
+                    if definition is None:
+                        results.append(None)
+                        continue
+                    table, key = self._table(definition), quote(self._key(definition))
+                    if kind == "create":
+                        row = self._fresh(definition, data)
+                        columns = list(row)
+                        values = [_bind(definition, column, row[column]) for column in columns]
+                        placeholders = ", ".join(_placeholder(definition, column, i) for i, column in enumerate(columns, start=1))
+                        found = await conn.fetchrow(
+                            f"INSERT INTO {table} ({', '.join(quote(c) for c in columns)}) VALUES ({placeholders}) RETURNING *",
+                            *values,
+                        )
+                        results.append(_row(found))
+                    elif kind == "update":
+                        payload = dict(data)
+                        if definition.get("timestamps", True):
+                            payload["updated_at"] = datetime.now(UTC)
+                        sets = ", ".join(f"{quote(column)} = {_placeholder(definition, column, i)}" for i, column in enumerate(payload, start=1))
+                        values = [_bind(definition, column, payload[column]) for column in payload]
+                        values.append(record_id)
+                        found = await conn.fetchrow(f"UPDATE {table} SET {sets} WHERE {key} = ${len(values)} RETURNING *", *values)
+                        results.append(_row(found) if found else None)
+                    elif kind == "delete":
+                        found = await conn.fetchrow(f"DELETE FROM {table} WHERE {key} = $1 RETURNING *", record_id)
+                        results.append(_row(found) if found else None)
+                    elif kind == "increment":
+                        current = await conn.fetchrow(f"SELECT * FROM {table} WHERE {key} = $1", record_id)
+                        if current is None:
+                            results.append(None)
+                            continue
+                        patch = {column: (current[column] or 0) + amount for column, amount in data.items()}
+                        if definition.get("timestamps", True):
+                            patch["updated_at"] = datetime.now(UTC)
+                        sets = ", ".join(f"{quote(column)} = ${i}" for i, column in enumerate(patch, start=1))
+                        values = list(patch.values()) + [record_id]
+                        found = await conn.fetchrow(f"UPDATE {table} SET {sets} WHERE {key} = ${len(values)} RETURNING *", *values)
+                        results.append(_row(found) if found else None)
+                    else:
+                        results.append(None)
+            return results
+
+        return await self._with_schema(work)

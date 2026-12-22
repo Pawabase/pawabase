@@ -6,7 +6,7 @@ Port **31748**.
 
 ## What it does
 
-**Observe.** Request logs, traces, metrics, alarms, issues, audit, activity, analytics, dashboards, status pages, incidents, the advisor, plan usage, and an MCP server for AI clients.
+**Observe.** Request logs, traces, metrics, alarms, issues, audit, activity, analytics, dashboards, status pages, the advisor, plan usage, and an MCP server for AI clients.
 
 **Delivery.** Send mail, mail templates, environment secrets, custom domains, and integrations such as Bachs payments.
 

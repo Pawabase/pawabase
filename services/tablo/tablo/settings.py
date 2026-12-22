@@ -9,13 +9,15 @@ from sillo.config import Config
 
 class Settings(Config):
     #: Tablo's own tables (definitions, migrations, saved queries), and the default home of resource data.
-    database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
+    database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
+    #: A read-only login that can see every schema. Studio browses the platform's own tables (auth, storage, flows...) with it; empty shows only what tablo can read.
+    studio_database_url: str = ""
     redis_url: str = ""
     service_key: str = ""
     #: Seals what tablo keeps secret and derives the SQL role password.
     secret: str = "change-me-in-production"
-    #: Where clients reach the instance; connectors enroll against it.
+    #: Where clients reach the instance.
     public_url: str = "http://localhost"
     project_name: str = "Pawabase"
     idhub_url: str = "http://idhub:38471"
@@ -33,7 +35,6 @@ class Settings(Config):
     #: How long a released API version is kept before control is asked again (its events drop it sooner).
     version_ttl: float = 30.0
     change_capture: bool = True
-    connector_install_url: str = ""
     #: Background loops (change capture, the event reader). Off in tests, which call them directly.
     run_workers: bool = True
     debug: bool = False

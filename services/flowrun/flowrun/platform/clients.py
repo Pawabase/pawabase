@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from rows import DataUnavailable, MemoryData, PostgresData
+from gatekit.data import DataUnavailable, MemoryData, PostgresData
 
 from flowrun.platform.errors import ServiceError
 from flowrun.settings import Settings
@@ -144,9 +144,6 @@ class Services:
 
     async def search(self, resource: str, **query: Any) -> list[dict[str, Any]]:
         vector = query.get("vector")
-        if vector is None and query.get("query"):
-            embedded = await self.embed("embed", [str(query["query"])])
-            vector = (embedded.get("vectors") or [None])[0]
         try:
             found = await self.data.search(
                 resource, query=query.get("query"), vector=vector, field=query.get("field"),
@@ -214,23 +211,3 @@ class Services:
         """Hand a call to control, which answers 404 when no integration installed there owns the slug."""
         payload = {"body": base64.b64encode(body).decode(), "headers": dict(headers)}
         return await self.call("control", "POST", f"/internal/v1/integrations/{_segment(slug)}/hook", json=payload)
-
-    # ── ai ────────────────────────────────────────────────────────────
-
-    async def chat(self, model: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        return await self.ask("ai", "POST", "/ai/v1/chat/completions", json={**body, "model": model}, code="ai_error", timeout=300)
-
-    async def embed(self, model: str, texts: list[str]) -> dict[str, Any]:
-        answer = await self.ask("ai", "POST", "/ai/v1/embeddings", json={"model": model, "input": texts}, code="ai_error", timeout=120)
-        vectors = [item["embedding"] for item in sorted(answer["data"], key=lambda item: item.get("index", 0))]
-        return {"vectors": vectors, "usage": answer.get("usage")}
-
-    async def run_agent(self, agent: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        return await self.ask("ai", "POST", f"/agents/{_segment(agent)}/runs", json=dict(body), code="agent_error", timeout=900)
-
-    async def search_knowledge(self, base: str, query: str, limit: int) -> list[dict[str, Any]]:
-        answer = await self.ask("ai", "POST", f"/ai/v1/knowledge/{_segment(base)}/search", json={"query": query, "limit": limit}, code="knowledge_error")
-        return answer["data"]
-
-    async def add_knowledge(self, base: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        return await self.ask("ai", "POST", f"/ai/v1/knowledge/{_segment(base)}/documents", json=dict(body), code="knowledge_error", timeout=120)

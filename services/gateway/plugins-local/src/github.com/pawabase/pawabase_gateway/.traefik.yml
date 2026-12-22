@@ -1,0 +1,9 @@
+displayName: PawabaseGateway
+type: middleware
+import: github.com/pawabase/pawabase_gateway
+summary: Checks signed API keys, answers CORS preflights and rate-limits requests at the edge, with no database lookup.
+testData:
+  publicKeys:
+    - "k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  allowedOrigins:
+    - "https://example.com"

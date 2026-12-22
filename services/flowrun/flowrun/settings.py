@@ -6,7 +6,7 @@ from sillo.config import Config
 
 
 class Settings(Config):
-    database_url: str = "postgres://flowrun:flowrun@127.0.0.1:24583/flowrun"
+    database_url: str = "postgres://flowrun:flowrun@127.0.0.1:24583/pawabase"
     generate_schemas: bool = False
     redis_url: str = ""
     service_key: str = ""
@@ -17,11 +17,10 @@ class Settings(Config):
     project_name: str = "Pawabase"
     idhub_url: str = "http://idhub:38471"
     #: Tablo's database: definitions and the tables. Empty keeps the in-memory store tests inject.
-    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/tablo"
+    data_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
     tablo_url: str = "http://tablo:29653"
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
-    ai_url: str = "http://ai:52861"
     control_url: str = "http://control:31748"
     #: ``local`` and ``testing`` let webhooks reach private addresses.
     app_env: str = "production"
@@ -36,6 +35,10 @@ class Settings(Config):
     inline_worker: bool = False
     inline_scheduler: bool = False
     worker_concurrency: int = 4
+    #: Worker processes the app starts (each runs ``worker_concurrency`` jobs at once); one process is one CPU core.
+    worker_processes: int = 1
+    #: Events of one read from the stream that are taken in at once.
+    event_parallel: int = 25
     #: Extra queues the worker serves, comma-separated.
     worker_queues: str = ""
     drain_grace: float = 5.0

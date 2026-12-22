@@ -11,7 +11,6 @@ PREFIX = {
     "storage_api": "/storage/v1/manage",
     "realtime": "/realtime/v1/manage",
     "flowrun": "/flows/v1/manage",
-    "ai": "/ai/v1/manage",
     "idhub": "/auth/v1/manage",
 }
 _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings"}
@@ -19,14 +18,13 @@ _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings"}
 #: The first segment of an area -> the service that serves it. Anything else is control's.
 AREAS = {
     "idhub": ("keys", "key-scopes", "policies", "settings", "auth"),
-    "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi", "connectors"),
+    "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi"),
     "storage_api": ("buckets",),
     "realtime": ("realtime-channels", "push"),
     "flowrun": (
         "routes", "flows", "flow-runs", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
         "events-graph", "jobs", "failed-jobs", "queues", "retry-policies", "blocks", "workers",
     ),
-    "ai": ("ai", "agents", "agent-tools", "agent-runs", "connections", "knowledge-bases", "builder"),
 }  # fmt: skip
 _OWNER = {segment: service for service, segments in AREAS.items() for segment in segments}
 
@@ -75,7 +73,6 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/storage/v1", "storage_api"), ("/files/v1", "storage_api"),
     ("/realtime/v1", "realtime"), ("/internal/v1/publish", "realtime"), ("/internal/v1/realtime", "realtime"), ("/push/v1", "realtime"),
     ("/flows/v1", "flowrun"), ("/hooks/v1", "flowrun"), ("/internal/v1/jobs", "flowrun"), ("/internal/v1/hook-secrets", "flowrun"),
-    ("/ai/v1", "ai"), ("/agents", "ai"), ("/agent-runs", "ai"), ("/knowledge", "ai"),
 )  # fmt: skip
 
 def owner(path: str) -> str:

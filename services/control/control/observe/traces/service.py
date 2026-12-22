@@ -204,7 +204,7 @@ def _mail_failure(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-#: Each service's row (as ``.values()`` gives it) turned into the feed's shape. ``issues.sources`` reads new rows with these too.
+#: Each service's row (as ``.values()`` gives it) turned into the feed's shape.
 SHAPE = {
     "api": _request_failure,
     "jobs": _job_failure,

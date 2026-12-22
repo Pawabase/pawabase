@@ -19,10 +19,8 @@ from gatekit import Unavailable
 from sillo.exceptions import HTTPException
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import F
-from vetto.engine import PolicyEngine, policy_from_definition
+from gatekit.policy.engine import PolicyEngine, policy_from_definition
 
-from tablo.connectors import address as connectors
-from tablo.connectors.models import DatabaseBinding
 from tablo.definitions.fields import compile_schemas
 from tablo.definitions.models import (
     DefinitionVersion,
@@ -38,7 +36,6 @@ from tablo.platform.settings import InstanceSettings
 if TYPE_CHECKING:
     from tablo.container import Tablo
 
-SEALED_PREFIX = "enc:"
 VERSION_ROW = 1
 
 
@@ -58,9 +55,6 @@ class DataState:
     schemas: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     transformers: dict[str, dict[str, Any]] = field(default_factory=dict)
     engine: PolicyEngine = field(default_factory=PolicyEngine)
-    #: The database the project uses instead of the instance's own, or why it cannot be reached.
-    project_database: str | None = None
-    project_problem: str | None = None
     compiled_schemas: dict[str, Any] = field(default_factory=dict)
     schema_problems: list[str] = field(default_factory=list)
     _compiled: Any = None
@@ -82,23 +76,20 @@ class DataState:
     # ── data ─────────────────────────────────────────────────────────────
 
     def database_url(self) -> str:
-        """Where resource data lives: the project's own database (its binding), or the instance's, in one schema."""
-        if self.project_database:
-            return with_schema(self.project_database)
-        if self.project_problem:
-            raise HTTPException(status_code=503, detail=f"this project's database cannot be reached: {self.project_problem}")
+        """Where resource data lives: the instance's database, in one schema."""
         settings = self.platform.settings
         return with_schema(settings.data_url or settings.database_url)
-
-    def database_source(self) -> str:
-        """Where the data database comes from: ``project`` (its binding) or ``default``."""
-        return "project" if self.project_database else "default"
 
     def data_schema(self) -> str:
         return data_schema_name()
 
     async def source(self) -> DataSource:
         return await self.platform.sources.get(self.platform.tuned(self.database_url()), alias="data")
+
+    async def reader(self) -> DataSource | None:
+        """A read-only connection that can see every schema, or ``None`` when the instance has none."""
+        url = self.platform.settings.studio_database_url
+        return await self.platform.sources.get(url, alias="studio") if url else None
 
     def spec(self, name: str) -> ResourceSpec:
         spec = self.specs.get(name)
@@ -124,22 +115,6 @@ class DataState:
         return self._compiled
 
 
-async def attach_database(tablo: Tablo, state: DataState) -> None:
-    """Note where the project's own database is, if it has one. One that cannot be read is not an error here: the definitions load,
-    and only a request that needs the data says why it cannot have it. Nothing is guessed in its place."""
-    binding = await DatabaseBinding.first()
-    if binding is None:
-        return
-    connector_id = connectors.connector_id_of(binding.connection_ref)
-    if connector_id:
-        state.project_database, state.project_problem = await connectors.address(tablo.box, connector_id)
-        return
-    try:
-        state.project_database = tablo.box.open(binding.connection_ref.removeprefix(SEALED_PREFIX))
-    except ValueError as exc:
-        state.project_problem = str(exc)
-
-
 async def current_version() -> int:
     """The definition version. The row is made on first use, so every process watches the same one."""
     for _ in range(2):
@@ -160,7 +135,6 @@ async def load_state(tablo: Tablo, instance: InstanceSettings, version: int) -> 
         {s.name: list(s.fields_ or []) for s in await SchemaDef.all()},
         {t.name: dict(t.definition or {}) for t in await TransformerDef.all()},
     )
-    await attach_database(tablo, state)
     return state
 
 
@@ -193,7 +167,6 @@ async def state_from_snapshot(tablo: Tablo, instance: InstanceSettings, snapshot
         {row["name"]: dict(row.get("definition") or {}) for row in definitions.get("transformers") or []},
     )
     state.engine = PolicyEngine({row["name"]: policy_from_definition(row["name"], row) for row in definitions.get("policies") or []})
-    await attach_database(tablo, state)
     return state
 
 

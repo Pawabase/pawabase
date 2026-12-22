@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from gatekit import policy_auth
-from vetto.engine import PolicyEngine, evaluate
+from gatekit.policy.engine import PolicyEngine, evaluate
 
 
 class PolicyStorage:

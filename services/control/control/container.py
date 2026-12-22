@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
-from rows import PostgresData
+from gatekit.data import PostgresData
 from sillo import HttpContext, Router, SilloApp
 
 from control import manage
@@ -23,7 +23,7 @@ class Control:
     def __init__(self, settings: Settings, *, kit: Kit | None = None, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
-        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key), redis=self.redis)
+        self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key, database_url=settings.database_url), redis=self.redis)
         self.keys = Keys(settings.secret)
         self.events = EventBus("control", self.redis)
         #: Outbound calls, to the other services and to the world. Tests swap the transport.

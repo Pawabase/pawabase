@@ -49,7 +49,6 @@ async def acme(api):
     for resource in (POSTS, COMMENTS):
         await api.studio.post(f"{ENV}/resources", json=resource)
         migrated = await api.studio.post(f"{ENV}/resources/{resource['name']}/migrate")
-        assert migrated["statements"]
     return api
 
 

@@ -1,7 +1,6 @@
 # One Pawabase instance: every service, its own Postgres and its own Redis. Nothing here is shared with other instances.
 # Run it with the published images (`docker compose pull && docker compose up -d`) or build them here (`docker compose up -d --build`).
-# Files are not kept on the instance: storage_api streams them to the object store named in STORAGE_API_S3_* (the `objects` profile runs a
-# local MinIO, fine for one machine).
+# Files are not kept on the instance: storage_api streams them to the S3 store named in OBJECTS_* (the shared private AWS bucket, one folder per project, opened with a temporary key that AWS gives the project for its identity token).
 name: pawabase-instance
 
 x-service: &service
@@ -14,7 +13,11 @@ services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
-    command: ["postgres", "-c", "max_connections=300"]
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=768MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "wal_compression=on", "-c", "max_wal_size=2GB", "-c", "checkpoint_completion_target=0.9",
+              "-c", "logging_collector=on", "-c", "log_destination=jsonlog", "-c", "log_directory=/var/log/postgresql", "-c", "log_filename=postgres.log",
+              "-c", "log_file_mode=0644", "-c", "log_rotation_age=0", "-c", "log_rotation_size=50MB", "-c", "log_truncate_on_rotation=on",
+              "-c", "log_min_duration_statement=${PG_LOG_MIN_DURATION:-0}", "-c", "log_lock_waits=on", "-c", "log_checkpoints=on",
+              "-c", "log_connections=on", "-c", "log_disconnections=on", "-c", "log_temp_files=0", "-c", "log_autovacuum_min_duration=0"]  # every statement with its time (0); PG_LOG_MIN_DURATION=500 keeps only slow ones, -1 none. Its log goes to a file the logs service reads as the service "postgres"
     environment:
       PGPORT: "24583"
       POSTGRES_USER: postgres
@@ -24,11 +27,13 @@ services:
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
       FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
-      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
+      LOGS_DB_PASSWORD: ${LOGS_DB_PASSWORD:?}
+      STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}   # the read-only role Studio browses with; empty = none
     ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
     volumes:
       - db:/var/lib/postgresql/data
+      - pglogs:/var/log/postgresql
       - ./deploy/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -p 24583 -U postgres"]
@@ -51,10 +56,14 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/idhub/Dockerfile}
     image: pawabase/idhub
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${IDHUB_HOST_PORT:-38471}:38471"]
+    ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
+      WEB_CONCURRENCY: ${IDHUB_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/idhub
+      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/pawabase
       IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       IDHUB_GENERATE_SCHEMAS: "true"
       IDHUB_SECRET: ${INSTANCE_SECRET:?}
@@ -70,10 +79,15 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/tablo/Dockerfile}
     image: pawabase/tablo
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${TABLO_HOST_PORT:-29653}:29653"]
+    ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
     environment:
+      WEB_CONCURRENCY: ${TABLO_WORKERS:-5}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/tablo
+      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/pawabase
+      TABLO_STUDIO_DATABASE_URL: ${STUDIO_DB_PASSWORD:+postgres://studio:${STUDIO_DB_PASSWORD}@db:24583/pawabase}   # read-only, every schema: Studio's schema browser
       TABLO_GENERATE_SCHEMAS: "true"
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       TABLO_IDHUB_URL: http://idhub:38471
@@ -84,49 +98,69 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/storage_api/Dockerfile}
     image: pawabase/storage_api
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${STORAGE_API_HOST_PORT:-35219}:35219"]
+    ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
+      WEB_CONCURRENCY: ${STORAGE_API_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/storage_api
+      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/pawabase
       STORAGE_API_GENERATE_SCHEMAS: "true"
       STORAGE_API_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       STORAGE_API_IDHUB_URL: http://idhub:38471
       STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
       STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
-      # files live outside the instance; locally the `objects` profile stands in for that store
-      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-http://objects:39062}
-      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
-      STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:?}
-      STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:?}
-      STORAGE_API_S3_PREFIX: ${PROJECT_REF:-local}/
+      # files live outside the instance, in the shared S3 bucket under the project's own prefix
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      STORAGE_API_S3_REGION: ${OBJECTS_REGION:-us-east-1}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?}
+      # No S3 key lives here. FILES_TOKEN says which project this is; AWS swaps it (FILES_ROLE_ARN) for a key that opens this project's folder, FILES_PREFIX, and nothing else.
+      STORAGE_API_S3_ROLE_ARN: ${FILES_ROLE_ARN:-}
+      STORAGE_API_S3_WEB_IDENTITY_TOKEN: ${FILES_TOKEN:-}
+      STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:-}   # only for a self-hosted store without Cloud
+      STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:-}
+      STORAGE_API_S3_PREFIX: ${FILES_PREFIX:-${PROJECT_REF:-local}/}
 
   realtime:
     <<: *service
     build: {context: ., dockerfile: services/realtime/Dockerfile}
     image: pawabase/realtime
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${REALTIME_HOST_PORT:-41827}:41827"]
+    ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
+      WEB_CONCURRENCY: ${REALTIME_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/realtime
+      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
       REALTIME_GENERATE_SCHEMAS: "true"
       REALTIME_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       REALTIME_IDHUB_URL: http://idhub:38471
-      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/tablo
+      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
       REALTIME_SERVICE_KEY: ${REALTIME_SERVICE_KEY:-}
 
   flowrun:
     <<: *service
     build: {context: ., dockerfile: services/flowrun/Dockerfile}
     image: pawabase/flowrun
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${FLOWRUN_HOST_PORT:-46093}:46093"]
+    ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
+      WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/flowrun
+      FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
+      FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
+      FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-3}   # worker processes, each running the concurrency above
+      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
       FLOWRUN_GENERATE_SCHEMAS: "true"
       FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       FLOWRUN_IDHUB_URL: http://idhub:38471
-      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/tablo
+      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
       FLOWRUN_CONTROL_URL: http://control:31748
       FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
       FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
@@ -135,46 +169,67 @@ services:
     <<: *service
     build: {context: ., dockerfile: services/control/Dockerfile}
     image: pawabase/control
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${CONTROL_HOST_PORT:-31748}:31748"]
+    ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
+      WEB_CONCURRENCY: ${CONTROL_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/control
+      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
       CONTROL_GENERATE_SCHEMAS: "true"
       CONTROL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       CONTROL_SERVICE_KEY: ${CONTROL_SERVICE_KEY:-}
-      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/tablo
+      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
       CONTROL_SECRET: ${INSTANCE_SECRET:?}
       CONTROL_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
 
-  ai:
+  # This project's requests, errors, logs, traces and alerts, in its own `logs` schema. Reads the gateway's access log; Studio reaches it at /logs/v1.
+  logs:
     <<: *service
-    build: {context: ., dockerfile: services/ai/Dockerfile}
-    image: pawabase/ai
-    ports: ["${BIND_ADDRESS:-127.0.0.1}:${AI_HOST_PORT:-52861}:52861"]
+    build: {context: ., dockerfile: services/logs/Dockerfile}
+    image: pawabase/logs
+    depends_on:
+      db: {condition: service_healthy}
     environment:
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      AI_DATABASE_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/ai
-      AI_GENERATE_SCHEMAS: "true"
-      AI_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      AI_SERVICE_KEY: ${AI_SERVICE_KEY:-}
-      AI_DATA_URL: postgres://ai:${AI_DB_PASSWORD}@db:24583/tablo
-      AI_SECRET: ${INSTANCE_SECRET:?}
-      AI_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      WEB_CONCURRENCY: ${LOGS_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      LOGS_DATABASE_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@db:24583/pawabase
+      LOGS_PROJECT: ${PROJECT_REF:-local}
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      LOGS_ACCESS_LOG: /front-logs/access.log
+      LOGS_REQUESTS_DAYS: ${LOGS_DAYS:-7}
+      LOGS_LOGS_DAYS: ${LOGS_DAYS:-7}
+    volumes: ["frontlogs:/front-logs", "pglogs:/pg-logs:ro"]
 
-
-  # development only: a local S3-compatible store (a real instance points storage_api at external object storage)
-  objects:
-    profiles: [objects]
-    image: minio/minio:latest
-    command: ["server", "/data", "--address", ":39062", "--console-address", ":39063"]
+  # The gateway: the one container everything outside reaches the services through. Listens on 80 and 443, checks the signed API key (the Pawabase plugin),
+  # answers CORS preflights, rate-limits per key, and sends each request to the service that answers it. Its routes, plugin and startup are in the image
+  # (services/gateway); the values come from .env. For HTTPS with your own certificate, put origin.pem and origin.key in deploy/certs.
+  gateway:
+    build: {context: ., dockerfile: services/gateway/Dockerfile}
+    image: pawabase/gateway
+    restart: unless-stopped
     environment:
-      MINIO_ROOT_USER: ${OBJECTS_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${OBJECTS_SECRET_KEY}
-    volumes: [objects:/data]
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:?}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      DENIED_KEYS: ${DENIED_KEYS:-}
+      RATE_PER_MINUTE: ${RATE_PER_MINUTE:-0}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_HOST_PORT:-80}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_TLS_HOST_PORT:-443}:443"
+    volumes: ["frontlogs:/front-logs", "./deploy/certs:/certs:ro"]
+    depends_on:
+      idhub: {condition: service_healthy}
+      tablo: {condition: service_healthy}
+      storage_api: {condition: service_healthy}
+      realtime: {condition: service_healthy}
+      flowrun: {condition: service_healthy}
+      control: {condition: service_healthy}
 
 volumes:
+  frontlogs:
+  pglogs:
   db:
   cache:
-  objects:

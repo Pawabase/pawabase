@@ -12,6 +12,7 @@ Auth routes take the pass directly (``x-captcha-token``), so the same widget pro
 
 from __future__ import annotations
 
+from gatekit import public
 import json
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,7 @@ def register(r: Router) -> None:
     script: dict[str, str] = {}
 
     @r.get("/captcha/widget.js", summary="The bot-protection widget for any web page")
+    @public
     async def widget(ctx: HttpContext):
         """A script for any page: ``<script src=".../auth/v1/captcha/widget.js?apikey=pb_pk_…" async defer></script>`` and a
         ``<div class="pawabase-captcha" data-action="contact"></div>`` inside the form. It needs no build step and no framework."""
