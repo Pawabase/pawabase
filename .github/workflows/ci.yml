@@ -36,5 +36,5 @@ jobs:
         app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - run: cd ${{ matrix.app }} && uv run pytest -q
