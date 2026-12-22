@@ -65,7 +65,7 @@ class Realtime:
         self.hub = Hub(backlog=self.backlog)
         backend = "redis" if settings.redis_url else "memory"
         self.emitter = EventEmitter(
-            backend, **({"url": settings.redis_url} if settings.redis_url else {})
+            backend, **({"url": settings.redis_url, "max_connections": settings.redis_max_connections} if settings.redis_url else {})
         )
         self.presence = PresenceRegistry(self.instance, ttl=settings.presence_ttl)
         self.fanout = Fanout(
@@ -75,6 +75,7 @@ class Realtime:
             self.stats,
             heartbeat_interval=settings.heartbeat_interval,
             instance=self.instance,
+            publish_concurrency=settings.publish_concurrency,
         )
         self.fanout.resource_delivery = self._deliver_resource
         self.store = ConfigStore(

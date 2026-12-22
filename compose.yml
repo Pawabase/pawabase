@@ -130,7 +130,7 @@ services:
     image: pawabase/realtime
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
-      WEB_CONCURRENCY: ${REALTIME_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      WEB_CONCURRENCY: ${REALTIME_WORKERS:-4}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}

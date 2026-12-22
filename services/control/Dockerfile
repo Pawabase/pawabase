@@ -11,4 +11,4 @@ RUN useradd --system --uid 10001 control && mkdir -p storage && chown control st
 USER control
 EXPOSE 31748
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:31748/healthz').status==200 else 1)"
-CMD ["/srv/services/control/.venv/bin/uvicorn", "control.app:app", "--host", "0.0.0.0", "--port", "31748", "--timeout-keep-alive", "65", "--proxy-headers"]
+CMD ["/srv/services/control/.venv/bin/uvicorn", "control.app:app", "--host", "0.0.0.0", "--loop", "uvloop", "--http", "httptools", "--backlog", "4096", "--port", "31748", "--timeout-keep-alive", "65", "--proxy-headers"]
