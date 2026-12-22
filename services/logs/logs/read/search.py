@@ -175,14 +175,21 @@ def stream_parts(text: str) -> dict[str, tuple[str, str, str]]:
     found = {"request": (" ".join(rest), on[0], "true"), "log": (" ".join(rest), on[1], {"log": "action IS NULL", "action": "action IS NOT NULL"}.get(what, "true"))}
     found = {k: v for k, v in found.items() if what in (None, k) or (what == "action" and k == "log") if names <= (OF_REQUESTS if k == "request" else LOGS).keys()}
     if show:
+        # Show narrows what the list holds, but not away from what was asked for: a search on a field only one kind has
+        # (message:…, action:…, status:…) looks in that kind even when Show left it out.
+        narrowed = dict(found)
         sources = [item for item in show if item != "request"]
         if "request" not in show:
-            found.pop("request", None)
+            narrowed.pop("request", None)
         if not sources:
-            found.pop("log", None)
-        elif "log" in found:
-            words, level, extra = found["log"]
-            found["log"] = (words, level, f"({extra}) AND source IN ({', '.join(repr(item) for item in sources)})")
+            narrowed.pop("log", None)
+        elif "log" in narrowed:
+            words, level, extra = narrowed["log"]
+            narrowed["log"] = (words, level, f"({extra}) AND source IN ({', '.join(repr(item) for item in sources)})")
+        if narrowed or not names:
+            found = narrowed
+        else:
+            found = {kind: parts for kind, parts in found.items() if kind in ("request", "log")}
     return found
 
 

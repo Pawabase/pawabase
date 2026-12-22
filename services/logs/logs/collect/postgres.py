@@ -53,25 +53,32 @@ def parse(line: bytes) -> dict[str, Any] | None:
         return None
 
 
-async def step(pool: asyncpg.Pool, hub: Hub, settings: Settings) -> bool:
-    """Read what has been added since last time. ``True`` when there may be more waiting."""
+async def step(pool: asyncpg.Pool, hub: Hub, settings: Settings, *, name: str = NAME, path: str | None = None, read=None, source: str = SOURCE) -> bool:
+    """Read what has been added since last time. ``True`` when there may be more waiting. ``read`` turns a line into events (default: Postgres's JSON log)."""
+    path = path or settings.postgres_log
     try:
-        info = os.stat(settings.postgres_log)
+        info = os.stat(path)
     except FileNotFoundError:
         return False
-    at = await pool.fetchrow("SELECT inode, off FROM tail_state WHERE file = $1", NAME)
+    at = await pool.fetchrow("SELECT inode, off FROM tail_state WHERE file = $1", name)
     offset = at["off"] if at and at["inode"] == info.st_ino and info.st_size >= at["off"] else 0
     if info.st_size <= offset:
         return False
-    with open(settings.postgres_log, "rb") as handle:
+    with open(path, "rb") as handle:
         handle.seek(offset)
         data = handle.read(CHUNK)
     cut = data.rfind(b"\n") + 1
     if not cut:  # a line still being written
         return False
-    events = [e for e in map(parse, data[:cut].splitlines()) if e]
-    await ingest.logs(pool, hub, SOURCE, events)
-    await pool.execute("INSERT INTO tail_state (file, inode, off) VALUES ($1, $2, $3) ON CONFLICT (file) DO UPDATE SET inode = $2, off = $3", NAME, info.st_ino, offset + cut)
+    found: list[dict[str, Any]] = []
+    for line in data[:cut].splitlines():
+        got = (read or parse)(line)
+        if got:
+            found.extend(got if isinstance(got, list) else [got])
+    events = [e for e in found if "value" not in e]
+    await ingest.logs(pool, hub, source, events)
+    await ingest.metrics(pool, source, [e for e in found if "value" in e])
+    await pool.execute("INSERT INTO tail_state (file, inode, off) VALUES ($1, $2, $3) ON CONFLICT (file) DO UPDATE SET inode = $2, off = $3", name, info.st_ino, offset + cut)
     return info.st_size > offset + cut
 
 

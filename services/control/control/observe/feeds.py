@@ -142,6 +142,11 @@ async def queue_depths(n: Control) -> dict[str, int]:
     return {item.get("queue") or item.get("name"): int(item.get("depth") or 0) for item in answer.get("data") or []}
 
 
+async def job_metrics(n: Control, minutes: int) -> dict[str, Any]:
+    """Flowrun's own totals for the last *minutes* (jobs, flow runs, webhook deliveries, per endpoint), counted in its database: a few numbers, not rows."""
+    return await ask(n, "flowrun", "/internal/v1/metrics/jobs", params={"minutes": str(minutes)})
+
+
 async def or_zero(work: Awaitable[int], down: set[str]) -> int:
     """A count, or 0 with the service noted in *down*."""
     try:

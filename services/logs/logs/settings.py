@@ -14,6 +14,8 @@ class Settings:
     public_keys: str = ""  # the project's public signing keys (``kid:key,...``): a Studio token is valid when one of them signed it
     access_log: str = "/front-logs/access.log"  # the front door's access log, read as it grows ("" = off)
     access_log_max_mb: int = 100  # emptied once read when it grows past this
+    pgbouncer_log: str = "/pgb-logs/pgbouncer.log"  # the pooler's own log (text), read as it grows ("" = off)
+    leader_url: str = ""  # a direct connection for the leader lock: a session lock cannot live on a pooled connection. Empty is database_url
     postgres_log: str = "/pg-logs/postgres.json"  # the database's own log (JSON lines), read as it grows ("" = off)
     max_ok_per_batch: int = 2000
     requests_days: int = 7

@@ -90,6 +90,21 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
             return json({"status": "unavailable", "service": "control"}, status_code=503)
         return {"status": "ok", "service": "control", "version": VERSION}
 
+    @app.get("/studio/v1/capabilities", summary="What this server offers Studio", tags=["service"], exclude_from_schema=True)
+    async def capabilities(ctx: HttpContext):
+        """Studio asks first, then shows only what exists here. ``mode`` is ``cloud`` when Pawabase Cloud signs this project's tokens."""
+        cloud = settings.studio_mode != "self-hosted"
+        return {
+            "mode": "cloud" if cloud else "self-hosted",
+            "version": VERSION,
+            "project": settings.project_name,
+            "features": {
+                "tables": True, "sql": True, "auth": True, "storage": True, "realtime": True, "flows": True,
+                "logs": True, "keys": True, "code": True, "mail": True, "api_docs": True, "history": True,
+                "organizations": cloud, "billing": cloud, "backups": cloud, "support": cloud, "marketplace": cloud, "domains": cloud,
+            },
+        }
+
     return app
 
 

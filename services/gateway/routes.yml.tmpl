@@ -4,6 +4,8 @@ http:
   middlewares:
     health:
       replacePath: {path: /healthz}
+    status-root:
+      replacePath: {path: /status}
     logs-prefix:
       stripPrefix: {prefixes: [/logs]}
     gateway:
@@ -45,6 +47,16 @@ http:
       priority: 1000
       service: flowrun
       middlewares: [gateway]
+    # the public status page on its own address: status.<project host>/ (and /status.json), no key
+    status-host:
+      rule: "HostRegexp(`^status\\..+$`) && Path(`/`)"
+      priority: 1000
+      service: control
+      middlewares: [status-root]
+    status-host-json:
+      rule: "HostRegexp(`^status\\..+$`) && Path(`/status.json`)"
+      priority: 1000
+      service: control
     idhub-health:
       rule: "Path(`/healthz/idhub`)"
       service: idhub

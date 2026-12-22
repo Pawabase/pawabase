@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import statistics
 from typing import Any
@@ -43,18 +44,24 @@ async def compute(pool: asyncpg.Pool, minutes: int) -> dict[str, Any]:
 async def slow_queries(pool: asyncpg.Pool, minutes: int, over_ms: float, limit: int, service: str | None = None) -> dict[str, Any]:
     """Database statements grouped by their text: how often, how long, and how many rows, slowest first."""
     since = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes)
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
+    async def read(sql: str, *args: Any, one: bool = False) -> Any:
+        async with pool.acquire() as conn:
+            return await (conn.fetchrow if one else conn.fetch)(sql, *args)
+
+    # three independent reads, each on its own connection, at once
+    rows, total, spread = await asyncio.gather(
+        read(
             "SELECT message AS sql, fields->>'service' AS service, count(*) AS calls, avg((fields->>'duration_ms')::float) AS avg_ms, max((fields->>'duration_ms')::float) AS max_ms, "
             "percentile_cont(0.95) WITHIN GROUP (ORDER BY (fields->>'duration_ms')::float) AS p95_ms, sum((fields->>'duration_ms')::float) AS total_ms, "
             "avg((fields->>'rows')::float) AS rows, count(*) FILTER (WHERE level = 'error') AS failed, max(ts) AS last, (array_agg(request_id ORDER BY (fields->>'duration_ms')::float DESC))[1] AS slowest_request "
             "FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms' AND ($3::text IS NULL OR fields->>'service' = $3) "
-            "GROUP BY 1, 2 HAVING max((fields->>'duration_ms')::float) >= $2 ORDER BY max_ms DESC LIMIT $4", since, over_ms, service, limit)
-        total = await conn.fetchrow("SELECT count(*) AS calls, avg((fields->>'duration_ms')::float) AS avg_ms FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms'", since)
-        spread = await conn.fetch(
+            "GROUP BY 1, 2 HAVING max((fields->>'duration_ms')::float) >= $2 ORDER BY max_ms DESC LIMIT $4", since, over_ms, service, limit),
+        read("SELECT count(*) AS calls, avg((fields->>'duration_ms')::float) AS avg_ms FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms'", since, one=True),
+        read(
             "SELECT to_timestamp(floor(extract(epoch FROM ts) / $2) * $2) AS t, count(*) AS calls, count(*) FILTER (WHERE (fields->>'duration_ms')::float >= $3) AS slow, "
             "avg((fields->>'duration_ms')::float) AS avg_ms FROM logs WHERE action = 'db.query' AND ts >= $1 AND fields ? 'duration_ms' GROUP BY 1 ORDER BY 1",
-            since, step_for(minutes), over_ms)
+            since, step_for(minutes), over_ms),
+    )
     return {"window_minutes": minutes, "over_ms": over_ms, "total_queries": total["calls"], "avg_ms": total["avg_ms"] or 0.0,
             "data": [{**dict(r), "last": r["last"].isoformat()} for r in rows],
             "series": [{"t": r["t"].isoformat(), "calls": r["calls"], "slow": r["slow"], "avg_ms": r["avg_ms"]} for r in spread]}  # fmt: skip

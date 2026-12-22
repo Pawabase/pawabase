@@ -123,6 +123,13 @@ def register(r: Router, platform: Flowrun) -> None:
         now = datetime.now(UTC)
         alive = [w for w in workers if w.last_seen and (now - w.last_seen.astimezone(UTC)).total_seconds() < 90]
         job_total = sum(job_status.values())
+        month_start = datetime(now.year, now.month, 1, tzinfo=UTC)
+        endpoint_rows = await hooks.annotate(n=Count("id")).group_by("endpoint__name", "status").values("endpoint__name", "status", "n")
+        endpoints: dict[str, dict[str, int]] = {}
+        for row in endpoint_rows:
+            entry = endpoints.setdefault(row["endpoint__name"], {"total": 0, "failed": 0})
+            entry["total"] += int(row["n"])
+            entry["failed"] += int(row["n"]) if row["status"] in ("failed", "dead") else 0
         return {
             "window_minutes": minutes,
             "jobs": {
@@ -133,7 +140,15 @@ def register(r: Router, platform: Flowrun) -> None:
                 "top_failing": [{"job": row["job"], "count": int(row["n"])} for row in failing],
             },
             "failed_jobs_stored": await FailedJobRecord.all().count(),
-            "flows": {"by_status": flow_status, "failure_rate": rate(flow_status.get("failed", 0), sum(flow_status.values()))},
-            "webhooks": {"by_status": hook_status, "failure_rate": rate(hook_status.get("failed", 0), sum(hook_status.values()))},
+            "flows": {
+                "by_status": flow_status,
+                "failure_rate": rate(flow_status.get("failed", 0), sum(flow_status.values())),
+                "this_month": await FlowRun.filter(created_at__gte=month_start).count(),
+            },
+            "webhooks": {
+                "by_status": hook_status,
+                "failure_rate": rate(hook_status.get("failed", 0), sum(hook_status.values())),
+                "by_endpoint": [{"endpoint": name, **counts} for name, counts in endpoints.items()],
+            },
             "workers": {"alive": len(alive), "known": len(workers), "kinds": sorted({w.kind for w in alive})},
         }
