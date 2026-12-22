@@ -38,6 +38,10 @@ class Settings(Config):
     idle_timeout: float = 300.0
     #: Connections the instance, and a person, may hold across every process. 0 is no limit.
     max_connections: int = 0
+    #: Redis connections one process may use at once. Every publish takes one for a round trip, so this bounds publishes in flight.
+    redis_max_connections: int = 2000
+    #: Publishes to Redis a process has in flight at once.
+    publish_concurrency: int = 32
     max_connections_per_identity: int = 20
 
     # ── history ──────────────────────────────────────────────────────────

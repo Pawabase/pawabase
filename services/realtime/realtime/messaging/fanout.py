@@ -41,12 +41,15 @@ class Fanout:
         *,
         heartbeat_interval: float,
         instance: str,
+        publish_concurrency: int = 32,
     ) -> None:
         self.hub = hub
         self.emitter = emitter
         self.presence = presence
         self.stats = stats
         self.instance = instance
+        #: Publishes to Redis in flight at once from this process. The rest wait their turn instead of each opening a connection.
+        self._turn = asyncio.Semaphore(max(1, publish_concurrency))
         self.heartbeat_interval = heartbeat_interval
         self.resource_delivery = None
         self._beat: asyncio.Task[None] | None = None
@@ -128,7 +131,8 @@ class Fanout:
         await self._send({"kind": "presence", "room": channel, "message": message})
 
     async def _send(self, envelope: dict[str, Any]) -> None:
-        await self.emitter.emit_async(self.channel, {**envelope, "origin": self.instance})
+        async with self._turn:
+            await self.emitter.emit_async(self.channel, {**envelope, "origin": self.instance})
 
     # ── receiving ────────────────────────────────────────────────────────
 

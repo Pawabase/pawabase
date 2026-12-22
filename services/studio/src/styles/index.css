@@ -1,0 +1,583 @@
+/*
+ * Pawabase's one stylesheet: Tailwind, the design tokens, and the few base rules for bare elements.
+ *
+ * Everything else is Tailwind utilities in the components. Shared pieces (buttons, cards, fields, tables, tabs, sheets, …) are React
+ * components in src/ui, each with named variants; pages compose them and use utilities for layout. Do not add CSS files.
+ *
+ * Tokens (use these names, never raw colours):
+ *   surfaces   canvas (page) · chrome (top bar, sidebar; a step darker than the page) · surface (a card's tray) · panel (the raised
+ *              panel inside a tray) · raised (heads) · float (menus, popovers) · control (a secondary button's face) · sunken · field
+ *   lines      line (hairline) · line-strong (control and divider borders) · edge (the dark outline round trays and panels) ·
+ *              line-hover · field-line · field-line-hover
+ *   shadows    shadow-tray · shadow-panel (the panel's dark outline and light top edge) · shadow-button · shadow-button-primary ·
+ *              shadow-nav (the chosen sidebar link) · shadow-float · shadow-sheet
+ *   text       fg · muted · faint
+ *   brand      brand · brand-hover · brand-press · brand-fg (ink text) · brand-soft · brand-line · on-brand
+ *   status     ok · warn · danger · info, each with -soft. Status colours mean a state, never decoration.
+ *   wash       hover · press · overlay
+ *   radius     rounded-chip (6) · rounded-control (8) · rounded-card (10)
+ *   size       h-control (32) · h-control-sm (28) · h-row (44) · h-bar (top bar)
+ *   spacing    gutter (24, 16 narrow) · inset (18, inside containers) · inset-y (16) · section (24, between page regions)
+ *   motion     ease-smooth (the landing page's curve) · animate-enter / fade / drop / lift / sheet / settle / roll / grow / breathe / spin / gather / ripple / orbit / chase / scan / assemble / markout / launch / burst / flash / cell / halo / beat / sheen / flicker / glitter / converge / shimmer-dot / caption
+ *
+ * Dark is the default; light is :root[data-theme="light"] and the `light:` variant.
+ */
+
+@import "tailwindcss";
+
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+@font-face { font-family: "Plus Jakarta Sans"; src: url("/brand/PlusJakartaSans-Variable.ttf") format("truetype"); font-weight: 200 800; font-style: normal; font-display: swap; }
+
+@theme static {
+  --font-sans: "Geist Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* surfaces (dark), after Attio: a cool charcoal page (not black), the chrome a hair above it, cards a step lighter, every
+     part told apart by a fine graphite hairline */
+  --color-canvas: #0f1013;
+  --color-chrome: #131417;
+  --color-surface: #17181b;
+  --color-panel: #1e1f22;
+  --color-raised: #1a1b1e;
+  --color-float: #222327;
+  --color-control: #24262a;
+  --color-control-hover: #2c2e33;
+  --color-sunken: #0c0d0f;
+  /* depth: a lit bezel with a darker screen set into it */
+  --color-bezel-top: #222327;
+  --color-bezel-bottom: #17181b;
+  --color-screen: #0c0d0f;
+  --color-field: #131417;
+
+  /* lines */
+  --color-line: #222326;
+  --color-line-strong: #2b2c2f;
+  --color-edge: #26272a;
+  --color-line-hover: #3a3c41;
+  --color-field-line: #2e3035;
+  --color-field-line-hover: #42454b;
+
+  /* text */
+  --color-fg: #f8f9fb;
+  --color-muted: #c4c6ca;
+  --color-faint: #8f939a;
+
+  /* brand: no hue. On the dark theme the main action is Attio's slate key with soft light text; on the light one, ink */
+  --color-brand: #ededef;
+  --color-brand-hover: #ffffff;
+  --color-brand-press: #d9dadd;
+  --color-brand-fg: #ededef;
+  --color-brand-soft: color-mix(in srgb, #ffffff 7%, transparent);
+  --color-brand-line: color-mix(in srgb, #ffffff 26%, transparent);
+  --color-on-brand: #0f1013;
+
+  /* status */
+  --color-ok: #6fcf8e;
+  --color-warn: #f2c15c;
+  --color-danger: #f2785c;
+  --color-info: #7fb2f0;
+  --color-ok-soft: color-mix(in srgb, var(--color-ok) 13%, transparent);
+  --color-warn-soft: color-mix(in srgb, var(--color-warn) 14%, transparent);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 13%, transparent);
+  --color-info-soft: color-mix(in srgb, var(--color-info) 13%, transparent);
+
+  /* categorical series, for charts that tell kinds apart (a trace's span kinds): identity only, never status */
+  --color-series-1: #a78bfa;
+  --color-series-2: #ffb454;
+  --color-series-3: #ff6fae;
+  --color-series-4: #ff8a5c;
+  --color-series-5: #4fe3a8;
+  --color-series-6: #5cc8ff;
+
+  /* washes */
+  --color-hover: color-mix(in srgb, #ffffff 5%, transparent);
+  --color-press: color-mix(in srgb, #ffffff 8%, transparent);
+  --color-overlay: rgb(5 6 8 / 0.6);
+
+  /* type: Studio's compact scale */
+  --text-3xs: 10px;
+  --text-2xs: 11px;
+  --text-caption: 11.5px;
+  --text-xs: 12px;
+  --text-ui-sm: 12.5px;
+  --text-ui: 13px;
+  --text-body: 13.5px;
+  --text-base: 14px;
+  --text-heading: 15px;
+  --text-title: 16px;
+  --text-lead: 18px;
+  --text-display-sm: 22px;
+  --text-display-md: 24px;
+  --text-display: 28px;
+  --text-hero: 38px;
+  --font-weight-book: 450;
+  --font-weight-medium-plus: 550;
+  --font-weight-semibold-plus: 650;
+  --font-weight-bold-plus: 750;
+
+  /* radius */
+  --radius-hair: 3px;
+  --radius-chip: 6px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* sizes and spacing */
+  --spacing-control: 32px;
+  --spacing-control-sm: 28px;
+  --spacing-row: 44px;
+  --spacing-bar: 52px;
+  --spacing-dock: 39px;
+  --spacing-gutter: 24px;
+  --spacing-inset: 18px;
+  --spacing-inset-y: 16px;
+  --spacing-section: 24px;
+
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.05), 0 16px 36px -12px rgb(0 0 0 / 0.85), 0 2px 6px rgb(0 0 0 / 0.45);
+  --shadow-sheet: -24px 0 48px -24px rgb(0 0 0 / 0.55);
+  /* depth, after Clerk's: a tray sits a little into the page; the panel in it has a dark outline and a light top edge */
+  --shadow-tray: 0 0 0 1px rgb(255 255 255 / 0.07), inset 0 1px 0 rgb(255 255 255 / 0.08); /* the bezel: lit along its top edge, no drop shadow */
+  --shadow-recess: 0 0 0 1px rgb(0 0 0 / 0.35); /* the screen set into it: its darker tone, a hairline, no inner shadow */
+  --shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.065), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-button: 0 0 0 1px rgb(255 255 255 / 0.07), inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.45);
+  --shadow-button-primary: 0 0 0 1px #3a3e45, inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-nav: 0 0 0 1px rgb(255 255 255 / 0.045), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+
+  /* layout breakpoints, named for their role (use as max-navigation:, phone:, …) */
+  --breakpoint-compact: 560px;
+  --breakpoint-mobile: 620px;
+  --breakpoint-phone: 640px;
+  --breakpoint-tablet: 720px;
+  --breakpoint-wide-tablet: 780px;
+  --breakpoint-narrow: 900px;
+  --breakpoint-workbench: 960px;
+  --breakpoint-navigation: 980px;
+  --breakpoint-search: 1000px;
+  --breakpoint-layout: 1100px;
+  --breakpoint-wide: 1180px;
+
+  /* motion: the landing page's curve. Entrances fade up a few pixels; state changes glide; nothing bounces. */
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-enter: enter 0.44s var(--ease-smooth) backwards;
+  --animate-fade: fade 0.26s var(--ease-smooth) backwards;
+  --animate-drop: drop 0.2s var(--ease-smooth) both;
+  --animate-lift: lift 0.34s var(--ease-smooth) both;
+  --animate-sheet: sheet 0.38s var(--ease-smooth) both;
+  /* the two dialogs: the small one settles in the middle; the big panel rises from the bottom */
+  --animate-pop: pop 0.24s var(--ease-smooth) both;
+  /* a greeting's letters rise into place one after another */
+  --animate-letter: letter 0.7s var(--ease-smooth) both;
+  --animate-arrive: arrive 1.8s var(--ease-smooth) both;
+  --animate-rise: rise 0.42s var(--ease-smooth) both;
+  --animate-drawer: drawer 0.28s var(--ease-smooth) both;
+  --animate-settle: settle 0.26s var(--ease-smooth) backwards;
+  --animate-roll: roll 0.44s var(--ease-smooth) backwards;
+  --animate-grow: grow 0.7s var(--ease-smooth) backwards;
+  --animate-turn: turn 0.44s var(--ease-smooth);
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-ping-soft: ping-soft 1.6s ease-out infinite;
+  --animate-spin: spin 0.7s linear infinite;
+  /* a badge's card: it turns in from the side and settles; an earned badge catches the light once */
+  --animate-card-in: card-in 0.8s var(--ease-smooth) both;
+  --animate-shine: shine 1.6s var(--ease-smooth) 0.5s both;
+  /* the loader: dots gather into the mark, hold while a ripple runs out from the centre, dissolve; a comet runs the orbit */
+  --animate-gather: gather 3s var(--ease-smooth) infinite backwards;
+  --animate-ripple: ripple 3s ease-in-out infinite backwards;
+  --animate-orbit: orbit 1.6s linear infinite backwards;
+  --animate-chase: chase 0.9s linear infinite backwards;
+  --animate-scan: scan 1.3s var(--ease-smooth) infinite;
+  /* the page loader's hairline: a short stretch running across */
+  --animate-hairline: hairline 1.1s var(--ease-smooth) infinite;
+  /* the live mark: the logo steps aside while its dots fly back together, then returns */
+  --animate-assemble: assemble 1.3s var(--ease-smooth) both;
+  --animate-markout: markout 1.8s var(--ease-smooth) both;
+  /* celebrate(): rockets of dots climb, burst in shells with trailing sparks and glitter; the finale gathers the planet */
+  --animate-launch: launch 0.55s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+  --animate-burst: burst 1.5s cubic-bezier(0.1, 0.8, 0.25, 1) both;
+  --animate-flash: flash 0.7s ease-out both;
+  --animate-glitter: glitter 1.4s linear both;
+  /* the guide: a dashed halo breathes out from the lit element; a dot beats beside a hint */
+  --animate-halo: halo 2.2s ease-out infinite;
+  --animate-beat: beat 1.4s ease-out infinite;
+  /* the Upgrade button: a pass of light every few seconds */
+  --animate-sheen: sheen 4.8s ease-in-out infinite;
+  --animate-flicker: flicker 0.5s steps(2, jump-none) 2;
+  --animate-cell: cell 1.8s ease-in-out infinite backwards;
+  --animate-converge: converge 2.6s var(--ease-smooth) both;
+  --animate-shimmer-dot: shimmer-dot 0.6s ease-in-out both;
+  --animate-caption: caption 1.9s var(--ease-smooth) both;
+
+  @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+  /* The status pages' dotted drawing: a slow swell, so the page is not still but never busy. */
+  @keyframes status-breathe { 50% { opacity: 0.78; transform: scale(0.985); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes drop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+  @keyframes lift { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+  @keyframes sheet { from { opacity: 0.4; transform: translateX(28px); } }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+  @keyframes art-run { from { transform: translateX(-40px); } to { transform: translateX(400px); } }
+  @keyframes letter { from { opacity: 0; transform: translateY(0.45em); filter: blur(5px); } }
+  /* a row that just arrived: it slides in and its background fades from a warm tint */
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); background: color-mix(in srgb, var(--color-brand) 16%, transparent); } 35% { opacity: 1; transform: none; } to { background: transparent; } }
+  @keyframes drawer { from { opacity: 0.5; transform: translateX(40px); } }
+  @keyframes rise { from { opacity: 0.6; transform: translateY(48px); } }
+  @keyframes settle { from { opacity: 0; transform: scale(0.9); } }
+  @keyframes roll { from { opacity: 0; transform: translateY(0.45em); filter: blur(2px); } }
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes turn { from { opacity: 0; transform: rotate(-70deg) scale(0.6); } }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes ping-soft { from { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); } to { box-shadow: 0 0 0 5px transparent; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes card-in { from { opacity: 0; transform: translateY(24px) rotateY(-28deg) rotateX(8deg) scale(0.9); } }
+  @keyframes shine { from { transform: translateX(-130%) skewX(-18deg); } to { transform: translateX(230%) skewX(-18deg); } }
+  @keyframes gather {
+    0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); }
+    28%, 70% { opacity: 1; transform: translate(0, 0) scale(1); }
+    88%, 100% { opacity: 0; transform: translate(0, -4px) scale(0.2); }
+  }
+  @keyframes ripple { 0%, 40% { transform: scale(1); } 48% { transform: scale(1.75); } 58%, 100% { transform: scale(1); } }
+  @keyframes chase { 0% { opacity: 1; transform: scale(1.15); } 55%, 100% { opacity: 0.25; transform: scale(0.8); } }
+  @keyframes hairline { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  @keyframes scan { from { mask-position: -70% 0; } to { mask-position: 170% 0; } }
+  @keyframes assemble { 0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); } 55%, 80% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: scale(1); } }
+  /* the loader's mark building itself from its parts (loader.jsx PlanetLoader), one 3.2 s cycle: lobe, outline, brackets, rest */
+  @keyframes pbf-cycle { 0%, 84% { opacity: 1; transform: none; } 96%, 100% { opacity: 0; transform: scale(0.94); } }
+  @keyframes pbf-lobe { 0% { transform: scale(0); } 20%, 100% { transform: scale(1); } }
+  @keyframes pbf-sweep { 0%, 10% { stroke-dashoffset: 100; } 46%, 100% { stroke-dashoffset: 0; } }
+  @keyframes pbf-left { 0%, 36% { opacity: 0; transform: translateX(-16px); } 52% { opacity: 1; transform: none; } 62% { transform: none; } 67% { transform: translateX(-3px); } 72%, 100% { opacity: 1; transform: none; } }
+  @keyframes pbf-right { 0%, 40% { opacity: 0; transform: translateX(16px); } 56% { opacity: 1; transform: none; } 62% { transform: none; } 67% { transform: translateX(3px); } 72%, 100% { opacity: 1; transform: none; } }
+  @keyframes markout { 0% { opacity: 1; transform: scale(1); } 10%, 62% { opacity: 0; transform: scale(0.8); } 82%, 100% { opacity: 1; transform: scale(1); } }
+  @keyframes launch { 0% { opacity: 0; transform: translate(var(--lx, 0), var(--rise)); } 8% { opacity: 1; } 88% { opacity: 1; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(0, 0) scale(0.5); } }
+  @keyframes burst { 0% { opacity: 0; transform: translate(0, 0) scale(1.3); } 4% { opacity: 1; transform: translate(0, 0) scale(1.3); } 60% { opacity: 1; transform: translate(var(--tx), var(--ty)) scale(1); } 100% { opacity: 0; transform: translate(var(--tx), calc(var(--ty) + 34px)) scale(0.4); } }
+  @keyframes flash { 0% { opacity: 0; transform: scale(0.4); } 6% { opacity: 0.9; } 100% { opacity: 0; transform: scale(3); } }
+  @keyframes cell { 0%, 100% { opacity: 0.1; } 25% { opacity: var(--peak, 1); } 45% { opacity: calc(var(--peak, 1) * 0.45); } 65% { opacity: 0.16; } }
+  @keyframes halo { 0% { opacity: 0.85; inset: 0; } 100% { opacity: 0; inset: -11px; } }
+  @keyframes flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes sheen { 0%, 55% { transform: translateX(-200%) skewX(-22deg); } 88%, 100% { transform: translateX(900%) skewX(-22deg); } }
+  @keyframes beat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 55%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+  @keyframes glitter { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 30% { opacity: 0.2; } 45% { opacity: 1; } 60% { opacity: 0.3; } 75% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(46px); } }
+  @keyframes converge { 0% { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(0.4); } 8% { opacity: 1; } 42%, 74% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--ox), var(--oy)) scale(0.3); } }
+  @keyframes shimmer-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.6); } }
+  @keyframes caption { 0% { opacity: 0; transform: translateY(6px); } 20%, 75% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(0); } }
+  @keyframes orbit { 0% { opacity: 1; transform: scale(1.6); } 32%, 100% { opacity: 0.16; transform: scale(1); } }
+}
+
+/* light theme: a white page and chrome, white cards told apart by their hairline, neutral greys for what sits back */
+@layer theme {
+  :root[data-theme="light"] {
+    /* attio.com's own colours: white, cool blue-greys, near-black ink, fine grey hairlines */
+    --color-canvas: #ffffff;
+    --color-chrome: #f9fafb;
+    --color-surface: #ffffff;
+    --color-panel: #ffffff;
+    --color-raised: #f4f5f7;
+    --color-float: #ffffff;
+    --color-control: #ffffff;
+    --color-control-hover: #f7f8fa;
+    --color-sunken: #f3f4f6;
+    --color-bezel-top: #eef0f3;
+    --color-bezel-bottom: #e4e7ec;
+    --color-screen: #ffffff;
+    --color-field: #ffffff;
+    --color-line: #eef0f3;
+    --color-line-strong: #e4e7ec;
+    --color-edge: #e9ecf0;
+    --color-line-hover: #cad0d9;
+    --color-field-line: #d3d8df;
+    --color-field-line-hover: #b7bec9;
+    --color-fg: #1c1d1f;
+    --color-muted: #33373d;
+    --color-faint: #5b6370;
+    --color-brand: #202124;
+    --color-brand-hover: #33363b;
+    --color-brand-press: #18191b;
+    --color-brand-fg: #202124;
+    --color-brand-soft: color-mix(in srgb, #202124 6%, #ffffff);
+    --color-brand-line: color-mix(in srgb, #202124 28%, #ffffff);
+    --color-on-brand: #ffffff;
+    --color-ok: #1f7a43;
+    --color-warn: #9a6400;
+    --color-danger: #c2410c;
+    --color-info: #1d5fc4;
+    --color-hover: color-mix(in srgb, #1c1d1f 4%, transparent);
+    --color-press: color-mix(in srgb, #1c1d1f 7%, transparent);
+    --color-overlay: rgb(18 19 22 / 0.32);
+    --shadow-float: 0 0 0 1px var(--color-edge), 0 16px 36px -12px rgb(18 19 22 / 0.2), 0 2px 6px rgb(18 19 22 / 0.07);
+    --shadow-sheet: -24px 0 48px -24px rgb(18 19 22 / 0.18);
+    --shadow-tray: 0 0 0 1px rgb(18 19 22 / 0.05);
+    --shadow-recess: 0 0 0 1px rgb(18 19 22 / 0.06);
+    --shadow-panel: 0 0 0 1px var(--color-edge);
+    --shadow-button: 0 0 0 1px #cad0d9;
+    --shadow-button-primary: 0 0 0 1px #505967;
+    --shadow-nav: none;
+  }
+  @media (max-width: 980px) { :root { --spacing-gutter: 16px; } }
+
+  /* the empty-state scenes' palette (studio/components/illustrations.jsx): flat, opaque cards a step above the surface they sit on */
+  :root {
+    --art-card: color-mix(in srgb, var(--color-fg) 4%, var(--color-surface));
+    --art-inset: color-mix(in srgb, var(--color-fg) 8%, var(--color-surface));
+    --art-deep: var(--color-sunken);
+    --art-line: color-mix(in srgb, var(--color-fg) 10%, transparent);
+    --art-line-strong: color-mix(in srgb, var(--color-fg) 20%, transparent);
+    --art-bar: color-mix(in srgb, var(--color-fg) 11%, transparent);
+    --art-bar-strong: color-mix(in srgb, var(--color-fg) 22%, transparent);
+    --art-text: color-mix(in srgb, var(--color-fg) 84%, transparent);
+    --art-faint: color-mix(in srgb, var(--color-fg) 46%, transparent);
+    --art-grid: color-mix(in srgb, var(--color-fg) 13%, transparent);
+    --art-zone: color-mix(in srgb, var(--color-fg) 2%, transparent);
+    --art-brand: var(--color-brand);
+    --art-brand-soft: color-mix(in srgb, var(--color-brand) 13%, var(--art-card));
+    --art-brand-line: color-mix(in srgb, var(--color-brand) 45%, transparent);
+    --art-on-brand: var(--color-on-brand);
+    /* the bento's materials (the website's): a card lighter than the page, a matte object lit from above, its groove, a well */
+    --art-card-face: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #1b1b1f 0%, #151518 100%);
+    --art-card-edge: rgb(255 255 255 / 0.065);
+    --art-card-lit: rgb(255 255 255 / 0.05);
+    --art-face: linear-gradient(180deg, #2a2a2f 0%, #202024 100%);
+    --art-edge: rgb(255 255 255 / 0.07);
+    --art-lift: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 14px 28px -10px rgb(0 0 0 / 0.6);
+    --art-groove: 0 0 0 7px #18181b, 0 0 0 8px rgb(255 255 255 / 0.045);
+    --art-well: #111114;
+    --art-well-shade: inset 0 2px 5px rgb(0 0 0 / 0.65), 0 1px 0 rgb(255 255 255 / 0.045);
+  }
+  :root[data-theme="light"] {
+    --art-card: color-mix(in srgb, var(--color-fg) 1.5%, var(--color-surface));
+    --art-inset: color-mix(in srgb, var(--color-fg) 5%, var(--color-surface));
+    --art-deep: color-mix(in srgb, var(--color-fg) 10%, var(--color-surface));
+    --art-line: color-mix(in srgb, var(--color-fg) 9%, transparent);
+    --art-line-strong: color-mix(in srgb, var(--color-fg) 18%, transparent);
+    --art-bar: color-mix(in srgb, var(--color-fg) 8%, transparent);
+    --art-bar-strong: color-mix(in srgb, var(--color-fg) 16%, transparent);
+    --art-grid: color-mix(in srgb, var(--color-fg) 12%, transparent);
+    --art-brand-soft: color-mix(in srgb, var(--color-brand) 9%, var(--art-card));
+    --art-brand-line: color-mix(in srgb, var(--color-brand) 38%, transparent);
+    --art-card-face: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #fbfbfa 0%, #f3f3f2 100%);
+    --art-card-edge: rgb(18 19 22 / 0.08);
+    --art-card-lit: rgb(255 255 255 / 0.9);
+    --art-face: linear-gradient(180deg, #ffffff 0%, #f1f1ef 100%);
+    --art-edge: rgb(18 19 22 / 0.1);
+    --art-lift: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 22px -10px rgb(18 19 22 / 0.25);
+    --art-groove: 0 0 0 7px #f5f5f4, 0 0 0 8px rgb(18 19 22 / 0.06);
+    --art-well: #ececea;
+    --art-well-shade: inset 0 2px 4px rgb(18 19 22 / 0.12), 0 1px 0 rgb(255 255 255 / 0.8);
+  }
+}
+
+/* bare elements: what a tag looks like before any component styles it */
+/* Tailwind writes a shadow's value into its utility, so the light values above never reached it: say it for light directly. Unlayered, so it outranks the utilities layer. */
+:root[data-theme="light"] .shadow-tray { box-shadow: var(--shadow-tray); }
+:root[data-theme="light"] .shadow-recess { box-shadow: var(--shadow-recess); }
+:root[data-theme="light"] .shadow-panel { box-shadow: var(--shadow-panel); }
+:root[data-theme="light"] .shadow-button { box-shadow: var(--shadow-button); }
+:root[data-theme="light"] .shadow-button-primary { box-shadow: var(--shadow-button-primary); }
+:root[data-theme="light"] .shadow-nav { box-shadow: var(--shadow-nav); }
+:root[data-theme="light"] .shadow-float { box-shadow: var(--shadow-float); }
+:root[data-theme="light"] .shadow-sheet { box-shadow: var(--shadow-sheet); }
+
+@layer base {
+  :root { color-scheme: dark; }
+  :root[data-theme="light"] { color-scheme: light; }
+  html, body { height: 100%; background: var(--color-canvas); color: var(--color-fg); }
+  body { font: 450 14px/1.5 var(--font-sans); letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  #app { height: 100%; }
+  h1, h2, h3, h4 { font-weight: 650; letter-spacing: -0.02em; color: var(--color-fg); }
+  h1 { font-size: 22px; line-height: 1.2; }
+  h2 { font-size: 15px; }
+  h3 { font-size: 14px; }
+  code, kbd, samp, pre { font-family: var(--font-mono); font-size: 12.5px; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  ::selection { background: color-mix(in srgb, var(--color-brand) 30%, transparent); color: var(--color-fg); }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+  :where(a, button, [tabindex], summary):focus-visible { outline: 2px solid var(--color-brand-line); outline-offset: 2px; border-radius: var(--radius-control); }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+
+  /* a bare field looks like the design system's Input, so a form never shows a browser default */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea {
+    width: 100%; min-height: var(--spacing-control); padding: 0 10px; border: 1px solid var(--color-field-line); border-radius: var(--radius-control);
+    background: var(--color-field); color: var(--color-fg); font-size: 13px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+    transition: border-color 0.16s var(--ease-smooth), box-shadow 0.16s var(--ease-smooth);
+  }
+  textarea { padding: 8px 10px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; resize: vertical; min-height: 96px; }
+  :is(input, select, textarea):hover { border-color: var(--color-field-line-hover); }
+  :is(input, select, textarea):focus { outline: none; border-color: var(--color-brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent); }
+  :is(input, select, textarea):disabled { background: var(--color-sunken); color: var(--color-faint); }
+  ::placeholder { color: var(--color-faint); }
+  input[type="checkbox"], input[type="radio"] { width: 15px; height: 15px; accent-color: var(--color-brand); }
+
+  /* a bare table reads like the design system's Table */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  th, td { height: var(--spacing-row); padding: 0 16px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--color-line); }
+  th { height: 36px; background: var(--color-raised); color: var(--color-muted); font-size: 12px; font-weight: 550; white-space: nowrap; }
+  td { font-variant-numeric: tabular-nums; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--color-line-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--color-surface); color: var(--color-muted); font: 600 11px/1 var(--font-sans); }
+}
+
+
+/* the spark: what the brand does in the dark theme. Buttons and fields keep the design system's own look. */
+:root:not([data-theme="light"]) ::selection { background: rgb(255 77 141 / 0.35); }
+
+/* things utilities cannot say */
+/* Type roles: size + weight + leading together, so a page names the role, not the numbers (DESIGN.md → Typography) */
+@utility type-hero { font-size: var(--text-hero); line-height: 1.1; font-weight: 650; letter-spacing: -0.03em; }
+@utility type-display { font-size: var(--text-display); line-height: 1.15; font-weight: 650; letter-spacing: -0.025em; }
+@utility type-page-title { font-size: var(--text-display-sm); line-height: 1.2; font-weight: 650; letter-spacing: -0.02em; }
+@utility type-section-title { font-size: var(--text-title); line-height: 1.3; font-weight: 600; letter-spacing: -0.012em; }
+@utility type-heading { font-size: var(--text-heading); line-height: 1.35; font-weight: 600; }
+@utility type-body { font-size: var(--text-body); line-height: 1.5; font-weight: 450; }
+@utility type-ui { font-size: var(--text-ui); line-height: 1.4; font-weight: 450; }
+@utility type-label { font-size: var(--text-ui); line-height: 1; font-weight: 550; }
+@utility type-button { font-size: var(--text-ui); line-height: 1; font-weight: 550; letter-spacing: -0.003em; }
+@utility type-button-sm { font-size: var(--text-ui-sm); line-height: 1; font-weight: 550; }
+@utility type-caption { font-size: var(--text-caption); line-height: 1.4; font-weight: 450; color: var(--color-muted); }
+@utility type-overline { font-size: var(--text-3xs); line-height: 1; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-muted); }
+@utility type-mono { font-family: var(--font-mono); font-size: var(--text-ui-sm); line-height: 1.5; font-weight: 450; }
+
+@utility scrollbar-none { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+@utility font-inherit { font: inherit; }
+@utility text-balance { text-wrap: balance; }
+/* the dotted ground behind canvases (topology, flow editor) */
+@utility dot-grid { background-image: radial-gradient(circle, var(--color-line-strong) 1px, transparent 1.2px); background-size: 20px 20px; }
+
+/* the theme switch crossfades (View Transition API) */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.28s; animation-timing-function: var(--ease-smooth); }
+/* Switching theme from a button: the new theme grows out of it (theme.js animates the clip), so the usual crossfade is off. */
+:root[data-theme-reveal]::view-transition-old(root), :root[data-theme-reveal]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root[data-theme-reveal]::view-transition-new(root) { z-index: 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+
+/* The email being edited (TipTap/ProseMirror writes this HTML, so its elements cannot carry classes): drawn on its own light sheet with the
+   template's --mail-* values, so it looks as it will in an inbox. */
+@utility mail-sheet {
+  position: relative; width: min(100%, var(--mail-width)); margin: 0 auto; border-radius: var(--mail-radius); background: var(--mail-content); color: var(--mail-text);
+  font-family: var(--mail-font); font-size: var(--mail-size); line-height: var(--mail-line);
+  box-shadow: 0 1px 2px rgb(6 8 11 / 0.06), 0 8px 30px rgb(6 8 11 / 0.08);
+  & .ProseMirror { min-height: 320px; padding: var(--mail-pad); outline: none; letter-spacing: normal; overflow-wrap: break-word; }
+  & .ProseMirror > * + * { margin-top: 0; }
+  & p { margin: 0 0 16px; }
+  & :is(h1, h2, h3) { margin: 0 0 14px; color: var(--mail-heading); font-family: var(--mail-font); letter-spacing: -0.01em; line-height: 1.25; }
+  & h1 { font-size: 28px; font-weight: 700; }
+  & h2 { font-size: 22px; font-weight: 700; }
+  & h3 { font-size: 18px; font-weight: 600; }
+  & a { color: var(--mail-link); text-decoration: underline; }
+  & :is(ul, ol) { margin: 0 0 16px; padding-left: 24px; }
+  & ul { list-style: disc; }
+  & ol { list-style: decimal; }
+  & li p { margin: 0 0 4px; }
+  & blockquote { margin: 0 0 16px; padding: 4px 0 4px 16px; border-left: 3px solid var(--mail-border); color: var(--mail-muted); }
+  & code { font-size: 0.9em; }
+  & hr { margin: 24px 0; border: 0; border-top: 1px solid var(--mail-border); }
+  & hr.ProseMirror-selectednode { outline: 2px solid var(--color-brand); outline-offset: 4px; }
+  & :is(p, h1, h2, h3).is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: #70757d; pointer-events: none; }
+  & .ProseMirror-gapcursor::after { border-top-color: var(--mail-text); }
+  & ::selection { background: rgb(18 19 22 / 0.14); }
+}
+
+/* The flow editor's canvas (React Flow draws its own DOM): its variables and parts follow the theme. Put on <ReactFlow className="flow-theme">. */
+@utility flow-theme {
+  --xy-background-color: var(--color-canvas);
+  --xy-background-pattern-dots-color-default: var(--color-line-strong);
+  --xy-minimap-background-color: var(--color-surface);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--color-canvas) 72%, transparent);
+  --xy-minimap-mask-stroke-color: var(--color-line-hover);
+  --xy-minimap-node-background-color: var(--color-line-strong);
+  --xy-controls-button-background-color: var(--color-surface);
+  --xy-controls-button-background-color-hover: var(--color-raised);
+  --xy-controls-button-color: var(--color-fg);
+  --xy-controls-button-color-hover: var(--color-fg);
+  --xy-controls-button-border-color: var(--color-line);
+  --xy-edge-stroke-default: var(--color-line-hover);
+  --xy-edge-stroke-selected-default: var(--color-brand);
+  --xy-handle-background-color-default: var(--color-brand);
+  --xy-handle-border-color-default: var(--color-surface);
+  & .react-flow__handle { width: 10px; height: 10px; background: var(--color-brand); border: 2px solid var(--color-surface); }
+  & .react-flow__handle.error-handle { background: var(--color-danger); }
+  /* the flow blocks' connection dots (BlockNode.jsx): each output in its own colour, the input quiet, the error dot small on the right */
+  & .react-flow__handle.fb-port { width: 11px; height: 11px; min-width: 0; min-height: 0; background: var(--port, var(--color-line-hover)); border: 2px solid var(--color-canvas); transition: transform 0.12s ease; }
+  & .react-flow__handle.fb-port:hover { transform: translate(-50%, 50%) scale(1.35); }
+  & .react-flow__handle.fb-in { background: var(--color-surface); border-color: var(--color-line-hover); }
+  & .react-flow__handle.fb-in:hover { transform: translate(-50%, -50%) scale(1.35); }
+  & .react-flow__handle.fb-error { width: 9px; height: 9px; }
+  & .react-flow__handle.fb-error:hover { transform: translate(50%, -50%) scale(1.35); }
+  & .react-flow__node { cursor: grab; }
+  & .react-flow__background { color: var(--color-line-strong); }
+  & :is(.react-flow__controls, .react-flow__minimap) { overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: var(--radius-card); box-shadow: none; }
+  & .react-flow__minimap svg { background: var(--color-surface); }
+  & .react-flow__controls button { border-bottom: 1px solid var(--color-line); background: var(--color-surface); color: var(--color-fg); fill: var(--color-fg); }
+  & .react-flow__controls button:hover { background: var(--color-raised); }
+  & .react-flow__edge-path { stroke: var(--color-line-strong); stroke-width: 1.8; }
+  & .react-flow__edge.selected .react-flow__edge-path { stroke: var(--color-brand); }
+  & .react-flow__edge-textbg { fill: var(--color-canvas); }
+  & .react-flow__edge-text { fill: var(--color-muted); font-size: 10px; }
+}
+
+/*
+ * Marketplace pictures (pages/marketplace.jsx, AppArt): the website bento's materials. A card a step lighter than the page, lit softly
+ * from a corner; matte objects lit from above with soft shading under them, set in a groove; wells sunk below the surface; thin lines.
+ * Grey throughout; orange marks the one thing that is happening.
+ */
+:root {
+  --mk-card: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #1d1d21 0%, #18181b 100%);
+  --mk-card-edge: rgb(255 255 255 / 0.065);
+  --mk-face: linear-gradient(180deg, #2a2a2f 0%, #202024 100%);
+  --mk-face-flat: #26262b;
+  --mk-edge: rgb(255 255 255 / 0.07);
+  --mk-lit: inset 0 1px 0 rgb(255 255 255 / 0.09);
+  --mk-shade: 0 14px 28px -10px rgb(0 0 0 / 0.6);
+  --mk-ring: #19191c;
+  --mk-groove: 0 0 0 7px var(--mk-ring), 0 0 0 8px rgb(255 255 255 / 0.045);
+  --mk-well: #121215;
+  --mk-well-shade: inset 0 2px 5px rgb(0 0 0 / 0.65), 0 1px 0 rgb(255 255 255 / 0.045);
+  --mk-ink: rgb(255 255 255 / 0.42);
+  --mk-bar: rgb(255 255 255 / 0.09);
+  --mk-bar-soft: rgb(255 255 255 / 0.05);
+  --mk-line: rgb(255 255 255 / 0.07);
+  --mk-beam: radial-gradient(42% 55% at 50% 30%, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0) 100%);
+  --mk-glow: rgb(255 106 0 / 0.5);
+}
+:root[data-theme="light"] {
+  --mk-card: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #f1f1ef 0%, #e9e9e6 100%);
+  --mk-card-edge: rgb(18 19 22 / 0.07);
+  --mk-face: linear-gradient(180deg, #ffffff 0%, #f4f4f2 100%);
+  --mk-face-flat: #fafaf9;
+  --mk-edge: rgb(18 19 22 / 0.08);
+  --mk-lit: inset 0 1px 0 rgb(255 255 255 / 1);
+  --mk-shade: 0 14px 26px -12px rgb(18 19 22 / 0.28);
+  --mk-ring: #ececea;
+  --mk-groove: 0 0 0 7px var(--mk-ring), 0 0 0 8px rgb(18 19 22 / 0.06);
+  --mk-well: #dfdfdb;
+  --mk-well-shade: inset 0 2px 4px rgb(18 19 22 / 0.16), 0 1px 0 rgb(255 255 255 / 0.9);
+  --mk-ink: rgb(18 19 22 / 0.4);
+  --mk-bar: rgb(18 19 22 / 0.11);
+  --mk-bar-soft: rgb(18 19 22 / 0.06);
+  --mk-line: rgb(18 19 22 / 0.09);
+  --mk-beam: radial-gradient(42% 55% at 50% 30%, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0) 100%);
+  --mk-glow: rgb(255 106 0 / 0.55);
+}
+@utility mk-card { background: var(--mk-card); border: 1px solid var(--mk-card-edge); box-shadow: var(--mk-lit); }
+@utility mk-obj { background: var(--mk-face); border: 1px solid var(--mk-edge); box-shadow: var(--mk-lit), var(--mk-shade); color: var(--mk-ink); }
+@utility mk-groove { box-shadow: var(--mk-lit), var(--mk-shade), var(--mk-groove); }
+@utility mk-well { background: var(--mk-well); box-shadow: var(--mk-well-shade); }
+@utility mk-bar { background: var(--mk-bar); }
+@utility mk-bar-soft { background: var(--mk-bar-soft); }
+@utility mk-on { box-shadow: var(--mk-lit), var(--mk-shade), 0 0 0 1px var(--mk-glow); }
+@utility mk-beam { background: var(--mk-beam); }
+@utility mk-horizon { border-top: 1px solid var(--mk-line); border-radius: 50%; background: radial-gradient(50% 30% at 50% 0%, var(--mk-bar-soft), transparent 100%); }
+
+/* the loader's mark (loader.jsx PlanetLoader): each part on its own curve, all on one 3.2 s cycle */
+.pb-form { transform-origin: center; animation: pbf-cycle 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite both; }
+.pb-form .pbf-lobe { transform-box: fill-box; transform-origin: center; animation: pbf-lobe 3.2s cubic-bezier(0.34, 1.4, 0.64, 1) infinite both; }
+.pb-form .pbf-sweep { animation: pbf-sweep 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite both; }
+.pb-form .pbf-left { animation: pbf-left 3.2s cubic-bezier(0.34, 1.5, 0.64, 1) infinite both; }
+.pb-form .pbf-right { animation: pbf-right 3.2s cubic-bezier(0.34, 1.5, 0.64, 1) infinite both; }
+@media (prefers-reduced-motion: reduce) { .pb-form, .pb-form .pbf-lobe, .pb-form .pbf-sweep, .pb-form .pbf-left, .pb-form .pbf-right { animation: none; } .pb-form .pbf-sweep { stroke-dashoffset: 0; } }

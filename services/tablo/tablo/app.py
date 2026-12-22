@@ -67,7 +67,7 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     public.register(app)
     tasks: list[asyncio.Task[None]] = []
 
-    watch = Watch(settings.database_url)
+    watch = Watch(settings.listen_url or settings.database_url)
 
     @app.on_startup
     async def start():

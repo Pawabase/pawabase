@@ -10,6 +10,8 @@ from sillo.config import Config
 class Settings(Config):
     #: Tablo's own tables (definitions, migrations, saved queries), and the default home of resource data.
     database_url: str = "postgres://tablo:tablo@127.0.0.1:24583/pawabase"
+    #: A direct login for LISTEN (schema changes). A pooler in transaction mode cannot hold one; empty is ``database_url``.
+    listen_url: str = ""
     generate_schemas: bool = False
     #: A read-only login that can see every schema. Studio browses the platform's own tables (auth, storage, flows...) with it; empty shows only what tablo can read.
     studio_database_url: str = ""

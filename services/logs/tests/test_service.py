@@ -153,3 +153,15 @@ def test_a_logged_statement_keeps_its_time_and_text():
     assert event["message"] == "SELECT 1" and event["fields"]["duration_ms"] == 12.5 and event["fields"]["statement"] == "SELECT 1"
     extended = postgres.parse(json.dumps({"timestamp": "2026-12-22 10:00:00.123 UTC", "error_severity": "LOG", "message": "duration: 0.3 ms  execute <unnamed>: SELECT $1"}).encode())
     assert extended["message"] == "SELECT $1" and extended["fields"]["duration_ms"] == 0.3
+
+
+def test_show_never_hides_what_the_search_asks_for():
+    from logs.read.search import stream_parts
+
+    # Show: requests only, but message: is a log field, so the logs are searched anyway
+    assert set(stream_parts("show:request message:timeout")) == {"log"}
+    assert set(stream_parts("show:request status:500")) == {"request"}
+    # a plain Show still narrows
+    assert set(stream_parts("show:request")) == {"request"}
+    assert set(stream_parts("show:tablo")) == {"log"}
+    assert set(stream_parts("show:tablo status:500")) == {"request"}

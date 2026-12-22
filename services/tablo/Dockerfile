@@ -11,4 +11,4 @@ RUN useradd --system --uid 10001 tablo
 USER tablo
 EXPOSE 29653
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:29653/healthz').status==200 else 1)"
-CMD ["/srv/services/tablo/.venv/bin/uvicorn", "tablo.app:app", "--host", "0.0.0.0", "--port", "29653", "--timeout-keep-alive", "65", "--proxy-headers"]
+CMD ["/srv/services/tablo/.venv/bin/uvicorn", "tablo.app:app", "--host", "0.0.0.0", "--loop", "uvloop", "--http", "httptools", "--backlog", "4096", "--port", "29653", "--timeout-keep-alive", "65", "--proxy-headers"]

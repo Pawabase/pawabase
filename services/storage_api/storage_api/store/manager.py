@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from gatekit import note
 from sillo.exceptions import HTTPException
-from sillo.storage import Bucket, MemoryDriver
+from sillo.storage import Bucket, LocalDriver, MemoryDriver
 from sillo.storage.base import Action, StorageEvent
 from sillo.storage.errors import PolicyRefused
 from sillo.storage.paths import normalise
@@ -174,10 +175,12 @@ class StorageManager:
         kind = config["driver"]
         if kind == "memory":
             driver = MemoryDriver()
+        elif kind == "local":
+            driver = LocalDriver(Path(str(config["path"])).joinpath(*(p for p in (str(config.get("prefix") or "").strip("/"), bucket) if p)))
         elif kind == "s3":
             driver = self._s3(config, bucket)
         else:
-            raise ValueError(f"unknown storage driver {kind!r}: files are kept in an S3-compatible store")
+            raise ValueError(f"unknown storage driver {kind!r}: files are kept on this instance's disk or in an S3-compatible store")
         driver.listen(self._listener())
         self._drivers[key] = driver
         return driver
@@ -194,6 +197,9 @@ class StorageManager:
             A one-line description of the default storage, for the startup log.
         """
         config = self.settings.default_storage()
+        if config["driver"] == "local":
+            Path(str(config["path"])).mkdir(parents=True, exist_ok=True)
+            return f"storage: local {config['path']} (default)"
         if config["driver"] != "s3":
             return f"storage: {config['driver']} (default)"
         driver = self._s3(config)

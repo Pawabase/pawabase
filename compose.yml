@@ -7,6 +7,7 @@ x-service: &service
   restart: unless-stopped
   depends_on:
     db: {condition: service_healthy}
+    pgbouncer: {condition: service_healthy}
     cache: {condition: service_healthy}
 
 services:
@@ -40,6 +41,33 @@ services:
       interval: 5s
       retries: 20
 
+  # Every service reaches the database through this: thousands of client connections share a few dozen real ones (transaction pooling).
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    environment:
+      IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
+      TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
+      STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
+      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
+      CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
+      REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
+      LOGS_DB_PASSWORD: ${LOGS_DB_PASSWORD:?}
+      STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}
+      POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-80}
+      MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-80000}
+    volumes:
+      - ./deploy/pgbouncer/entrypoint.sh:/entrypoint.sh:ro
+      - pgblogs:/var/log/pgbouncer
+    ulimits: {nofile: {soft: 100000, hard: 100000}}
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6432"]
+      interval: 5s
+      retries: 20
+
   cache:
     image: redis:7-alpine
     restart: unless-stopped
@@ -63,7 +91,7 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
       IDHUB_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@db:24583/pawabase
+      IDHUB_DATABASE_URL: postgres://idhub:${IDHUB_DB_PASSWORD}@pgbouncer:6432/pawabase
       IDHUB_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       IDHUB_GENERATE_SCHEMAS: "true"
       IDHUB_SECRET: ${INSTANCE_SECRET:?}
@@ -86,8 +114,9 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/pawabase
-      TABLO_STUDIO_DATABASE_URL: ${STUDIO_DB_PASSWORD:+postgres://studio:${STUDIO_DB_PASSWORD}@db:24583/pawabase}   # read-only, every schema: Studio's schema browser
+      TABLO_DATABASE_URL: postgres://tablo:${TABLO_DB_PASSWORD}@pgbouncer:6432/pawabase
+      TABLO_STUDIO_DATABASE_URL: ${STUDIO_DB_PASSWORD:+postgres://studio:${STUDIO_DB_PASSWORD}@pgbouncer:6432/pawabase}   # read-only, every schema: Studio's schema browser
+      TABLO_LISTEN_URL: postgres://tablo:${TABLO_DB_PASSWORD}@db:24583/pawabase   # LISTEN needs a connection of its own, straight to the database
       TABLO_GENERATE_SCHEMAS: "true"
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       TABLO_IDHUB_URL: http://idhub:38471
@@ -105,24 +134,25 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@db:24583/pawabase
+      STORAGE_API_DATABASE_URL: postgres://storage_api:${STORAGE_API_DB_PASSWORD}@pgbouncer:6432/pawabase
       STORAGE_API_GENERATE_SCHEMAS: "true"
       STORAGE_API_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       STORAGE_API_IDHUB_URL: http://idhub:38471
       STORAGE_API_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       STORAGE_API_SERVICE_KEY: ${STORAGE_API_SERVICE_KEY:-}
       STORAGE_API_SECRET: ${STORAGE_API_SECRET:?}
-      # files live outside the instance, in the shared S3 bucket under the project's own prefix
-      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:?}
-      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:?}
+      # Files go to an S3 store when OBJECTS_* (or FILES_ROLE_ARN) are set, under the project's own prefix; otherwise they are kept on this instance's disk (the files volume)
+      STORAGE_API_S3_ENDPOINT: ${OBJECTS_ENDPOINT:-}
+      STORAGE_API_S3_PUBLIC_ENDPOINT: ${OBJECTS_ENDPOINT:-}
       STORAGE_API_S3_REGION: ${OBJECTS_REGION:-us-east-1}
-      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:?}
+      STORAGE_API_S3_BUCKET: ${OBJECTS_BUCKET:-pawabase}
       # No S3 key lives here. FILES_TOKEN says which project this is; AWS swaps it (FILES_ROLE_ARN) for a key that opens this project's folder, FILES_PREFIX, and nothing else.
       STORAGE_API_S3_ROLE_ARN: ${FILES_ROLE_ARN:-}
       STORAGE_API_S3_WEB_IDENTITY_TOKEN: ${FILES_TOKEN:-}
       STORAGE_API_S3_ACCESS_KEY: ${OBJECTS_ACCESS_KEY:-}   # only for a self-hosted store without Cloud
       STORAGE_API_S3_SECRET_KEY: ${OBJECTS_SECRET_KEY:-}
       STORAGE_API_S3_PREFIX: ${FILES_PREFIX:-${PROJECT_REF:-local}/}
+    volumes: ["files:/data/files"]
 
   realtime:
     <<: *service
@@ -130,16 +160,16 @@ services:
     image: pawabase/realtime
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
-      WEB_CONCURRENCY: ${REALTIME_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
+      WEB_CONCURRENCY: ${REALTIME_WORKERS:-4}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
+      REALTIME_DATABASE_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@pgbouncer:6432/pawabase
       REALTIME_GENERATE_SCHEMAS: "true"
       REALTIME_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       REALTIME_IDHUB_URL: http://idhub:38471
-      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@db:24583/pawabase
+      REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@pgbouncer:6432/pawabase
       REALTIME_SERVICE_KEY: ${REALTIME_SERVICE_KEY:-}
 
   flowrun:
@@ -156,11 +186,11 @@ services:
       FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
       FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
       FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-3}   # worker processes, each running the concurrency above
-      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
+      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
       FLOWRUN_GENERATE_SCHEMAS: "true"
       FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       FLOWRUN_IDHUB_URL: http://idhub:38471
-      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@db:24583/pawabase
+      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
       FLOWRUN_CONTROL_URL: http://control:31748
       FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
       FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
@@ -176,15 +206,16 @@ services:
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
+      CONTROL_DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD}@pgbouncer:6432/pawabase
       CONTROL_GENERATE_SCHEMAS: "true"
       CONTROL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       CONTROL_SERVICE_KEY: ${CONTROL_SERVICE_KEY:-}
-      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@db:24583/pawabase
+      CONTROL_DATA_URL: postgres://control:${CONTROL_DB_PASSWORD}@pgbouncer:6432/pawabase
       CONTROL_SECRET: ${INSTANCE_SECRET:?}
       CONTROL_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      CONTROL_STUDIO_MODE: ${EDGE_SEED:+self-hosted}   # empty on a Cloud-run instance (Cloud keeps the seed)
 
   # This project's requests, errors, logs, traces and alerts, in its own `logs` schema. Reads the gateway's access log; Studio reaches it at /logs/v1.
   logs:
@@ -195,14 +226,38 @@ services:
       db: {condition: service_healthy}
     environment:
       WEB_CONCURRENCY: ${LOGS_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
-      LOGS_DATABASE_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@db:24583/pawabase
+      LOGS_DATABASE_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@pgbouncer:6432/pawabase
+      LOGS_LEADER_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@db:24583/pawabase   # the leader lock is a session lock: it needs a connection straight to the database
       LOGS_PROJECT: ${PROJECT_REF:-local}
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       LOGS_ACCESS_LOG: /front-logs/access.log
       LOGS_REQUESTS_DAYS: ${LOGS_DAYS:-7}
       LOGS_LOGS_DAYS: ${LOGS_DAYS:-7}
-    volumes: ["frontlogs:/front-logs", "pglogs:/pg-logs:ro"]
+    volumes: ["frontlogs:/front-logs", "pglogs:/pg-logs:ro", "pgblogs:/pgb-logs:ro"]
+
+  # Studio for this instance, served by the instance itself. Optional: `docker compose --profile studio up -d` (or `make studio`).
+  # Self-hosted sign-in: the operator password (ADMIN_TOKEN) is checked here and exchanged for a ten-minute key signed with EDGE_SEED, which no other
+  # service holds. Pawabase Cloud writes no EDGE_SEED; there Studio is Cloud's, and this service has nothing to sign with and refuses sign-in.
+  studio:
+    profiles: ["studio"]
+    build: {context: ., dockerfile: services/studio/Dockerfile, args: {VERSION: "${STUDIO_VERSION:-dev}"}}
+    image: pawabase/studio
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 256m
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${STUDIO_HOST_PORT:-43519}:43519"]
+    environment:
+      STUDIO_PROJECT: ${PROJECT_REF:-local}
+      STUDIO_API_URL: ${STUDIO_API_URL:-${PUBLIC_URL:-http://localhost}}
+      STUDIO_ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      STUDIO_EDGE_SEED: ${EDGE_SEED:-}
+      STUDIO_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+    depends_on:
+      gateway: {condition: service_healthy}
 
   # The gateway: the one container everything outside reaches the services through. Listens on 80 and 443, checks the signed API key (the Pawabase plugin),
   # answers CORS preflights, rate-limits per key, and sends each request to the service that answers it. Its routes, plugin and startup are in the image
@@ -231,5 +286,7 @@ services:
 volumes:
   frontlogs:
   pglogs:
+  pgblogs:
+  files:
   db:
   cache:

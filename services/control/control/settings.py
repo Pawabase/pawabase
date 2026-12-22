@@ -73,6 +73,8 @@ class Settings(Config):
     app_env: str = "production"
     #: Signs the tokens Cloud gives Studio for this instance. Empty: ``/studio`` refuses everyone.
     edge_public_keys: str = ""  # who signs this project's keys (kid:key, comma separated): Studio's token is one of them
+    #: "self-hosted" when the instance's own Studio signs the operator in (compose sets it when EDGE_SEED is in .env); empty means Pawabase Cloud runs this project.
+    studio_mode: str = ""
     #: Where Studio is served from, separated by commas.
     studio_origins: str = ""
     #: How flowrun reaches control to run a queued job (an import).

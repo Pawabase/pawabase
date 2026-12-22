@@ -8,13 +8,15 @@ Observability's system view.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.container import Control
 from control.observe import feeds, registry
-from control.observe.health.system_health import system_report
+from control.delivery.mail.models import MailLog
 from control.observe.requests.models import RequestLog
 
 
@@ -25,7 +27,10 @@ def month(now: datetime | None = None) -> tuple[str, datetime]:
 
 async def count_rows(n: Control, service: str, path: str) -> int:
     """How many rows a list of another service holds: its ``total``, else the rows it sent."""
-    answer = await feeds.ask(n, service, path, params={"limit": "1000"})
+    answer = await feeds.ask(n, service, path, params={"limit": "1"})
+    if isinstance(answer, dict) and isinstance(answer.get("total"), int):
+        return answer["total"]
+    answer = await feeds.ask(n, service, path, params={"limit": "1000"})  # a list that does not count itself: read it
     if isinstance(answer, dict) and isinstance(answer.get("total"), int):
         return answer["total"]
     data = answer.get("data") if isinstance(answer, dict) else answer
@@ -76,8 +81,7 @@ async def _limits(n: Control) -> list[dict[str, Any]]:
         found.append(_limit_entry("plan_users", "Users (plan)", users, plan.get("max_active_users"), "users"))
         found.append(_limit_entry("plan_api_keys", "API keys (plan)", keys, plan.get("max_api_keys"), "keys"))
         if plan.get("max_flow_runs_per_month"):
-            _, start = month()
-            runs = len(await feeds.rows(n, "flow_runs", since=start))
+            runs = int((await feeds.job_metrics(n, 60)).get("flows", {}).get("this_month") or 0)
             found.append(_limit_entry("plan_flow_runs", "Flow runs this month", runs, plan.get("max_flow_runs_per_month"), "flows"))
     return [entry for entry in found if entry]
 
@@ -115,45 +119,29 @@ async def _requests(since: datetime, window: str) -> list[dict[str, str]]:
 
 
 async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]:
-    """Background work, flows, webhooks and mail, from the same report Observability uses."""
+    """Background work, flows, webhooks and mail, from the counts flowrun keeps (one small request), not from every row."""
     found: list[dict[str, str]] = []
-    report = await system_report(n, minutes)
-    jobs = report["jobs"]["totals"]
-    if jobs["total"] >= 5 and jobs["success_rate"] is not None:
-        failed_rate = (100 - jobs["success_rate"]) / 100
-        if failed_rate >= 0.1:
-            found.append(
-                _finding(
-                    "critical" if failed_rate >= 0.3 else "warning",
-                    "jobs",
-                    "Background jobs are failing",
-                    f"{failed_rate:.0%} of {jobs['total']:,} jobs in {window} failed.",
-                    "jobs",
-                )
-            )
-    flows = report["flows"]["totals"]
-    if flows["runs"] >= 5 and _rate(flows["failed"], flows["runs"]) >= 0.1:
+    report = await feeds.job_metrics(n, minutes)
+    jobs = report["jobs"]
+    if jobs["total"] >= 5 and jobs["failure_rate"] is not None and jobs["failure_rate"] >= 0.1:
+        failed_rate = jobs["failure_rate"]
         found.append(
             _finding(
-                "warning",
-                "flows",
-                "Flows are failing",
-                f"{flows['failed']:,} of {flows['runs']:,} flow runs in {window} failed.",
-                "flows",
+                "critical" if failed_rate >= 0.3 else "warning",
+                "jobs",
+                "Background jobs are failing",
+                f"{failed_rate:.0%} of {jobs['total']:,} jobs in {window} failed.",
+                "jobs",
             )
         )
-    for schedule in report["schedules"]:
-        if schedule.get("enabled") and schedule.get("last_status") == "failed":
-            found.append(
-                _finding(
-                    "warning",
-                    "schedules",
-                    "A schedule failed",
-                    f"Schedule {schedule['name']} failed on its last run.",
-                    "schedules",
-                )
-            )
-    for endpoint in report["webhooks"]["by_endpoint"]:
+    flow_status = report["flows"]["by_status"]
+    runs, failed = sum(flow_status.values()), flow_status.get("failed", 0)
+    if runs >= 5 and _rate(failed, runs) >= 0.1:
+        found.append(_finding("warning", "flows", "Flows are failing", f"{failed:,} of {runs:,} flow runs in {window} failed.", "flows"))
+    for schedule in await feeds.rows(n, "schedules"):
+        if schedule.enabled and schedule.last_status == "failed":
+            found.append(_finding("warning", "schedules", "A schedule failed", f"Schedule {schedule.name} failed on its last run.", "schedules"))
+    for endpoint in report["webhooks"].get("by_endpoint", []):
         if endpoint["total"] >= 3 and _rate(endpoint["failed"], endpoint["total"]) >= 0.5:
             found.append(
                 _finding(
@@ -164,17 +152,10 @@ async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]
                     "webhooks",
                 )
             )
-    mail = report["mail"]["totals"]
-    if mail.get("failed"):
-        found.append(
-            _finding(
-                "warning",
-                "mail",
-                "Email is not being sent",
-                f"{mail['failed']:,} emails failed to send in {window}.",
-                "mail",
-            )
-        )
+    since = datetime.now(UTC) - timedelta(minutes=minutes)
+    mail_failed = await MailLog.filter(created_at__gte=since, status="failed").count()
+    if mail_failed:
+        found.append(_finding("warning", "mail", "Email is not being sent", f"{mail_failed:,} emails failed to send in {window}.", "mail"))
     return found
 
 
@@ -269,36 +250,61 @@ async def _schema_drift(n: Control) -> list[dict[str, str]]:
     return found
 
 
+_CACHE_SECONDS = 20.0
+_cache: dict[int, tuple[float, dict[str, Any]]] = {}
+_locks: dict[int, asyncio.Lock] = {}
+
+
 async def advise(n: Control, minutes: int = 60) -> dict[str, Any]:
     """Findings for one environment over the last *minutes*, most urgent first, and its usage against its limits.
 
-    Each source is read on its own: one that cannot be read is named in ``unavailable`` and the rest still answer,
-    so a broken table or an unreachable worker never turns the dashboard's advisor into an error.
+    Every open Studio tab asks once a minute, so the answer is worked out once and shared for a few seconds; callers that arrive while it is
+    being worked out wait for that one answer instead of each starting their own.
     """
+    lock = _locks.setdefault(minutes, asyncio.Lock())
+    async with lock:
+        kept = _cache.get(minutes)
+        if kept and time.monotonic() - kept[0] < _CACHE_SECONDS:
+            return kept[1]
+        answer = await _advise(n, minutes)
+        _cache[minutes] = (time.monotonic(), answer)
+        return answer
+
+
+async def _advise(n: Control, minutes: int) -> dict[str, Any]:
+    """Each source is read on its own, all at once: one that cannot be read is named in ``unavailable`` and the rest still answer,
+    so a broken table or an unreachable worker never turns the advisor into an error."""
     since = datetime.now(UTC) - timedelta(minutes=minutes)
     window = "the last hour" if minutes == 60 else f"the last {minutes} minutes"
-    found: list[dict[str, str]] = []
-    unavailable: list[str] = []
 
-    for area, section in (
-        ("requests", _requests(since, window)),
-        ("system", _system(n, minutes, window)),
-        ("schedules", _skipped_schedules(n)),
-        ("schema", _schema_drift(n)),
-    ):
+    async def timed(area: str, work: Any) -> Any:
+        began = time.perf_counter()
         try:
-            found.extend(await section)
+            return area, await work
         except Exception:  # noqa: BLE001 - see the docstring
             logger.exception("advisor: could not read %s", area)
-            unavailable.append(area)
+            return area, None
+        finally:
+            logger.debug("advisor %s took %.2fs", area, time.perf_counter() - began)
 
+    results = await asyncio.gather(
+        timed("requests", _requests(since, window)),
+        timed("system", _system(n, minutes, window)),
+        timed("schedules", _skipped_schedules(n)),
+        timed("schema", _schema_drift(n)),
+        timed("limits", _limits(n)),
+    )
+    found: list[dict[str, str]] = []
+    unavailable: list[str] = []
     limits: list[dict[str, Any]] = []
-    try:
-        limits = await _limits(n)
-        found.extend(_limit_findings(limits))
-    except Exception:  # noqa: BLE001
-        logger.exception("advisor: could not read limits")
-        unavailable.append("limits")
+    for area, value in results:
+        if value is None:
+            unavailable.append(area)
+        elif area == "limits":
+            limits = value
+            found.extend(_limit_findings(limits))
+        else:
+            found.extend(value)
 
     order = {"critical": 0, "warning": 1}
     return {

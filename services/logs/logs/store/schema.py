@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS logs (  -- one line a service wrote, or one thing tha
     action text       -- set when the line records something that was done (auth.login, db.query) rather than something that was said
 );
 CREATE INDEX IF NOT EXISTS logs_ts ON logs (ts DESC, id DESC);
+CREATE INDEX IF NOT EXISTS logs_action_ts ON logs (action, ts DESC) WHERE action IS NOT NULL;
 CREATE INDEX IF NOT EXISTS logs_user ON logs (user_id, ts DESC) WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS logs_request_id ON logs (request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS logs_message_trgm ON logs USING gin (message gin_trgm_ops);
