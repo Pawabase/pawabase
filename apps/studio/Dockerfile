@@ -6,7 +6,7 @@
 # (distroless Node, no shell, no package manager, non-root).
 
 # ── build ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-FROM --platform=$BUILDPLATFORM node:22-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 COPY apps/studio/package.json apps/studio/package-lock.json ./
