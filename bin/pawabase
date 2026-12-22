@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# pawabase: run and look after one Pawabase instance. Needs only Docker (and git for `update`).
+#
+#   bin/pawabase setup            write .env with fresh secrets and keys (never overwrites)
+#   bin/pawabase up [service...]  build and start, wait until healthy        (alias: start)
+#   bin/pawabase down             stop; the data stays in its volumes        (alias: stop)
+#   bin/pawabase restart [svc]    restart everything, or one service
+#   bin/pawabase status           what is running and how healthy it is      (alias: ps)
+#   bin/pawabase logs [svc]       follow the logs
+#   bin/pawabase psql             a SQL prompt on the project's database
+#   bin/pawabase shell <svc>      a shell inside a service
+#   bin/pawabase doctor           check Docker, .env, ports and health, and say what to fix
+#   bin/pawabase backup           a dump of the database (and the files) into ./backups
+#   bin/pawabase restore <file>   load a dump made by `backup`; stops the apps while it runs
+#   bin/pawabase key <role> [s]   a new API key (anon, authenticated, service_role), optionally expiring in s seconds
+#   bin/pawabase update           pull, rebuild and restart
+#   bin/pawabase studio           print Studio's address and how to sign in
+#   bin/pawabase config           the compose files in use, and the merged result with --full
+#   bin/pawabase clean            stop and DELETE this instance's data (asks first)
+#
+# Settings, from the environment:
+#   PAWABASE_STACKS   comma list of variants from docker/compose/ to add: dev, prod, scale, public, backup, monitoring, s3, ci
+#   PAWABASE_STUDIO   1 (default) includes Studio; 0 leaves it out
+#   PAWABASE_ENV_FILE the env file (default .env)
+#   PAWABASE_PROJECT  the Docker Compose project name (default pawabase-instance)
+set -eo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+ENV_FILE="${PAWABASE_ENV_FILE:-.env}"
+PROJECT="${PAWABASE_PROJECT:-pawabase-instance}"
+STACKS="${PAWABASE_STACKS:-}"
+STUDIO="${PAWABASE_STUDIO:-1}"
+
+if [ -t 1 ]; then B=$'\033[1m'; R=$'\033[31m'; G=$'\033[32m'; Y=$'\033[33m'; D=$'\033[2m'; N=$'\033[0m'; else B=; R=; G=; Y=; D=; N=; fi
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '%s!%s %s\n' "$Y" "$N" "$*"; }
+die()  { printf '%s✗%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+compose_args() {
+  local args=(-p "$PROJECT" -f compose.yml)
+  [ -f "$ENV_FILE" ] && args+=(--env-file "$ENV_FILE")
+  local s
+  IFS=',' read -ra picked <<<"$STACKS"
+  for s in "${picked[@]}"; do
+    [ -z "$s" ] && continue
+    [ -f "docker/compose/$s.yml" ] || die "unknown stack '$s' (see docker/compose/)"
+    args+=(-f "docker/compose/$s.yml")
+  done
+  [ "$STUDIO" = "1" ] && args+=(--profile studio)
+  printf '%s\0' "${args[@]}"
+}
+dc() { local a=(); while IFS= read -r -d '' x; do a+=("$x"); done < <(compose_args); docker compose "${a[@]}" "$@"; }
+
+need_docker() { command -v docker >/dev/null || die "Docker is not installed. https://docs.docker.com/get-docker/"; docker info >/dev/null 2>&1 || die "Docker is installed but not running."; }
+need_env() { [ -f "$ENV_FILE" ] || die "$ENV_FILE is missing. Run: bin/pawabase setup"; }
+envval() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-; }
+
+cmd_setup() {
+  need_docker
+  if [ -f "$ENV_FILE" ]; then ok "$ENV_FILE already exists; it is never overwritten."; return; fi
+  docker run --rm -v "$ROOT":/w -w /w python:3.12-slim sh -c "pip install -q --disable-pip-version-check cryptography && python bin/setup.py"
+  ok "wrote $ENV_FILE (keep it private: it holds the signing seed)"
+  say "Next: ${B}bin/pawabase up${N}"
+}
+
+cmd_up() { need_docker; [ -f "$ENV_FILE" ] || cmd_setup; dc up -d --build --wait "$@"; cmd_studio_hint; }
+cmd_down() { need_docker; dc down "$@"; }
+cmd_restart() { need_docker; if [ $# -gt 0 ]; then dc restart "$@"; else dc down && cmd_up; fi; }
+cmd_status() { need_docker; dc ps "$@"; }
+cmd_logs() { need_docker; dc logs -f --tail 100 "$@"; }
+cmd_psql() { need_docker; need_env; dc exec -e PGPASSWORD="$(envval POSTGRES_PASSWORD)" db psql -p 24583 -U postgres -d pawabase "$@"; }
+cmd_shell() { need_docker; [ $# -ge 1 ] || die "which service? e.g. bin/pawabase shell tablo"; dc exec "$1" sh -c 'command -v bash >/dev/null && exec bash || exec sh'; }
+cmd_config() { need_docker; if [ "${1:-}" = "--full" ]; then dc config; else local a=(); while IFS= read -r -d '' x; do a+=("$x"); done < <(compose_args); printf '%s\n' "docker compose ${a[*]}"; fi; }
+
+cmd_studio_hint() {
+  [ "$STUDIO" = "1" ] || return 0
+  local port; port="$(envval STUDIO_HOST_PORT)"; port="${port:-43519}"
+  say ""; say "Studio: ${B}http://localhost:$port${N}   sign in with ADMIN_TOKEN from $ENV_FILE"
+}
+cmd_studio() { need_env; cmd_studio_hint; say "ADMIN_TOKEN: $(envval ADMIN_TOKEN)"; }
+
+cmd_key() { need_docker; need_env; docker run --rm -v "$ROOT":/w -w /w python:3.12-slim sh -c "pip install -q --disable-pip-version-check cryptography && python bin/setup.py key $*"; }
+
+cmd_backup() {
+  need_docker; need_env
+  mkdir -p backups
+  local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  dc exec -T -e PGPASSWORD="$(envval POSTGRES_PASSWORD)" db pg_dump -p 24583 -U postgres -Fc pawabase > "backups/db-$stamp.dump"
+  ok "backups/db-$stamp.dump ($(du -h "backups/db-$stamp.dump" | cut -f1))"
+  if dc exec -T storage_api sh -c 'test -d /data/files && [ -n "$(ls -A /data/files 2>/dev/null)" ]' >/dev/null 2>&1; then
+    dc exec -T storage_api tar -czf - -C /data files > "backups/files-$stamp.tar.gz"
+    ok "backups/files-$stamp.tar.gz"
+  fi
+}
+
+cmd_restore() {
+  need_docker; need_env
+  local file="${1:-}"; [ -f "$file" ] || die "give a dump made by 'backup', e.g. bin/pawabase restore backups/db-....dump"
+  warn "This replaces the data in this instance with the dump."
+  read -r -p "Type 'restore' to go on: " answer; [ "$answer" = "restore" ] || die "cancelled"
+  local apps=(idhub tablo storage_api realtime flowrun control logs)
+  dc stop "${apps[@]}" gateway 2>/dev/null || true
+  # connect to the maintenance database, not pawabase, so it can be dropped and made again
+  local pw; pw="$(envval POSTGRES_PASSWORD)"
+  dc exec -T -e PGPASSWORD="$pw" db psql -p 24583 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS public CASCADE" -c "CREATE SCHEMA public" >/dev/null 2>&1 || true
+  dc exec -T -e PGPASSWORD="$pw" db pg_restore -p 24583 -U postgres -d pawabase --clean --if-exists --no-owner --role=postgres < "$file" || warn "pg_restore reported problems (some are harmless: objects that did not exist yet)"
+  dc up -d --wait
+  ok "restored from $file"
+}
+
+cmd_update() {
+  need_docker
+  if [ -d .git ] && command -v git >/dev/null; then git pull --ff-only; else warn "not a git checkout: rebuilding what is here"; fi
+  cmd_up
+}
+
+cmd_clean() {
+  need_docker
+  warn "This stops the instance and DELETES its database, files and logs."
+  read -r -p "Type the project name ($PROJECT) to go on: " answer; [ "$answer" = "$PROJECT" ] || die "cancelled"
+  dc down -v --remove-orphans
+  ok "removed"
+}
+
+cmd_doctor() {
+  local bad=0
+  check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else printf '%s✗%s %s\n   %s%s%s\n' "$R" "$N" "$1" "$D" "$3" "$N"; bad=1; fi; }
+  check "Docker is installed" "command -v docker" "Install Docker: https://docs.docker.com/get-docker/"
+  check "Docker is running" "docker info" "Start Docker Desktop / the docker service"
+  check "Docker Compose v2 is available" "docker compose version" "Update Docker, or install the compose plugin"
+  check "$ENV_FILE exists" "test -f $ENV_FILE" "Run: bin/pawabase setup"
+  if [ -f "$ENV_FILE" ]; then
+    for k in POSTGRES_PASSWORD REDIS_PASSWORD INSTANCE_SECRET ADMIN_TOKEN EDGE_PUBLIC_KEYS; do
+      check "$k is set" "test -n \"$(envval $k)\"" "Missing in $ENV_FILE. Delete it and run bin/pawabase setup, or add it"
+    done
+    check "EDGE_SEED is set (operator sign-in for Studio)" "test -n \"$(envval EDGE_SEED)\"" "Studio sign-in needs the seed; a Cloud-run instance has none on purpose"
+  fi
+  if docker info >/dev/null 2>&1; then
+    local running; running="$(dc ps --status running --format '{{.Service}}' 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$running" -gt 0 ]; then
+      ok "$running services running"
+      local sick; sick="$(dc ps --format '{{.Service}} {{.Health}}' 2>/dev/null | awk '$2 ~ /unhealthy|starting/ {print $1}' | tr '\n' ' ')"
+      [ -z "$sick" ] && ok "every service is healthy" || { printf '%s✗%s not healthy: %s\n   %sbin/pawabase logs <service>%s\n' "$R" "$N" "$sick" "$D" "$N"; bad=1; }
+    else
+      say "${D}- nothing is running (bin/pawabase up)${N}"
+      for p in "${GATEWAY_HOST_PORT:-80}" 443 "${STUDIO_HOST_PORT:-43519}"; do
+        if (exec 3<>/dev/tcp/127.0.0.1/"$p") 2>/dev/null; then exec 3>&- ; printf '%s✗%s port %s is already in use\n   %sStop what uses it, or set the *_HOST_PORT in %s%s\n' "$R" "$N" "$p" "$D" "$ENV_FILE" "$N"; bad=1; else ok "port $p is free"; fi
+      done
+    fi
+  fi
+  [ "$bad" = 0 ] && say "${G}All good.${N}" || { say "${R}Something needs attention.${N}"; exit 1; }
+}
+
+cmd_help() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
+
+sub="${1:-help}"; [ $# -gt 0 ] && shift
+case "$sub" in
+  setup) cmd_setup "$@";;
+  up|start) cmd_up "$@";;
+  down|stop) cmd_down "$@";;
+  restart) cmd_restart "$@";;
+  status|ps) cmd_status "$@";;
+  logs) cmd_logs "$@";;
+  psql) cmd_psql "$@";;
+  shell) cmd_shell "$@";;
+  doctor) cmd_doctor "$@";;
+  backup) cmd_backup "$@";;
+  restore) cmd_restore "$@";;
+  key) cmd_key "$@";;
+  update) cmd_update "$@";;
+  studio) cmd_studio "$@";;
+  config) cmd_config "$@";;
+  clean) cmd_clean "$@";;
+  help|-h|--help) cmd_help;;
+  *) die "unknown command '$sub'. Try: bin/pawabase help";;
+esac

@@ -1,0 +1,38 @@
+---
+name: instance-overview
+description: What one Pawabase instance is made of, ports, database schemas and the rules every app follows. Read first.
+---
+
+# Instance overview
+
+One instance = one project = one environment. No `{env}` in any path. Nothing is shared between instances.
+
+## Apps (`apps/`)
+
+| App | Port | Job |
+| --- | --- | --- |
+| idhub | 38471 | sign-in, tokens, API keys, policy store |
+| tablo | 29653 | REST API for every table, schema plans |
+| storage_api | 35219 | buckets, rules, links; files local or S3 |
+| realtime | 41827 | record changes, channels, presence |
+| flowrun | 46093 | flows, jobs, schedules, webhooks |
+| control | 31748 | `/ops/v1`, `/mail/v1`, `/studio/v1`, `/status`, AI gateway, MCP |
+| logs | 44219 | logs and metrics, reads Postgres and PgBouncer |
+| gateway | 80/443 | Traefik plus a Go plugin: key check, CORS, rate limit |
+| studio | 43519 | dashboard (TanStack Start) |
+
+Infrastructure: `db` Postgres 16 + pgvector on 24583, `pgbouncer` 6432, `cache` Redis 22917. `packages/gatekit` is the only shared code.
+
+## Database
+
+One database `pawabase` with schemas `public` (users' tables), `meta`, `idhub`, `storage`, `flows`, `control`, `realtime`, `logs`, and one
+role per app. Apps reach it through PgBouncer in transaction mode. Two exceptions go straight to `db`: tablo's LISTEN/NOTIFY schema watcher
+and the logs leader lock.
+
+## Rules
+
+- Apps never import each other. Contracts: the contracts doc (outside the repo: `sillo.build/pawabase-instance-docs/CONTRACTS.md`) (HTTP, JWTs, events on the Redis stream `pawabase:events`).
+- Postgres only. Do not read from another app over HTTP when the database can be read directly.
+- Never store account-wide S3 keys on an instance.
+- Imports at module level. No back-compat shims: this is built from scratch.
+- Secrets live in `.env` (written by `bin/setup.py`); never print or commit them.

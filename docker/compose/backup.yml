@@ -1,0 +1,28 @@
+# Scheduled backups: a dump of the database and a copy of the files volume, kept on the `backups` volume (BACKUP_EVERY_HOURS, BACKUP_KEEP_DAYS).
+# Restore with `bin/pawabase restore <file>`. Copy the backups volume off the machine, or it is only as safe as the machine.
+#   docker compose -f compose.yml -f docker/compose/backup.yml up -d
+name: pawabase-instance
+
+services:
+  backup:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "24583"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ./docker/backup/backup.sh:/backup.sh:ro
+      - backups:/backups
+      - files:/data/files:ro
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+volumes:
+  backups:

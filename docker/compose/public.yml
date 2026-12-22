@@ -1,0 +1,15 @@
+# Reachable from other machines: the gateway and Studio listen on every address. Put HTTPS in front (docker/certs/origin.pem and origin.key
+# for the gateway, or a proxy of your own) and set the two values below in .env. The database is never opened up.
+#   docker compose -f compose.yml -f docker/compose/public.yml up -d
+name: pawabase-instance
+
+services:
+  gateway:
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?set ALLOWED_ORIGINS to the origins your apps run on}
+    ports:
+      - "0.0.0.0:${GATEWAY_HOST_PORT:-80}:80"
+      - "0.0.0.0:${GATEWAY_TLS_HOST_PORT:-443}:443"
+  control:
+    environment:
+      CONTROL_PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL to the address people reach this instance on}
