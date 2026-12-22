@@ -19,6 +19,32 @@ http:
       rule: "PathPrefix(`/auth/v1`) || PathPrefix(`/platform/v1`) || PathPrefix(`/.well-known`)"
       service: idhub
       middlewares: [gateway]
+    # a service on its own subdomain (auth.<project host>, rest.<project host> …): the same service, whatever the path
+    idhub-host:
+      rule: "HostRegexp(`^auth\\..+$`)"
+      priority: 1000
+      service: idhub
+      middlewares: [gateway]
+    tablo-host:
+      rule: "HostRegexp(`^rest\\..+$`)"
+      priority: 1000
+      service: tablo
+      middlewares: [gateway]
+    storage_api-host:
+      rule: "HostRegexp(`^storage\\..+$`)"
+      priority: 1000
+      service: storage_api
+      middlewares: [gateway]
+    realtime-host:
+      rule: "HostRegexp(`^realtime\\..+$`)"
+      priority: 1000
+      service: realtime
+      middlewares: [gateway]
+    flowrun-host:
+      rule: "HostRegexp(`^flows\\..+$`)"
+      priority: 1000
+      service: flowrun
+      middlewares: [gateway]
     idhub-health:
       rule: "Path(`/healthz/idhub`)"
       service: idhub
