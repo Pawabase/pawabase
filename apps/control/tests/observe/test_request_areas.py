@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from control.observe.mcp.client import ServiceError
+from control.control.services import ServiceError
 from control.observe.requests import areas
 from control.observe.requests.models import RequestLog
 

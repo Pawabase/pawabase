@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from control.observe.mcp.client import ServiceError
+from control.control.services import ServiceError
 from control.observe.requests.models import RequestLog
 from control.observe.requests.route_stats import (
     NO_ROUTE,

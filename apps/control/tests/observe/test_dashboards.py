@@ -4,7 +4,7 @@ once, never returning it), and the published page serving correctly — or refus
 
 import pytest
 
-from control.observe.mcp.client import ServiceError
+from control.control.services import ServiceError
 
 ENV = "/platform/v1/envs/development"
 
