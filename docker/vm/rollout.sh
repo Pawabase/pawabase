@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Updates ONE service to a version without stopping traffic. Cloud runs it over SSM:  docker/vm/rollout.sh <service> <version>
+#
+#   1. pull the new image (nothing running is touched if that fails)
+#   2. start a second copy of the service next to the running one, and wait until it reports healthy
+#   3. stop the old copy gracefully (it finishes the requests it has; the gateway retries any that arrive as it goes)
+# If the new copy never becomes healthy it is removed and the old one keeps running: the update fails, the service does not.
+# The gateway cannot run twice (it owns the ports), so it is replaced in place; the edge in front of it retries for a few seconds.
+# Never used for the database, pgbouncer or redis: those are updated by hand.
+set -euo pipefail
+cd /opt/pawabase
+. docker/vm/lib.sh
+SERVICE="$1"; VERSION="$2"
+case "$SERVICE" in idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway) ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
+PREVIOUS="$(installed_version "$SERVICE")"
+[ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
+
+docker_login
+set_version "$SERVICE" "$VERSION"
+if ! $COMPOSE pull --quiet "$SERVICE"; then
+  set_version "$SERVICE" "$PREVIOUS"; echo "could not pull $SERVICE $VERSION; nothing was changed" >&2; exit 1
+fi
+
+back_out() {  # the new copy is not healthy: remove it, keep the old one, put the version back
+  set_version "$SERVICE" "$PREVIOUS"
+  for id in $($COMPOSE ps -q "$SERVICE"); do case " $OLD " in *" $id "*) ;; *) docker rm -f "$id" >/dev/null 2>&1 || true ;; esac; done
+  echo "$SERVICE $VERSION did not become healthy; $SERVICE $PREVIOUS is still running" >&2; exit 1
+}
+
+if [ "$SERVICE" = gateway ]; then
+  OLD=""
+  $COMPOSE up -d --no-deps --no-build --wait --wait-timeout 120 gateway || back_out
+else
+  OLD="$($COMPOSE ps -q "$SERVICE" | tr '\n' ' ')"
+  $COMPOSE up -d --no-deps --no-build --no-recreate --scale "$SERVICE=2" --wait --wait-timeout 180 "$SERVICE" || back_out
+  for id in $OLD; do docker stop "$id" >/dev/null && docker rm "$id" >/dev/null; done   # SIGTERM, then up to stop_grace_period for what is in flight
+  $COMPOSE up -d --no-deps --no-build --no-recreate --scale "$SERVICE=1" "$SERVICE"
+fi
+cp versions.env .versions.good
+echo "$SERVICE $PREVIOUS -> $VERSION"

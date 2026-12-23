@@ -10,6 +10,14 @@ services:
     ports: !override   # replace the base file's 127.0.0.1 ports: a plain list is added to them, and both would claim the same port
       - "0.0.0.0:${GATEWAY_HOST_PORT:-80}:80"
       - "0.0.0.0:${GATEWAY_TLS_HOST_PORT:-443}:443"
+  # No services on host ports here: the gateway reaches them over Docker's network. That is what lets an update start a second copy of a service
+  # beside the running one (docker/vm/rollout.sh) without the two fighting over a port.
+  idhub: {ports: !reset []}
+  tablo: {ports: !reset []}
+  storage_api: {ports: !reset []}
+  realtime: {ports: !reset []}
+  flowrun: {ports: !reset []}
   control:
+    ports: !reset []
     environment:
       CONTROL_PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL to the address people reach this instance on}

@@ -85,7 +85,7 @@ services:
   idhub:
     <<: *service
     build: {context: ., dockerfile: apps/idhub/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/idhub:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/idhub:${IDHUB_VERSION:-latest}
     ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
       WEB_CONCURRENCY: ${IDHUB_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -108,7 +108,7 @@ services:
   tablo:
     <<: *service
     build: {context: ., dockerfile: apps/tablo/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/tablo:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/tablo:${TABLO_VERSION:-latest}
     ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
     environment:
       WEB_CONCURRENCY: ${TABLO_WORKERS:-5}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -128,7 +128,7 @@ services:
   storage_api:
     <<: *service
     build: {context: ., dockerfile: apps/storage_api/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/storage_api:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/storage_api:${STORAGE_API_VERSION:-latest}
     ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
       WEB_CONCURRENCY: ${STORAGE_API_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -159,7 +159,7 @@ services:
   realtime:
     <<: *service
     build: {context: ., dockerfile: apps/realtime/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/realtime:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/realtime:${REALTIME_VERSION:-latest}
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
       WEB_CONCURRENCY: ${REALTIME_WORKERS:-4}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -177,7 +177,7 @@ services:
   flowrun:
     <<: *service
     build: {context: ., dockerfile: apps/flowrun/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/flowrun:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/flowrun:${FLOWRUN_VERSION:-latest}
     ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
       WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -200,7 +200,7 @@ services:
   control:
     <<: *service
     build: {context: ., dockerfile: apps/control/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/control:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/control:${CONTROL_VERSION:-latest}
     ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
       WEB_CONCURRENCY: ${CONTROL_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -223,7 +223,7 @@ services:
   logs:
     <<: *service
     build: {context: ., dockerfile: apps/logs/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/logs:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/logs:${LOGS_VERSION:-latest}
     depends_on:
       db: {condition: service_healthy}
     environment:
@@ -244,7 +244,7 @@ services:
   studio:
     profiles: ["studio"]
     build: {context: ., dockerfile: apps/studio/Dockerfile, args: {VERSION: "${STUDIO_VERSION:-dev}"}}
-    image: ${PAWABASE_REGISTRY:-pawabase}/studio:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/studio:${STUDIO_VERSION:-latest}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -266,7 +266,7 @@ services:
   # (apps/gateway); the values come from .env. For HTTPS with your own certificate, put origin.pem and origin.key in docker/certs.
   gateway:
     build: {context: ., dockerfile: apps/gateway/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/gateway:${PAWABASE_TAG:-latest}
+    image: ${PAWABASE_REGISTRY:-pawabase}/gateway:${GATEWAY_VERSION:-latest}
     restart: unless-stopped
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:?}
