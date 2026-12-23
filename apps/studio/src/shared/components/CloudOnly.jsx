@@ -29,5 +29,6 @@ export const WHY = {
   usage: "Plans, limits and billing belong to Pawabase Cloud. An instance you run yourself has no plan: it uses what its own server has.",
   project: "A project's name, owner, pausing, moving and deleting are managed in Pawabase Cloud. For an instance you run yourself, they are set in its .env and compose file.",
   ai: "The builder's monthly messages are a Pawabase Cloud allowance, so there is nothing to set here.",
+  updates: "Cloud updates each project's parts for you. On an instance you run yourself, pull newer images and restart the services you want updated.",
   compute: "Server size and its live metrics are a Pawabase Cloud service. Here you run the server yourself, so its size is whatever machine it is on.",
 };
