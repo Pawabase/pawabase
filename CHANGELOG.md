@@ -2,7 +2,21 @@
 
 Notable changes to the instance. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Parts: 1.0.0 (2026-12-23)
+
+Every part of an instance is now released on its own, with its own version: `idhub`, `tablo`, `storage_api`, `realtime`, `flowrun`, `control`, `logs`, `gateway`, `studio`, and `deploy` (the compose files and server scripts). A release is a tag `<part>-v<version>`; the first of each is **1.0.0**.
+
+- Each part has a `release.json` (`version`, `min_from`, `requires`, `security`, `schema`) that says what it can be updated from, which other parts it needs, whether it is a security fix, and whether it changes the database in a way the previous version cannot run on.
+- Images are public on Docker Hub (`pawabase/<part>`), built for amd64 and arm64 by GitHub Actions when a tag is pushed. Pre-releases never take `latest`. Each image page has a description.
+- Compose reads each service's version from `<SERVICE>_VERSION` (`versions.env` on a Cloud server), so one service can move without the rest.
+- Rolling updates (`docker/vm/rollout.sh`): a second copy of a service starts, must be healthy, and only then does the old one stop; a failed update is put back. The gateway retries a request for a few seconds while a service is replaced. `docker/vm/deploy.sh` installs a newer `deploy` release.
+- Cloud servers publish only the gateway; every other service port stays inside the instance.
+- Studio has a Cloud mode: one Studio, built as a static app and served by Cloud under `/<org>/<project>`. Settings → Updates (Cloud only) shows the installed versions and the automatic-update policy.
+
 ## Unreleased
+
+- Docker Hub pages for every image (`docker/hub/`), kept in step by a workflow.
+- Settings no longer lists Compute in Studio for now.
 
 - Studio rebuilt on TanStack Start, with a feature-based layout.
 - PgBouncer in front of Postgres; the logs service reads its log and samples Postgres, shown in Analytics.

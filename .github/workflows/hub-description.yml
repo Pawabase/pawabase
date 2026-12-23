@@ -1,0 +1,27 @@
+name: Docker Hub descriptions
+
+# Keeps each image's page on Docker Hub in step with docker/hub/<image>.md (the long text) and .short (the one-line summary).
+on:
+  push:
+    branches: [main]
+    paths: [docker/hub/**]
+  workflow_dispatch:
+
+jobs:
+  describe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [idhub, tablo, storage_api, realtime, flowrun, control, logs, gateway, studio]
+    steps:
+      - uses: actions/checkout@v4
+      - id: short
+        run: echo "text=$(cat docker/hub/${{ matrix.image }}.short)" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ vars.DOCKERHUB_ORG || 'pawabase' }}/${{ matrix.image }}
+          short-description: ${{ steps.short.outputs.text }}
+          readme-filepath: docker/hub/${{ matrix.image }}.md
