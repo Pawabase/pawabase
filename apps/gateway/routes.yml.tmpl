@@ -2,6 +2,9 @@
 # /healthz/<service> is that service's own health check and needs no key. The __NAME__ values are filled in at start from the project's .env (apps/gateway/entrypoint.sh).
 http:
   middlewares:
+    # a request whose backend vanished before it answered (a service being replaced in an update) goes to the next copy, not to the caller as an error
+    retry:
+      retry: {attempts: 4, initialInterval: 150ms}
     health:
       replacePath: {path: /healthz}
     status-root:

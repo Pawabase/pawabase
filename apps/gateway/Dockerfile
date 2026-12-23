@@ -11,7 +11,8 @@ ENTRYPOINT ["/gateway/entrypoint.sh"]
 CMD ["--providers.file.directory=/etc/traefik/dynamic", "--providers.file.watch=true", \
      "--providers.http.endpoint=http://flowrun:46093/internal/v1/gateway-routes", "--providers.http.pollInterval=3s", "--providers.http.pollTimeout=3s", \
      "--experimental.localPlugins.pawabase_gateway.moduleName=github.com/pawabase/pawabase_gateway", \
-     "--entrypoints.web.address=:80", "--entrypoints.websecure.address=:443", "--entrypoints.websecure.http.tls=true", \
+     "--entrypoints.web.address=:80", "--entrypoints.websecure.address=:443", \
+     "--entrypoints.web.http.middlewares=retry@file", "--entrypoints.websecure.http.middlewares=retry@file", "--entrypoints.websecure.http.tls=true", \
      "--entrypoints.web.forwardedHeaders.insecure=true", "--entrypoints.websecure.forwardedHeaders.insecure=true", \
      "--entrypoints.web.transport.respondingTimeouts.readTimeout=0s", "--entrypoints.websecure.transport.respondingTimeouts.readTimeout=0s", \
      "--entrypoints.web.transport.respondingTimeouts.idleTimeout=600s", "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=600s", \

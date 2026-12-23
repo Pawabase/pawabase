@@ -33,7 +33,7 @@ export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queri
 /** The published docs' settings: the API reference's Publish panel (an old /api-docs?section= address still opens it there). */
 export const API_DOCS_SECTIONS = [["general", "Publishing", "book"], ["content", "Content", "layers"], ["access", "Access", "keys"], ["assistant", "AI assistant", "sparkle"]];
 
-export const SETTINGS_SECTIONS = [["project", "Project", "org"], ["usage", "Usage and limits", "layers"], ["ai", "AI builder", "sparkle"], ["compute", "Compute", "networking"], ["access", "API access", "keys"], ["keys", "API keys", "keys"]];
+export const SETTINGS_SECTIONS = [["project", "Project", "org"], ["usage", "Usage and limits", "layers"], ["ai", "AI builder", "sparkle"], ["compute", "Compute", "networking"], ["updates", "Updates", "refresh"], ["access", "API access", "keys"], ["keys", "API keys", "keys"]];
 
 /** Realtime's views. They are tabs on its own page (a workbench that fills the screen), so the sidebar does not repeat them. */
 export const REALTIME_SECTIONS = [["playground", "Workbench", "terminal"], ["overview", "Overview", "overview"], ["channels", "Channels", "layers"], ["connections", "Connections", "users"], ["subscriptions", "Subscriptions", "subscriptions"], ["protocols", "Protocols", "link"], ["settings", "Settings", "settings"]];
