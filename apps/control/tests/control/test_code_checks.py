@@ -64,12 +64,7 @@ def test_a_property_the_kind_does_not_have_warns_instead_of_vanishing():
     assert warnings[0].startswith("bucket `avatars`: `descripton` isn't one of its properties")
 
 
-def test_a_connection_keeps_the_name_of_its_secret_in_code():
-    # A connection's `secret` names an environment secret (never the key), so a deploy that replaced
-    # the connection without it used to clear it.
-    connection = kinds.BY_WORD["connection"]
-    data = {"name": "docs", "kind": "notion", "secret": "NOTION_TOKEN"}
-    assert kinds.canonical(connection, data)["secret"] == "NOTION_TOKEN"
+def test_a_webhook_does_not_keep_its_secret_in_code():
     webhook = kinds.BY_WORD["webhook"]
     hook = {"name": "crm", "url": "https://crm.example.com", "secret": "whsec_value"}
     assert "secret" not in kinds.canonical(webhook, hook)

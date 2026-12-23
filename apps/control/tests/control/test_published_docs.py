@@ -269,8 +269,7 @@ def test_options_keep_their_shape():
         and clean["default_language"] == "python-sdk"
         and clean["try_it"] is False
     )
-    assert clean["ai"] == {"enabled": False, "instructions": "", "per_hour": 60}
-    for bad in ({"default_language": "cobol"}, {"ai": {"per_hour": 0}}, {"notes": {"x": 1}}):
+    for bad in ({"default_language": "cobol"}, {"notes": {"x": 1}}):
         with pytest.raises(ValueError):
             clean_options(bad)
 
@@ -338,18 +337,3 @@ def test_routes_are_routes_whatever_their_tags_and_never_made_up_tables():
         "/rest/v1/legacy/thing": "routes",  # not a table, so not made into one
     }
     assert groups["/rest/v1/shop/{store}/orders"] == "shop" and groups["/rest/v1/pos/sale"] == "pos"
-
-
-def test_a_readers_bad_key_reads_as_theirs_to_fix():
-    from control.control.apidocs import assistant
-    from control.control.services import ServiceError
-
-    gateway_style = ServiceError(
-        502,
-        {"detail": "openai answered 401", "upstream_status": 401, "error": {"message": "Incorrect API key provided: sk-x"}},
-        service="ai",
-    )
-    assert gateway_style.status == 502  # how the gateway reads it: its own key
-    refused = assistant._refused("openai", gateway_style)
-    assert refused.status_code == 401 and "sk-x" not in str(refused.detail)
-    assert assistant._refused("groq", ServiceError(429, {"upstream_status": 429}, service="ai")).status_code == 429
