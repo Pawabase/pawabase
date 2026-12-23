@@ -15,7 +15,7 @@ Every part of an instance is now released on its own, with its own version: `idh
 
 ## Unreleased
 
-- `pawabase/pawabase`: the whole instance in one container (Postgres, Redis, the eight services, the gateway and Studio), built from the published part images and released on its own (`pawabase-vX.Y.Z`). For trying Pawabase and development; first release 1.0.0.
+- `pawabase/pawabase`: the whole instance in one container (Postgres, Redis, the eight services, the gateway and Studio), built from the published part images and released on its own (`pawabase-vX.Y.Z`). For trying Pawabase and development; first release 1.0.0. 1.0.1 prints why a start failed and takes `ADMIN_PASSWORD` for the Studio password.
 
 - Docker Hub pages for every image (`docker/hub/`), kept in step by a workflow.
 - Settings no longer lists Compute in Studio for now.

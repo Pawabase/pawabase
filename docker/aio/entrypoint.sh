@@ -1,15 +1,24 @@
 #!/bin/bash
 # First start: make this instance's secrets and keys and its database; every start: run everything. All of it lives in /data (mount a volume there).
 set -euo pipefail
+exec 2>&1
+# if anything stops the start, say which line and why: a platform's log then shows the cause, not just an exit code
+trap 'rc=$?; echo "pawabase: start failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
+echo "pawabase: starting as uid=$(id -u) on $(uname -m), $(nproc) cpu, $(awk '/MemTotal/{printf "%d MB", $2/1024}' /proc/meminfo)"
+for d in /data /etc/hosts /front-logs; do [ -w "$d" ] && echo "pawabase: $d is writable" || echo "pawabase: $d is NOT writable"; done
 PY=/srv/apps/control/.venv/bin/python
 ENVF=/data/.env
 mkdir -p /data/pg /data/redis /data/files /data/storage /data/logs /front-logs /var/log/postgresql /etc/traefik/dynamic
 # the services find each other by name; here they are all on this machine
-echo "127.0.0.1 db cache idhub tablo storage_api realtime flowrun control logs gateway" >> /etc/hosts
+grep -q " idhub " /etc/hosts 2>/dev/null || echo "127.0.0.1 db cache idhub tablo storage_api realtime flowrun control logs gateway " >> /etc/hosts
 
 if [ ! -s "$ENVF" ]; then
   echo "first start: making this instance's secrets and keys"
   $PY /aio/bin/setup.py >/dev/null
+fi
+# ADMIN_PASSWORD chooses the Studio password (otherwise the generated ADMIN_TOKEN in /data/.env is it)
+if [ -n "${ADMIN_PASSWORD:-}" ]; then
+  grep -v '^ADMIN_TOKEN=' "$ENVF" > "$ENVF.new" || true; echo "ADMIN_TOKEN=$ADMIN_PASSWORD" >> "$ENVF.new"; mv "$ENVF.new" "$ENVF"; chmod 600 "$ENVF"
 fi
 set -a; . "$ENVF"; set +a
 

@@ -19,13 +19,14 @@ The first start makes this instance's secrets, signing keys and database in `/da
 | 443   | The same over HTTPS, with a self-signed certificate |
 | 43519 | Studio: `http://localhost:43519` |
 
-Sign in to Studio with the operator password: `docker exec pawabase grep ^ADMIN_TOKEN= /data/.env`.
+Sign in to Studio with `ADMIN_PASSWORD` if you set it; otherwise the generated one: `docker exec pawabase grep ^ADMIN_TOKEN= /data/.env`.
 
 Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/bin/setup.py key service_role` (also `anon`, `authenticated`).
 
 ## Settings (environment variables)
 
 - `PUBLIC_URL_OVERRIDE`: the address people reach it at, if not `http://localhost` (for example `-e PUBLIC_URL_OVERRIDE=http://localhost:8080` with `-p 8080:80`).
+- `ADMIN_PASSWORD`: the Studio password you choose (otherwise a generated one is kept in `/data/.env`).
 - `AIO_WORKERS`: processes per service (default 1).
 - `OBJECTS_ENDPOINT`, `OBJECTS_BUCKET`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY`: keep files in an S3 store instead of `/data/files`.
 
