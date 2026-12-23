@@ -3,6 +3,8 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
+import { onCloud } from "@/app/core/host";
+import { projectAddress } from "@/app/core/address";
 
 /** The page now shown, as Studio's pages read it: ``{ props, url, key }`` where ``url`` is the address and ``props`` is the project's session plus the page's own data. */
 const PageContext = createContext({ props: {}, url: "/", key: "/" });
@@ -16,11 +18,23 @@ export function connectRouter(router) {
   routerRef = router;
 }
 
-/** Studio is served at the root of its own host, so an address is already the browser's. */
-export const href = (to) => String(to || "/");
+/** Where Studio's addresses start in the browser: nothing on an instance's own host, ``/<org>/<project>`` on Cloud. */
+export const basePath = () => {
+  if (!onCloud || typeof window === "undefined") return "";
+  const found = projectAddress(window.location.pathname);
+  return found ? `/${found.org}/${found.slug}` : "";
+};
 
-/** Self-hosted Studio has no organization in its address. */
-export const orgSlug = () => null;
+/** Studio's address → the browser's. Whole URLs and addresses already under the base are left alone. */
+export const href = (to) => {
+  const target = String(to || "/");
+  const base = basePath();
+  if (!base || /^[a-z]+:/i.test(target) || target === base || target.startsWith(`${base}/`) || target.startsWith(`${base}?`)) return target;
+  return target === "/" ? base : `${base}${target}`;
+};
+
+/** The organization the project belongs to: in the address on Cloud, none on an instance's own Studio. */
+export const orgSlug = () => (onCloud && typeof window !== "undefined" ? projectAddress(window.location.pathname)?.org ?? null : null);
 
 export const router = {
   /** Go to *to*; ``{ replace: true }`` swaps the current history entry. Options that belonged to the old router are ignored. */

@@ -4,6 +4,9 @@
 
 import { fn } from "@/app/cloud/pawabase";
 
+/** Whether this is the build Pawabase Cloud serves (under /<org>/<project>), not an instance's own Studio. */
+export const onCloud = typeof __STUDIO_CLOUD__ !== "undefined" && __STUDIO_CLOUD__;
+
 const RENEW_BEFORE_MS = 90_000;
 
 let current = null; // { project, apiUrl, token, expiresAt }
@@ -32,6 +35,7 @@ const PASSWORD_KEY = "pb_operator";
 export const selfHosted = () => local;
 
 export async function detectSelfHosted() {
+  if (onCloud) return (local = null);
   try {
     const response = await fetch("/config.json", { headers: { Accept: "application/json" } });
     const found = response.ok ? await response.json() : null;
