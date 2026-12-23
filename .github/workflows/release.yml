@@ -1,0 +1,65 @@
+name: release
+# Push a version tag (git tag v0.51.0 && git push --tags): every image is built for amd64 and arm64, pushed to Docker Hub, and the release gets the
+# bundle that Cloud's servers start from (compose files and docker/vm/start.sh). Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN
+# (a token that can write), and optionally the repository variable DOCKERHUB_ORG (the Docker Hub organization; default "pawabase").
+on:
+  push: {tags: ["v*"]}
+
+permissions: {contents: write}
+
+env:
+  REGISTRY: ${{ vars.DOCKERHUB_ORG || 'pawabase' }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  images:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push every image for ${{ matrix.arch }}
+        run: docker buildx bake -f docker/bake.hcl --push --set "*.platform=linux/${{ matrix.arch }}"
+        env:
+          SUFFIX: -${{ matrix.arch }}
+
+  join:
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: One tag for both architectures
+        run: |
+          for svc in idhub tablo storage_api realtime flowrun control logs gateway studio; do
+            tags="-t $REGISTRY/$svc:$TAG"
+            case "$TAG" in *-*) ;; *) tags="$tags -t $REGISTRY/$svc:latest" ;; esac   # a pre-release (v1.2.0-rc1) never becomes latest
+            docker buildx imagetools create $tags "$REGISTRY/$svc:$TAG-amd64" "$REGISTRY/$svc:$TAG-arm64"
+          done
+
+  release:
+    needs: join
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The bundle a server starts from
+        run: |
+          echo "$TAG" > RELEASE
+          tar -czf bundle.tgz RELEASE compose.yml docker
+      - name: Publish the GitHub release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          flags=""; case "$TAG" in *-*) flags="--prerelease" ;; esac
+          gh release create "$TAG" bundle.tgz --title "$TAG" --generate-notes $flags

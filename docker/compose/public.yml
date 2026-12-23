@@ -7,7 +7,7 @@ services:
   gateway:
     environment:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?set ALLOWED_ORIGINS to the origins your apps run on}
-    ports:
+    ports: !override   # replace the base file's 127.0.0.1 ports: a plain list is added to them, and both would claim the same port
       - "0.0.0.0:${GATEWAY_HOST_PORT:-80}:80"
       - "0.0.0.0:${GATEWAY_TLS_HOST_PORT:-443}:443"
   control:

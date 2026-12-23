@@ -14,6 +14,8 @@ services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    # The image makes /var/log/postgresql owned by root, so a new log volume is unwritable for postgres: hand it over, then start as usual.
+    entrypoint: ["sh", "-c", "chown postgres:postgres /var/log/postgresql && exec docker-entrypoint.sh \"$$@\"", "sh"]
     command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=768MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "wal_compression=on", "-c", "max_wal_size=2GB", "-c", "checkpoint_completion_target=0.9",
               "-c", "logging_collector=on", "-c", "log_destination=jsonlog", "-c", "log_directory=/var/log/postgresql", "-c", "log_filename=postgres.log",
               "-c", "log_file_mode=0644", "-c", "log_rotation_age=0", "-c", "log_rotation_size=50MB", "-c", "log_truncate_on_rotation=on",
@@ -83,7 +85,7 @@ services:
   idhub:
     <<: *service
     build: {context: ., dockerfile: apps/idhub/Dockerfile}
-    image: pawabase/idhub
+    image: ${PAWABASE_REGISTRY:-pawabase}/idhub:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
     environment:
       WEB_CONCURRENCY: ${IDHUB_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -106,7 +108,7 @@ services:
   tablo:
     <<: *service
     build: {context: ., dockerfile: apps/tablo/Dockerfile}
-    image: pawabase/tablo
+    image: ${PAWABASE_REGISTRY:-pawabase}/tablo:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
     environment:
       WEB_CONCURRENCY: ${TABLO_WORKERS:-5}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -126,7 +128,7 @@ services:
   storage_api:
     <<: *service
     build: {context: ., dockerfile: apps/storage_api/Dockerfile}
-    image: pawabase/storage_api
+    image: ${PAWABASE_REGISTRY:-pawabase}/storage_api:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
     environment:
       WEB_CONCURRENCY: ${STORAGE_API_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -157,7 +159,7 @@ services:
   realtime:
     <<: *service
     build: {context: ., dockerfile: apps/realtime/Dockerfile}
-    image: pawabase/realtime
+    image: ${PAWABASE_REGISTRY:-pawabase}/realtime:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
     environment:
       WEB_CONCURRENCY: ${REALTIME_WORKERS:-4}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -175,7 +177,7 @@ services:
   flowrun:
     <<: *service
     build: {context: ., dockerfile: apps/flowrun/Dockerfile}
-    image: pawabase/flowrun
+    image: ${PAWABASE_REGISTRY:-pawabase}/flowrun:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
     environment:
       WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -198,7 +200,7 @@ services:
   control:
     <<: *service
     build: {context: ., dockerfile: apps/control/Dockerfile}
-    image: pawabase/control
+    image: ${PAWABASE_REGISTRY:-pawabase}/control:${PAWABASE_TAG:-latest}
     ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
     environment:
       WEB_CONCURRENCY: ${CONTROL_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
@@ -221,7 +223,7 @@ services:
   logs:
     <<: *service
     build: {context: ., dockerfile: apps/logs/Dockerfile}
-    image: pawabase/logs
+    image: ${PAWABASE_REGISTRY:-pawabase}/logs:${PAWABASE_TAG:-latest}
     depends_on:
       db: {condition: service_healthy}
     environment:
@@ -242,7 +244,7 @@ services:
   studio:
     profiles: ["studio"]
     build: {context: ., dockerfile: apps/studio/Dockerfile, args: {VERSION: "${STUDIO_VERSION:-dev}"}}
-    image: pawabase/studio
+    image: ${PAWABASE_REGISTRY:-pawabase}/studio:${PAWABASE_TAG:-latest}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -264,7 +266,7 @@ services:
   # (apps/gateway); the values come from .env. For HTTPS with your own certificate, put origin.pem and origin.key in docker/certs.
   gateway:
     build: {context: ., dockerfile: apps/gateway/Dockerfile}
-    image: pawabase/gateway
+    image: ${PAWABASE_REGISTRY:-pawabase}/gateway:${PAWABASE_TAG:-latest}
     restart: unless-stopped
     environment:
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:?}

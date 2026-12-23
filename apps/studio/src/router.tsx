@@ -1,10 +1,27 @@
 import { createRouter } from "@tanstack/react-router";
-import { connectRouter } from "@/app/core/nav";
+import { basePath, connectRouter } from "@/app/core/nav";
 import { routeTree } from "./routeTree.gen";
+
+/** On Cloud every Studio address sits under /<org>/<project>: the router sees it without that part, the browser's address keeps it. */
+function cloudRewrite() {
+  const base = basePath();
+  if (!base) return undefined;
+  return {
+    input: ({ url }: { url: URL }) => {
+      if (url.pathname === base || url.pathname.startsWith(`${base}/`)) url.pathname = url.pathname.slice(base.length) || "/";
+      return url;
+    },
+    output: ({ url }: { url: URL }) => {
+      url.pathname = url.pathname === "/" ? base : `${base}${url.pathname}`;
+      return url;
+    },
+  };
+}
 
 export function getRouter() {
   const router = createRouter({
     routeTree,
+    rewrite: cloudRewrite(), // /<org>/<project> on Cloud (Start sets `basepath` itself, so the base is taken off and put back here)
     scrollRestoration: false, // each page puts itself at the top (StudioFrame)
     defaultPreload: false,
     defaultPendingMs: Number.POSITIVE_INFINITY, // the old page stays up while the next loads; the studio layout shows the progress strip

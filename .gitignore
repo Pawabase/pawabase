@@ -3,12 +3,15 @@
 !.env.example
 .venv/
 __pycache__/
-storage/
+/storage/
 *.db
 .pytest_cache/
 .ruff_cache/
 .DS_Store
-.runs/
-backups/
+/.runs/
+/backups/
 ENV-REMOVAL-PROMPT.md
 node_modules/
+
+# Studio built for Pawabase Cloud (npm run build:cloud)
+/apps/studio/dist-cloud/

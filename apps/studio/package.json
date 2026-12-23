@@ -9,7 +9,8 @@
     "start": "node .output/server/index.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check:ui": "node scripts/check-ui.mjs"
+    "check:ui": "node scripts/check-ui.mjs",
+    "build:cloud": "STUDIO_TARGET=cloud vite build && node scripts/cloud-shell.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
