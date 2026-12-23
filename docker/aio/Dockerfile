@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1.7
+# Pawabase in one container: Postgres (pgvector), Redis, the eight services, the gateway and Studio, started by a small supervisor.
+# For trying Pawabase, local development and demos. It is built FROM the published part images, so it contains exactly those releases; a real
+# instance runs them as separate containers (compose.yml), where each part updates on its own.
+#   docker run -p 80:80 -p 43519:43519 -v pawabase:/data pawabase/pawabase
+# Built from the repository root: docker build -f docker/aio/Dockerfile .
+ARG REGISTRY=pawabase
+ARG IDHUB_VERSION=latest
+ARG TABLO_VERSION=latest
+ARG STORAGE_API_VERSION=latest
+ARG REALTIME_VERSION=latest
+ARG FLOWRUN_VERSION=latest
+ARG CONTROL_VERSION=latest
+ARG LOGS_VERSION=latest
+ARG GATEWAY_VERSION=latest
+ARG STUDIO_VERSION=latest
+
+FROM ${REGISTRY}/idhub:${IDHUB_VERSION} AS idhub
+FROM ${REGISTRY}/tablo:${TABLO_VERSION} AS tablo
+FROM ${REGISTRY}/storage_api:${STORAGE_API_VERSION} AS storage_api
+FROM ${REGISTRY}/realtime:${REALTIME_VERSION} AS realtime
+FROM ${REGISTRY}/flowrun:${FLOWRUN_VERSION} AS flowrun
+FROM ${REGISTRY}/control:${CONTROL_VERSION} AS control
+FROM ${REGISTRY}/logs:${LOGS_VERSION} AS logs
+FROM ${REGISTRY}/gateway:${GATEWAY_VERSION} AS gateway
+FROM ${REGISTRY}/studio:${STUDIO_VERSION} AS studio
+FROM gcr.io/distroless/nodejs22-debian12 AS node
+
+# The same base the Python parts were built on, so their virtual environments find their interpreter where they left it.
+FROM python:3.12-slim
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="Pawabase (all in one)" \
+      org.opencontainers.image.description="Pawabase in a single container, for trying it and for development" \
+      org.opencontainers.image.version=$VERSION \
+      org.opencontainers.image.source="https://github.com/Pawabase/pawabase"
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql postgresql-contrib postgresql-17-pgvector redis-server supervisor ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* /etc/redis/redis.conf
+ENV PYTHONUNBUFFERED=1 PGBIN=/usr/lib/postgresql/17/bin
+
+COPY --from=idhub /srv/packages /srv/packages
+COPY --from=idhub /srv/apps/idhub /srv/apps/idhub
+COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
+COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
+COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
+COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
+COPY --from=control /srv/apps/control /srv/apps/control
+COPY --from=logs /srv/apps/logs /srv/apps/logs
+COPY --from=gateway /usr/local/bin/traefik /usr/local/bin/traefik
+COPY --from=gateway /plugins-local /plugins-local
+COPY --from=gateway /gateway /gateway
+COPY --from=node /nodejs /nodejs
+COPY --from=studio /app /srv/studio
+
+COPY docker/db/init.sh /aio/db-init.sh
+COPY bin/setup.py /aio/bin/setup.py
+COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/aio/supervisord.conf /aio/
+RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \
+    && mkdir -p /data && ln -sf /data/.env /aio/.env
+
+EXPOSE 80 443 43519
+VOLUME /data
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 CMD curl -fsS http://127.0.0.1:80/status >/dev/null || exit 1
+ENTRYPOINT ["/aio/entrypoint.sh"]

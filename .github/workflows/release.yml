@@ -3,7 +3,7 @@ name: release
 #
 #     storage_api-v1.4.0      idhub-v1.2.1      gateway-v1.0.3      studio-v0.9.0      deploy-v1.1.0
 #
-# <part> is a service (idhub, tablo, storage_api, realtime, flowrun, control, logs, gateway, studio) or "deploy" (the compose files and server scripts).
+# <part> is a service (idhub, tablo, storage_api, realtime, flowrun, control, logs, gateway, studio), "pawabase" (the all-in-one image) or "deploy" (the compose files and server scripts).
 # The version must be the one in that part's release.json (apps/<part>/release.json, docker/vm/release.json): the tag is checked against it.
 # A service tag builds that one image for amd64 and arm64, pushes it to Docker Hub as <org>/<part>:<version> (and :latest unless the version is a
 # pre-release such as 1.4.0-rc1), and publishes a GitHub release that carries release.json. Cloud reads those releases to know what can be updated.
@@ -30,6 +30,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"; part="${tag%%-v*}"; version="${tag#*-v}"
           case "$part" in
             idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway|studio) file="apps/$part/release.json"; service=yes ;;
+            pawabase) file="docker/aio/release.json"; service=yes ;;
             deploy) file="docker/vm/release.json"; service=no ;;
             *) echo "::error::'$part' is not a part of Pawabase"; exit 1 ;;
           esac
@@ -55,7 +56,15 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Build and push ${{ needs.check.outputs.part }} for ${{ matrix.arch }}
-        run: docker buildx bake -f docker/bake.hcl "${{ needs.check.outputs.part }}" --push --set "*.platform=linux/${{ matrix.arch }}"
+        run: |
+          # the all-in-one image is built from the part releases its release.json names
+          if [ "${{ needs.check.outputs.part }}" = pawabase ]; then
+            for p in idhub tablo storage_api realtime flowrun control logs gateway studio; do
+              echo "$(echo $p | tr a-z A-Z)_VERSION=$(jq -r ".parts.$p" docker/aio/release.json)" >> "$GITHUB_ENV"
+            done
+            export $(grep _VERSION= "$GITHUB_ENV" | xargs)
+          fi
+          docker buildx bake -f docker/bake.hcl "${{ needs.check.outputs.part }}" --push --set "*.platform=linux/${{ matrix.arch }}"
         env:
           TAG: ${{ needs.check.outputs.version }}
           SUFFIX: -${{ matrix.arch }}
@@ -90,6 +99,9 @@ jobs:
             echo "${{ needs.check.outputs.version }}" > RELEASE
             tar -czf bundle.tgz RELEASE compose.yml docker
             echo "ASSETS=release.json bundle.tgz" >> "$GITHUB_ENV"
+          elif [ "$part" = pawabase ]; then
+            cp docker/aio/release.json release.json
+            echo "ASSETS=release.json" >> "$GITHUB_ENV"
           else
             cp "apps/$part/release.json" release.json
             echo "ASSETS=release.json" >> "$GITHUB_ENV"

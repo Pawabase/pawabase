@@ -4,6 +4,17 @@ variable "TAG"      { default = "dev" }
 // Added to the image tag only: the release builds each architecture under its own tag (v1.2.0-arm64) and then joins them under v1.2.0.
 variable "SUFFIX"   { default = "" }
 
+// The all-in-one image is built FROM the published part images; these name which release of each it holds (docker/aio/release.json "parts").
+variable "IDHUB_VERSION"       { default = "latest" }
+variable "TABLO_VERSION"       { default = "latest" }
+variable "STORAGE_API_VERSION" { default = "latest" }
+variable "REALTIME_VERSION"    { default = "latest" }
+variable "FLOWRUN_VERSION"     { default = "latest" }
+variable "CONTROL_VERSION"     { default = "latest" }
+variable "LOGS_VERSION"        { default = "latest" }
+variable "GATEWAY_VERSION"     { default = "latest" }
+variable "STUDIO_VERSION"      { default = "latest" }
+
 group "default" { targets = ["idhub", "tablo", "storage_api", "realtime", "flowrun", "control", "logs", "gateway", "studio"] }
 
 target "_base" {
@@ -68,4 +79,16 @@ target "studio" {
   inherits   = ["_base"]
   dockerfile = "apps/studio/Dockerfile"
   tags       = ["${REGISTRY}/studio:${TAG}${SUFFIX}"]
+}
+
+// Not in the default group: it is released on its own (tag pawabase-vX.Y.Z), after the parts it holds.
+target "pawabase" {
+  inherits   = ["_base"]
+  dockerfile = "docker/aio/Dockerfile"
+  tags       = ["${REGISTRY}/pawabase:${TAG}${SUFFIX}"]
+  args = {
+    VERSION = TAG, REGISTRY = REGISTRY,
+    IDHUB_VERSION = IDHUB_VERSION, TABLO_VERSION = TABLO_VERSION, STORAGE_API_VERSION = STORAGE_API_VERSION, REALTIME_VERSION = REALTIME_VERSION,
+    FLOWRUN_VERSION = FLOWRUN_VERSION, CONTROL_VERSION = CONTROL_VERSION, LOGS_VERSION = LOGS_VERSION, GATEWAY_VERSION = GATEWAY_VERSION, STUDIO_VERSION = STUDIO_VERSION,
+  }
 }
