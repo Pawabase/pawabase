@@ -140,7 +140,7 @@ class Shipper(logging.Handler):
             logger.warning("The log service at %s is not taking what this service sends (%s); it is dropped until it does", self.url, problem)
         self.failing = bool(problem)
 
-    async def flush(self) -> None:
+    async def ship(self) -> None:
         for path, key, queue in (("logs", "events", self.logs), ("traces", "traces", self.traces), ("metrics", "metrics", self.metrics)):
             for _ in range(MAX_POSTS):
                 if not queue:
@@ -150,7 +150,7 @@ class Shipper(logging.Handler):
     async def flush_loop(self) -> None:
         while True:
             await asyncio.sleep(FLUSH_SECONDS)
-            await self.flush()
+            await self.ship()
 
     def sample(self, cpu_before: float, wall_before: float, lag_ms: float) -> tuple[float, float]:
         """Process numbers for Compute: CPU share, memory, threads, open files, running tasks and how late the event loop woke."""
@@ -193,7 +193,7 @@ class Shipper(logging.Handler):
         for task in self.tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-        await self.flush()
+        await self.ship()
         if self.client:
             await self.client.aclose()
         if _active.get(self.owner) is self:
