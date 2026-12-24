@@ -1,7 +1,7 @@
 # Sourced by docker/aio/entrypoint.sh (the all-in-one image) and docker/vm/sizes.sh (a server running compose): sizes everything to what may be used.
 # Reads the CPU and memory limits of the container it runs in (the whole machine when there are none), picks a profile, and exports the settings.
 #
-#   tiny      up to 1.5 GB of memory, or less than one CPU   one process per service, jobs run inside flowrun, small Postgres
+#   tiny      up to 1.5 GB of memory, or less than one CPU   all services in one process, jobs run inside flowrun, small Postgres
 #   small     up to 3.5 GB                                   one process per service, jobs in a process of their own
 #   standard  more                                           grows with the machine: processes with its CPUs, Postgres with its memory
 #
@@ -106,5 +106,9 @@ for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
     flowrun) PROCESSES=$(( PROCESSES - FLOWRUN_WORKERS )); [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES - FLOWRUN_WORKER_PROCESSES )) ;;
   esac
 done
+
+# At the tiny size the services share one process, which saves most of what they use. PAWABASE_ONE_PROCESS=0 or 1 decides otherwise.
+[ "$PAWABASE_PROFILE" = tiny ] && default PAWABASE_ONE_PROCESS 1 || default PAWABASE_ONE_PROCESS 0
+[ "$PAWABASE_ONE_PROCESS" = 1 ] && { PROCESSES=1; default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true; }
 if [ "$PAWABASE_DB" = sqlite ]; then HOLDS="SQLite files"; else HOLDS="Postgres cache $PG_SHARED_BUFFERS"; fi
 echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service processes, $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"

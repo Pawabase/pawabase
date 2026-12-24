@@ -37,7 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql post
     && rm -rf /var/lib/apt/lists/* /etc/redis/redis.conf
 ENV PYTHONUNBUFFERED=1 PGBIN=/usr/lib/postgresql/17/bin
 
-COPY --from=idhub /srv/packages /srv/packages
+COPY packages/gatekit /srv/packages/gatekit
 COPY --from=idhub /srv/apps/idhub /srv/apps/idhub
 COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
 COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
@@ -51,8 +51,13 @@ COPY --from=gateway /gateway /gateway
 COPY --from=node /nodejs /nodejs
 COPY --from=studio /app /srv/studio
 
+# The services in one process, for small sizes: their code from the parts above, on one set of libraries.
+COPY apps/together /srv/apps/together
+RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
+    && UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --compile-bytecode --no-cache && pip uninstall -qy uv
+
 # compiled ahead, so a small CPU does not spend its first start on it
-RUN for s in idhub tablo storage_api realtime flowrun control logs; do python -m compileall -q /srv/apps/$s/$s; done
+RUN for s in idhub tablo storage_api realtime flowrun control logs together; do python -m compileall -q /srv/apps/$s/$s; done
 
 COPY docker/db/init.sh /aio/db-init.sh
 COPY bin/setup.py /aio/bin/setup.py
