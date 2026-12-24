@@ -28,7 +28,7 @@ case "$1" in
     common "$IDHUB_WORKERS"; export IDHUB_DATABASE_URL="postgres://idhub:${IDHUB_DB_PASSWORD}@$DB/pawabase" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
       IDHUB_SECRET="$INSTANCE_SECRET" IDHUB_ADMIN_TOKEN="$ADMIN_TOKEN" IDHUB_PUBLIC_URL="$PUBLIC_URL" IDHUB_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" \
       IDHUB_MAIL_URL=http://control:31748 IDHUB_MAIL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
-      IDHUB_PROJECT_REF="${PROJECT_REF:-local}"
+      IDHUB_PROJECT_REF="${PROJECT_REF:-local}" IDHUB_SIGNUP_ENABLED="${SIGNUP_ENABLED:-true}"
     run_py idhub .venv/bin/uvicorn idhub.app:app $UV --port 38471 --limit-concurrency 250 --proxy-headers ;;
   tablo)
     common "$TABLO_WORKERS"; export TABLO_DATABASE_URL="postgres://tablo:${TABLO_DB_PASSWORD}@$DB/pawabase" TABLO_STUDIO_DATABASE_URL="postgres://studio:${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}@$DB/pawabase" \
@@ -58,12 +58,12 @@ case "$1" in
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
     wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS" LOGS_DATABASE_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" LOGS_LEADER_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" \
-      LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS=7 LOGS_LOGS_DAYS=7
+      LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS="${LOGS_DAYS:-7}" LOGS_LOGS_DAYS="${LOGS_DAYS:-7}"
     ln -sfn /var/log/postgresql /pg-logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;
   gateway)
     for p in 38471 29653 35219 46093 31748; do wait_for $p; done; is_off realtime || wait_for 41827
-    export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-},${PUBLIC_URL}" RATE_PER_MINUTE=0
+    export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-},${PUBLIC_URL}" RATE_PER_MINUTE="${RATE_PER_MINUTE:-0}"
     exec /gateway/entrypoint.sh --providers.file.directory=/etc/traefik/dynamic --providers.file.watch=true \
       --providers.http.endpoint=http://flowrun:46093/internal/v1/gateway-routes --providers.http.pollInterval=3s --providers.http.pollTimeout=3s \
       --experimental.localPlugins.pawabase_gateway.moduleName=github.com/pawabase/pawabase_gateway \

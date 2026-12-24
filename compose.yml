@@ -24,6 +24,7 @@ services:
     shm_size: ${PG_SHM:-64m}
     environment:
       PGPORT: "24583"
+      DB_EXTENSIONS: ${DB_EXTENSIONS:-}   # Postgres extensions to add when the database is first made, comma separated (docker/db/init.sh lists them)
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
@@ -100,6 +101,7 @@ services:
       IDHUB_GENERATE_SCHEMAS: "true"
       IDHUB_SECRET: ${INSTANCE_SECRET:?}
       IDHUB_ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+      IDHUB_SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}   # what a new project starts with; after that it is a setting in Studio
       IDHUB_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       IDHUB_MAIL_URL: http://control:31748
       IDHUB_MAIL_KEY: ${IDHUB_SERVICE_KEY:-}

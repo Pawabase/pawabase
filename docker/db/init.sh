@@ -25,6 +25,15 @@ CREATE ROLE $svc LOGIN PASSWORD '$pass';
 SQL
 done
 
+# DB_EXTENSIONS: extensions the project asked for when it was made. Only these, all part of Postgres itself.
+extensions=""
+for name in $(echo "${DB_EXTENSIONS:-}" | tr ',' ' '); do
+  case "$name" in
+    citext|unaccent|hstore|ltree|pgcrypto|uuid-ossp|fuzzystrmatch|btree_gist|tablefunc) extensions="$extensions CREATE EXTENSION IF NOT EXISTS \"$name\" WITH SCHEMA public;" ;;
+    *) echo "DB_EXTENSIONS: '$name' is not one Pawabase can add; skipped" >&2 ;;
+  esac
+done
+
 # the read-only role Studio browses with (reads every schema, writes nothing: every transaction it opens is read-only)
 studio_pass="${STUDIO_DB_PASSWORD:-}"
 if [ -n "$studio_pass" ]; then
@@ -40,6 +49,8 @@ GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, contro
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN GRANT CONNECT ON DATABASE pawabase TO studio; END IF; END $$;
 GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
 SQL
+
+[ -z "$extensions" ] || $PSQL -d pawabase -c "$extensions"
 
 $PSQL -d pawabase <<'SQL'
 CREATE EXTENSION IF NOT EXISTS vector;  -- in public, so every role's search_path finds its types and operators
