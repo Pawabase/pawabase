@@ -40,7 +40,7 @@ studio: ## where Studio is and how to sign in
 	@$(PB) studio
 
 test-sqlite: ## the services' tests with their tables in SQLite files (no database server needed)
-	@for s in idhub tablo storage_api flowrun; do echo "== $$s"; (cd apps/$$s && PAWABASE_TEST_ENGINE=sqlite uv run pytest -q) || exit 1; done
+	@for s in idhub tablo storage_api flowrun logs; do echo "== $$s"; (cd apps/$$s && PAWABASE_TEST_ENGINE=sqlite uv run pytest -q) || exit 1; done
 
 test: ## every package's and app's own tests
 	cd packages/gatekit && uv run pytest -q
