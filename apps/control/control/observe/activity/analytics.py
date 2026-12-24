@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from gatekit.database import epoch
 from tortoise import connections
 from tortoise.functions import Count
 
@@ -166,8 +167,9 @@ async def environment_analytics(
         if bucket["requests"]:
             bucket["latency_ms"] = round(latency[index] / bucket["requests"], 1)
 
-    _, counted = await connections.get("default").execute_query(
-        "SELECT floor(extract(epoch FROM occurred_at) / $1) * $1 AS t, count(*) AS n FROM pb_activity WHERE occurred_at >= $2 GROUP BY 1",
+    db = connections.get("default")
+    _, counted = await db.execute_query(
+        f"SELECT floor({epoch(db, 'occurred_at')} / $1) * $1 AS t, count(*) AS n FROM pb_activity WHERE occurred_at >= $2 GROUP BY 1",
         [int(step.total_seconds()), since],
     )
     for row in counted:
