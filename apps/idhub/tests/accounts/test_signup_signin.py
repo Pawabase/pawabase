@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import jwt
+from idhub.app import create_app
+from idhub.container import Idhub
+from sillo.testclient import TestClient
+
+from tests.conftest import Api
 
 
 def test_settings_describe_the_instance(api):
@@ -11,6 +16,18 @@ def test_settings_describe_the_instance(api):
     body = reply.json()
     assert body["signup_enabled"] is True
     assert body["password_policy"] == {"kind": "basic", "min_length": 8}
+
+
+def test_an_instance_can_start_closed_to_signups_and_be_opened_later(settings):
+    closed = Idhub(settings.model_copy(update={"signup_enabled": False}))
+    with TestClient(create_app(closed.settings, idhub=closed)) as client:
+        api = Api(client, closed)
+        api.pk = api.admin("POST", "/platform/v1/keys", json={"name": "web", "role": "publishable"}).json()["key"]
+        person = {"email": "ada@example.com", "password": "correct horse battery"}
+        assert api.public("GET", "/auth/v1/settings").json()["signup_enabled"] is False
+        assert api.public("POST", "/auth/v1/signup", json=person).status_code == 403
+        api.configure(signup_enabled=True)
+        assert api.public("POST", "/auth/v1/signup", json=person).status_code == 201
 
 
 def test_a_request_without_a_key_is_refused(api):

@@ -22,6 +22,8 @@ class Settings(Config):
     public_url: str = "http://localhost"
     audience: str = "pawabase"
     project_ref: str = "local"
+    #: Whether a new instance starts open to sign-ups. Only its first start reads this; after that it is the ``signup_enabled`` auth setting.
+    signup_enabled: bool = True
     #: Failed sign-ins before a temporary lock, and its length, when an environment sets none.
     lockout_threshold: int = 8
     lockout_minutes: int = 15
