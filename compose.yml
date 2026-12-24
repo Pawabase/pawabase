@@ -24,7 +24,6 @@ services:
     shm_size: ${PG_SHM:-64m}
     environment:
       PGPORT: "24583"
-      DB_EXTENSIONS: ${DB_EXTENSIONS:-}   # Postgres extensions to add when the database is first made, comma separated (docker/db/init.sh lists them)
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
