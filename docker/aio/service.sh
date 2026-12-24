@@ -7,33 +7,36 @@ PUBLIC_URL="${PUBLIC_URL_OVERRIDE:-${PUBLIC_URL:-http://localhost}}"
 DB="db:24583"; REDIS="redis://:${REDIS_PASSWORD}@cache:22917/0"
 UV="--host 0.0.0.0 --loop uvloop --http httptools --backlog 4096 --timeout-keep-alive 65"
 wait_for() { until (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; do sleep 1; done; }
-common() {
-  export WEB_CONCURRENCY="${AIO_WORKERS:-1}" LOGS_URL=http://logs:44219 LOGS_TOKEN LOGS_PROJECT="${PROJECT_REF:-local}" EDGE_PUBLIC_KEYS
+is_off() { case ",${PAWABASE_OFF:-}," in *",$1,"*) return 0 ;; esac; return 1; }
+common() {   # $1: how many processes (profile.sh decides)
+  export WEB_CONCURRENCY="${1:-1}" LOGS_URL=http://logs:44219 LOGS_TOKEN LOGS_PROJECT="${PROJECT_REF:-local}" EDGE_PUBLIC_KEYS
   wait_for 24583; wait_for 22917
 }
 run_py() { cd "/srv/apps/$1"; shift; exec "$@"; }
 
 case "$1" in
   db)
-    exec runuser -u postgres -- /usr/lib/postgresql/17/bin/postgres -D /data/pg -p 24583 -c listen_addresses=127.0.0.1 -c max_connections=400 \
-      -c shared_buffers=256MB -c effective_cache_size=1GB -c wal_compression=on -c max_wal_size=1GB \
+    exec runuser -u postgres -- /usr/lib/postgresql/17/bin/postgres -D /data/pg -p 24583 -c listen_addresses=127.0.0.1 \
+      -c max_connections="$PG_MAX_CONNECTIONS" -c shared_buffers="$PG_SHARED_BUFFERS" -c effective_cache_size="$PG_CACHE_SIZE" -c work_mem="$PG_WORK_MEM" \
+      -c maintenance_work_mem="$PG_MAINTENANCE_MEM" -c max_wal_size="$PG_MAX_WAL" -c max_parallel_workers_per_gather="$PG_PARALLEL" \
+      -c dynamic_shared_memory_type=mmap -c max_worker_processes="$(nproc)" -c max_parallel_workers="$(nproc)" -c max_logical_replication_workers=0 -c autovacuum_max_workers=2 -c jit=off -c wal_compression=on \
       -c logging_collector=on -c log_destination=jsonlog -c log_directory=/var/log/postgresql -c log_filename=postgres.log -c log_file_mode=0644 \
       -c log_rotation_age=0 -c log_rotation_size=50MB -c log_truncate_on_rotation=on -c log_min_duration_statement=500 ;;
   cache)
     exec runuser -u redis -- redis-server --port 22917 --bind 127.0.0.1 --appendonly yes --dir /data/redis --requirepass "$REDIS_PASSWORD" ;;
   idhub)
-    common; export IDHUB_DATABASE_URL="postgres://idhub:${IDHUB_DB_PASSWORD}@$DB/pawabase" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
+    common "$IDHUB_WORKERS"; export IDHUB_DATABASE_URL="postgres://idhub:${IDHUB_DB_PASSWORD}@$DB/pawabase" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
       IDHUB_SECRET="$INSTANCE_SECRET" IDHUB_ADMIN_TOKEN="$ADMIN_TOKEN" IDHUB_PUBLIC_URL="$PUBLIC_URL" IDHUB_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" \
       IDHUB_MAIL_URL=http://control:31748 IDHUB_MAIL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
       IDHUB_PROJECT_REF="${PROJECT_REF:-local}"
     run_py idhub .venv/bin/uvicorn idhub.app:app $UV --port 38471 --limit-concurrency 250 --proxy-headers ;;
   tablo)
-    common; export TABLO_DATABASE_URL="postgres://tablo:${TABLO_DB_PASSWORD}@$DB/pawabase" TABLO_STUDIO_DATABASE_URL="postgres://studio:${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}@$DB/pawabase" \
+    common "$TABLO_WORKERS"; export TABLO_DATABASE_URL="postgres://tablo:${TABLO_DB_PASSWORD}@$DB/pawabase" TABLO_STUDIO_DATABASE_URL="postgres://studio:${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}@$DB/pawabase" \
       TABLO_LISTEN_URL="postgres://tablo:${TABLO_DB_PASSWORD}@$DB/pawabase" TABLO_GENERATE_SCHEMAS=true TABLO_REDIS_URL="$REDIS" \
       TABLO_IDHUB_URL=http://idhub:38471 TABLO_ISSUER="$PUBLIC_URL" TABLO_SERVICE_KEY="$TABLO_SERVICE_KEY"
     wait_for 38471; run_py tablo .venv/bin/uvicorn tablo.app:app $UV --port 29653 --proxy-headers ;;
   storage_api)
-    common; export STORAGE_API_DATABASE_URL="postgres://storage_api:${STORAGE_API_DB_PASSWORD}@$DB/pawabase" STORAGE_API_GENERATE_SCHEMAS=true STORAGE_API_REDIS_URL="$REDIS" \
+    common "$STORAGE_API_WORKERS"; export STORAGE_API_DATABASE_URL="postgres://storage_api:${STORAGE_API_DB_PASSWORD}@$DB/pawabase" STORAGE_API_GENERATE_SCHEMAS=true STORAGE_API_REDIS_URL="$REDIS" \
       STORAGE_API_IDHUB_URL=http://idhub:38471 STORAGE_API_PUBLIC_URL="$PUBLIC_URL" STORAGE_API_SERVICE_KEY="$STORAGE_API_SERVICE_KEY" STORAGE_API_SECRET \
       STORAGE_API_S3_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_PUBLIC_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_REGION="${OBJECTS_REGION:-us-east-1}" \
       STORAGE_API_S3_BUCKET="${OBJECTS_BUCKET:-pawabase}" STORAGE_API_S3_ACCESS_KEY="${OBJECTS_ACCESS_KEY:-}" STORAGE_API_S3_SECRET_KEY="${OBJECTS_SECRET_KEY:-}" \
@@ -41,26 +44,25 @@ case "$1" in
     wait_for 38471; mkdir -p /data/files; ln -sfn /data/files /srv/apps/storage_api/files 2>/dev/null || true
     run_py storage_api .venv/bin/uvicorn storage_api.app:app $UV --port 35219 --proxy-headers ;;
   realtime)
-    common; export REALTIME_DATABASE_URL="postgres://realtime:${REALTIME_DB_PASSWORD}@$DB/pawabase" REALTIME_GENERATE_SCHEMAS=true REALTIME_REDIS_URL="$REDIS" \
+    common "$REALTIME_WORKERS"; export REALTIME_DATABASE_URL="postgres://realtime:${REALTIME_DB_PASSWORD}@$DB/pawabase" REALTIME_GENERATE_SCHEMAS=true REALTIME_REDIS_URL="$REDIS" \
       REALTIME_IDHUB_URL=http://idhub:38471 REALTIME_DATA_URL="postgres://realtime:${REALTIME_DB_PASSWORD}@$DB/pawabase" REALTIME_SERVICE_KEY="$REALTIME_SERVICE_KEY"
     wait_for 38471; run_py realtime .venv/bin/uvicorn realtime.app:app $UV --port 41827 --ws-ping-interval 30 --ws-ping-timeout 90 --ws-max-size 1048576 --proxy-headers --no-access-log ;;
   flowrun)
-    common; export FLOWRUN_WORKER_CONCURRENCY="${FLOWRUN_WORKER_CONCURRENCY:-8}" FLOWRUN_WORKER_PROCESSES="${FLOWRUN_WORKER_PROCESSES:-1}" \
-      FLOWRUN_DATABASE_URL="postgres://flowrun:${FLOWRUN_DB_PASSWORD}@$DB/pawabase" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
+    common "$FLOWRUN_WORKERS"; export FLOWRUN_DATABASE_URL="postgres://flowrun:${FLOWRUN_DB_PASSWORD}@$DB/pawabase" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
       FLOWRUN_DATA_URL="postgres://flowrun:${FLOWRUN_DB_PASSWORD}@$DB/pawabase" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
     wait_for 38471; run_py flowrun .venv/bin/uvicorn flowrun.app:app $UV --port 46093 --proxy-headers ;;
   control)
-    common; export CONTROL_DATABASE_URL="postgres://control:${CONTROL_DB_PASSWORD}@$DB/pawabase" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
+    common "$CONTROL_WORKERS"; export CONTROL_DATABASE_URL="postgres://control:${CONTROL_DB_PASSWORD}@$DB/pawabase" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
       CONTROL_SERVICE_KEY="$CONTROL_SERVICE_KEY" CONTROL_DATA_URL="postgres://control:${CONTROL_DB_PASSWORD}@$DB/pawabase" CONTROL_SECRET="$INSTANCE_SECRET" \
       CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE=self-hosted
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
-    wait_for 24583; export WEB_CONCURRENCY=1 LOGS_DATABASE_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" LOGS_LEADER_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" \
+    wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS" LOGS_DATABASE_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" LOGS_LEADER_URL="postgres://logs:${LOGS_DB_PASSWORD}@$DB/pawabase" \
       LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS=7 LOGS_LOGS_DAYS=7
     ln -sfn /var/log/postgresql /pg-logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;
   gateway)
-    for p in 38471 29653 35219 41827 46093 31748; do wait_for $p; done
+    for p in 38471 29653 35219 46093 31748; do wait_for $p; done; is_off realtime || wait_for 41827
     export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-},${PUBLIC_URL}" RATE_PER_MINUTE=0
     exec /gateway/entrypoint.sh --providers.file.directory=/etc/traefik/dynamic --providers.file.watch=true \
       --providers.http.endpoint=http://flowrun:46093/internal/v1/gateway-routes --providers.http.pollInterval=3s --providers.http.pollTimeout=3s \

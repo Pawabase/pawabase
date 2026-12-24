@@ -4,8 +4,9 @@ set -euo pipefail
 exec 2>&1
 # if anything stops the start, say which line and why: a platform's log then shows the cause, not just an exit code
 trap 'rc=$?; echo "pawabase: start failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
-echo "pawabase: starting as uid=$(id -u) on $(uname -m), $(nproc) cpu, $(awk '/MemTotal/{printf "%d MB", $2/1024}' /proc/meminfo)"
-for d in /data /etc/hosts /front-logs; do [ -w "$d" ] && echo "pawabase: $d is writable" || echo "pawabase: $d is NOT writable"; done
+echo "pawabase: starting as uid=$(id -u) on $(uname -m)"
+. /aio/profile.sh
+for d in /data /etc/hosts; do [ -w "$d" ] && echo "pawabase: $d is writable" || echo "pawabase: $d is NOT writable"; done
 PY=/srv/apps/control/.venv/bin/python
 ENVF=/data/.env
 mkdir -p /data/pg /data/redis /data/files /data/storage /data/logs /front-logs /var/log/postgresql /etc/traefik/dynamic
@@ -34,4 +35,6 @@ if [ ! -s /data/pg/PG_VERSION ]; then
   PGHOST=/tmp POSTGRES_USER=postgres PGPORT=24583 STUDIO_DB_PASSWORD="${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}" runuser -u postgres --preserve-environment -- /aio/db-init.sh
   runuser -u postgres -- "$PGBIN/pg_ctl" -D /data/pg -m fast -w stop >/dev/null
 fi
-exec /usr/bin/supervisord -n -c /aio/supervisord.conf
+# leave out the parts PAWABASE_OFF names
+awk -v off=",${PAWABASE_OFF}," '/^\[/{name=$0; gsub(/^\[program:|\]$/, "", name); skip=index(off, "," name ",") > 0} !skip' /aio/supervisord.conf > /tmp/supervisord.conf
+exec /usr/bin/supervisord -n -c /tmp/supervisord.conf

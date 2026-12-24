@@ -16,6 +16,7 @@ Every part of an instance is now released on its own, with its own version: `idh
 ## Unreleased
 
 - `pawabase/pawabase`: the whole instance in one container (Postgres, Redis, the eight services, the gateway and Studio), built from the published part images and released on its own (`pawabase-vX.Y.Z`). For trying Pawabase and development; first release 1.0.0. 1.0.1 prints why a start failed and takes `ADMIN_PASSWORD` for the Studio password.
+- All-in-one 1.1.0: sizes itself to the container's CPU and memory when it starts, from half a CPU and 1 GB (`tiny`) up to a large server, where processes grow with the CPUs and the Postgres cache with the memory. `PAWABASE_OFF` leaves out Studio, realtime or logs.
 
 - Docker Hub pages for every image (`docker/hub/`), kept in step by a workflow.
 - Settings no longer lists Compute in Studio for now.
