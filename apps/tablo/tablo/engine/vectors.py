@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from gatekit.data import NeedsPostgres
 from pypika_tortoise.terms import Function, ValueWrapper
 
 from tablo.engine.sql import SqlError, vector_text
@@ -75,7 +76,7 @@ def nearest(
 ) -> tuple[str, _Distance]:
     """The field searched and a distance term to select, filter and order by."""
     if dialect != "postgres":
-        raise SqlError("vector search needs PostgreSQL with the pgvector extension")
+        raise NeedsPostgres("Vector search")
     column = check_field(spec, field)
     try:
         text = vector_text(list(vector), column.get("dimensions"))
