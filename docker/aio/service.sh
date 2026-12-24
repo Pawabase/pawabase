@@ -19,6 +19,48 @@ common() {   # $1: how many processes (profile.sh decides)
 }
 run_py() { cd "/srv/apps/$1"; shift; exec "$@"; }
 
+
+# What each service is told, the same whether it runs alone or with the others.
+env_idhub() {
+  export IDHUB_DATABASE_URL="$(address idhub "${IDHUB_DB_PASSWORD}")" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
+    IDHUB_SECRET="$INSTANCE_SECRET" IDHUB_ADMIN_TOKEN="$ADMIN_TOKEN" IDHUB_PUBLIC_URL="$PUBLIC_URL" IDHUB_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" \
+    IDHUB_MAIL_URL=http://control:31748 IDHUB_MAIL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
+    IDHUB_PROJECT_REF="${PROJECT_REF:-local}" IDHUB_SIGNUP_ENABLED="${SIGNUP_ENABLED:-true}"
+}
+env_tablo() {
+  export TABLO_DATABASE_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_STUDIO_DATABASE_URL="$(address studio "${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}")" \
+    TABLO_LISTEN_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_GENERATE_SCHEMAS=true TABLO_REDIS_URL="$REDIS" \
+    TABLO_IDHUB_URL=http://idhub:38471 TABLO_ISSUER="$PUBLIC_URL" TABLO_SERVICE_KEY="$TABLO_SERVICE_KEY" TABLO_OFF="${PAWABASE_OFF:-}"
+}
+env_storage_api() {
+  export STORAGE_API_DATABASE_URL="$(address storage_api "${STORAGE_API_DB_PASSWORD}")" STORAGE_API_GENERATE_SCHEMAS=true STORAGE_API_REDIS_URL="$REDIS" \
+    STORAGE_API_IDHUB_URL=http://idhub:38471 STORAGE_API_PUBLIC_URL="$PUBLIC_URL" STORAGE_API_SERVICE_KEY="$STORAGE_API_SERVICE_KEY" STORAGE_API_SECRET \
+    STORAGE_API_S3_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_PUBLIC_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_REGION="${OBJECTS_REGION:-us-east-1}" \
+    STORAGE_API_S3_BUCKET="${OBJECTS_BUCKET:-pawabase}" STORAGE_API_S3_ACCESS_KEY="${OBJECTS_ACCESS_KEY:-}" STORAGE_API_S3_SECRET_KEY="${OBJECTS_SECRET_KEY:-}" \
+    STORAGE_API_S3_PREFIX="${PROJECT_REF:-local}/"
+}
+env_realtime() {
+  export REALTIME_DATABASE_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_GENERATE_SCHEMAS=true REALTIME_REDIS_URL="$REDIS" \
+    REALTIME_IDHUB_URL=http://idhub:38471 REALTIME_DATA_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_SERVICE_KEY="$REALTIME_SERVICE_KEY"
+}
+env_flowrun() {
+  export FLOWRUN_DATABASE_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
+    FLOWRUN_DATA_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
+}
+env_control() {
+  export CONTROL_DATABASE_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
+    CONTROL_SERVICE_KEY="$CONTROL_SERVICE_KEY" CONTROL_DATA_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_SECRET="$INSTANCE_SECRET" \
+    CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE=self-hosted CONTROL_OFF="${PAWABASE_OFF:-}"
+}
+env_logs() {
+  if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
+    export LOGS_DAYS="${LOGS_DAYS:-1}" LOGS_MAX_MB="${LOGS_MAX_MB:-200}" LOGS_MINUTE_DAYS="${LOGS_MINUTE_DAYS:-7}" LOGS_HOUR_DAYS="${LOGS_HOUR_DAYS:-30}" LOGS_RETENTION_INTERVAL="${LOGS_RETENTION_INTERVAL:-300}"
+  fi
+  export LOGS_DATABASE_URL="$(address logs "${LOGS_DB_PASSWORD}")" LOGS_LEADER_URL="$(address logs "${LOGS_DB_PASSWORD}")" \
+    LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS="${LOGS_DAYS:-7}" LOGS_LOGS_DAYS="${LOGS_DAYS:-7}"
+  ln -sfn /var/log/postgresql /pg-logs
+}
+
 case "$1" in
   db)
     exec runuser -u postgres -- /usr/lib/postgresql/17/bin/postgres -D /data/pg -p 24583 -c listen_addresses=127.0.0.1 \
@@ -30,45 +72,31 @@ case "$1" in
   cache)
     exec runuser -u redis -- redis-server --port 22917 --bind 127.0.0.1 --appendonly yes --dir /data/redis --requirepass "$REDIS_PASSWORD" ;;
   idhub)
-    common "$IDHUB_WORKERS"; export IDHUB_DATABASE_URL="$(address idhub "${IDHUB_DB_PASSWORD}")" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
-      IDHUB_SECRET="$INSTANCE_SECRET" IDHUB_ADMIN_TOKEN="$ADMIN_TOKEN" IDHUB_PUBLIC_URL="$PUBLIC_URL" IDHUB_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" \
-      IDHUB_MAIL_URL=http://control:31748 IDHUB_MAIL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
-      IDHUB_PROJECT_REF="${PROJECT_REF:-local}" IDHUB_SIGNUP_ENABLED="${SIGNUP_ENABLED:-true}"
+    common "$IDHUB_WORKERS"; env_idhub
     run_py idhub .venv/bin/uvicorn idhub.app:app $UV --port 38471 --limit-concurrency 250 --proxy-headers ;;
   tablo)
-    common "$TABLO_WORKERS"; export TABLO_DATABASE_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_STUDIO_DATABASE_URL="$(address studio "${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}")" \
-      TABLO_LISTEN_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_GENERATE_SCHEMAS=true TABLO_REDIS_URL="$REDIS" \
-      TABLO_IDHUB_URL=http://idhub:38471 TABLO_ISSUER="$PUBLIC_URL" TABLO_SERVICE_KEY="$TABLO_SERVICE_KEY" TABLO_OFF="${PAWABASE_OFF:-}"
+    common "$TABLO_WORKERS"; env_tablo
     wait_for 38471; run_py tablo .venv/bin/uvicorn tablo.app:app $UV --port 29653 --proxy-headers ;;
   storage_api)
-    common "$STORAGE_API_WORKERS"; export STORAGE_API_DATABASE_URL="$(address storage_api "${STORAGE_API_DB_PASSWORD}")" STORAGE_API_GENERATE_SCHEMAS=true STORAGE_API_REDIS_URL="$REDIS" \
-      STORAGE_API_IDHUB_URL=http://idhub:38471 STORAGE_API_PUBLIC_URL="$PUBLIC_URL" STORAGE_API_SERVICE_KEY="$STORAGE_API_SERVICE_KEY" STORAGE_API_SECRET \
-      STORAGE_API_S3_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_PUBLIC_ENDPOINT="${OBJECTS_ENDPOINT:-}" STORAGE_API_S3_REGION="${OBJECTS_REGION:-us-east-1}" \
-      STORAGE_API_S3_BUCKET="${OBJECTS_BUCKET:-pawabase}" STORAGE_API_S3_ACCESS_KEY="${OBJECTS_ACCESS_KEY:-}" STORAGE_API_S3_SECRET_KEY="${OBJECTS_SECRET_KEY:-}" \
-      STORAGE_API_S3_PREFIX="${PROJECT_REF:-local}/"
+    common "$STORAGE_API_WORKERS"; env_storage_api
     wait_for 38471; mkdir -p /data/files; ln -sfn /data/files /srv/apps/storage_api/files 2>/dev/null || true
     run_py storage_api .venv/bin/uvicorn storage_api.app:app $UV --port 35219 --proxy-headers ;;
   realtime)
-    common "$REALTIME_WORKERS"; export REALTIME_DATABASE_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_GENERATE_SCHEMAS=true REALTIME_REDIS_URL="$REDIS" \
-      REALTIME_IDHUB_URL=http://idhub:38471 REALTIME_DATA_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_SERVICE_KEY="$REALTIME_SERVICE_KEY"
+    common "$REALTIME_WORKERS"; env_realtime
     wait_for 38471; run_py realtime .venv/bin/uvicorn realtime.app:app $UV --port 41827 --ws-ping-interval 30 --ws-ping-timeout 90 --ws-max-size 1048576 --proxy-headers --no-access-log ;;
   flowrun)
-    common "$FLOWRUN_WORKERS"; export FLOWRUN_DATABASE_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
-      FLOWRUN_DATA_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
+    common "$FLOWRUN_WORKERS"; env_flowrun
     wait_for 38471; run_py flowrun .venv/bin/uvicorn flowrun.app:app $UV --port 46093 --proxy-headers ;;
   control)
-    common "$CONTROL_WORKERS"; export CONTROL_DATABASE_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
-      CONTROL_SERVICE_KEY="$CONTROL_SERVICE_KEY" CONTROL_DATA_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_SECRET="$INSTANCE_SECRET" \
-      CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE=self-hosted CONTROL_OFF="${PAWABASE_OFF:-}"
+    common "$CONTROL_WORKERS"; env_control
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
-    if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
-      export LOGS_DAYS="${LOGS_DAYS:-1}" LOGS_MAX_MB="${LOGS_MAX_MB:-200}" LOGS_MINUTE_DAYS="${LOGS_MINUTE_DAYS:-7}" LOGS_HOUR_DAYS="${LOGS_HOUR_DAYS:-30}" LOGS_RETENTION_INTERVAL="${LOGS_RETENTION_INTERVAL:-300}"
-    else wait_for 24583; fi
-    export WEB_CONCURRENCY="$LOGS_WORKERS" LOGS_DATABASE_URL="$(address logs "${LOGS_DB_PASSWORD}")" LOGS_LEADER_URL="$(address logs "${LOGS_DB_PASSWORD}")" \
-      LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS="${LOGS_DAYS:-7}" LOGS_LOGS_DAYS="${LOGS_DAYS:-7}"
-    ln -sfn /var/log/postgresql /pg-logs
+    on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;
+  services)   # all of them in one process (PAWABASE_ONE_PROCESS, see profile.sh)
+    common 1; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
+    mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
+    run_py together .venv/bin/python -m together ;;
   gateway)
     for p in 38471 29653 35219 31748; do wait_for $p; done; is_off realtime || wait_for 41827
     PARTS=()   # flows make routes of their own; the logs service reads the request log and keeps it short

@@ -9,6 +9,7 @@ from __future__ import annotations
 from gatekit import open_routes, require_service
 from gatekit.database import database
 from gatekit.leader import boot
+from gatekit.setup import close_last
 from gatekit.ship import install as ship
 from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
@@ -92,9 +93,8 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     app.state[STATE_KEY] = k
     # The last middleware registered is the outermost: the gate is registered first so the database context wraps it.
     app.use(gate)
-    app.state["idhub.db"] = app.install(
-        Record(database(settings.database_url, generate_schemas=settings.generate_schemas, schema="idhub", shares=("meta",)), model_modules=MODEL_MODULES)
-    )
+    config = database(settings.database_url, generate_schemas=settings.generate_schemas, schema="idhub", shares=("meta",))
+    app.state["idhub.db"] = close_last(app, app.install(Record(config, model_modules=MODEL_MODULES)))
     errors.install(app)
     if (shipper := ship(app, "idhub")) is not None:
         Telemetry("idhub").install(app).add_sink(shipper.trace)

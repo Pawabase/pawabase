@@ -44,7 +44,7 @@ test-sqlite: ## the services' tests with their tables in SQLite files (no databa
 
 test: ## every package's and app's own tests
 	cd packages/gatekit && uv run pytest -q
-	@for s in $(SERVICES); do echo "== $$s"; (cd apps/$$s && uv run pytest -q) || exit 1; done
+	@for s in $(SERVICES) together; do echo "== $$s"; (cd apps/$$s && uv run pytest -q) || exit 1; done
 
 clean: ## stop and delete this instance's data (asks first)
 	@$(PB) clean

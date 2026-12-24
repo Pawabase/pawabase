@@ -30,6 +30,7 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
 - `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
 - `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs` and `flowrun` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes.
+- `PAWABASE_ONE_PROCESS`: `1` runs all services in one process, `0` gives each its own. The `tiny` profile starts with `1`, the others with `0`. One process uses about 300 MB less and starts in half the time; if one service stops, all of them restart, which takes about ten seconds.
 - `AIO_WORKERS`: processes per service, instead of the profile's number.
 - `OBJECTS_ENDPOINT`, `OBJECTS_BUCKET`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY`: keep files in an S3 store instead of `/data/files`.
 
@@ -41,11 +42,11 @@ It reads the container's own CPU and memory limits when it starts and sizes itse
 
 | Profile | Chosen for | What it does |
 |---------|------------|--------------|
-| `tiny` | up to 1.5 GB of memory, or less than 1 CPU | one process per service, background jobs inside the flows service, a 64 MB Postgres cache |
+| `tiny` | up to 1.5 GB of memory, or less than 1 CPU | all services in one process, background jobs included, a 64 MB Postgres cache |
 | `small` | up to 3.5 GB | one process per service, background jobs in their own process, a 128 MB Postgres cache |
 | `standard` | more | grows with the machine: a data API process for every 2 CPUs, one for every 4 for sign-in, realtime and flows, and a fifth of the memory for the Postgres cache |
 
-1 CPU with 1 GB is the smallest we recommend: it uses about 620 MB when quiet and starts in about half a minute. It also runs on half a CPU, slowly: over two minutes to start, and about a second a request when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FLOWRUN_WORKER_CONCURRENCY=8`.
+1 CPU with 1 GB is the smallest we recommend: it uses about 400 MB and starts in about 15 seconds. It also runs on half a CPU, slowly: requests take one to two seconds when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FLOWRUN_WORKER_CONCURRENCY=8`.
 
 ## On SQLite
 
