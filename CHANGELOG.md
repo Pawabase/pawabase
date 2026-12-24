@@ -4,7 +4,15 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
-- Studio on Cloud: when a project's server refuses the session (its clock and Cloud's disagree, say), Studio explains it instead of sending a signed-in person back to the sign-in page in a loop.
+## Studio 1.1.0 and `pawabase` 1.1.1 (2026-12-24)
+
+- Lists in Studio have search and filters over them, and keep them when the list is empty.
+- Empty pages are a short title, a line and one button, in place of the large illustrations and step cards.
+- Tables are more compact, with a count at the bottom, shorter dates and less colour.
+- The Pawabase mark at the top left goes to Studio's home, or to your organization's projects on Cloud.
+- When a project refuses Studio's session, Studio says why instead of sending you back to sign in in a loop.
+- Attack protection shows when each failed sign-in happened.
+- `pawabase` 1.1.1 is the all-in-one image with Studio 1.1.0; its other parts are unchanged.
 
 ## 1.1.0: `idhub`, `deploy` and `pawabase` (2026-12-24)
 
