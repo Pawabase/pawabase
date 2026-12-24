@@ -14,3 +14,4 @@ docker_login() {
   # A logged-in pull counts against our account, not against this server's shared address.
   if [ -n "$user" ] && [ -n "$token" ]; then printf '%s' "$token" | docker login --username "$user" --password-stdin >/dev/null; fi
 }
+. docker/vm/sizes.sh
