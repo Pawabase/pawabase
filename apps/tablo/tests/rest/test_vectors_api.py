@@ -5,6 +5,10 @@ import uuid
 import pytest
 from tablo.engine.store import Filter
 
+from tests.conftest import postgres_only
+
+pytestmark = postgres_only
+
 ENV = "/rest/v1/manage"
 
 

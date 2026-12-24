@@ -1,7 +1,7 @@
 """Dropping a table from the table editor's Settings tab: a plain table goes, an internal one is protected,
 and one still backing a resource must have its definition removed first."""
 
-from tests.conftest import ServiceError
+from tests.conftest import ServiceError, postgres_only
 
 ENV = "/rest/v1/manage"
 
@@ -107,6 +107,7 @@ async def test_delete_needs_the_table_name_typed(api):
     assert "widgets" in await resource_names(api)
 
 
+@postgres_only
 async def test_restoring_brings_back_definition_rows_and_indexes(api):
     source = await make_widgets(api)
     await api.studio.post(f"{ENV}/resources/widgets/delete", json={"confirm": "widgets"})
