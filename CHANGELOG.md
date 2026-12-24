@@ -2,6 +2,13 @@
 
 Notable changes to the instance. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+## 1.1.0: `idhub`, `deploy` and `pawabase` (2026-12-24)
+
+- `deploy` 1.1.0: a server running compose sizes itself, by the same rules as the all-in-one image (`docker/profile.sh`, `docker/vm/sizes.sh`): processes grow with the CPUs, Postgres and every container's ceiling with the memory. Before, every server ran the same fixed sizes. Sized for 2 GB, an idle instance uses about 810 MB. A value in `.env` still wins.
+- A project can start closed to sign-ups with `SIGNUP_ENABLED=false` (`idhub` 1.1.0); after that it is a setting in Studio. The all-in-one image also reads `LOGS_DAYS` and `RATE_PER_MINUTE`.
+
 ## Parts: 1.0.0 (2026-12-23)
 
 Every part of an instance is now released on its own, with its own version: `idhub`, `tablo`, `storage_api`, `realtime`, `flowrun`, `control`, `logs`, `gateway`, `studio`, and `deploy` (the compose files and server scripts). A release is a tag `<part>-v<version>`; the first of each is **1.0.0**.
@@ -13,10 +20,7 @@ Every part of an instance is now released on its own, with its own version: `idh
 - Cloud servers publish only the gateway; every other service port stays inside the instance.
 - Studio has a Cloud mode: one Studio, built as a static app and served by Cloud under `/<org>/<project>`. Settings → Updates (Cloud only) shows the installed versions and the automatic-update policy.
 
-## Unreleased
-
-- `deploy` 1.1.0: a server running compose sizes itself, by the same rules as the all-in-one image (`docker/profile.sh`, `docker/vm/sizes.sh`): processes grow with the CPUs, Postgres and every container's ceiling with the memory. Before, every server ran the same fixed sizes. Sized for 2 GB, an idle instance uses about 810 MB. A value in `.env` still wins.
-- A project can start closed to sign-ups with `SIGNUP_ENABLED=false` (`idhub` 1.1.0); after that it is a setting in Studio. The all-in-one image also reads `LOGS_DAYS` and `RATE_PER_MINUTE`.
+## Before 1.0.0
 
 - `pawabase/pawabase`: the whole instance in one container (Postgres, Redis, the eight services, the gateway and Studio), built from the published part images and released on its own (`pawabase-vX.Y.Z`). For trying Pawabase and development; first release 1.0.0. 1.0.1 prints why a start failed and takes `ADMIN_PASSWORD` for the Studio password.
 - All-in-one 1.1.0: sizes itself to the container's CPU and memory when it starts, from half a CPU and 1 GB (`tiny`) up to a large server, where processes grow with the CPUs and the Postgres cache with the memory. `PAWABASE_OFF` leaves out Studio, realtime or logs.
