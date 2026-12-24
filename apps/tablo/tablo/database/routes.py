@@ -7,7 +7,6 @@ side effects as the public API (cache invalidation, events, realtime).
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -18,6 +17,7 @@ from tablo.capture import cdc
 from tablo.container import Tablo
 from tablo.database.console import (
     fetch_read_only,
+    run_within,
     validate_statement,
 )
 from tablo.database.models import SavedQuery
@@ -339,7 +339,7 @@ def register(r: Router, platform: Tablo) -> None:
     async def database_overview(ctx: HttpContext):
         state = await platform.state()
         source = await state.source()
-        found = await db_inspect.catalog(source, await state.reader())
+        found = await state.catalog()
         managed = {spec.table: name for name, spec in state.specs.items()}
         own = found["schema"]
         return {
@@ -413,7 +413,7 @@ def register(r: Router, platform: Tablo) -> None:
                 )
             elif op == "contains":
                 where, args = (
-                    f" WHERE CAST({target} AS TEXT) ILIKE {param(1)}",
+                    f" WHERE LOWER(CAST({target} AS TEXT)) LIKE LOWER({param(1)})",
                     [f"%{value}%"],
                 )
             elif op == "null":
@@ -537,8 +537,8 @@ def register(r: Router, platform: Tablo) -> None:
         state = await platform.state()
         source = await state.source()
         validate_statement(payload.sql, source.dialect)
-        confined = await developer_source(platform, state)
         read_only = is_read_only(payload.sql, source.dialect)
+        confined = await developer_source(platform, state, read_only=read_only)
         if not read_only and not payload.allow_write:
             raise HTTPException(
                 status_code=400, detail="this statement writes; set allow_write to run it"
@@ -548,9 +548,8 @@ def register(r: Router, platform: Tablo) -> None:
             await quotas.check_database(state)
         try:
             if read_only:
-                rows = await asyncio.wait_for(
-                    fetch_read_only(confined, payload.sql, payload.params),
-                    timeout=platform.settings.query_timeout,
+                rows = await run_within(
+                    confined, fetch_read_only(confined, payload.sql, payload.params), platform.settings.query_timeout
                 )
                 result = {
                     "rows": [
@@ -559,8 +558,8 @@ def register(r: Router, platform: Tablo) -> None:
                     "truncated": len(rows) > 5000,
                 }
             else:
-                affected = await asyncio.wait_for(
-                    confined.execute(payload.sql, payload.params), timeout=platform.settings.query_timeout
+                affected = await run_within(
+                    confined, confined.execute(payload.sql, payload.params), platform.settings.query_timeout
                 )
                 result = {"rows": [], "affected": affected}
         except TimeoutError as exc:
@@ -664,8 +663,14 @@ def _requested_schema(ctx: HttpContext) -> str | None:
 async def _opened_schema(state: Any, source: Any, schema: str | None) -> tuple[str | None, Any]:
     """Confirm *schema* exists, and answer it with the connection to read it with. A schema other than the one tablo works in (auth, storage, flows...)
     is read through the read-only login that can enter it, when the instance has one. ``None`` keeps the old search-path behaviour."""
-    if not schema or source.dialect != "postgres":
+    if not schema:
         return None, source
+    if source.dialect == "sqlite":
+        if schema == source.schema:
+            return schema, source
+        if schema not in await db_inspect.list_schema_names(source):
+            raise HTTPException(status_code=404, detail=f"no schema {schema!r}")
+        return schema, await state.schema_source(schema)
     reader = await state.reader()
     view = reader if reader is not None and db_inspect.schema_is_locked(schema, source) else source
     if schema not in await db_inspect.list_schema_names(reader or source):
