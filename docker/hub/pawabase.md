@@ -27,16 +27,30 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 
 - `PUBLIC_URL_OVERRIDE`: the address people reach it at, if not `http://localhost` (for example `-e PUBLIC_URL_OVERRIDE=http://localhost:8080` with `-p 8080:80`).
 - `ADMIN_PASSWORD`: the Studio password you choose (otherwise a generated one is kept in `/data/.env`).
-- `AIO_WORKERS`: processes per service (default 1).
+- `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
+- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime` and `logs` (for example `studio,realtime`).
+- `AIO_WORKERS`: processes per service, instead of the profile's number.
 - `OBJECTS_ENDPOINT`, `OBJECTS_BUCKET`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY`: keep files in an S3 store instead of `/data/files`.
 
 Everything it keeps is in the `/data` volume: its `.env`, the database, Redis and files. Remove the volume to start over.
+
+## Sizes
+
+It reads the container's own CPU and memory limits when it starts and sizes itself to them. The log's `profile` line says what it chose. After resizing the container, restart it. If your platform hides the limits, set `PAWABASE_CPUS` and `PAWABASE_MEM_MB`.
+
+| Profile | Chosen for | What it does |
+|---------|------------|--------------|
+| `tiny` | up to 1.5 GB of memory, or less than 1 CPU | one process per service, background jobs inside the flows service, a 64 MB Postgres cache |
+| `small` | up to 3.5 GB | one process per service, background jobs in their own process, a 128 MB Postgres cache |
+| `standard` | more | grows with the machine: a data API process for every 2 CPUs, one for every 4 for sign-in, realtime and flows, and a fifth of the memory for the Postgres cache |
+
+1 GB with half a CPU is the smallest we recommend: it uses about 650 MB when quiet. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FLOWRUN_WORKER_CONCURRENCY=8`.
 
 ## Tags
 
 - `X.Y.Z`: a release (tag `pawabase-vX.Y.Z`). It contains one release of each part, listed in its `release.json`.
 - `latest`: the newest stable release.
-- Multi-arch: `linux/amd64` and `linux/arm64`. Needs about 2.5 GB of memory.
+- Multi-arch: `linux/amd64` and `linux/arm64`. Needs 1 GB of memory.
 
 ## Links
 
