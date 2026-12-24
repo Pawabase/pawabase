@@ -34,11 +34,9 @@ async function openCloudProject() {
       return new Promise<never>(() => {});
     }
   }
+  let connected;
   try {
-    const connected = await connect(address.slug);
-    const answer = await studioSession();
-    const session = { ...answer, gateway_url: connected.apiUrl, runtime_name: connected.name };
-    return { project: address.slug, session, envs: environmentsOf(session.runtime) };
+    connected = await connect(address.slug);
   } catch (error) {
     if (isSignedOut(error)) {
       signInAgain();
@@ -46,6 +44,11 @@ async function openCloudProject() {
     }
     throw error;
   }
+  // From here it is the project's server that answers. When it refuses (401), the person is still signed in to Cloud: sending them to
+  // the sign-in page would only bring them back here, for ever. The error page says what happened instead (`OpenFailed`).
+  const answer = await studioSession();
+  const session = { ...answer, gateway_url: connected.apiUrl, runtime_name: connected.name };
+  return { project: address.slug, session, envs: environmentsOf(session.runtime) };
 }
 
 /**

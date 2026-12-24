@@ -133,8 +133,9 @@ export async function studioSession() {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!response.ok) {
-    const detail = data?.message || data?.detail || `Studio could not open (${response.status})`;
-    throw Object.assign(new Error(detail), { status: response.status });
+    const refusal = typeof data?.error === "object" ? data.error : data; // the gateway wraps its answers in { error }
+    const detail = refusal?.message || refusal?.detail || `Studio could not open (${response.status})`;
+    throw Object.assign(new Error(detail), { status: response.status, code: refusal?.code || refusal?.error });
   }
   return data;
 }

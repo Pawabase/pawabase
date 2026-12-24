@@ -4,6 +4,8 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- Studio on Cloud: when a project's server refuses the session (its clock and Cloud's disagree, say), Studio explains it instead of sending a signed-in person back to the sign-in page in a loop.
+
 ## 1.1.0: `idhub`, `deploy` and `pawabase` (2026-12-24)
 
 - `deploy` 1.1.0: a server running compose sizes itself, by the same rules as the all-in-one image (`docker/profile.sh`, `docker/vm/sizes.sh`): processes grow with the CPUs, Postgres and every container's ceiling with the memory. Before, every server ran the same fixed sizes. Sized for 2 GB, an idle instance uses about 810 MB. A value in `.env` still wins.
