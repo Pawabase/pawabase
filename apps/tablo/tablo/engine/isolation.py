@@ -27,6 +27,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from gatekit import PawabaseError
 
 from tablo.engine.source import DataSource
+from tablo.platform.dburl import confined
 
 #: Schemas whose role is known to be in place in this process, with its grants.
 _ready: set[tuple[str, str]] = set()
@@ -105,13 +106,16 @@ async def adopt_tables(source: DataSource, role: str) -> None:
         )
 
 
-async def developer_source(platform: Any, state: Any) -> DataSource:
+async def developer_source(platform: Any, state: Any, *, read_only: bool = False) -> DataSource:
     """The connection developer SQL runs on for *state*'s environment.
 
     The environment's own connection when it does not share a Postgres database by schema (its own database or file), or when
     isolation is off; otherwise the schema's own role (see the module docstring).
     """
     source = await state.source()
+    if source.dialect == "sqlite":
+        # A file has no roles. The connection itself refuses to attach another file or change how this one is stored.
+        return await platform.sources.get(confined(source.url, read_only=read_only), alias="read" if read_only else "sql")
     if (
         source.dialect != "postgres"
         or not source.schema
