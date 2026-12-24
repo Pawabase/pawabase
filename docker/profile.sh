@@ -93,11 +93,10 @@ for part in ${PAWABASE_OFF//,/ }; do
   case "$part" in studio|realtime|logs|flowrun) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs and flowrun, not '$part'"; exit 1 ;; esac
 done
 
-# PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres. The logs service is built on Postgres, so it is left out.
+# PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
 PAWABASE_DB="${PAWABASE_DB:-postgres}"; export PAWABASE_DB
 case "$PAWABASE_DB" in
-  postgres) ;;
-  sqlite) case ",$PAWABASE_OFF," in *,logs,*) ;; *) PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}logs" ;; esac ;;
+  postgres|sqlite) ;;
   *) echo "pawabase: PAWABASE_DB is postgres or sqlite, not '$PAWABASE_DB'"; exit 1 ;;
 esac
 for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes

@@ -62,7 +62,10 @@ case "$1" in
       CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE=self-hosted CONTROL_OFF="${PAWABASE_OFF:-}"
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
-    wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS" LOGS_DATABASE_URL="$(address logs "${LOGS_DB_PASSWORD}")" LOGS_LEADER_URL="$(address logs "${LOGS_DB_PASSWORD}")" \
+    if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
+      export LOGS_DAYS="${LOGS_DAYS:-1}" LOGS_MAX_MB="${LOGS_MAX_MB:-200}" LOGS_MINUTE_DAYS="${LOGS_MINUTE_DAYS:-7}" LOGS_HOUR_DAYS="${LOGS_HOUR_DAYS:-30}" LOGS_RETENTION_INTERVAL="${LOGS_RETENTION_INTERVAL:-300}"
+    else wait_for 24583; fi
+    export WEB_CONCURRENCY="$LOGS_WORKERS" LOGS_DATABASE_URL="$(address logs "${LOGS_DB_PASSWORD}")" LOGS_LEADER_URL="$(address logs "${LOGS_DB_PASSWORD}")" \
       LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS="${LOGS_DAYS:-7}" LOGS_LOGS_DAYS="${LOGS_DAYS:-7}"
     ln -sfn /var/log/postgresql /pg-logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;

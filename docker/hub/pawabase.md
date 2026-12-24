@@ -55,11 +55,11 @@ docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWAB
 
 `PAWABASE_DB=sqlite` keeps the whole project in SQLite files under `/data/sqlite`, one per schema (`public.db` holds your tables, `idhub.db` your users, and so on), and starts no Postgres. Choose it when the volume is new: a volume made on one engine does not start on the other.
 
-It suits a small project. Tables, the REST API, policies, sign-in, files, realtime and flows work as they do on Postgres. What needs Postgres, and is marked so in Studio:
+It suits a small project. Tables, the REST API, policies, sign-in, files, realtime, flows, logs and analytics work as they do on Postgres. Single requests and log lines are kept for a day and up to 200 MB, totals by the hour for a month; `LOGS_DAYS`, `LOGS_MAX_MB` and `LOGS_HOUR_DAYS` change that. What needs Postgres, and is marked so in Studio:
 
 - vector fields and search by meaning
 - announcing changes made to tables outside the API
-- logs, traffic and analytics (the logs service is not started)
+- the figures of the Postgres server itself in Analytics (connections, cache, PgBouncer)
 - ranked text search, and index types other than B-tree
 - connecting to the database from outside with a connection string
 
