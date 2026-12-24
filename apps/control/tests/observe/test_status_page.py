@@ -52,6 +52,8 @@ async def test_a_part_left_out_of_the_instance_is_not_shown_as_down(api):
     try:
         page = (await api.http.get("/status.json")).json()
         names = {part["name"] for part in page["components"]}
+        shown = await api.studio.get(f"{ENV}/status-page")
+        assert "flows" not in shown["sources"] and "flows" not in {part["source"] for part in shown["settings"]["components"]}
         assert "Data API" in names and not names & {"Flows", "Jobs and schedules"}
     finally:
         api.settings.off = ""

@@ -50,9 +50,10 @@ def register(r: Router) -> None:
                 "components": status_page.DEFAULT_COMPONENTS,
             }
         )
-        settings["components"] = status_page.normalise(settings["components"])
+        sources = status_page.watched(control_of(ctx))
+        settings["components"] = [part for part in status_page.normalise(settings["components"]) if part["source"] in sources]
         preview = await status_page.build(include_disabled=True) if page else None
-        return {"settings": settings, "preview": preview, "sources": list(status_page.watched(control_of(ctx)))}
+        return {"settings": settings, "preview": preview, "sources": list(sources)}
 
     @r.put(f"{base}/status-page", tags=["status"], request_model=PageBody, summary="Save the status page's settings")
     async def put_page(ctx: HttpContext, payload: PageBody):
