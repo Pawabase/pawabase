@@ -51,6 +51,9 @@ COPY --from=gateway /gateway /gateway
 COPY --from=node /nodejs /nodejs
 COPY --from=studio /app /srv/studio
 
+# compiled ahead, so a small CPU does not spend its first start on it
+RUN for s in idhub tablo storage_api realtime flowrun control logs; do python -m compileall -q /srv/apps/$s/$s; done
+
 COPY docker/db/init.sh /aio/db-init.sh
 COPY bin/setup.py /aio/bin/setup.py
 COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/aio/profile.sh docker/aio/supervisord.conf /aio/
@@ -59,5 +62,5 @@ RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \
 
 EXPOSE 80 443 43519
 VOLUME /data
-HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 CMD curl -fsS http://127.0.0.1:80/status >/dev/null || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 CMD curl -fsS http://127.0.0.1:80/status >/dev/null || exit 1
 ENTRYPOINT ["/aio/entrypoint.sh"]
