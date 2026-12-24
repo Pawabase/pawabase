@@ -43,6 +43,9 @@ class Address:
         named = parse_qs(parts.query).get("schema", [None])[-1]
         return cls(Path(folder), check_schema(named or schema or "public"))
 
+    def of(self, schema: str) -> Address:
+        return Address(self.folder, check_schema(schema))
+
     @property
     def file(self) -> Path:
         return self.file_of(self.schema)

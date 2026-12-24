@@ -102,7 +102,7 @@ class SqliteData(PostgresData):
         async with self._opening:
             if key not in self._open:
                 try:
-                    raw = await connect(Address(self.address.folder, schema), read_only=read_only, confined=True)
+                    raw = await connect(self.address.of(schema), read_only=read_only, confined=True)
                 except Exception as exc:  # noqa: BLE001
                     raise DataUnavailable(str(exc)) from exc
                 self._open[key] = _Connection(raw)

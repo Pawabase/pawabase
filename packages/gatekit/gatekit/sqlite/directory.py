@@ -30,7 +30,7 @@ class SqliteDirectory:
     async def _fetch(self, schema: str, sql: str, *values: Any) -> list[dict[str, Any]]:
         async with self._lock:
             if schema not in self._open:  # raises until its service has made the file; the caller asks idhub meanwhile
-                self._open[schema] = await connect(Address(self.address.folder, schema), read_only=True)
+                self._open[schema] = await connect(self.address.of(schema), read_only=True)
         return await on(self._open[schema], lambda connection: [dict(row) for row in connection.execute(sql, values).fetchall()])
 
     async def close(self) -> None:
