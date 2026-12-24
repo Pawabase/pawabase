@@ -38,7 +38,7 @@ def test_everything_a_service_needs_is_installed_here():
 
 
 def test_every_service_has_its_own_port_and_parts_can_be_left_out():
-    assert len({s.port for s in SERVICES}) == len(SERVICES) == 7 and SERVICES[0].name == "idhub"
+    assert len({s.port for s in SERVICES}) == len(SERVICES) == 7 and (SERVICES[0].name, SERVICES[-1].name) == ("idhub", "control")
     assert [s.name for s in chosen("studio, realtime,flowrun")] == ["idhub", "logs", "tablo", "storage_api", "control"]
 
 

@@ -111,4 +111,4 @@ done
 [ "$PAWABASE_PROFILE" = tiny ] && default PAWABASE_ONE_PROCESS 1 || default PAWABASE_ONE_PROCESS 0
 [ "$PAWABASE_ONE_PROCESS" = 1 ] && { PROCESSES=1; default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true; }
 if [ "$PAWABASE_DB" = sqlite ]; then HOLDS="SQLite files"; else HOLDS="Postgres cache $PG_SHARED_BUFFERS"; fi
-echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service processes, $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"
+echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service process$([ "$PROCESSES" = 1 ] || echo es), $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"

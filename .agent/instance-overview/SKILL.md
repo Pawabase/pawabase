@@ -21,6 +21,10 @@ One instance = one project = one environment. No `{env}` in any path. Nothing is
 | gateway | 80/443 | Traefik plus a Go plugin: key check, CORS, rate limit |
 | studio | 43519 | dashboard (TanStack Start) |
 
+On a small server the all-in-one image runs the seven Python services in one process (`apps/together`), each on its own port and in its own
+context. So a service must not keep per-service state in `gatekit` or a library's module globals: key it by `gatekit.together.current_service()`.
+Module globals inside the service's own package are fine. A service's new dependency also goes in `apps/together/pyproject.toml`; a test checks it.
+
 Infrastructure: `db` Postgres 16 + pgvector on 24583, `pgbouncer` 6432, `cache` Redis 22917. `packages/gatekit` is the only shared code.
 
 ## Database

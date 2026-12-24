@@ -29,9 +29,9 @@ SERVICES = (
     Service("logs", 44219),
     Service("tablo", 29653, {"proxy_headers": True}),
     Service("storage_api", 35219, {"proxy_headers": True}),
-    Service("control", 31748, {"proxy_headers": True}),
     Service("realtime", 41827, {"ws_ping_interval": 30, "ws_ping_timeout": 90, "ws_max_size": 1048576, "proxy_headers": True}),
     Service("flowrun", 46093, {"proxy_headers": True}),
+    Service("control", 31748, {"proxy_headers": True}),  # last: it writes down who is up the moment it starts
 )
 
 

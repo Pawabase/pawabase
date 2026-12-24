@@ -52,9 +52,10 @@ COPY --from=node /nodejs /nodejs
 COPY --from=studio /app /srv/studio
 
 # The services in one process, for small sizes: their code from the parts above, on one set of libraries.
-COPY apps/together /srv/apps/together
+COPY apps/together/pyproject.toml apps/together/uv.lock /srv/apps/together/
 RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
     && UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --compile-bytecode --no-cache && pip uninstall -qy uv
+COPY apps/together/together /srv/apps/together/together
 
 # compiled ahead, so a small CPU does not spend its first start on it
 RUN for s in idhub tablo storage_api realtime flowrun control logs together; do python -m compileall -q /srv/apps/$s/$s; done
