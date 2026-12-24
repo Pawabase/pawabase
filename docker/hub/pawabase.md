@@ -30,7 +30,7 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
 - `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
 - `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs` and `flowrun` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes.
-- `PAWABASE_ONE_PROCESS`: `1` runs all services in one process, `0` gives each its own. The `tiny` profile starts with `1`, the others with `0`. One process uses about 300 MB less and starts in half the time; if one service stops, all of them restart, which takes a few seconds.
+- `PAWABASE_ONE_PROCESS`: `1` runs all services in one process, `0` gives each its own. The `tiny` profile starts with `1`, the others with `0`. One process uses about 300 MB less and starts in half the time; if one service stops, all of them restart, which takes about ten seconds.
 - `AIO_WORKERS`: processes per service, instead of the profile's number.
 - `OBJECTS_ENDPOINT`, `OBJECTS_BUCKET`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY`: keep files in an S3 store instead of `/data/files`.
 
