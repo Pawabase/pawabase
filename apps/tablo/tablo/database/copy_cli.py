@@ -13,6 +13,8 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from gatekit.database import database
+from gatekit.sqlite import is_sqlite
 from tortoise import Tortoise
 
 from tablo.database.copy import copy_resource
@@ -26,7 +28,8 @@ from tablo.settings import Settings
 @asynccontextmanager
 async def _tables(settings: Settings) -> AsyncIterator[None]:
     """Tablo's own tables, for as long as the copy runs."""
-    await Tortoise.init(db_url=settings.database_url, modules={"models": ["tablo.definitions.models"]})
+    own = database(settings.database_url, generate_schemas=False, schema="meta")
+    await Tortoise.init(db_url=own.url, modules={"models": ["tablo.definitions.models"]})
     try:
         yield
     finally:
@@ -60,7 +63,7 @@ async def run(argv: list[str], settings: Settings) -> int:
     async with _tables(settings):
         default = with_schema(settings.data_url or settings.database_url)
         target_url = pooled(default, maximum=settings.data_pool_max, idle_seconds=settings.data_idle_seconds)
-        source_url = origin
+        source_url = with_schema(origin) if is_sqlite(origin) else origin
         if source_url == default:
             say("the source and the target are the same database; skipped")
             return 0
