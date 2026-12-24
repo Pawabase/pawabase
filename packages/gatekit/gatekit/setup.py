@@ -23,10 +23,22 @@ UNRECORDED = ("/healthz", "/internal/", "/.well-known/")
 logger = logging.getLogger("gatekit")
 
 
+def close_last(app: SilloApp, database: Any) -> Any:
+    """Close *database* after everything else the app stops. It is installed first, so it would close first, and a task that writes something as it
+    ends (a lease it gives back) would open it again with nothing left to close it: on SQLite that connection's thread keeps the process alive."""
+
+    async def reorder() -> None:
+        app.shutdown_handlers.remove(database.shutdown)
+        app.shutdown_handlers.append(database.shutdown)
+
+    app.on_startup(reorder)  # by then every other handler is registered
+    return database
+
+
 def wire(app: SilloApp, *, service: str, kit: Kit, redis: Redis | None = None, record: Any = None) -> Any:
     """Install gate, database (*record*, a ``sillo.record.Record``), errors and telemetry. Returns the database manager, if any."""
     app.use(GateMiddleware, kit=kit)  # the last middleware registered is the outermost
-    database = app.install(record) if record is not None else None
+    database = close_last(app, app.install(record)) if record is not None else None
     install_errors(app)
     telemetry = Telemetry(service).install(app)
 
