@@ -8,6 +8,7 @@ import { ConditionBuilder, toTree } from "@/features/definitions/ConditionBuilde
 import { FieldsEditor } from "@/features/definitions/FieldsEditor";
 import { PolicyPicker } from "@/features/definitions/PolicyPicker";
 import { RefSelect } from "@/features/definitions/refs";
+import { needsPostgres, useEngine } from "@/app/core/engine";
 
 const text = (body, key, patch) => ({ value: body[key] ?? "", onChange: (e) => patch({ [key]: e.target.value }) });
 
@@ -93,6 +94,7 @@ const OPS = [["list", "GET"], ["get", "GET"], ["create", "POST"], ["update", "PA
 const OP_NAMES = { list: "See the list", get: "Open one record", create: "Add records", update: "Edit records", delete: "Delete records" };
 
 export function ResourceForm({ body, patch, refs, isNew, mode = "all", onSavePolicy }) {
+  const engine = useEngine();
   const ops = body.operations || {};
   const fields = body.fields || [];
   const fieldNames = fields.map((f) => f.name).filter(Boolean);
@@ -207,7 +209,7 @@ export function ResourceForm({ body, patch, refs, isNew, mode = "all", onSavePol
               </div>
             )}
           </div>
-          <Switch checked={!!body.capture} onChange={(capture) => patch({ capture })} label="Capture changes made outside the API" hint="Also announce writes from SQL, other services and migrations, using database triggers (PostgreSQL and SQLite). Events and realtime then come from the database." />
+          <Switch checked={!!body.capture} disabled={needsPostgres("capture", engine)} onChange={(capture) => patch({ capture })} label="Capture changes made outside the API" hint={needsPostgres("capture", engine) ? "Needs Postgres. Changes made through the API are announced as usual." : "Also announce writes from SQL, other services and migrations, using database triggers. Events and realtime then come from the database."} />
           <Switch checked={body.timestamps !== false} onChange={(timestamps) => patch({ timestamps })} label="Timestamps" hint="Maintain created_at and updated_at." />
           <Field label="Owner field" optional hint="Filled with the caller's user id on create.">
             <RefSelect options={fieldNames} value={body.owner_field} empty="None" onChange={(owner_field) => patch({ owner_field })} />

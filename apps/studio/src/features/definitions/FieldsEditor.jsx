@@ -8,6 +8,7 @@ import { Icon } from "@/shared/components/icons";
 import { RefSelect } from "@/features/definitions/refs";
 import { usePage } from "@/app/core/nav";
 import { envPath, useApi } from "@/app/core/api";
+import { needsPostgres, useEngine } from "@/app/core/engine";
 
 export const FIELD_TYPES = [
   ["string", "Text (short)", Text],
@@ -154,6 +155,7 @@ function DefaultInput({ field, onChange }) {
 
 /** The column type menu: every type at once, in two columns, so none is hidden below a scroll. */
 function TypePicker({ kind, types, onPick }) {
+  const engine = useEngine();
   const type = TYPE[kind] || TYPE.string;
   return (
     <Popover
@@ -170,20 +172,21 @@ function TypePicker({ kind, types, onPick }) {
     >
       {({ close }) => (
         <div className="grid grid-cols-2 gap-px p-1.5 max-phone:grid-cols-1">
-          {types.map(([value, label]) => (
+          {types.map(([value, label]) => { const missing = needsPostgres(value, engine); return (
             <button
               key={value}
               type="button"
               role="menuitem"
+              disabled={missing}
               aria-current={kind === value || undefined}
-              className="flex min-h-9 w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-fg transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none aria-[current=true]:bg-press"
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-chip px-2 py-1.5 text-left text-fg transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none aria-[current=true]:bg-press disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent"
               onClick={() => { onPick(value); close(); }}
             >
               <FieldTypeIcon type={value} />
               <span className="min-w-0 flex-1 truncate text-ui font-medium-plus">{label}</span>
-              {kind === value ? <Icon name="check" size={14} className="shrink-0 text-brand" /> : <small className="shrink-0 font-mono text-caption text-faint">{value}</small>}
+              {kind === value ? <Icon name="check" size={14} className="shrink-0 text-brand" /> : missing ? <small className="shrink-0 text-caption text-faint">Needs Postgres</small> : <small className="shrink-0 font-mono text-caption text-faint">{value}</small>}
             </button>
-          ))}
+          ); })}
         </div>
       )}
     </Popover>
