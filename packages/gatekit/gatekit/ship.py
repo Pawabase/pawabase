@@ -16,6 +16,7 @@ import resource
 import threading
 import time
 from collections import deque
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +24,7 @@ import httpx
 from sillo import SilloApp
 
 from gatekit.telemetry import RequestRecord, current_caller, current_request_id
+from gatekit.together import current_service
 
 #: Loggers whose records must never be shipped (shipping them would log about shipping).
 MUTE = ("httpx", "httpcore", "gatekit.ship")
@@ -49,8 +51,10 @@ def resource_mb() -> float:
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         return peak / 1048576 if os.uname().sysname == "Darwin" else peak / 1024
 
-#: The running shipper, so any code can record an action without being handed it. ``None`` when shipping is off.
-_active: Shipper | None = None
+
+#: The running shipper of each service in this process (one, unless several share it), so any code can record an action without being handed it.
+#: Empty when shipping is off.
+_active: dict[str, Shipper] = {}
 #: "Work out who from the request being served" (as opposed to ``None``, which says nobody).
 INFER: Any = object()
 #: Most queries one request records as actions, and how much of a statement is kept.
@@ -64,8 +68,8 @@ def action(name: str, message: str = "", /, *, user_id: Any = INFER, role: Any =
     Kept for as long as logs are, shown in Logs next to requests, and searchable by ``action:`` and ``user:``. With no ``user_id`` the caller of the
     request being served is used; pass ``user_id=None`` for something done by nobody signed in (a failed sign-in). Does nothing when shipping is off.
     """
-    if _active is not None:
-        _active.act(name, message, user_id, role, level, fields)
+    if (shipper := _active.get(current_service())) is not None:
+        shipper.act(name, message, user_id, role, level, fields)
 
 
 class Shipper(logging.Handler):
@@ -74,6 +78,7 @@ class Shipper(logging.Handler):
     def __init__(self, *, url: str, token: str, project: str, service: str, level: int = logging.WARNING) -> None:
         super().__init__(level)
         self.url, self.project, self.service = url.rstrip("/"), project, service
+        self.owner = current_service()
         self.headers = {"authorization": f"Bearer {token}"}
         self.logs: deque[dict[str, Any]] = deque(maxlen=QUEUE)
         self.metrics: deque[dict[str, Any]] = deque(maxlen=QUEUE)
@@ -83,7 +88,7 @@ class Shipper(logging.Handler):
         self.failing = False
 
     def emit(self, record: logging.LogRecord) -> None:
-        if record.name.startswith(MUTE):
+        if record.name.startswith(MUTE) or current_service() != self.owner:  # another service of this process sends its own
             return
         try:
             message = record.getMessage()
@@ -135,7 +140,7 @@ class Shipper(logging.Handler):
             logger.warning("The log service at %s is not taking what this service sends (%s); it is dropped until it does", self.url, problem)
         self.failing = bool(problem)
 
-    async def flush(self) -> None:
+    async def ship(self) -> None:
         for path, key, queue in (("logs", "events", self.logs), ("traces", "traces", self.traces), ("metrics", "metrics", self.metrics)):
             for _ in range(MAX_POSTS):
                 if not queue:
@@ -145,7 +150,7 @@ class Shipper(logging.Handler):
     async def flush_loop(self) -> None:
         while True:
             await asyncio.sleep(FLUSH_SECONDS)
-            await self.flush()
+            await self.ship()
 
     def sample(self, cpu_before: float, wall_before: float, lag_ms: float) -> tuple[float, float]:
         """Process numbers for Compute: CPU share, memory, threads, open files, running tasks and how late the event loop woke."""
@@ -173,12 +178,12 @@ class Shipper(logging.Handler):
             await asyncio.sleep(METRICS_SECONDS)
             lag = max(0.0, time.monotonic() - started - METRICS_SECONDS) * 1000
             self.measure("up", 1)
-            cpu, wall = self.sample(cpu, wall, lag)
+            if not self.owner:  # what a shared process costs is reported once, by the process
+                cpu, wall = self.sample(cpu, wall, lag)
 
     async def start(self) -> None:
         self.client = httpx.AsyncClient(timeout=3.0)
-        global _active
-        _active = self
+        _active[self.owner] = self
         self.tasks = [asyncio.create_task(self.flush_loop()), asyncio.create_task(self.heartbeat())]
         self.measure("up", 1)
 
@@ -188,23 +193,27 @@ class Shipper(logging.Handler):
         for task in self.tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-        await self.flush()
+        await self.ship()
         if self.client:
             await self.client.aclose()
-        global _active
-        if _active is self:
-            _active = None
+        if _active.get(self.owner) is self:
+            del _active[self.owner]
         logging.getLogger().removeHandler(self)
 
 
-def install(app: SilloApp, service: str, env: dict[str, str] | None = None) -> Shipper | None:
-    """Start shipping this service's warnings and errors (``LOGS_LEVEL`` changes the level) and heartbeat, when it is configured."""
-    env = os.environ if env is None else env
+def shipper_for(service: str, env: Mapping[str, str]) -> Shipper | None:
     url, token, project = env.get("LOGS_URL", ""), env.get("LOGS_TOKEN", ""), env.get("LOGS_PROJECT", "")
     if not (url and token and project):
         return None
     level = getattr(logging, env.get("LOGS_LEVEL", "WARNING").upper(), logging.WARNING)
-    shipper = Shipper(url=url, token=token, project=project, service=service, level=level)
+    return Shipper(url=url, token=token, project=project, service=service, level=level)
+
+
+def install(app: SilloApp, service: str, env: Mapping[str, str] | None = None) -> Shipper | None:
+    """Start shipping this service's warnings and errors (``LOGS_LEVEL`` changes the level) and heartbeat, when it is configured."""
+    shipper = shipper_for(service, os.environ if env is None else env)
+    if shipper is None:
+        return None
     logging.getLogger().addHandler(shipper)
     app.on_startup(shipper.start)
     app.on_shutdown(shipper.stop)

@@ -39,6 +39,16 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: cd ${{ matrix.app }} && uv run pytest -q
 
+  # All services in one process, really started.
+  together:
+    runs-on: ubuntu-latest
+    services: {redis: {image: "redis:7-alpine", ports: ["6379:6379"]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: cd apps/together && uv run pytest -q
+        env: {TOGETHER_TEST_REDIS: "redis://127.0.0.1:6379/0"}
+
   # The same tests with the service's tables in SQLite files. They need no database server, so here they really run.
   sqlite:
     runs-on: ubuntu-latest

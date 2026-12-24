@@ -47,6 +47,8 @@ else
   fi
 fi
 # leave out the parts PAWABASE_OFF names
-[ "$PAWABASE_DB" = sqlite ] && WITHOUT="$PAWABASE_OFF,db" || WITHOUT="$PAWABASE_OFF"
+WITHOUT="$PAWABASE_OFF"
+[ "$PAWABASE_DB" = sqlite ] && WITHOUT="$WITHOUT,db"
+[ "$PAWABASE_ONE_PROCESS" = 1 ] && WITHOUT="$WITHOUT,idhub,tablo,storage_api,realtime,flowrun,control,logs" || WITHOUT="$WITHOUT,services"
 awk -v off=",${WITHOUT}," '/^\[/{name=$0; gsub(/^\[program:|\]$/, "", name); skip=index(off, "," name ",") > 0} !skip' /aio/supervisord.conf > /tmp/supervisord.conf
 exec /usr/bin/supervisord -n -c /tmp/supervisord.conf

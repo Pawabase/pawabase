@@ -5,6 +5,7 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 ## Unreleased
 
 - **SQLite**: a project can run on SQLite files instead of Postgres, for small and free projects. The all-in-one image takes `PAWABASE_DB=sqlite`; each schema is a file in `/data/sqlite`. Logs, traffic and analytics work there too, in a file of their own that keeps a day of single requests and log lines and holds at most 200 MB (`LOGS_DAYS`, `LOGS_MAX_MB`). Vector fields, change capture and the Postgres server's own figures still need Postgres: the API refuses them with `needs_postgres`, and Studio says so where each one is. Compose instances stay on Postgres.
+- **One process on small servers**: at the `tiny` size the all-in-one image runs its seven services in one process. With SQLite on 1 CPU the services use 179 MB instead of 497 MB, and the instance starts in 11 seconds instead of 23. Larger sizes are unchanged; `PAWABASE_ONE_PROCESS` decides either way.
 - `PAWABASE_OFF` can also leave out `flowrun`. A part left out is not shown as down on the status page, and its pages in Studio say it is turned off.
 - `GET /rest/v1/manage/database/engine` says which database a project is on and what that leaves out.
 - `python -m tablo.database.copy_cli --from sqlite:///…` copies a project's rows from SQLite into Postgres.
