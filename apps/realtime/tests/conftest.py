@@ -108,7 +108,10 @@ async def _run(url: str, sql: str) -> None:
 
 
 @pytest.fixture
-async def database_url():
+async def database_url(tmp_path):
+    if os.environ.get("PAWABASE_TEST_ENGINE") == "sqlite":
+        yield f"sqlite://{tmp_path / 'sqlite'}"
+        return
     admin = _admin_url()
     if not admin:
         pytest.skip("no Postgres for realtime's tests")
