@@ -324,7 +324,8 @@ function SecondaryNav({ env, section, subnav }) {
   const here = useAddressSection(navKey, true);
   const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
   const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
-  if (!env || !entry) return null;
+  const gap = pageGap(section, useEngine());
+  if (!env || !entry || gap) return null;
   if (navKey === "data") return <DataSidebar env={env} section={section} drifted={drifted} />;
   if (navKey === "users") return <AuthSidebar env={env} section={section} label={label} />;
   let nested = null;
