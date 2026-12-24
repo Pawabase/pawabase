@@ -12,13 +12,15 @@ import os
 import socket
 
 from gatekit import consume, wire
+from gatekit.database import database
 from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import DatabaseConfig, Record
+from sillo.record import Record
 from tortoise import connections
 
 from tablo.capture.cdc import ChangeCapture
 from tablo.container import STATE_KEY, Tablo
+from tablo.database import engine as database_engine
 from tablo.database import internal as sql_internal
 from tablo.database import routes as database_routes
 from tablo.definitions import lifecycle, public
@@ -29,7 +31,7 @@ from tablo.rest.dispatch import DataPlaneDispatcher
 from tablo.settings import Settings
 from tablo.structure import internal as schema_internal
 from tablo.structure import routes as structure_routes
-from tablo.structure.watch import Watch
+from tablo.structure.watch import watch_for
 
 VERSION = "1.0.0"
 
@@ -39,7 +41,7 @@ MODEL_MODULES = (
     "tablo.database.models",
 )
 #: What ``/platform/v1`` carries, in the old server's order.
-PLATFORM = (definition_routes.register, database_routes.register, structure_routes.register, types.register)
+PLATFORM = (definition_routes.register, database_engine.register, database_routes.register, structure_routes.register, types.register)
 INTERNAL = (sql_internal.register, schema_internal.register)
 
 
@@ -52,7 +54,7 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     app.use(DataPlaneDispatcher, tablo=t)
     t.db = wire(
         app, service="tablo", kit=t.kit, redis=t.redis,
-        record=Record(DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas), model_modules=MODEL_MODULES),
+        record=Record(database(settings.database_url, generate_schemas=settings.generate_schemas, schema="meta"), model_modules=MODEL_MODULES),
     )  # fmt: skip
     errors.install(app)
 
@@ -67,7 +69,7 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     public.register(app)
     tasks: list[asyncio.Task[None]] = []
 
-    watch = Watch(settings.listen_url or settings.database_url)
+    watch = watch_for(settings.listen_url or settings.database_url)
 
     @app.on_startup
     async def start():
