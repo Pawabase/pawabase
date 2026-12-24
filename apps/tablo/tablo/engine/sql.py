@@ -283,7 +283,7 @@ def encode_value(dialect: str, spec: Mapping[str, Any] | None, value: Any) -> An
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=dt.UTC)
         if dialect == "sqlite":
-            return moment.isoformat()
+            return moment.astimezone(dt.UTC).isoformat()  # text: only one zone sorts by time
         if dialect == "mysql":
             return moment.astimezone(dt.UTC).replace(tzinfo=None)
         return moment
