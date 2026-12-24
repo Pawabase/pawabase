@@ -1,6 +1,7 @@
 import { redirect } from "@tanstack/react-router";
 import { connect, detectSelfHosted, forgetOperator, onCloud, operatorPassword, studioSession } from "@/app/core/host";
 import { projectAddress } from "@/app/core/address";
+import { loadEngine } from "@/app/core/engine";
 import { enterOrg, getSession, onSession } from "@/app/cloud/pawabase";
 import { isSignedOut, signInAgain } from "@/app/shell/StatusPage";
 
@@ -46,8 +47,8 @@ async function openCloudProject() {
   }
   // From here it is the project's server that answers. When it refuses (401), the person is still signed in to Cloud: sending them to
   // the sign-in page would only bring them back here, for ever. The error page says what happened instead (`OpenFailed`).
-  const answer = await studioSession();
-  const session = { ...answer, gateway_url: connected.apiUrl, runtime_name: connected.name };
+  const [answer, engine] = await Promise.all([studioSession(), loadEngine()]);
+  const session = { ...answer, engine, gateway_url: connected.apiUrl, runtime_name: connected.name };
   return { project: address.slug, session, envs: environmentsOf(session.runtime) };
 }
 
@@ -63,8 +64,8 @@ export async function openProject(location: { href: string }) {
   if (!operatorPassword()) throw redirect({ to: "/login", search: { next: location.href } });
   try {
     const connected = await connect(config.project);
-    const answer = await studioSession();
-    const session = { ...answer, gateway_url: connected.apiUrl, runtime_name: connected.name };
+    const [answer, engine] = await Promise.all([studioSession(), loadEngine()]);
+    const session = { ...answer, engine, gateway_url: connected.apiUrl, runtime_name: connected.name };
     return { project: config.project, session, envs: environmentsOf(session.runtime) };
   } catch (error) {
     if ((error as { status?: number }).status === 401) {
