@@ -9,7 +9,7 @@ from tablo.container import Tablo
 from tablo.platform.http import MANAGE
 
 #: What only a project on Postgres can do, by the names Studio knows them.
-NEEDS_POSTGRES = ("vector", "capture", "connect", "search_ranking", "index_methods", "query_insights", "logs")
+NEEDS_POSTGRES = ("vector", "capture", "connect", "search_ranking", "index_methods", "engine_metrics")
 
 
 def off_parts(value: str) -> list[str]:

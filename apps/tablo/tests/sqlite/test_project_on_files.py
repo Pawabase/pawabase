@@ -44,7 +44,7 @@ async def test_studio_is_told_what_needs_postgres(api):
     api.settings.off = "logs, flowrun"
     told = await api.studio.get(f"{ENV}/database/engine")
     assert told["engine"] == "sqlite"
-    assert {"vector", "capture", "connect", "logs"} <= set(told["needs_postgres"])
+    assert {"vector", "capture", "connect", "engine_metrics"} <= set(told["needs_postgres"]) and "logs" not in told["needs_postgres"]
     assert told["off"] == ["flowrun", "logs"]
 
 
