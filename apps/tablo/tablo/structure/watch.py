@@ -16,6 +16,8 @@ import logging
 from typing import Any
 
 import asyncpg
+from gatekit.sqlite import Address, is_sqlite
+from gatekit.sqlite.connection import connect, on
 
 from tablo.structure import drift
 
@@ -100,3 +102,36 @@ class Watch:
                 with contextlib.suppress(Exception):
                     await connection.close()
             await asyncio.sleep(RETRY[0])
+
+
+class FileWatch(Watch):
+    """The same for a project on SQLite, which cannot send a message: the file counts its own schema changes, and reading that one number says
+    whether to look again. It names no table, so every table is read again."""
+
+    EVERY = 2.0
+
+    async def run(self) -> None:
+        connection = None
+        last: int | None = None
+        try:
+            while True:
+                try:
+                    if connection is None:
+                        connection = await connect(Address.parse(self.url).of("public"), read_only=True)
+                    version = await on(connection, lambda db: db.execute("PRAGMA schema_version").fetchone()[0])
+                    if version != last:
+                        drift.forget()
+                        last = version
+                except Exception as error:  # noqa: BLE001 - the file is not made yet, or is being replaced: try again
+                    logger.debug("schema watch: cannot read the file: %s", error)
+                    if connection is not None:
+                        await connection.close()
+                        connection = None
+                await asyncio.sleep(self.EVERY)
+        finally:
+            if connection is not None:
+                await connection.close()
+
+
+def watch_for(url: str) -> Watch:
+    return FileWatch(url) if is_sqlite(url) else Watch(url)
