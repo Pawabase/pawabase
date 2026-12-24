@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Loading, Table } from "@/shared/components/ui";
-import { useTW } from "@/features/traffic/api";
+import { TOGETHER, useTW } from "@/features/traffic/api";
 import { Pane, Stack } from "@/features/analytics/Pane";
 import { bytes, cpu, Measure, mb, ms, number, percent, Strip } from "@/features/analytics/shared";
 
@@ -19,6 +19,7 @@ export default function Service({ env, minutes, part, onFind }) {
   const slow = useTW(env, "/v1/slow-queries", { minutes, over: 50, limit: 8, service: key });
   const [open, setOpen] = useState(null);
   const mine = compute.data?.services.find((s) => s.service === key);
+  const shared = compute.data?.services.some((s) => s.service === TOGETHER && s.reporting); // its memory and CPU are counted with the others'
   const line = (name) => (mine?.series[name] || []).map((p) => ({ t: p.t, v: p.avg }));
   return (
     <Loading state={traffic}>
@@ -39,8 +40,8 @@ export default function Service({ env, minutes, part, onFind }) {
               { label: "Requests", value: number(t.totals.requests), delta: t.change.requests, worse: "down" },
               { label: "Failed", value: percent(t.totals.error_rate), delta: t.change.error_rate },
               { label: "Slowest 5%", value: ms(t.totals.p95_ms), delta: t.change.p95_ms },
-              { label: "CPU", value: mine ? cpu(mine.latest.cpu_percent) : "–" },
-              { label: "Memory", value: mine ? mb(mine.latest.memory_mb) : "–", note: mine?.latest.memory_limit_mb ? `of ${mb(mine.latest.memory_limit_mb)}` : undefined },
+              ...(shared ? [] : [{ label: "CPU", value: mine ? cpu(mine.latest.cpu_percent) : "–" },
+              { label: "Memory", value: mine ? mb(mine.latest.memory_mb) : "–", note: mine?.latest.memory_limit_mb ? `of ${mb(mine.latest.memory_limit_mb)}` : undefined }]),
             ]} /></div>
             <Pane className="md:col-span-6" title="Traffic" flush>
               <Measure title="Requests" value={number(t.totals.requests)} note={`${percent(t.totals.error_rate)} failed`}><Chart data={series} series={COUNTS} stepSeconds={t.step_seconds} height={120} bare /></Measure>
@@ -48,11 +49,12 @@ export default function Service({ env, minutes, part, onFind }) {
               <Measure title="Failure rate" value={percent(t.totals.error_rate)} note={`${number(t.totals.server_errors)} failed`}><Chart data={series} series={area("rate", "Failed", "var(--color-danger)")} stepSeconds={t.step_seconds} format={(v) => `${v.toFixed(1)}%`} height={120} bare /></Measure>
               <Measure title="Data" value={bytes(t.totals.bytes_out)} note={`${bytes(t.totals.bytes_in)} received`}><Chart data={series} series={DATA} stepSeconds={t.step_seconds} format={bytes} height={120} bare /></Measure>
             </Pane>
-            <Pane className="md:col-span-6" title="Running costs" description={mine ? undefined : "Appears about a minute after this service starts."} flush>
-              {RESOURCES.filter(([name]) => mine?.series[name]).map(([name, title, fmt]) => (
+            <Pane className="md:col-span-6" title="Running costs" description={mine || shared ? undefined : "Appears about a minute after this service starts."} flush>
+              {!shared && RESOURCES.filter(([name]) => mine?.series[name]).map(([name, title, fmt]) => (
                 <Measure key={name} title={title} value={fmt(mine.latest[name])} note={`Highest ${fmt(mine.peak[name])}`}><Chart data={line(name)} series={area("v", title)} stepSeconds={compute.data.step_seconds} format={fmt} height={100} bare /></Measure>
               ))}
-              {!mine && <p className="m-0 px-5 py-8 text-center text-ui text-muted">No process numbers yet.</p>}
+              {shared && <p className="m-0 px-5 py-8 text-center text-ui text-muted">The services share one process on this server. The overview shows what they use together.</p>}
+              {!mine && !shared && <p className="m-0 px-5 py-8 text-center text-ui text-muted">No process numbers yet.</p>}
             </Pane>
             {slow.data?.data.length > 0 && (
               <Pane className="md:col-span-6" title="Slowest statements" description="Database work done for this service." flush>

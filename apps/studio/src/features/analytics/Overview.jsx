@@ -17,15 +17,15 @@ const SERIES = {
 const FORMAT = { requests: undefined, time: ms, data: bytes, failed: (v) => `${v.toFixed(1)}%` };
 
 /** What is worth knowing right now, worked out from the numbers. */
-function findings({ t, services, slow, rows }) {
+function findings({ t, services, holders, slow, rows }) {
   const out = [];
   const c = t.change;
   if (c.requests != null && Math.abs(c.requests) > 0.25) out.push({ tone: "info", text: `Traffic is ${c.requests > 0 ? "up" : "down"} ${Math.abs(c.requests) >= 10 ? `${Math.round(Math.abs(c.requests))}×` : `${Math.round(Math.abs(c.requests) * 100)}%`} on the period before.` });
   if (t.totals.error_rate > 0.01) out.push({ tone: "bad", text: `${percent(t.totals.error_rate)} of requests failed.` });
   for (const r of rows || []) if (r.total && r.total.requests > 20 && r.total.error_rate > 0.05) out.push({ tone: "bad", text: `${serviceName(r.key)} failed ${percent(r.total.error_rate)} of its requests.` });
   if (c.p95_ms != null && c.p95_ms > 0.5 && t.totals.p95_ms > 100) out.push({ tone: "bad", text: `The slowest 5% of requests got ${Math.round(c.p95_ms * 100)}% slower, now ${ms(t.totals.p95_ms)}.` });
-  for (const s of services) {
-    if (!s.reporting) out.push({ tone: "bad", text: `${serviceName(s.service)} has stopped reporting.` });
+  for (const s of services) if (!s.reporting) out.push({ tone: "bad", text: `${serviceName(s.service)} has stopped reporting.` });
+  for (const s of holders) {
     const limit = s.latest.memory_limit_mb, used = s.latest.memory_container_mb || s.latest.memory_mb;
     if (limit && used / limit > 0.8) out.push({ tone: "bad", text: `${serviceName(s.service)} is using ${Math.round((used / limit) * 100)}% of its memory.` });
     if (s.latest.loop_lag_ms > 100) out.push({ tone: "bad", text: `${serviceName(s.service)} is slow to react (${ms(s.latest.loop_lag_ms)} delay).` });
@@ -48,7 +48,7 @@ export default function Overview({ env, minutes, go }) {
     <Loading state={traffic}>
       {(t) => {
         const series = t.series.map((p) => ({ ...p, good: p.requests - p.client_errors - p.server_errors, rate: p.requests ? (p.server_errors / p.requests) * 100 : 0 }));
-        const notes = findings({ t, services: compute.services, slow: slow.data, rows });
+        const notes = findings({ t, services: compute.services, holders: compute.holders, slow: slow.data, rows });
         const bad = notes.some((n) => n.tone === "bad");
         return (
           <Stack>
@@ -74,7 +74,7 @@ export default function Overview({ env, minutes, go }) {
                 </ul>
               )}
             </Pane>
-            <Pane className="md:col-span-3" title="Capacity" description="What each service holds against what it is allowed."><CapacityBody services={compute.services} /></Pane>
+            <Pane className="md:col-span-3" title="Capacity" description="What each service holds against what it is allowed."><CapacityBody services={compute.holders} /></Pane>
             <Pane className="md:col-span-3" title="Where the time goes" description="Routes that use the most response time." actions={<button type="button" onClick={() => go("endpoints")} className="cursor-pointer border-0 bg-transparent text-ui-sm text-muted hover:text-fg">All routes</button>} flush>
               <Table rows={routes.data?.data || []} empty="No requests yet." columns={[
                 { label: "Route", render: (r) => <span className="block max-w-[210px] truncate font-mono text-ui-sm" title={r.name}>{r.name.replace(/^\w+ /, "")}</span> },

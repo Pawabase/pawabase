@@ -58,4 +58,6 @@ export const term = (field, value) => `${field}:${/\s/.test(value) ? `"${value}"
 
 /** The services by what they do for the person building, not by their names inside. */
 export const SERVICES = [["tablo", "Data API"], ["idhub", "Sign-in"], ["storage_api", "Storage"], ["flowrun", "Flows"], ["realtime", "Realtime"], ["ai", "AI"], ["control", "Control"], ["postgres", "Postgres"], ["pgbouncer", "PgBouncer"]];
-export const serviceName = (key) => SERVICES.find(([v]) => v === key)?.[1] || key;
+/** On a small server the services share one process, which reports what they cost together under this name. */
+export const TOGETHER = "pawabase";
+export const serviceName = (key) => key === TOGETHER ? "All services" : SERVICES.find(([v]) => v === key)?.[1] || key;

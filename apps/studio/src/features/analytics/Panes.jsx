@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Icon } from "@/shared/components/icons";
 import { Button, Modal, Segmented, Select, Table } from "@/shared/components/ui";
-import { tw, useTW } from "@/features/traffic/api";
+import { TOGETHER, tw, useTW } from "@/features/traffic/api";
 import { Pane, SPAN } from "@/features/analytics/Pane";
 import { bytes, cpu, Delta, Gauge, Heat, mb, ms, number, PARTS, percent, serviceName, Spark } from "@/features/analytics/shared";
 
@@ -119,7 +119,9 @@ export function useServiceSeries(env, minutes) {
 
 export function useServices(env, minutes) {
   const compute = useTW(env, "/v1/compute", { minutes });
-  return { ...compute, services: (compute.data?.services || []).filter((s) => PARTS.some(([k]) => k === s.service)) };
+  const all = compute.data?.services || [];
+  const services = all.filter((s) => PARTS.some(([k]) => k === s.service)), together = all.find((s) => s.service === TOGETHER && s.reporting);
+  return { ...compute, services, holders: together ? [together] : services }; // holders: what memory and CPU are counted for
 }
 
 export function CapacityBody({ services }) {
@@ -170,7 +172,7 @@ export function PaneView({ env, minutes, pane, arranging, first, last, onMove, o
       {pane.type === "chart" && <ChartPane env={env} minutes={minutes} pane={pane} />}
       {pane.type === "table" && <TablePane env={env} minutes={minutes} pane={pane} />}
       {pane.type === "heat" && (heat ? <Heat rows={heat} /> : <p className="m-0 text-ui text-muted">Loading…</p>)}
-      {pane.type === "capacity" && <CapacityBody services={compute.services} />}
+      {pane.type === "capacity" && <CapacityBody services={compute.holders} />}
       {pane.type === "status" && <StatusBody services={compute.services} loading={compute.loading} />}
       {pane.type === "note" && <p className="m-0 text-ui whitespace-pre-wrap">{pane.text || "Empty note. Edit it to add text."}</p>}
     </Pane>
