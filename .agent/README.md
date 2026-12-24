@@ -10,4 +10,5 @@ matches the task before changing code. [AGENTS.md](../AGENTS.md) points here.
 | [compose-operations](compose-operations/SKILL.md) | Running, layering, backing up, debugging the stack |
 | [studio-development](studio-development/SKILL.md) | Working on the Studio dashboard |
 | [storage-backends](storage-backends/SKILL.md) | Local files versus S3 in storage_api |
+| [database-engines](database-engines/SKILL.md) | SQL that must run on Postgres and on SQLite |
 | [debugging](debugging/SKILL.md) | Something does not start or answer |

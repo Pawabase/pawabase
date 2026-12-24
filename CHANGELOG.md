@@ -4,6 +4,11 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **SQLite**: a project can run on SQLite files instead of Postgres, for small and free projects. The all-in-one image takes `PAWABASE_DB=sqlite`; each schema is a file in `/data/sqlite`. Vector fields, change capture, logs and analytics still need Postgres: the API refuses them with `needs_postgres`, and Studio says so where each one is. Compose instances stay on Postgres.
+- `PAWABASE_OFF` can also leave out `flowrun`. A part left out is not shown as down on the status page, and its pages in Studio say it is turned off.
+- `GET /rest/v1/manage/database/engine` says which database a project is on and what that leaves out.
+- `python -m tablo.database.copy_cli --from sqlite:///…` copies a project's rows from SQLite into Postgres.
+
 ## Studio 1.1.0 and `pawabase` 1.1.1 (2026-12-24)
 
 - Lists in Studio have search and filters over them, and keep them when the list is empty.
