@@ -2,6 +2,7 @@
 FROM python:3.12-slim
 RUN pip install --no-cache-dir uv==0.11.32
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
+COPY packages/gatekit /srv/packages/gatekit
 WORKDIR /srv/apps/logs
 COPY apps/logs/pyproject.toml apps/logs/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
