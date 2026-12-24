@@ -1,5 +1,5 @@
 # Production: log rotation, resource limits, no new privileges and a read-only filesystem for the apps. Limits are ceilings, set with
-# PAWABASE_MEM_<SERVICE> in the environment to raise one; they protect the host from one runaway service.
+# PAWABASE_MEM_<SERVICE> and PAWABASE_CPU_<SERVICE> in the environment to raise one (a Cloud server works them out: docker/vm/sizes.sh); they protect the host from one runaway service.
 #   docker compose -f compose.yml -f docker/compose/prod.yml up -d
 name: pawabase-instance
 
@@ -17,83 +17,83 @@ services:
   db:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_DB:-2g}
-    cpus: 2.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_DB:-2.0}
+    pids_limit: 2048
   pgbouncer:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_PGBOUNCER:-128m}
-    cpus: 0.5
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_PGBOUNCER:-0.5}
+    pids_limit: ${PAWABASE_PIDS:-512}
   cache:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_CACHE:-512m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_CACHE:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
   idhub:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_IDHUB:-768m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_IDHUB:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   tablo:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_TABLO:-1g}
-    cpus: 2.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_TABLO:-2.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   storage_api:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_STORAGE_API:-512m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_STORAGE_API:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   realtime:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_REALTIME:-768m}
-    cpus: 1.5
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_REALTIME:-1.5}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   flowrun:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_FLOWRUN:-1g}
-    cpus: 2.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_FLOWRUN:-2.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   control:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_CONTROL:-768m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_CONTROL:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   logs:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_LOGS:-768m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_LOGS:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
   gateway:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_GATEWAY:-256m}
-    cpus: 1.0
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_GATEWAY:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
   studio:
     init: true
     logging: *logging
     stop_grace_period: 30s
     mem_limit: ${PAWABASE_MEM_STUDIO:-256m}
-    cpus: 0.5
-    pids_limit: 512
+    cpus: ${PAWABASE_CPU_STUDIO:-0.5}
+    pids_limit: ${PAWABASE_PIDS:-512}

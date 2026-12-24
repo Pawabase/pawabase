@@ -1,5 +1,5 @@
-# Sourced by entrypoint.sh: sizes everything to what this container may use. Reads the container's own CPU and memory limits (its cgroup; the
-# whole machine when there are none), picks a profile, and exports the settings service.sh starts each part with.
+# Sourced by docker/aio/entrypoint.sh (the all-in-one image) and docker/vm/sizes.sh (a server running compose): sizes everything to what may be used.
+# Reads the CPU and memory limits of the container it runs in (the whole machine when there are none), picks a profile, and exports the settings.
 #
 #   tiny      up to 1.5 GB of memory, or less than one CPU   one process per service, jobs run inside flowrun, small Postgres
 #   small     up to 3.5 GB                                   one process per service, jobs in a process of their own
@@ -39,7 +39,7 @@ default() { [ -n "${!1:-}" ] || printf -v "$1" '%s' "$2"; export "${1?}"; }   # 
 
 MEM_MB="${PAWABASE_MEM_MB:-$(mem_limit_mb)}"
 if [ -n "${PAWABASE_CPUS:-}" ]; then CPU=$(awk -v c="$PAWABASE_CPUS" 'BEGIN{printf "%d", c*100}'); else CPU=$(cpu_limit); fi
- CORES=$(( CPU / 100 )); [ "$CORES" -ge 1 ] || CORES=1
+CORES=$(( CPU / 100 )); [ "$CORES" -ge 1 ] || CORES=1
 if [ -z "${PAWABASE_PROFILE:-}" ]; then
   if [ "$MEM_MB" -le 1536 ] || [ "$CPU" -lt 100 ]; then PAWABASE_PROFILE=tiny
   elif [ "$MEM_MB" -le 3584 ]; then PAWABASE_PROFILE=small

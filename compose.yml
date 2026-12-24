@@ -16,11 +16,12 @@ services:
     restart: unless-stopped
     # The image makes /var/log/postgresql owned by root, so a new log volume is unwritable for postgres: hand it over, then start as usual.
     entrypoint: ["sh", "-c", "chown postgres:postgres /var/log/postgresql && exec docker-entrypoint.sh \"$$@\"", "sh"]
-    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=768MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "wal_compression=on", "-c", "max_wal_size=2GB", "-c", "checkpoint_completion_target=0.9",
+    command: ["postgres", "-c", "max_connections=${PG_MAX_CONNECTIONS:-400}", "-c", "shared_buffers=${PG_SHARED_BUFFERS:-768MB}", "-c", "effective_cache_size=${PG_CACHE_SIZE:-2GB}", "-c", "work_mem=${PG_WORK_MEM:-8MB}", "-c", "maintenance_work_mem=${PG_MAINTENANCE_MEM:-128MB}", "-c", "max_parallel_workers_per_gather=${PG_PARALLEL:-2}", "-c", "wal_compression=on", "-c", "max_wal_size=${PG_MAX_WAL:-2GB}", "-c", "checkpoint_completion_target=0.9",
               "-c", "logging_collector=on", "-c", "log_destination=jsonlog", "-c", "log_directory=/var/log/postgresql", "-c", "log_filename=postgres.log",
               "-c", "log_file_mode=0644", "-c", "log_rotation_age=0", "-c", "log_rotation_size=50MB", "-c", "log_truncate_on_rotation=on",
               "-c", "log_min_duration_statement=${PG_LOG_MIN_DURATION:-0}", "-c", "log_lock_waits=on", "-c", "log_checkpoints=on",
               "-c", "log_connections=on", "-c", "log_disconnections=on", "-c", "log_temp_files=0", "-c", "log_autovacuum_min_duration=0"]  # every statement with its time (0); PG_LOG_MIN_DURATION=500 keeps only slow ones, -1 none. Its log goes to a file the logs service reads as the service "postgres"
+    shm_size: ${PG_SHM:-64m}
     environment:
       PGPORT: "24583"
       POSTGRES_USER: postgres
@@ -61,6 +62,7 @@ services:
       STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}
       POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-80}
       MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-80000}
+      MAX_DB_CONNECTIONS: ${PGBOUNCER_MAX_DB_CONNECTIONS:-300}
     volumes:
       - ./docker/pgbouncer/entrypoint.sh:/entrypoint.sh:ro
       - pgblogs:/var/log/pgbouncer
@@ -188,6 +190,8 @@ services:
       FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
       FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
       FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-3}   # worker processes, each running the concurrency above
+      FLOWRUN_INLINE_WORKER: ${FLOWRUN_INLINE_WORKER:-false}   # small servers: jobs, and the scheduler, inside the service instead of processes of their own
+      FLOWRUN_INLINE_SCHEDULER: ${FLOWRUN_INLINE_SCHEDULER:-false}
       FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
       FLOWRUN_GENERATE_SCHEMAS: "true"
       FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
