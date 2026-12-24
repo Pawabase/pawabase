@@ -63,8 +63,8 @@ export function Health({ health }) {
 /** Overview and Activity say nothing while protection is off: one way forward instead. */
 export function Off({ onSetUp }) {
   return (
-    <EmptyState art="policies" title="Bot protection is off" action={<Button variant="primary" onClick={onSetUp}>Set it up</Button>}>
-      Nothing is being checked. Turn it on in Settings, and this page shows what it catches.
+    <EmptyState title="Bot protection is off" action={<Button variant="primary" onClick={onSetUp}>Set it up</Button>}>
+      Turn it on in Settings, and this page shows what it catches.
     </EmptyState>
   );
 }

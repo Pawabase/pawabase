@@ -1,7 +1,8 @@
 import { useState } from "react";
 import Layout from "@/app/shell/Layout";
+import { Icon } from "@/shared/components/icons";
 import CustomValues from "@/features/settings/CustomValues";
-import { Alert, Badge, Button, Card, CopyText, EmptyState, Field, Loading, Modal, PageHead, Segmented, Select, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, CopyText, EmptyState, Field, Modal, PageHead, Segmented, Select, Table, useAction, when } from "@/shared/components/ui";
 import { del, envPath, patch, post, put, useApi } from "@/app/core/api";
 
 export default function Secrets({ env }) {
@@ -22,11 +23,14 @@ export default function Secrets({ env }) {
         </>}
       />
       {view === "values" ? <div className="pt-1 pb-6"><CustomValues env={env} /></div> : (
-      <Card bleed flush title="Secrets">
-        <Loading state={secrets} empty={<EmptyState art="secrets" guide title="Keep your first secret" action={<Button variant="primary" onClick={() => setEditing({ name: "", value: "", description: "", isNew: true })}>New secret</Button>}>API keys, passwords and tokens your flows need, encrypted at rest and never shown again once saved.</EmptyState>}>
-          {(data) => (
             <Table
-              rows={data.data}
+              framed
+              state={secrets}
+              rows={secrets.data?.data}
+              search="secrets"
+              text={(s) => `${s.name} ${s.description || ""}`}
+              filters={[{ any: "Any rotation", of: (s) => (s.due ? "due" : s.rotate_every_days ? "on" : "none"), options: [["due", "Due now"], ["on", "On a schedule"], ["none", "No schedule"]] }]}
+              empty={<EmptyState title="No secrets yet" action={<Button onClick={() => setEditing({ name: "", value: "", description: "", isNew: true })}><Icon name="plus" size={14} />New secret</Button>}>Keys, passwords and tokens your flows use. Never shown again once saved.</EmptyState>}
               columns={[
                 { label: "Name", render: (s) => <code>{s.name}</code> },
                 { label: "Value", render: (s) => <code className="text-faint">{s.preview}</code> },
@@ -47,9 +51,6 @@ export default function Secrets({ env }) {
                 </div> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       )}
       {rotating && <RotateSheet base={base} secret={rotating} onClose={() => setRotating(null)} onDone={() => secrets.reload()} />}
       {editing && <SecretForm base={base} secret={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); secrets.reload(); }} />}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, Card, EmptyState, Field, Loading, Modal, Select, Table, useAction, when } from "@/shared/components/ui";
+import { Badge, Button, Card, EmptyState, Field, Modal, Select, Table, useAction, when } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
 import { money } from "@/features/integrations/bachs/shared";
 
@@ -51,12 +51,12 @@ export default function Subscriptions({ env }) {
   return (
     <div className="flex flex-col gap-4">
       <Card flush title="Plans" description="What buyers can subscribe to. Your app starts one with POST /rest/v1/bachs/subscriptions and the plan's id." actions={<Button size="sm" variant="primary" onClick={() => setMaking(true)}>New plan</Button>}>
-        <Loading state={plans}>
-          {() => (plans.data?.data || []).length === 0 ? (
-            <EmptyState art="activity" icon="resources" title="No plans yet">Make a plan with an interval to sell a subscription.</EmptyState>
-          ) : (
             <Table
-              rows={plans.data.data}
+              state={plans}
+              rows={plans.data?.data}
+              search="plans"
+              filters={[{ any: "Any status", of: (r) => r.status }]}
+              empty={<EmptyState title="No plans yet">Make a plan with an interval to sell a subscription.</EmptyState>}
               columns={[
                 { label: "Plan", render: (p) => <span className="font-medium-plus">{p.name}</span> },
                 { label: "Price", render: (p) => <span className="whitespace-nowrap">{price(p)}</span> },
@@ -66,16 +66,14 @@ export default function Subscriptions({ env }) {
                 { label: "", render: (p) => (p.status === "active" ? <Button size="sm" disabled={busy} onClick={(e) => { e.stopPropagation(); archive(p); }}>Archive</Button> : null) },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       <Card flush title="Subscribers" description="Each person's subscription as Bachs reports it. Give access from the status, never from the checkout redirect." actions={<Button size="sm" onClick={subs.reload}>Refresh</Button>}>
-        <Loading state={subs}>
-          {() => (subs.data?.data || []).length === 0 ? (
-            <EmptyState art="activity" icon="resources" title="No subscribers yet">A subscription appears here once Bachs confirms the buyer's first payment.</EmptyState>
-          ) : (
             <Table
-              rows={subs.data.data}
+              state={subs}
+              rows={subs.data?.data}
+              search="subscribers"
+              filters={[{ any: "Any status", of: (r) => r.status }]}
+              empty={<EmptyState title="No subscribers yet">A subscription appears here once Bachs confirms the buyer's first payment.</EmptyState>}
               columns={[
                 { label: "Since", render: (s) => <span className="whitespace-nowrap" title={s.created_at}>{when(s.created_at)}</span>, sort: (s) => s.created_at },
                 { label: "Person", render: (s) => <code>{s.user_id || "—"}</code> },
@@ -85,8 +83,6 @@ export default function Subscriptions({ env }) {
                 { label: "Next", render: (s) => (s.status === "canceled" ? <span className="text-faint">ended {when(s.canceled_at)}</span> : <span className="whitespace-nowrap">{s.cancel_at_period_end ? "ends" : "renews"} {when(s.next_billed_at || s.current_period_end)}</span>) },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       {making && <NewPlan env={env} onClose={() => setMaking(false)} onMade={plans.reload} />}
     </div>

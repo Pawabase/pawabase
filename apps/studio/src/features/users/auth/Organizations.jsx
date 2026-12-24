@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
 import { DataTable, DockedPanel } from "@/shared/components/DockedTable";
-import { Badge, Button, Card, CopyText, Empty, EmptyState, Field, IconButton, JsonInput, Loading, Modal, Section, Select, Sheet, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { Badge, Button, Card, CopyText, Empty, EmptyState, Field, IconButton, JsonInput, Loading, Modal, Section, Select, Sheet, Switch, Table, useAction, when, SearchInput } from "@/shared/components/ui";
+import { filterRows } from "@/shared/lib/tableData";
 import { del, patch, post, put, useApi } from "@/app/core/api";
 import { AUTH, useAuthConfig, useSection } from "@/features/users/auth/shared";
 
@@ -107,6 +108,7 @@ export function OrgRoles({ env, base, part = "all" }) {
           {() => (
             <Table
               rows={appPermissions}
+              search="permissions"
               empty="None yet. Add one, or define a role that grants a new permission."
               columns={[
                 { label: "Permission", render: (p) => <code>{p.key}</code> },
@@ -175,21 +177,25 @@ export default function Orgs({ base, env }) {
   const [creating, setCreating] = useState(false);
   const [settings, setSettings] = useState(false);
   const [widths, setWidths] = useState({});
-  const empty = "No organizations yet.";
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const filters = [{ of: (o) => [o.suspended ? "suspended" : "active", o.require_mfa ? "mfa" : null] }];
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-gutter pt-4 pb-4">
+        <SearchInput className="w-[min(280px,100%)]" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search organizations" aria-label="Search organizations" />
+        <div className="w-[150px]"><Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="mfa">Second factor</option></Select></div>
         <span className="flex-1 min-w-0" />
         <span className="mr-1 text-ui-sm text-muted tabular-nums">{orgs.data ? `${(orgs.data.total ?? orgs.data.data.length).toLocaleString()} ${(orgs.data.total ?? orgs.data.data.length) === 1 ? "organization" : "organizations"}` : ""}</span>
         <Button onClick={() => setSettings(true)}><Icon name="keys" size={14} />Settings</Button>
         <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New organization</Button>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <Loading state={orgs} empty={<EmptyState art="orgs" guide title="Create your first organization" action={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New organization</Button>}>{empty}</EmptyState>}>
+        <Loading state={orgs} empty={<div className="px-gutter"><EmptyState title="No organizations yet" action={<Button onClick={() => setCreating(true)}><Icon name="plus" size={14} />New organization</Button>}>Teams of your users, each with its own members and roles.</EmptyState></div>}>
           {(data) => (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-y border-line">
               <DataTable
-                rows={data.data}
+                rows={filterRows(data.data, { query, text: (o) => `${o.name} ${o.slug}`, filters, picked: { 0: status } })}
                 columns={ORG_COLUMNS}
                 widths={widths}
                 onWidth={(key, w) => setWidths((cur) => ({ ...cur, [key]: w }))}

@@ -2,7 +2,7 @@ import { Link, router } from "@/app/core/nav";
 import { useMemo, useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
-import { Badge, buttonClass, Card, EmptyState, Loading, PageHead, SectionTabs, Table } from "@/shared/components/ui";
+import { Badge, buttonClass, EmptyState, PageHead, SectionTabs, Table } from "@/shared/components/ui";
 import { envPath, useApi } from "@/app/core/api";
 import { FLOW_SECTIONS } from "@/app/core/sidebarSections";
 import { FlowRuns } from "@/features/observability/EventTools";
@@ -21,12 +21,11 @@ export default function Flows({ env }) {
   const base = envPath(env);
   const flows = useApi(`${base}/flows`);
   const [view, setView] = useSection(FLOW_SECTIONS.map(([key]) => key), "flows");
-  const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState([]);
   const [history, setHistory] = useState(null);
   const all = flows.data?.data;
   const tags = useMemo(() => tagCounts(all), [all]);
-  const shown = useMemo(() => filterFlows(all, query, chosen), [all, query, chosen]);
+  const shown = useMemo(() => filterFlows(all, "", chosen), [all, chosen]);
   const toggle = (tag) => setChosen((now) => (now.includes(tag) ? now.filter((t) => t !== tag) : [...now, tag]));
   const editor = (name) => envHref(env, "flows", name);
   return (
@@ -40,32 +39,27 @@ export default function Flows({ env }) {
       />
       {view === "runs" && <div className="pb-6"><FlowRuns env={env} /></div>}
       {view === "insights" && <div className="pb-6"><FlowInsights env={env} /></div>}
-      {view === "flows" && <div>
-      {all?.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative flex max-w-80 flex-[1_1_240px] items-center [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-2.5 [&>svg]:text-faint [&_input]:pl-8">
-            <Icon name="search" size={14} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search names, descriptions and tags" aria-label="Search flows" />
-          </div>
-          <TagFilter counts={tags} chosen={chosen} onToggle={toggle} onClear={() => setChosen([])} />
-          {(query || chosen.length > 0) && <button type="button" className="cursor-pointer border-0 bg-transparent text-xs text-muted underline hover:text-fg" onClick={() => { setQuery(""); setChosen([]); }}>Clear</button>}
-        </div>
-      )}
-      <Card flush title="Flows">
-        <Loading state={flows} empty={<EmptyState art="flows" guide title="Build your first flow" action={<Link className={buttonClass("primary")} href={editor("new")}><Icon name="plus" />New flow</Link>}>Run steps when something happens: a record changes, an event fires, a schedule ticks or a request comes in.</EmptyState>}>
-          {() => shown.length === 0 ? (
-            <p className="m-0 px-4 py-6 text-ui text-muted">No flow matches{query ? ` “${query}”` : ""}{chosen.length ? ` with ${chosen.length === 1 ? "tag" : "tags"} ${chosen.join(", ")}` : ""}.</p>
-          ) : (
+      {view === "flows" && (
             <Table
+              framed
+              state={flows}
               rows={shown}
+              search="flows"
+              text={(f) => [f.name, f.description, ...(f.tags || [])].filter(Boolean).join(" ")}
+              filters={[
+                { any: "Any trigger", of: triggers },
+                { any: "Any state", of: (r) => (r.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] },
+              ]}
+              tools={tags.length > 0 && <TagFilter counts={tags} chosen={chosen} onToggle={toggle} onClear={() => setChosen([])} />}
+              empty={all?.length ? "No flows have these tags." : <EmptyState title="No flows yet" action={<Link className={buttonClass("secondary")} href={editor("new")}><Icon name="plus" />New flow</Link>}>Run steps when a record changes, an event fires, a schedule ticks or a request comes in.</EmptyState>}
               onRowClick={(f) => router.visit(editor(f.name))}
               columns={[
                 { label: "Name", render: (f) => <b>{f.name}</b> },
-                { label: "Description", key: "description" },
-                { label: "Tags", render: (f) => <div className="flex flex-wrap items-center gap-1">{(f.tags || []).slice(0, 2).map((t) => <Badge key={t}>{t}</Badge>)}{(f.tags || []).length > 2 && <span className="text-xs text-faint" title={f.tags.slice(2).join(", ")}>+{f.tags.length - 2}</span>}</div> },
-                { label: "Triggers", render: (f) => <div className="min-w-0 flex-wrap flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5">{triggers(f).map((t) => <Badge key={t} tone="blue">{t}</Badge>)}</div> },
+                ...(all?.some((f) => f.description) ? [{ label: "Description", key: "description" }] : []),
+                ...(tags.length ? [{ label: "Tags", render: (f) => <div className="flex flex-wrap items-center gap-1">{(f.tags || []).slice(0, 2).map((t) => <Badge key={t}>{t}</Badge>)}{(f.tags || []).length > 2 && <span className="text-xs text-faint" title={f.tags.slice(2).join(", ")}>+{f.tags.length - 2}</span>}</div> }] : []),
+                { label: "Triggers", render: (f) => <div className="min-w-0 flex-wrap flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5">{triggers(f).join(", ")}</div> },
                 { label: "Blocks", render: (f) => f.definition?.nodes?.length ?? 0 },
-                { label: "State", render: (f) => <Badge tone={f.enabled ? "green" : ""}>{f.enabled ? "enabled" : "disabled"}</Badge> },
+                { label: "State", render: (f) => <span className={f.enabled ? "" : "text-faint"}>{f.enabled ? "On" : "Off"}</span> },
                 { label: "", render: (f) => (
                   <button type="button" className={buttonClass("ghost", "sm")} onClick={(e) => { e.stopPropagation(); setHistory(f.name); }} title="Every time this flow ran">
                     <Icon name="clock" size={14} />Runs
@@ -73,10 +67,7 @@ export default function Flows({ env }) {
                 ) },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
-      </div>}
+      )}
       {history && <FlowHistory env={env} name={history} onClose={() => setHistory(null)} />}
     </Layout>
   );

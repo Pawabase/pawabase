@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
 import { PolicyPicker } from "@/features/definitions/PolicyPicker";
-import { AddRow, Badge, Button, Card, Choices, Empty, Field, Figure, Figures, Json, JsonInput, Loading, PageHead, SearchInput, Section, Select, Sheet, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { AddRow, Badge, Button, Card, Choices, Empty, Field, Figure, Figures, Json, JsonInput, Loading, PageHead, Section, Select, Sheet, Switch, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 import { del, envPath, patch, post, useApi } from "@/app/core/api";
 
 /*
@@ -51,13 +51,11 @@ export function Channels({ env, onWatch }) {
   const live = useApi(`/channels`, { ...RT, interval: 4000 });
   const policies = useApi(envPath(env, "/policies"));
   const names = (policies.data?.data || []).map((p) => p.name);
-  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(null); // null, or { edit?: pattern }
   const [creating, setCreating] = useState(false);
 
   const all = live.data?.data || [];
-  const shown = all.filter((c) => c.channel.toLowerCase().includes(query.trim().toLowerCase()));
   const ruleCount = rules.data?.data?.length ?? 0;
   const totals = all.reduce((t, c) => ({ subscribers: t.subscribers + (c.subscribers || 0), published: t.published + (c.published || 0), active: t.active + (c.subscribers ? 1 : 0) }), { subscribers: 0, published: 0, active: 0 });
 
@@ -80,23 +78,15 @@ export function Channels({ env, onWatch }) {
         </Figures>
       </div>
 
-      <Card bleed flush icon="pulse" title="In use" actions={all.length ? <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a channel" /> : null}>
-        <Loading state={live}>
-          {() => all.length === 0 ? (
-            <Empty art="realtime" className="py-10">
-              <b className="block text-fg">No channel in use yet</b>
-              A channel shows up here when a client subscribes to it or something is published to it.
-              <span className="mt-4 flex justify-center gap-2">
-                <Button size="sm" onClick={() => onWatch("")}><Icon name="eye" size={14} />Open the workbench</Button>
-                <Button size="sm" variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New channel</Button>
-              </span>
-            </Empty>
-          ) : (
             <Table
-              bleed
-              rows={shown.map((c) => ({ ...c, id: c.channel }))}
+              framed
+              state={live}
+              rows={all.map((c) => ({ ...c, id: c.channel }))}
+              search="channels"
+              text={(c) => c.channel}
+              filters={[{ any: "Any activity", of: (c) => (c.subscribers ? "active" : "quiet"), options: [["active", "Has subscribers"], ["quiet", "No subscribers"]] }]}
               onRowClick={(c) => setOpen(c.channel)}
-              empty="No channel matches."
+              empty={<EmptyState title="No channels in use" action={<Button onClick={() => onWatch("")}>Open the workbench</Button>}>A channel appears when a client subscribes or something is published to it.</EmptyState>}
               columns={[
                 { label: "Channel", render: (c) => <code className="font-mono text-ui-sm">{c.channel}</code> },
                 { label: "Subscribers", render: (c) => <span className="inline-flex items-center gap-2">{count(c.subscribers)}</span> },
@@ -106,9 +96,6 @@ export function Channels({ env, onWatch }) {
                 { label: "", render: (c) => <span className="flex justify-end" onClick={(e) => e.stopPropagation()}><Button size="sm" variant="ghost" onClick={() => onWatch(c.channel)}><Icon name="eye" size={13} />Watch</Button></span> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
 
       {open && <ChannelSheet env={env} channel={open} onClose={() => setOpen(null)} onWatch={(c) => { setOpen(null); onWatch(c); }} onEditRule={(pattern) => { setOpen(null); setRulesOpen({ edit: pattern }); }} />}
       {creating && <NewChannel base={rulesPath} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); rules.reload(); }} />}

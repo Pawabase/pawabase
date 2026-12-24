@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import Layout from "@/app/shell/Layout";
-import { Badge, Button, buttonClass, Card, CopyText, copyToClipboard, DotSpinner, EmptyState, Field, Loading, PageHead, Section, Segmented, Sheet, Table, useAction, useToast, when } from "@/shared/components/ui";
+import { Badge, Button, buttonClass, Card, CopyText, copyToClipboard, DotSpinner, EmptyState, Field, Loading, PageHead, Section, Segmented, Sheet, Table, useAction, useToast, when, Skeleton } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 import { DefinitionSheet } from "@/features/definitions/DefinitionSheet";
 import { DockedPanel } from "@/shared/components/DockedTable";
@@ -47,7 +47,7 @@ export default function Storage({ env }) {
           </aside>
           <section className="relative min-h-0 min-w-0 max-phone:flex-1" aria-label="Bucket files">
             <div className="h-full overflow-auto max-phone:overflow-visible [&>section]:min-h-full [&>section]:rounded-none [&>section]:border-0">
-            {bucket ? <Objects key={bucket.name} base={base} bucket={bucket} env={env} selected={selected} onSelect={setSelected} tick={tick} onEdit={() => setEditing({ isNew: false, body: editable(bucket) })} /> : <EmptyState art="storage" guide={!buckets.loading && !buckets.data?.data?.length} title={buckets.loading ? "Loading storage…" : buckets.data?.data?.length ? "Choose a bucket" : "Create your first bucket"} action={!buckets.loading && <Button variant="primary" onClick={create}>Create bucket</Button>}>Store images, videos, documents and any other files. Decide who can reach them, and serve them anywhere.</EmptyState>}</div>
+            {bucket ? <Objects key={bucket.name} base={base} bucket={bucket} env={env} selected={selected} onSelect={setSelected} tick={tick} onEdit={() => setEditing({ isNew: false, body: editable(bucket) })} /> : buckets.loading ? <Skeleton /> : <div className="p-6"><EmptyState title="No buckets yet" action={<Button onClick={create}><Icon name="plus" size={14} />New bucket</Button>}>Images, videos, documents and any other files.</EmptyState></div>}</div>
             {bucket && selected && <div className="absolute inset-y-0 right-0 z-10 flex w-[520px] max-w-[70%] max-phone:max-w-full"><ObjectPanel key={`${bucket.name}/${selected}`} base={base} env={env} bucket={bucket} objectKey={selected} onClose={(changed) => { setSelected(null); if (changed) setTick((n) => n + 1); }} /></div>}
           </section>
         </div>
@@ -98,16 +98,18 @@ function Objects({ base, bucket, env, selected, onSelect, tick, onEdit }) {
       <label className={buttonClass("primary", "sm")}>{uploading ? <DotSpinner label={null} className="text-current" /> : <Icon name="upload" size={14} />} {uploading ? `Uploading ${uploading}…` : "Upload"}<input type="file" multiple hidden onChange={(e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) upload(files); }} /></label>
       <Button size="sm" onClick={onEdit}><Icon name="settings" size={14} /> Settings</Button>
     </>}>
-      <Loading state={objects}>
-        {(data) => (
           <Table
-            rows={[...data.prefixes.map((p) => ({ key: p, folder: true })), ...data.files]}
-            empty="No objects here."
+            state={objects}
+            rows={objects.data && [...objects.data.prefixes.map((p) => ({ key: p, folder: true })), ...objects.data.files]}
+            search="files"
+            text={(o) => o.key.slice(prefix.length)}
+            filters={[{ any: "Any type", of: (o) => (o.folder ? "folder" : (o.content_type || "other").split("/")[0]) }]}
+            empty="No files here yet."
             onRowClick={(o) => (o.folder ? setPrefix(o.key) : onSelect(o.key))}
             columns={[
               { label: "Name", render: (o) => (
-                <span className="inline-flex items-center gap-2 min-w-0" style={{ color: "var(--color-brand)" }}>
-                  <Icon name={o.folder ? "storage" : "link"} size={14} className="shrink-0" />
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <Icon name={o.folder ? "storage" : "document"} size={14} className="shrink-0 text-faint" />
                   <span className="truncate min-w-0">{o.key.slice(prefix.length)}</span>
                 </span>
               ) },
@@ -117,8 +119,6 @@ function Objects({ base, bucket, env, selected, onSelect, tick, onEdit }) {
               { label: "", render: (o) => o.folder && <Button size="icon-sm" variant="ghost" aria-label={`Delete folder ${o.key}`} title="Delete folder" onClick={(e) => { e.stopPropagation(); removeFolder(o.key); }}><Icon name="trash" size={14} /></Button> },
             ]}
           />
-        )}
-      </Loading>
     </Card>
   );
 }

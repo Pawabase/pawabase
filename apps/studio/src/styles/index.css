@@ -317,56 +317,6 @@
     --shadow-nav: none;
   }
   @media (max-width: 980px) { :root { --spacing-gutter: 16px; } }
-
-  /* the empty-state scenes' palette (studio/components/illustrations.jsx): flat, opaque cards a step above the surface they sit on */
-  :root {
-    --art-card: color-mix(in srgb, var(--color-fg) 4%, var(--color-surface));
-    --art-inset: color-mix(in srgb, var(--color-fg) 8%, var(--color-surface));
-    --art-deep: var(--color-sunken);
-    --art-line: color-mix(in srgb, var(--color-fg) 10%, transparent);
-    --art-line-strong: color-mix(in srgb, var(--color-fg) 20%, transparent);
-    --art-bar: color-mix(in srgb, var(--color-fg) 11%, transparent);
-    --art-bar-strong: color-mix(in srgb, var(--color-fg) 22%, transparent);
-    --art-text: color-mix(in srgb, var(--color-fg) 84%, transparent);
-    --art-faint: color-mix(in srgb, var(--color-fg) 46%, transparent);
-    --art-grid: color-mix(in srgb, var(--color-fg) 13%, transparent);
-    --art-zone: color-mix(in srgb, var(--color-fg) 2%, transparent);
-    --art-brand: var(--color-brand);
-    --art-brand-soft: color-mix(in srgb, var(--color-brand) 13%, var(--art-card));
-    --art-brand-line: color-mix(in srgb, var(--color-brand) 45%, transparent);
-    --art-on-brand: var(--color-on-brand);
-    /* the bento's materials (the website's): a card lighter than the page, a matte object lit from above, its groove, a well */
-    --art-card-face: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #1b1b1f 0%, #151518 100%);
-    --art-card-edge: rgb(255 255 255 / 0.065);
-    --art-card-lit: rgb(255 255 255 / 0.05);
-    --art-face: linear-gradient(180deg, #2a2a2f 0%, #202024 100%);
-    --art-edge: rgb(255 255 255 / 0.07);
-    --art-lift: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 14px 28px -10px rgb(0 0 0 / 0.6);
-    --art-groove: 0 0 0 7px #18181b, 0 0 0 8px rgb(255 255 255 / 0.045);
-    --art-well: #111114;
-    --art-well-shade: inset 0 2px 5px rgb(0 0 0 / 0.65), 0 1px 0 rgb(255 255 255 / 0.045);
-  }
-  :root[data-theme="light"] {
-    --art-card: color-mix(in srgb, var(--color-fg) 1.5%, var(--color-surface));
-    --art-inset: color-mix(in srgb, var(--color-fg) 5%, var(--color-surface));
-    --art-deep: color-mix(in srgb, var(--color-fg) 10%, var(--color-surface));
-    --art-line: color-mix(in srgb, var(--color-fg) 9%, transparent);
-    --art-line-strong: color-mix(in srgb, var(--color-fg) 18%, transparent);
-    --art-bar: color-mix(in srgb, var(--color-fg) 8%, transparent);
-    --art-bar-strong: color-mix(in srgb, var(--color-fg) 16%, transparent);
-    --art-grid: color-mix(in srgb, var(--color-fg) 12%, transparent);
-    --art-brand-soft: color-mix(in srgb, var(--color-brand) 9%, var(--art-card));
-    --art-brand-line: color-mix(in srgb, var(--color-brand) 38%, transparent);
-    --art-card-face: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #fbfbfa 0%, #f3f3f2 100%);
-    --art-card-edge: rgb(18 19 22 / 0.08);
-    --art-card-lit: rgb(255 255 255 / 0.9);
-    --art-face: linear-gradient(180deg, #ffffff 0%, #f1f1ef 100%);
-    --art-edge: rgb(18 19 22 / 0.1);
-    --art-lift: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 22px -10px rgb(18 19 22 / 0.25);
-    --art-groove: 0 0 0 7px #f5f5f4, 0 0 0 8px rgb(18 19 22 / 0.06);
-    --art-well: #ececea;
-    --art-well-shade: inset 0 2px 4px rgb(18 19 22 / 0.12), 0 1px 0 rgb(255 255 255 / 0.8);
-  }
 }
 
 /* bare elements: what a tag looks like before any component styles it */

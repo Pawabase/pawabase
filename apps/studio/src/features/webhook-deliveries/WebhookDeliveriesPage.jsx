@@ -1,7 +1,7 @@
 import { WebhookInsights } from "@/features/observability/Health";
 import { useState } from "react";
 import Layout, { useSection, webhooksSubnav } from "@/app/shell/Layout";
-import { Select, Button, Card, Details, Loading, Modal, PageHead, Segmented, Status, Table, useAction, until, when } from "@/shared/components/ui";
+import { Select, Button, Details, Modal, PageHead, Segmented, Status, Table, useAction, until, when } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
 
 const STATUSES = [["", "All"], ["failed", "Failed"], ["retrying", "Retrying"], ["delivered", "Delivered"], ["pending", "Pending"]];
@@ -43,15 +43,15 @@ export default function WebhookDeliveries({ env }) {
         description="Every attempt to deliver an event to an endpoint. Failed attempts are retried on a growing schedule up to the endpoint's attempt limit; then they wait here to be sent again."
         actions={<Button disabled={busy} onClick={redeliverFailed}>Redeliver failed</Button>}
       />
-      <Card bleed flush
-        title={<Segmented options={STATUSES} value={status} onChange={setStatus} />}
-        actions={<Select value={endpoint} onChange={(e) => setEndpoint(e.target.value)} style={{ width: 200 }}>
+      <Table framed state={deliveries} rows={deliveries.data?.data} search="deliveries" onRowClick={setOpen}
+        empty={status || endpoint ? "No deliveries match." : "No deliveries yet. They appear when an event an endpoint listens for happens."}
+        tools={<>
+          <div className="w-[170px]"><Select value={endpoint} onChange={(e) => setEndpoint(e.target.value)}>
           <option value="">Every endpoint</option>
           {(endpoints.data?.data || []).map((e) => <option key={e.name} value={e.name}>{e.name}</option>)}
-        </Select>}>
-        <Loading state={deliveries} empty="No deliveries yet. They appear when an event an endpoint subscribes to happens.">
-          {(data) => (
-            <Table rows={data.data} onRowClick={setOpen} empty="No deliveries match." columns={[
+        </Select></div>
+          <Segmented options={STATUSES} value={status} onChange={setStatus} />
+        </>} columns={[
               { label: "Endpoint", render: (d) => <b>{d.endpoint}</b> },
               { label: "Event", render: (d) => <code>{d.event}</code> },
               { label: "Status", render: (d) => <Status value={d.status} /> },
@@ -61,9 +61,6 @@ export default function WebhookDeliveries({ env }) {
               { label: "Created", render: (d) => when(d.created_at) },
               { label: "", render: (d) => <Button size="sm" disabled={busy} onClick={(e) => { e.stopPropagation(); redeliverOne(d.id); }}>Redeliver</Button> },
             ]} />
-          )}
-        </Loading>
-      </Card>
       {open && <Modal wide title={`${open.endpoint} · ${open.event}`} onClose={() => setOpen(null)}><Details value={open} /></Modal>}
     </Layout>
   );

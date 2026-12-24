@@ -3,7 +3,7 @@ import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
 import { ProviderLogo } from "@/shared/components/ProviderLogo";
-import { Badge, Button, buttonClass, Card, cn, copyToClipboard, Empty, EmptyState, FlatSections, ExportMenu, Field, IconButton, JsonInput, Loading, Modal, PageHead, PageTabs, Popover, Section, SectionTabs, Segmented, Select, Sheet, SideMenu, Switch, Table, TagInput, useAction, when } from "@/shared/components/ui";
+import { Badge, Button, buttonClass, cn, copyToClipboard, EmptyState, FlatSections, ExportMenu, Field, IconButton, JsonInput, Loading, Modal, PageHead, PageTabs, Popover, Section, SectionTabs, Segmented, Select, Sheet, SideMenu, Switch, Table, TagInput, useAction, when } from "@/shared/components/ui";
 import { PermissionPicker, RolePicker } from "@/features/users/components/AccessPickers";
 import { api, del, envPath, patch, post, put, uploadAvatar, useApi } from "@/app/core/api";
 import AuthWebhooks from "@/features/users/auth/Webhooks";
@@ -140,8 +140,11 @@ function Providers({ env, kind }) {
             </section>
           </div>
         ) : (
-          <Card bleed icon="enter" flush title="OAuth servers" actions={<Button variant="primary" size="sm" onClick={() => setEditing({ name: "", isNew: true })}><Icon name="plus" size={14} /> Add OAuth server</Button>}>
-            <Table
+          <Table
+              framed
+              search="servers"
+              filters={[{ any: "Any state", of: (r) => (r.enabled === false ? "off" : "on"), options: [["on", "On"], ["off", "Off"]] }]}
+              actions={<Button variant="primary" onClick={() => setEditing({ name: "", isNew: true })}><Icon name="plus" size={14} /> Add OAuth server</Button>}
               rows={customNames.map((name) => ({ name, ...providers[name] }))}
               onRowClick={(row) => setEditing({ name: row.name })}
               empty="No OAuth servers. Add one with its authorize, token and userinfo endpoints."
@@ -151,7 +154,6 @@ function Providers({ env, kind }) {
                 { label: "State", render: (row) => (row.enabled === false ? <Badge>disabled</Badge> : <Badge tone="green">enabled</Badge>) },
               ]}
             />
-          </Card>
         )}
       </Loading>
       {editing && <ProviderSheet env={env} name={editing.name} isNew={editing.isNew} shipped={KNOWN_PROVIDERS.includes(editing.name)} value={providers[editing.name]} busy={busy} taken={Object.keys(providers)} onClose={() => setEditing(null)} onSave={(name, value) => save({ ...providers, [name]: value })} onRemove={(name) => { const next = { ...providers }; delete next[name]; return save(next); }} />}
@@ -252,14 +254,14 @@ function UserList({ base }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-gutter pt-4 pb-4">
-        <div className="flex h-control w-[min(460px,100%)] items-center overflow-hidden rounded-control border border-field-line bg-field focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15">
+        <div className="flex h-control w-[min(360px,100%)] items-center overflow-hidden rounded-control border border-field-line bg-field focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15">
           <Select aria-label="Search by" value={field} menuWidth={180} className="h-full w-auto shrink-0 [&_button]:h-full [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-transparent [&_button]:pr-2 [&_button]:text-ui-sm [&_button]:text-muted [&_button]:shadow-none [&_button]:focus:ring-0" onChange={(e) => { setField(e.target.value); setPage(0); }}>
             {USER_SEARCH_FIELDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
           <span className="h-5 w-px shrink-0 bg-line" aria-hidden="true" />
           <input className="h-full min-w-0 flex-1 border-0 bg-transparent px-3 text-ui shadow-none focus:ring-0" placeholder={USER_SEARCH_FIELDS.find(([value]) => value === field)?.[2] || "Search"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} aria-label="Search users" />
         </div>
-        <div className="relative flex w-[190px] items-center [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-2.5 [&>svg]:z-1 [&>svg]:text-faint">
+        <div className="relative flex w-[150px] items-center [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-2.5 [&>svg]:z-1 [&>svg]:text-faint">
           <Select aria-label="Filter by status" value={status} menuWidth={220} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
             {USER_FILTERS.map(([value, label]) => <option key={value} value={value}>{value ? label : "All users"}</option>)}
           </Select>
@@ -277,9 +279,7 @@ function UserList({ base }) {
           {(data) => (
             <>
               {data.data.length === 0 && !search && !status ? (
-                <EmptyState art="users" guide title="Welcome your first user" action={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New user</Button>}>
-                  People appear here when they sign up from your app. You can also add someone yourself to try sign-in.
-                </EmptyState>
+                <div className="px-gutter py-4"><EmptyState title="No users yet" action={<Button onClick={() => setCreating(true)}><Icon name="plus" size={14} />New user</Button>}>People appear here when they sign up from your app.</EmptyState></div>
               ) : (
                 <DataTable rows={data.data} columns={shownColumns} widths={widths} onWidth={(key, w) => setWidths((cur) => ({ ...cur, [key]: w }))} selectedId={selected?.id} onRowClick={setSelected} />
               )}
@@ -485,11 +485,12 @@ function PrivacyRequests({ base }) {
   const sum = (r) => Object.entries(r.result || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ") || "nothing held";
   return (
     <>
-      <Card bleed icon="audit" flush title="Handled so far">
-        <Loading state={requests} empty="No data requests yet.">
-          {(data) => (
             <Table
-              rows={data.data}
+              framed
+              state={requests}
+              rows={requests.data?.data}
+              search="requests"
+              filters={[{ any: "Any request", of: (r) => r.kind, options: [["export", "Exported"], ["erase", "Erased"]] }]}
               empty="No data requests yet."
               columns={[
                 { label: "When", sort: (r) => r.created_at, render: (r) => when(r.created_at) },
@@ -498,9 +499,6 @@ function PrivacyRequests({ base }) {
                 { label: "What was found or removed", render: (r) => sum(r), csv: (r) => sum(r) },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
     </>
   );
 }
@@ -603,14 +601,13 @@ function Roles({ base }) {
   const [editing, setEditing] = useState(null);
   const [run, busy] = useAction();
   return (
-    <Card bleed icon="policies" flush title="Roles" actions={<Button size="sm" variant="primary" onClick={() => setEditing({ isNew: true, name: "", description: "", permissions: [] })}>New role</Button>}>
-      <Loading state={roles} empty="No roles yet.">
-        {(data) => <Table rows={data.data} onRowClick={(r) => setEditing({ ...r, permissions: r.permissions || [] })} columns={[
+    <>
+        <Table framed state={roles} rows={roles.data?.data} search="roles" filters={[{ any: "Any permission", of: (r) => r.permissions }]} empty="No roles yet."
+          actions={<Button variant="primary" onClick={() => setEditing({ isNew: true, name: "", description: "", permissions: [] })}><Icon name="plus" size={14} />New role</Button>} onRowClick={(r) => setEditing({ ...r, permissions: r.permissions || [] })} columns={[
           { label: "Role", render: (r) => <b>{r.name}</b> }, { label: "Description", key: "description" },
           { label: "Permissions", render: (r) => <div className="min-w-0 flex-wrap flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5">{(r.permissions || []).map((p) => <Badge key={p}>{p}</Badge>)}</div> },
           { label: "Members", key: "members" },
-        ]} />}
-      </Loading>
+        ]} />
       {editing && (
         <Modal size="large" title={editing.isNew ? "New role" : editing.name} onClose={() => setEditing(null)} footer={!editing.isNew ? <Button variant="danger" onClick={async () => { if (await run(() => del(`${base}/roles/${editing.name}`, AUTH), "Deleted")) { setEditing(null); roles.reload(); } }}>Delete</Button> : undefined}
           changes={1} saveMessage={editing.isNew ? "New role" : `Editing ${editing.name}`} busy={busy} canSave={Boolean(editing.name)} onDiscard={() => setEditing(null)} onSave={async () => {
@@ -626,7 +623,7 @@ function Roles({ base }) {
           </Section>
         </Modal>
       )}
-    </Card>
+    </>
   );
 }
 
@@ -634,11 +631,15 @@ function Events({ base }) {
   const [failed, setFailed] = useState(false);
   const events = useApi(`${base}/events`, { ...AUTH, params: { failed: failed ? "true" : "" } });
   return (
-    <Card bleed icon="enter" flush title="Sign-in activity" actions={<label className="cursor-pointer [&_input]:size-3.5 [&_input]:accent-brand [label&]:flex [label&]:items-center [label&]:gap-2 [label&]:text-fg [label&]:text-ui"><input type="checkbox" checked={failed} onChange={(e) => setFailed(e.target.checked)} /> failures only</label>}>
-      <Loading state={events} empty="No activity yet.">
-        {(data) => <Table rows={data.data} columns={[{ label: "When", render: (e) => when(e.at) }, { label: "Event", key: "kind" }, { label: "Email", key: "email" }, { label: "Result", render: (e) => <Badge tone={e.success ? "green" : "red"}>{e.success ? "ok" : e.reason || "failed"}</Badge> }, { label: "IP", key: "ip" }]} />}
-      </Loading>
-    </Card>
+    <Table
+      framed
+      state={events}
+      rows={events.data?.data}
+      search="entries"
+      filters={[{ any: "Any event", of: (e) => e.kind }]}
+      tools={<div className="w-[150px]"><Select aria-label="Result" value={failed ? "failed" : ""} onChange={(e) => setFailed(e.target.value === "failed")}><option value="">Any result</option><option value="failed">Failed</option></Select></div>}
+      empty={failed ? "No failed sign-ins." : "No activity yet."}
+      columns={[{ label: "When", render: (e) => when(e.at) }, { label: "Event", key: "kind" }, { label: "Email", key: "email" }, { label: "Result", render: (e) => <Badge tone={e.success ? "green" : "red"}>{e.success ? "ok" : e.reason || "failed"}</Badge> }, { label: "IP", key: "ip" }]} />
   );
 }
 

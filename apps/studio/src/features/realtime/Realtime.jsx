@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, CopyText, Empty, EmptyState, Field, Figure, Figures, JsonInput, Loading, Modal, PageHead, Select, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Card, CopyText, Empty, Field, Figure, Figures, JsonInput, Loading, Modal, PageHead, Select, Switch, Table, useAction, when } from "@/shared/components/ui";
 import { editable } from "@/app/core/kinds";
 import { del, envPath, get, post, put, useApi } from "@/app/core/api";
 import { useRealtimeSocket } from "@/features/realtime/lib/realtime";
@@ -51,12 +51,13 @@ export function Connections({ env }) {
   return (
     <>
       <PageHead title="Connections" description="Every socket and SSE stream open to this environment right now." />
-      <Card bleed flush title="Open now">
-        <Loading state={connections} empty="Nobody is connected.">
-          {(data) => (
             <Table
-              bleed
-              rows={data.data || []}
+              framed
+              state={connections}
+              rows={connections.data?.data}
+              search="connections"
+              filters={[{ any: "Any person", of: (c) => (c.user_id ? "user" : "anon"), options: [["user", "Signed in"], ["anon", "Anonymous"]] }]}
+              empty="Nobody is connected."
               columns={[
                 { label: "Connection", render: (c) => <code>{String(c.id).slice(0, 10)}</code> },
                 { label: "User", render: (c) => c.user_id || <Badge>anon</Badge> },
@@ -67,9 +68,6 @@ export function Connections({ env }) {
                 ) },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
     </>
   );
 }
@@ -163,10 +161,13 @@ export function Subscriptions({ env, onWatch }) {
       <PageHead title="Subscriptions" description="Two ways something outside a channel finds out about an event: database-change broadcasting (which also keeps live queries on a table up to date), and webhooks that fire on every publish." />
       <div className="flex flex-col gap-6">
       <Card icon="database" flush title="Database changes">
-        <Loading state={resources} empty="No resources defined yet.">
-          {(data) => (
             <Table
-              rows={data.data || []}
+              state={resources}
+              rows={resources.data?.data}
+              search="tables"
+              text={(r) => r.name}
+              filters={[{ any: "Any state", of: (r) => (r.realtime ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] }]}
+              empty="No tables with an API yet."
               columns={[
                 { label: "Resource", render: (r) => <code>{r.name}</code> },
                 { label: "Channel", render: (r) => <code className="text-faint">resource:{r.name}</code> },
@@ -174,19 +175,14 @@ export function Subscriptions({ env, onWatch }) {
                 { label: "", render: (r) => (r.realtime ? <Button size="sm" onClick={() => onWatch(`resource:${r.name}`)}><Icon name="eye" size={13} />Watch</Button> : null) },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       <Card icon="webhooks" flush title="Webhook subscriptions" actions={<Button variant="primary" size="sm" onClick={() => setNewHook({ name: "", url: "" })}><Icon name="plus" />New webhook</Button>}>
-        <Loading state={webhooks} empty="No webhooks yet.">
-          {() => (
-            realtimeHooks.length === 0 ? (
-              <EmptyState art="webhooks" icon="webhooks" title="No webhook is subscribed to realtime events">
-                Create one pointed at <code>realtime.message</code> to get every publish delivered to a URL — useful for logging, billing, or systems that cannot hold a socket open.
-              </EmptyState>
-            ) : (
               <Table
+                state={webhooks}
                 rows={realtimeHooks}
+                search="webhooks"
+                filters={[{ any: "Any state", of: (r) => (r.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] }]}
+                empty="No webhooks yet. One pointed at realtime.message gets every publish."
                 columns={[
                   { label: "Name", key: "name" },
                   { label: "URL", render: (w) => <code className="small text-ui-sm">{w.url}</code> },
@@ -194,9 +190,6 @@ export function Subscriptions({ env, onWatch }) {
                   { label: "Enabled", render: (w) => (w.enabled ? <Badge tone="green">on</Badge> : <Badge>off</Badge>) },
                 ]}
               />
-            )
-          )}
-        </Loading>
       </Card>
       </div>
       {newHook && (

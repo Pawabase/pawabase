@@ -2,7 +2,7 @@ import { useState } from "react";
 import Layout, { envHref } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
 import { ProviderLogo } from "@/shared/components/ProviderLogo";
-import { Badge, Button, Card, CopyText, EmptyState, Field, Loading, Modal, PageHead, Section, Select, Sheet, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { Badge, Button, CopyText, EmptyState, Field, Loading, Modal, PageHead, Section, Select, Sheet, Switch, Table, useAction, when } from "@/shared/components/ui";
 import { del, patch, post, useApi } from "@/app/core/api";
 import { Link } from "@/app/core/nav";
 import { AUTH } from "@/features/users/auth/shared";
@@ -38,12 +38,17 @@ export default function EnterpriseSignInPage({ env }) {
   const add = <Button variant="primary" onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>;
   return (
     <Layout title="Enterprise sign-in">
-      <PageHead title="Enterprise sign-in" description="Let an organization's people sign in with their company account. Each connection belongs to one organization and serves the email domains it has verified." />
-      <Card bleed icon="org" flush title="Connections" actions={<Button variant="primary" size="sm" onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>
-        <Loading state={connections} empty={<EmptyState art="sso" guide title="Give an organization its company login" action={add}>People at the organization's verified domains sign in with Okta, Microsoft Entra ID, Google Workspace or any SAML or OpenID Connect provider, and join the organization as they do.</EmptyState>}>
-          {(data) => (
+      <PageHead title="Enterprise sign-in" description="Let an organization's people sign in with their company account." actions={add} />
             <Table
-              rows={data.data}
+              framed
+              state={connections}
+              rows={connections.data?.data}
+              search="connections"
+              filters={[
+                { any: "Any provider", of: (c) => c.type, options: [["saml", "SAML 2.0"], ["oidc", "OpenID Connect"]] },
+                { any: "Any status", of: (c) => c.state, options: Object.entries(STATES).map(([value, [label]]) => [value, label]) },
+              ]}
+              empty={<EmptyState title="No connections yet" action={<Button onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>Connect Okta, Microsoft Entra ID, Google Workspace or any SAML or OpenID Connect provider.</EmptyState>}
               onRowClick={(c) => setEditing({ name: c.name })}
               columns={[
                 { label: "Connection", render: (c) => <div className="flex items-center gap-3"><ProviderLogo name={c.settings?.provider_brand} /><div className="flex flex-col"><b>{c.name}</b><span className="text-ui-sm text-muted">{brandName(c)}</span></div></div> },
@@ -53,9 +58,6 @@ export default function EnterpriseSignInPage({ env }) {
                 { label: "Created", render: (c) => when(c.created_at) },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {picking && <Picker onClose={() => setPicking(false)} onChoose={(preset) => { setPicking(false); setEditing({ preset }); }} />}
       {editing?.preset && <NewConnection env={env} base={base} preset={editing.preset} taken={(connections.data?.data || []).map((c) => c.organization?.slug)} onClose={() => setEditing(null)} onCreated={(name) => { connections.reload(); setEditing({ name }); }} />}
       {editing?.name && <ConnectionSheet env={env} base={base} name={editing.name} onClose={done} />}

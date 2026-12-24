@@ -1,7 +1,7 @@
 // A flow's last runs, the way a schedule shows its own: how each ended, what started it, when, how long it took and why it failed.
 // Opening a run shows every step it took. Opened from the flows list and from the flow's editor.
 import { useState } from "react";
-import { Card, EmptyState, Loading, Segmented, Sheet, Table, when } from "@/shared/components/ui";
+import { Card, Loading, Segmented, Sheet, Table, when } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 import FlowRunDetail from "@/features/observability/FlowRunDetail";
 import { envPath, useApi } from "@/app/core/api";
@@ -33,17 +33,12 @@ export default function FlowHistory({ env, name, onClose }) {
     <>
       <Sheet title={name} subtitle="Run history" icon="flows" onClose={onClose}>
         <Loading state={runs}>
-          {(data) => (data.data.length === 0 && !status ? (
-            <EmptyState art="flows" title="No runs yet" docs={false}>
-              Each time this flow runs, the run shows up here: what started it, how it ended and how long it took. Use <b>Test run</b> in the
-              editor to see one now. A flow with <b>Record runs</b> turned off keeps no history.
-            </EmptyState>
-          ) : (
+          {(data) => (
             <Card bleed flush title="Runs" description="The last 50, newest first. Open a run to see its steps."
               actions={<Segmented options={FILTERS} value={status} onChange={setStatus} />}>
               <Table
                 rows={data.data}
-                empty="No runs match."
+                empty={status ? "No runs match." : "No runs yet. Use Test run in the editor to see one."}
                 onRowClick={setOpen}
                 columns={[
                   { label: "Result", render: (r) => <Outcome run={r} /> },
@@ -56,7 +51,7 @@ export default function FlowHistory({ env, name, onClose }) {
                 ]}
               />
             </Card>
-          ))}
+          )}
         </Loading>
       </Sheet>
       {open && <FlowRunDetail env={env} run={open} onClose={() => setOpen(null)} />}

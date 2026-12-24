@@ -48,12 +48,10 @@ export default function ScheduleHistory({ env, name, onClose }) {
         <Loading state={runs}>
           {(data) => (data.runs.length === 0 ? (
             <EmptyState
-              art="schedules"
               title="No runs yet"
               action={<Button variant="primary" disabled={busy} onClick={runNow}><Icon name="play" size={15} />Run now</Button>}
-              docs={false}
             >
-              Each time this schedule fires, the run shows up here: when it went, how it ended and how long it took. Run it now to see one.
+              Every run is listed here once the schedule fires.
             </EmptyState>
           ) : (
             <Card bleed flush title="Runs" description="The last 50, newest first. Open a run to see its steps." actions={<Button size="sm" disabled={busy} onClick={runNow}><Icon name="play" size={14} />Run now</Button>}>

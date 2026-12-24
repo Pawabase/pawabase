@@ -1,4 +1,4 @@
-// Sorting and CSV for Table, kept free of the page so they can be tested on their own.
+// Sorting, filtering and CSV for Table, kept free of the page so they can be tested on their own.
 
 /** The comparable value of a cell: a column's own `sort(row)`, else the field named by its `key`. */
 export function sortValue(column, row) {
@@ -32,4 +32,37 @@ export function csvCell(column, row) {
 export function buildCsv(columns, rows) {
   const cols = columns.filter((c) => c.key || c.csv);
   return [cols.map((c) => csvCell({ csv: () => c.label }, {})).join(","), ...rows.map((row) => cols.map((c) => csvCell(c, row)).join(","))].join("\n");
+}
+
+/** Every plain value inside a row, as text: what a search looks through. Field names are left out, so "name" does not match every row. */
+function wordsIn(value, depth = 0) {
+  if (value == null || typeof value === "boolean") return "";
+  if (typeof value !== "object") return String(value);
+  return depth > 3 ? "" : Object.values(value).map((v) => wordsIn(v, depth + 1)).join(" ");
+}
+
+const listOf = (value) => (Array.isArray(value) ? value : [value]).filter((v) => v != null && v !== "").map(String);
+
+/** The rows that hold every word of `query` and match each picked filter (`picked[i]` is the value chosen in `filters[i]`). */
+export function filterRows(rows, { query = "", text, filters = [], picked = {} } = {}) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((row) => {
+    if (words.length) {
+      const all = (text ? text(row) : wordsIn(row)).toLowerCase();
+      if (!words.every((word) => all.includes(word))) return false;
+    }
+    return filters.every((filter, i) => !picked[i] || listOf(filter.of(row)).includes(picked[i]));
+  });
+}
+
+/** A filter's choices: its own `options`, else every value the rows hold, in order. */
+export function filterOptions(filter, rows) {
+  if (filter.options) return filter.options;
+  const values = [...new Set(rows.flatMap((row) => listOf(filter.of(row))))].sort((a, b) => a.localeCompare(b));
+  return values.map((value) => [value, value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ")]);
+}
+
+/** "1 policy", "3 policies". `noun` is the plural. */
+export function countOf(n, noun) {
+  return `${n.toLocaleString()} ${n === 1 ? noun.replace(/ies$/, "y").replace(/(s|x|ch)es$/, "$1").replace(/s$/, "") : noun}`;
 }

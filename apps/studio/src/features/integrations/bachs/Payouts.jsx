@@ -52,7 +52,7 @@ export default function Payouts({ env, status, go }) {
       <Card flush title="Balance" description="What Bachs holds for you, by currency.">
         <Loading state={balances}>
           {() => (balances.data?.balances || []).length === 0 ? (
-            <EmptyState art="activity" icon="resources" title="Nothing in the balance">Collected payments land here once they settle.</EmptyState>
+            <EmptyState title="Nothing in the balance">Collected payments land here once they settle.</EmptyState>
           ) : (
             <Figures>
               {balances.data.balances.map((b) => <Figure key={b.currency} label={b.currency} value={money(b.available, b.currency)} sub={Number(b.pending) ? `${money(b.pending, b.currency)} pending` : "available"} />)}
@@ -61,12 +61,11 @@ export default function Payouts({ env, status, go }) {
         </Loading>
       </Card>
       <Card flush title="Where money can go" description="Saved destinations. Add and approve them in the Bachs dashboard.">
-        <Loading state={dests}>
-          {() => destinations.length === 0 ? (
-            <EmptyState art="activity" icon="resources" title="No destinations yet">Add a bank account or wallet in the Bachs dashboard, then it shows here.</EmptyState>
-          ) : (
             <Table
+              state={dests}
               rows={destinations}
+              search="destinations"
+              empty={<EmptyState title="No destinations yet">Add a bank account or wallet in the Bachs dashboard, then it shows here.</EmptyState>}
               columns={[
                 { label: "Name", render: (d) => <span className="font-medium-plus">{d.name}</span> },
                 { label: "Where", render: (d) => `${d.bank || d.type} ${d.account || ""}` },
@@ -74,16 +73,14 @@ export default function Payouts({ env, status, go }) {
                 { label: "Status", render: (d) => <Badge tone={d.usable ? "neutral" : "warn"}>{d.usable ? "usable" : d.status}</Badge> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       <Card flush title="Payouts" description={cap ? `Sent from Pawabase. One payout may be at most ${cap}.` : "Sent from Pawabase."} actions={<Button size="sm" variant="primary" disabled={!allowed || !destinations.some((d) => d.usable)} onClick={() => setSending(true)}>Send a payout</Button>}>
-        <Loading state={sent}>
-          {() => (sent.data?.data || []).length === 0 ? (
-            <EmptyState art="activity" icon="resources" title="No payouts yet">Payouts you send from here are listed with their outcome.</EmptyState>
-          ) : (
             <Table
-              rows={sent.data.data}
+              state={sent}
+              rows={sent.data?.data}
+              search="payouts"
+              filters={[{ any: "Any status", of: (r) => r.status }]}
+              empty={<EmptyState title="No payouts yet">Payouts you send from here are listed with their outcome.</EmptyState>}
               columns={[
                 { label: "When", render: (p) => <span className="whitespace-nowrap" title={p.created_at}>{when(p.created_at)}</span>, sort: (p) => p.created_at },
                 { label: "Amount", render: (p) => <span className="whitespace-nowrap">{money(p.amount, p.currency)}</span> },
@@ -93,8 +90,6 @@ export default function Payouts({ env, status, go }) {
                 { label: "Why", render: (p) => p.failure || <span className="text-faint">—</span> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       {sending && <SendPayout env={env} destinations={destinations} onClose={() => setSending(false)} onSent={() => { sent.reload(); balances.reload(); }} />}
     </div>

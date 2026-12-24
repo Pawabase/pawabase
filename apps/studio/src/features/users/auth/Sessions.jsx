@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, Card, Field, Loading, Sheet, Table, useAction, when, Section } from "@/shared/components/ui";
+import { Badge, Button, Field, Loading, Sheet, Table, useAction, when, Section } from "@/shared/components/ui";
 import { del, useApi } from "@/app/core/api";
 import { AUTH, Avatar, device, duration, useAuthConfig } from "@/features/users/auth/shared";
 import { Icon } from "@/shared/components/icons";
@@ -10,38 +10,28 @@ export default function Sessions({ env, base }) {
   const config = useAuthConfig(env);
   const [run, busy] = useAction();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const rows = sessions.data?.data || [];
   const end = async (row) => { if (await run(() => del(`${base}/sessions/${row.id}`, AUTH), "Session ended")) sessions.reload(); };
-  const [search, setSearch] = useState("");
-  const shown = rows.filter((r) => !search.trim() || `${r.email} ${r.ip || ""} ${r.org || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-control w-[min(340px,100%)] items-center gap-2 rounded-control border border-field-line bg-field px-2.5 text-faint focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15 [&_input]:h-full [&_input]:min-h-0 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:p-0 [&_input]:text-ui [&_input]:shadow-none [&_input:focus]:ring-0 [&_input:focus]:shadow-none"><Icon name="search" size={14} /><input placeholder="Search by person, address or organization" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search sessions" /></label>
-        <span className="flex-1 min-w-0" />
-        <span className="mr-1 text-ui-sm text-muted tabular-nums">{sessions.data ? `${rows.length.toLocaleString()} signed in` : ""}</span>
-        <Button onClick={() => setSettingsOpen(true)}><Icon name="settings" size={14} />Session settings</Button>
-      </div>
-      <Card bleed flush title="Signed in now">
-        <Loading state={sessions} empty="Nobody is signed in right now.">
-          {() => (
             <Table
-              rows={shown}
-              empty={search ? "No session matches." : "Nobody is signed in right now."}
+              framed
+              state={sessions}
+              rows={sessions.data?.data}
+              search="sessions"
+              filters={[{ any: "Any method", of: (s) => s.method }, { any: "Any organization", of: (s) => s.org }]}
+              actions={<Button onClick={() => setSettingsOpen(true)}><Icon name="settings" size={14} />Session settings</Button>}
+              empty="Nobody is signed in right now."
               columns={[
                 { label: "User", sort: (s) => s.email, render: (s) => <span className="inline-flex min-w-0 items-center gap-2.5"><Avatar text={s.email} size={26} /><b>{s.email}</b></span> },
                 { label: "Device", render: (s) => device(s.user_agent) },
                 { label: "Address", render: (s) => <code>{s.ip || "—"}</code> },
                 { label: "Method", render: (s) => <span className="inline-flex flex-wrap items-center gap-1.5"><Badge>{s.method}</Badge>{s.aal === "aal2" && <Badge tone="blue">MFA</Badge>}</span> },
-                { label: "Organization", render: (s) => s.org || <span className="text-faint">—</span> },
+                ...(sessions.data?.data.some((s) => s.org) ? [{ label: "Organization", render: (s) => s.org || <span className="text-faint">—</span> }] : []),
                 { label: "Started", sort: (s) => s.created_at, render: (s) => when(s.created_at) },
                 { label: "Last active", sort: (s) => s.last_refreshed_at || s.created_at, render: (s) => when(s.last_refreshed_at || s.created_at) },
                 { label: "", render: (s) => <span className="flex justify-end gap-1"><Button size="sm" variant="ghost" disabled={busy} onClick={() => end(s)}>End session</Button></span> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {settingsOpen && (
         <Sheet
           icon="clock"

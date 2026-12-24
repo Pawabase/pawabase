@@ -4,7 +4,7 @@ import { usePage } from "@/app/core/nav";
 import Layout from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
 import { cn } from "@/shared/ui/cn";
-import { Alert, Badge, Button, Card, Choices, CodeBlock, CopyText, EmptyState, Field, Loading, PageHead, Segmented, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Card, Choices, CodeBlock, CopyText, Field, PageHead, Segmented, Table, useAction, when } from "@/shared/components/ui";
 import { apiUrl, fn } from "@/app/cloud/pawabase";
 import { CLIENTS, PLACEHOLDER, snippet, WHERE } from "@/features/connect/mcp";
 
@@ -100,12 +100,13 @@ function Mcp({ env }) {
           </ol>
         </Card>
         <Card flush icon="audit" title="Calls" description={rows.length ? `${rows.length} recent` : undefined} actions={<Button size="sm" onClick={activity.reload}>Refresh</Button>}>
-          <Loading state={activity}>
-            {() => rows.length === 0 ? (
-              <EmptyState art="activity" icon="audit" title="No calls yet">Once a client is connected, every call it makes shows up here.</EmptyState>
-            ) : (
               <Table
+                state={activity}
                 rows={rows}
+                search="calls"
+                text={(r) => `${r.meta?.tool || ""} ${r.by || ""} ${reason(r.meta?.error) || ""}`}
+                filters={[{ any: "Any result", of: (r) => (r.meta?.ok ? "done" : "refused"), options: [["done", "Done"], ["refused", "Refused"]] }]}
+                empty="No calls yet."
                 columns={[
                   { label: "When", render: (r) => <span className="whitespace-nowrap" title={r.at}>{when(r.at)}</span> },
                   { label: "Call", render: (r) => <code>{r.meta?.tool}</code> },
@@ -114,8 +115,6 @@ function Mcp({ env }) {
                   { label: "Why", render: (r) => <span className="text-ui-sm text-muted">{reason(r.meta?.error)}</span> },
                 ]}
               />
-            )}
-          </Loading>
         </Card>
       </div>
     </Layout>

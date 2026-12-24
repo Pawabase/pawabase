@@ -51,10 +51,10 @@ export default function Mfa({ env, base }) {
         )}
       </Loading>
       <Card icon="users" flush title="People" actions={<Segmented options={[["mfa", "Enrolled"], ["no_mfa", "Not enrolled"]]} value={view} onChange={setView} />}>
-        <Loading state={users} empty="Nobody here.">
-          {(data) => (
             <Table
-              rows={data.data}
+              state={users}
+              rows={users.data?.data}
+              search="people"
               empty="Nobody here."
               columns={[
                 { label: "User", render: (u) => <span className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5"><Avatar text={u.email} size={28} /><b>{u.email}</b></span> },
@@ -63,8 +63,6 @@ export default function Mfa({ env, base }) {
                 { label: "", render: (u) => u.mfa_enabled && <Button size="sm" disabled={busy} onClick={() => reset(u)}>Reset</Button> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
     </SettingsColumn>
   );

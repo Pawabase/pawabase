@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, Field, Loading, Modal, Select, Table, TagInput, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Field, Loading, Modal, Select, Table, TagInput, useAction, when } from "@/shared/components/ui";
 import { del, post, useApi } from "@/app/core/api";
 import { AUTH } from "@/features/users/auth/shared";
 
@@ -81,12 +81,14 @@ export default function Invitations({ base }) {
   const resend = async (row) => { if (await run(() => post(`${base}/invitations/${row.id}/resend`, {}, AUTH), `Sent again to ${row.email}`)) invitations.reload(); };
   return (
     <>
-      <Card bleed icon="mail" flush title="Pending invitations" actions={<Button variant="primary" size="sm" onClick={() => setInviting(true)}><Icon name="plus" size={14} /> Invite people</Button>}>
-        <Loading state={invitations} empty="No pending invitations.">
-          {(data) => (
             <Table
-              rows={data.data}
-              empty="No pending invitations. Invite people with the button above."
+              framed
+              state={invitations}
+              rows={invitations.data?.data}
+              search="invitations"
+              filters={[{ any: "Any organization", of: (i) => i.org_name }, { any: "Any role", of: (i) => i.role }]}
+              actions={<Button variant="primary" onClick={() => setInviting(true)}><Icon name="plus" size={14} />Invite people</Button>}
+              empty="No pending invitations."
               columns={[
                 { label: "Email", render: (i) => <b>{i.email}</b> },
                 { label: "Organization", render: (i) => <span>{i.org_name} <code className="text-faint">{i.org}</code></span> },
@@ -96,9 +98,6 @@ export default function Invitations({ base }) {
                 { label: "", render: (i) => <span className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 6 }}><Button size="sm" disabled={busy} onClick={() => resend(i)}>Resend</Button><Button size="sm" variant="danger" disabled={busy} onClick={() => revoke(i)}>Revoke</Button></span> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {inviting && <InviteSheet base={base} onClose={() => setInviting(false)} onSent={invitations.reload} />}
     </>
   );

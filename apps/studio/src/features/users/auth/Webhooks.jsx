@@ -2,11 +2,10 @@ import { useState } from "react";
 import { Link } from "@/app/core/nav";
 import { envHref } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, CopyText, EmptyState, Field, Loading, Modal, Section, Segmented, Select, Sheet, Switch, Table, useAction } from "@/shared/components/ui";
+import { Alert, Badge, Button, CopyText, EmptyState, Field, Modal, Section, Segmented, Select, Sheet, Switch, Table, useAction, buttonClass } from "@/shared/components/ui";
 import { useRefs } from "@/features/definitions/refs";
 import { editable } from "@/app/core/kinds";
 import { del, envPath, post, put, useApi } from "@/app/core/api";
-import { SettingsColumn } from "@/features/users/auth/shared";
 
 const AUTH_PREFIXES = ["user.", "session.", "identity.", "organization.", "invitation."];
 const AUTH_WILDCARDS = AUTH_PREFIXES.map((prefix) => `${prefix}*`);
@@ -98,21 +97,15 @@ export default function AuthWebhooks({ env }) {
   const valid = editing && editing.body.name.trim() && (editing.kind === "url" ? editing.body.url.trim() && editing.body.events.length : editing.body.event && editing.body.target);
 
   return (
-    <SettingsColumn>
-      <Card flush bleed title="Webhooks">
-        <Loading state={state}>
-          {() => rows.length === 0 ? (
-            <EmptyState
-              art="webhooks"
-              guide
-              title="Send auth events to your app"
-              action={<Button variant="primary" onClick={create}><Icon name="plus" />Create the first one</Button>}
-            >
-              Send sign-ups, sign-ins, password changes and MFA events to your own URLs — signed and retried — or run a flow the moment they happen.
-            </EmptyState>
-          ) : (
+    <div>
             <Table
+              framed
+              state={state}
               rows={rows}
+              search="webhooks"
+              filters={[{ any: "Any target", of: (r) => r.kind, options: [["url", "URL"], ["flow", "Flow"]] }, { any: "Any state", of: (r) => (r.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] }]}
+              actions={<><Link className={buttonClass("ghost")} href={envHref(env, "webhook-deliveries")}>Deliveries</Link><Button variant="primary" onClick={create}><Icon name="plus" size={14} />New webhook</Button></>}
+              empty={<EmptyState title="No auth webhooks yet">Send sign-ups, sign-ins and password changes to your own URL, or run a flow when they happen.</EmptyState>}
               onRowClick={({ kind, ...row }) => setEditing(kind === "url"
                 ? { isNew: false, kind, body: { headers: {}, ...editable(row) } }
                 : { isNew: false, kind, body: { condition: null, ...editable(row) } })}
@@ -123,15 +116,6 @@ export default function AuthWebhooks({ env }) {
                 { label: "enabled", key: "enabled", render: (r) => <Badge tone={r.enabled ? "green" : ""}>{r.enabled ? "On" : "Off"}</Badge> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
-      {rows.length > 0 && (
-        <div className="min-w-0 flex items-center gap-2" style={{ marginTop: 12 }}>
-          <Button variant="primary" onClick={create}><Icon name="plus" />New auth webhook</Button>
-          <Link href={envHref(env, "webhook-deliveries")}>Delivery history</Link>
-        </div>
-      )}
       {editing && (
         <Sheet
           icon="webhooks"
@@ -219,6 +203,6 @@ export default function AuthWebhooks({ env }) {
           <CopyText text={reveal.secret || reveal.key} />
         </Modal>
       )}
-    </SettingsColumn>
+    </div>
   );
 }

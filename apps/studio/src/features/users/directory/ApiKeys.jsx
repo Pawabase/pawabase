@@ -1,5 +1,6 @@
+import { Icon } from "@/shared/components/icons";
 import { useState } from "react";
-import { Badge, Button, Card, Field, Loading, Modal, Switch, Table, useAction, when, Section } from "@/shared/components/ui";
+import { Badge, Button, Field, Loading, Modal, Switch, Table, useAction, when, Section } from "@/shared/components/ui";
 import { del, useApi } from "@/app/core/api";
 import { AUTH, useAuthConfig, useSection } from "@/features/users/auth/shared";
 
@@ -11,10 +12,12 @@ export default function ApiKeys({ env, base }) {
   const revoke = async (row) => { if (await run(() => del(`${base}/api-keys/${row.id}`, AUTH), "Key revoked")) keys.reload(); };
   return (
     <div className="flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5">
-      <Card icon="keys" flush title="Keys in this environment" actions={<Button onClick={() => setConfiguring(true)}>Configure user API keys</Button>}>
-        <Loading state={keys} empty="Nobody has created a key.">
-          {() => (
             <Table
+              framed
+              state={keys}
+              search="keys"
+              filters={[{ any: "Any status", of: (k) => k.status }]}
+              actions={<Button onClick={() => setConfiguring(true)}><Icon name="settings" size={14} />Key settings</Button>}
               rows={keys.data?.data || []}
               empty="Nobody has created a key."
               columns={[
@@ -28,9 +31,6 @@ export default function ApiKeys({ env, base }) {
                 { label: "", render: (k) => (k.status === "active" ? <Button size="sm" disabled={busy} onClick={() => revoke(k)}>Revoke</Button> : null) },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {configuring && <ApiKeyConfiguration env={env} onClose={() => setConfiguring(false)} />}
     </div>
   );

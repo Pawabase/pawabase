@@ -15,6 +15,7 @@ import { StudioMfaReminder } from "@/app/shell/MfaReminder";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
+import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
 import { useTableListHidden } from "@/app/core/secondaryNav";
 
@@ -88,9 +89,6 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
     ...extra,
   };
 }
-
-/** The pages under Webhooks: what goes out, what came of it, and what comes in. */
-export const WEBHOOK_PAGES = [["webhooks", "Endpoints", "Outbound: events sent to your URLs"], ["webhook-deliveries", "Deliveries", "Every attempt, with retries"], ["inbound-hooks", "Inbound hooks", "URLs other services call"], ["inbound-calls", "Received", "Every call to your inbound hooks"]];
 
 /** The secondary navigation shared by every Webhooks page. */
 export function webhooksSubnav(env, active) {

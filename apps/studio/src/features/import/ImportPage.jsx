@@ -47,15 +47,16 @@ export default function Import({ env }) {
   return (
     <Layout title="Import">
       <PageHead title="Import" description="Bring a Supabase or Appwrite project into this environment: tables, access rules, users, files and sign-in settings." actions={start} />
-      <Card bleed flush title="Imports">
-        <Loading state={{ ...list, data: list.data && list.data.imports }} empty={
-          <EmptyState art="backups" title="Move a project in" action={start}>
-            Reading a project only plans the move. You see the tables, the rules as Pawabase writes them, and anything that needs a look before a single row is copied.
-          </EmptyState>
-        }>
-          {(rows) => (
             <Table
-              rows={rows}
+              framed
+              state={list}
+              rows={list.data?.imports}
+              search="imports"
+              filters={[
+                { any: "Any source", of: (r) => r.source, options: Object.entries(SOURCES).map(([value, source]) => [value, source.label]) },
+                { any: "Any state", of: (r) => r.state, options: Object.entries(STATE_LABEL).map(([value, label]) => [value, label[0].toUpperCase() + label.slice(1)]) },
+              ]}
+              empty={<EmptyState title="No imports yet" action={<Button onClick={() => setCreating(true)}>New import</Button>}>You see the full plan before a single row is copied.</EmptyState>}
               onRowClick={(r) => setOpen(r.id)}
               columns={[
                 { label: "From", render: (r) => <span className="flex items-center gap-2"><b>{SOURCES[r.source]?.label || r.source}</b><span className="text-muted">{r.project}</span></span> },
@@ -65,9 +66,6 @@ export default function Import({ env }) {
                 { label: "", render: (r) => <Button size="sm" onClick={() => setOpen(r.id)}>Open</Button> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {creating && <NewImport base={base} onClose={() => setCreating(false)} onCreated={(run) => { setCreating(false); list.reload(); setOpen(run.id); }} />}
       {open && <ImportRun base={base} id={open} onClose={() => { setOpen(null); list.reload(); }} />}
     </Layout>

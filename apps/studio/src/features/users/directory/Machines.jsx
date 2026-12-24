@@ -31,19 +31,13 @@ export default function Machines({ env, base }) {
           <Button size="sm" onClick={() => setConfiguring(true)}>Turn on</Button>
         </Alert>
       )}
-      <Card
-        icon="terminal"
-        flush
-        title="Services and agents"
-        actions={<>
-          <Button onClick={() => setConfiguring(true)}>Configure</Button>
-          <Button variant="primary" disabled={!enabled} onClick={() => setCreating(true)}>New machine</Button>
-        </>}
-      >
-        <Loading state={machines} empty="No machines yet.">
-          {() => (
             <Table
+              framed
+              state={machines}
               rows={rows}
+              search="machines"
+              filters={[{ any: "Any kind", of: (m) => m.kind }, { any: "Any status", of: (m) => m.status }]}
+              actions={<><Button onClick={() => setConfiguring(true)}><Icon name="settings" size={14} />Settings</Button><Button variant="primary" disabled={!enabled} onClick={() => setCreating(true)}><Icon name="plus" size={14} />New machine</Button></>}
               empty="No machines yet. Create one for a job, a backend or an AI agent."
               onRowClick={(m) => setOpen(m.id)}
               columns={[
@@ -55,9 +49,6 @@ export default function Machines({ env, base }) {
                 { label: "Created", render: (m) => (m.created_at ? when(m.created_at) : "") },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {creating && <NewMachine base={base} roles={roleList} onClose={() => setCreating(false)} onCreated={(m) => { setCreating(false); machines.reload(); setOpen(m.id); }} />}
       {open && <MachineSheet base={base} id={open} roles={roleList} onClose={() => setOpen(null)} onChanged={machines.reload} />}
       {configuring && <MachineConfiguration env={env} onClose={() => { setConfiguring(false); config.state.reload(); }} />}

@@ -2,7 +2,7 @@ import { Empty, FlatSections, cn } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 
 /** A flat table: columns resizable from their right edge, the whole table scrolls sideways, rules between rows and columns. */
-export function DataTable({ rows, columns, widths, onWidth, selectedId, onRowClick }) {
+export function DataTable({ rows, columns, widths, onWidth, selectedId, onRowClick, empty = "Nothing matches these filters." }) {
   const widthOf = (c) => widths[c.key] || c.width;
   const total = columns.reduce((sum, c) => sum + widthOf(c), 0);
   const drag = (event, column) => {
@@ -15,7 +15,7 @@ export function DataTable({ rows, columns, widths, onWidth, selectedId, onRowCli
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  if (!rows.length) return <Empty>No users match.</Empty>;
+  if (!rows.length) return <Empty>{empty}</Empty>;
   return (
     <div className="min-h-0 flex-1 overflow-auto border-b border-line">
       <table className="border-separate border-spacing-0 text-ui [&_tbody_tr:last-child_td]:border-b [&_tbody_tr:last-child_td]:border-line" style={{ minWidth: total, width: "100%", tableLayout: "fixed" }}>
@@ -23,7 +23,7 @@ export function DataTable({ rows, columns, widths, onWidth, selectedId, onRowCli
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} className="sticky top-0 z-1 relative h-9 border-r border-b border-line-strong bg-canvas px-3 text-left align-middle text-ui-sm font-medium whitespace-nowrap text-muted">
+              <th key={c.key} className="sticky top-0 z-1 relative h-9 border-r border-b border-line bg-canvas px-3 text-left align-middle text-ui-sm font-medium whitespace-nowrap text-muted">
                 <span className="block truncate">{c.label}</span>
                 <span role="separator" aria-label={`Resize ${c.label}`} onPointerDown={(e) => drag(e, c)} className="absolute top-0 right-0 z-2 h-full w-2 cursor-col-resize hover:bg-line-hover" />
               </th>

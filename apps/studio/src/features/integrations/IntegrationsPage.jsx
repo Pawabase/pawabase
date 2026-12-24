@@ -68,23 +68,20 @@ function List({ env }) {
     const q = query.trim().toLowerCase();
     return items.filter((i) => (kind === "all" || i.category === kind) && (!q || `${i.name} ${i.summary} ${categoryOf(i.category)} ${(i.tags || []).join(" ")}`.toLowerCase().includes(q)));
   }, [items, query, kind]);
-  const filtering = items.length >= 4;
   return (
     <Layout title="Integrations">
       <PageHead title="Integrations" description="Connect a service once and use it without writing the code. Everything an integration adds is an ordinary table, flow or route you can read and change." />
       <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 pb-6">
-        {filtering && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex max-w-80 flex-[1_1_240px] items-center [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-2.5 [&>svg]:text-faint [&_input]:pl-8">
               <Icon name="search" size={14} />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search integrations" aria-label="Search integrations" />
             </div>
             {kinds.length > 1 && <Segmented options={[["all", "All"], ...kinds.map((k) => [k, categoryOf(k)])]} value={kind} onChange={setKind} />}
           </div>
-        )}
         <Loading state={list}>
           {() => shown.length === 0 ? (
-            <EmptyState icon="link" title="No integration matches">{query || kind !== "all" ? "Nothing matches that." : "There are none to connect yet."}</EmptyState>
+            <EmptyState>{query || kind !== "all" ? "No integrations match." : "There are none to connect yet."}</EmptyState>
           ) : (
             <ul className="m-0 grid list-none grid-cols-1 gap-4 p-0 md:grid-cols-2 xl:grid-cols-3">
               {shown.map((item) => <li key={item.key} className="flex min-w-0 [&>a]:w-full"><Tile env={env} item={item} /></li>)}
@@ -103,7 +100,7 @@ export default function Integrations({ env, integration }) {
   return (
     <Layout title="Integrations" crumbs={[<a key="i" href={envHref(env, "integrations")}>integrations</a>, integration]}>
       <PageHead title="Integration not found" description={`There is no integration called “${integration}”.`} />
-      <EmptyState icon="link" title="No such integration"><a className="underline" href={envHref(env, "integrations")}>See the integrations you can connect</a></EmptyState>
+      <EmptyState title="No such integration"><a className="underline" href={envHref(env, "integrations")}>See the integrations you can connect</a></EmptyState>
     </Layout>
   );
 }

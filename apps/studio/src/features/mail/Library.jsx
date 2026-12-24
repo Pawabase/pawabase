@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, Field, Modal, Popover, Segmented, Select, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Field, Modal, Popover, Segmented, Select, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 import { del, envPath, post, put, useApi } from "@/app/core/api";
 import { Thumbnail } from "@/features/mail/common";
 import { DEFAULT_THEME, renderEmail, sampleData } from "@/features/mail/editor/render";
@@ -88,14 +88,11 @@ export function Library({ env, kit, onOpen, createSignal = 0 }) {
         {folders.length > 0 && <Select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder"><option value="">Every folder</option>{folders.map((f) => <option key={f} value={f}>{f}</option>)}</Select>}
       </div>
 
-      <Card flush title="Templates">
-        {templates.loading && !templates.data ? <p className="m-0 px-4 py-6 text-ui text-muted">Loading templates…</p> : rows.length === 0 ? (
-          <p className="m-0 px-4 py-6 text-ui text-muted">No templates yet. Press <b className="text-fg">New template</b> to start from a welcome, receipt or password reset email.</p>
-        ) : shown.length === 0 ? (
-          <p className="m-0 px-4 py-6 text-ui text-muted">No template matches{query ? ` “${query}”` : ""}.</p>
-        ) : (
           <Table
+            framed
+            state={templates}
             rows={shown}
+            empty={rows.length ? "No templates match." : <EmptyState title="No templates yet">Press New template to start from a welcome, receipt or password reset email.</EmptyState>}
             onRowClick={(t) => onOpen(t.name)}
             columns={[
               { label: "Name", render: (t) => <b className="font-mono">{t.name}{t.favorite && <span className="ml-1.5 text-brand" title="Favourite">★</span>}</b> },
@@ -122,8 +119,6 @@ export function Library({ env, kit, onOpen, createSignal = 0 }) {
               ) },
             ]}
           />
-        )}
-      </Card>
 
       {creating && <NewTemplate env={env} kit={kit} existing={rows.map((t) => t.name)} onClose={() => setCreating(false)} onCreated={(name) => { setCreating(false); templates.reload(); onOpen(name); }} />}
       {modal?.kind === "rename" && <RenameModal base={base} t={modal.t} usage={usage.data?.data?.[modal.t.name]} onClose={() => setModal(null)} onDone={() => { setModal(null); templates.reload(); usage.reload(); }} />}

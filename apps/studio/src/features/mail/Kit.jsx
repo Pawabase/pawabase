@@ -139,7 +139,7 @@ function Blocks({ blocks, brand, onChange }) {
   return (
     <Card icon="flowBlock" title="Reusable blocks" description="Headers, footers, signatures and any block saved from the editor. Insert them from the Insert menu or by typing / in a template." actions={<div className="flex items-center gap-2 min-w-0"><Button size="sm" onClick={() => add("header")}><Icon name="plus" />Header</Button><Button size="sm" onClick={() => add("footer")}><Icon name="plus" />Footer</Button><Button size="sm" onClick={() => add("signature")}><Icon name="plus" />Signature</Button></div>}>
       {blocks.length === 0 ? (
-        <EmptyState art="dashboards" icon="flowBlock" title="No reusable blocks yet">Add a header, footer or signature built from your brand, or select any block in the editor and choose “Save as a reusable block”.</EmptyState>
+        <EmptyState title="No reusable blocks yet">Add a header, footer or signature, or save any block from the editor.</EmptyState>
       ) : (
         <div className="mail-blocks grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3 [&_[aria-haspopup]]:h-7 [&_[aria-haspopup]]:text-xs">
           {blocks.map((b, i) => (

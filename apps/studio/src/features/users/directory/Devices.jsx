@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, Card, Field, Loading, Modal, Switch, Table, useAction, when, Section } from "@/shared/components/ui";
+import { Badge, Button, Field, Loading, Modal, Switch, Table, useAction, when, Section } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 import { device as deviceName } from "@/features/users/auth/shared";
 import { del, useApi } from "@/app/core/api";
@@ -11,26 +11,19 @@ export default function Devices({ env, base }) {
   const devices = useApi(`${base}/devices`, { ...AUTH, interval: 30000 });
   const [run, busy] = useAction();
   const forget = async (row) => { if (await run(() => del(`${base}/users/${row.user_id}/devices/${row.id}`, AUTH), "Device forgotten")) devices.reload(); };
-  const [search, setSearch] = useState("");
-  const all = devices.data?.data || [];
-  const rows = all.filter((d) => !search.trim() || `${d.user_email} ${d.label || ""} ${d.last_ip || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-control w-[min(340px,100%)] items-center gap-2 rounded-control border border-field-line bg-field px-2.5 text-faint focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15 [&_input]:h-full [&_input]:min-h-0 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:p-0 [&_input]:text-ui [&_input]:shadow-none [&_input:focus]:ring-0 [&_input:focus]:shadow-none"><Icon name="search" size={14} /><input placeholder="Search by person, device or address" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" /></label>
-        <span className="flex-1 min-w-0" />
-        <span className="mr-1 text-ui-sm text-muted tabular-nums">{devices.data ? `${all.length.toLocaleString()} ${all.length === 1 ? "device" : "devices"}` : ""}</span>
-        <Button onClick={() => setConfiguring(true)}><Icon name="settings" size={14} />Device settings</Button>
-      </div>
-      <Card bleed flush title="Devices">
-        <Loading state={devices} empty="No devices yet. A device is recorded the first time someone signs in from it.">
-          {() => (
             <Table
-              rows={rows}
-              empty={search ? "No device matches." : "No devices yet."}
+              framed
+              state={devices}
+              rows={devices.data?.data}
+              search="devices"
+              filters={[{ any: "Any trust", of: (d) => (d.trusted ? "yes" : "no"), options: [["yes", "Trusted"], ["no", "Not trusted"]] }]}
+              actions={<Button onClick={() => setConfiguring(true)}><Icon name="settings" size={14} />Device settings</Button>}
+              empty="No devices yet. One is recorded the first time someone signs in from it."
               columns={[
                 { label: "Person", key: "user_email", sort: (d) => d.user_email, render: (d) => <b>{d.user_email}</b> },
-                { label: "Device", sort: (d) => d.label, render: (d) => <span className="flex min-w-0 flex-col gap-px [&_small]:text-caption [&_small]:text-faint"><span>{d.label || deviceName(d.user_agent)}</span>{d.user_agent && d.label && <small>{deviceName(d.user_agent)}</small>}</span> },
+                { label: "Device", sort: (d) => d.label, render: (d) => <span className="flex min-w-0 flex-col gap-px [&_small]:text-caption [&_small]:text-faint"><span>{d.label || deviceName(d.user_agent)}</span>{d.user_agent && d.label && d.label !== deviceName(d.user_agent) && <small>{deviceName(d.user_agent)}</small>}</span> },
                 { label: "Last address", render: (d) => <code>{d.last_ip || "—"}</code> },
                 { label: "Sign-ins", sort: (d) => d.sign_ins, render: (d) => <span className="tabular-nums">{(d.sign_ins ?? 0).toLocaleString()}</span> },
                 { label: "Trusted", render: (d) => (d.trusted ? <Badge tone="green">until {when(d.trusted_until)}</Badge> : <span className="text-faint">No</span>) },
@@ -38,9 +31,6 @@ export default function Devices({ env, base }) {
                 { label: "", render: (d) => <span className="flex justify-end gap-1"><Button size="sm" variant="ghost" disabled={busy} onClick={() => forget(d)}>Forget</Button></span> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {configuring && <DeviceConfiguration env={env} onClose={() => setConfiguring(false)} />}
     </div>
   );

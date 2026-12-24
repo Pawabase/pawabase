@@ -192,11 +192,7 @@ export default function Topology({ env }) {
       )}
       <Loading state={resources}>
         {() => !graph ? null : empty ? (
-          <Card>
-            <EmptyState icon="resources" title="Nothing to draw yet" action={<Link href={envHref(env, "tables")} className={buttonClass("primary")}>Create a table</Link>}>
-              Define a table's fields and API, relate it to others, and its shape appears here.
-            </EmptyState>
-          </Card>
+          <EmptyState title="Nothing to draw yet" action={<Link href={envHref(env, "tables")} className={buttonClass("secondary")}>Create a table</Link>}>Your tables and how they connect appear here.</EmptyState>
         ) : (
           <div className={`min-h-0 flex-auto items-stretch! gap-0! grid grid-cols-[minmax(0,_1fr)] gap-4 items-start [&.with-detail]:grid-cols-[minmax(0,_1fr)_340px] max-layout:[&.with-detail]:grid-cols-1 ${chosen ? "with-detail" : ""}`}>
             <Card flush className="flex min-h-0 flex-col rounded-none! border-0! bg-canvas! overflow-hidden">

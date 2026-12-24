@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Layout from "@/app/shell/Layout";
-import { Button, Card, Loading, PageHead, Table, when } from "@/shared/components/ui";
+import { Button, PageHead, Table, when } from "@/shared/components/ui";
 import { useApi } from "@/app/core/api";
 import { studioFetch } from "@/app/core/host";
 
@@ -24,16 +24,21 @@ export default function Audit({ env }) {
   return (
     <Layout title="Audit log">
       <PageHead title="Audit log" description="Who changed what in this project, and when." actions={<Button disabled={saving} onClick={download}>{saving ? "Exporting" : "Export CSV"}</Button>} />
-      <Card bleed flush title="Changes">
-        <Loading state={audit} empty="No changes recorded yet.">
-          {(d) => <Table rows={d.data || []} empty="No changes recorded yet." columns={[
+      <Table
+        framed
+        state={audit}
+        rows={audit.data?.data}
+        search="changes"
+        text={(r) => `${r.actor || ""} ${r.action} ${r.target || ""}`}
+        filters={[{ any: "Any person or key", of: (r) => r.actor }, { any: "Any change", of: (r) => r.action }]}
+        empty="No changes recorded yet."
+        columns={[
             { label: "When", render: (r) => <span className="whitespace-nowrap text-muted" title={r.created_at}>{when(r.created_at)}</span> },
             { label: "Who", render: (r) => r.actor || <span className="text-faint">Unknown</span> },
             { label: "Change", render: (r) => <code>{r.action}</code> },
             { label: "What", render: (r) => r.target },
-          ]} />}
-        </Loading>
-      </Card>
+        ]}
+      />
     </Layout>
   );
 }

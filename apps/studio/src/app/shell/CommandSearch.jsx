@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/shared/components/icons";
 import { cn } from "@/shared/ui/cn";
-import { ENV_NAV, envHref, WEBHOOK_PAGES } from "@/app/shell/Layout";
+import { ENV_NAV, envHref } from "@/app/shell/Layout";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { DATA_PAGES } from "@/app/core/dataNavigation";
+import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
 import { sectionAddress, sectionDestinations } from "@/app/core/sidebarSections";
 
 // The sections inside pages, found by name once something is typed.

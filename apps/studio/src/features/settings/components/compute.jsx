@@ -91,7 +91,7 @@ export function ProjectCompute({ project, initialTab = "overview" }) {
     },
   });
   if (view.error?.code === "not_dedicated") {
-    return <EmptyState title="No server to manage here" docs={false}>This project runs on your own computer. Size, scaling and read replicas appear once it runs on a Pawabase server.</EmptyState>;
+    return <EmptyState title="No server to manage here">This project runs on your own computer. Size, scaling and read replicas appear once it runs on a Pawabase server.</EmptyState>;
   }
   return (
     <Q query={view}>

@@ -9,6 +9,7 @@ import { readTour, startTour } from "@/app/core/tour";
 import { listRecords, projectView } from "@/app/cloud/pawabase";
 import { openSupport } from "@/app/cloud/support";
 import { projectAddress } from "@/app/core/address.js";
+import { onCloud } from "@/app/core/host";
 import { setHeaderSlot } from "@/shared/ui/headerSlot";
 import { BrandMark } from "@/shared/ui/brandMark";
 import { Notifications } from "@/app/shell/Bar";
@@ -247,6 +248,8 @@ export function HelpMenu({ env, confined, trigger, align = "end" }) {
  */
 export default function PageHeader({ env, envs, section, trail = { icon: null, steps: [] }, confined, onMenu, runtime, studioProject, onCreateEnv }) {
   const [connecting, setConnecting] = useState(false);
+  const org = onCloud ? projectAddress(window.location.pathname)?.org : null;
+  const home = org ? `/${org}/projects` : "/";
   useEffect(() => rememberDashboardPage(section), [section]);
   useEffect(() => {
     const open = () => setConnecting(true);
@@ -255,8 +258,8 @@ export default function PageHeader({ env, envs, section, trail = { icon: null, s
   }, []);
   return (
     <header className="relative z-35 flex h-[56px] w-full min-w-0 shrink-0 items-center gap-2 border-b border-line bg-canvas pr-3 pl-3 max-navigation:pl-2">
-      {/* the mark at the very left edge, and a short line before the project */}
-      <a href={confined ? "#" : "/"} onClick={confined ? (e) => e.preventDefault() : undefined} aria-label="Pawabase dashboard" title="Back to the dashboard" className="grid size-8 shrink-0 place-items-center rounded-control transition-colors hover:bg-hover max-navigation:hidden">
+      {/* the mark at the very left edge: on Cloud it leaves Studio for the organization's projects (a plain link: that page is the dashboard's) */}
+      <a href={home} aria-label={org ? "All projects" : "Overview"} title={org ? "All projects" : "Overview"} className="grid size-8 shrink-0 place-items-center rounded-control transition-colors hover:bg-hover max-navigation:hidden">
         <BrandMark size={20} alt="" />
       </a>
       <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line-strong max-navigation:hidden" />

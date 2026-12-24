@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Layout from "@/app/shell/Layout";
-import { Alert, Badge, Button, Card, Choices, CopyText, EmptyState, Field, Loading, MenuAction, MenuList, Modal, PageHead, Popover, Section, Select, Table, useAction, useToast } from "@/shared/components/ui";
+import { Alert, Badge, Button, Choices, CopyText, EmptyState, Field, MenuAction, MenuList, Modal, PageHead, Popover, Section, Select, Table, useAction, useToast } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 import { envPath, post, useApi } from "@/app/core/api";
 
@@ -129,21 +129,14 @@ export function KeysPanel({ env, envs, inTabs = false }) {
           actions={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={15} />New key</Button>}
         />
       )}
-      <Loading
-        state={keys}
-        empty={(
-          <EmptyState art="keys" title="No API keys yet" action={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" size={15} />New key</Button>}>
-            Make a publishable key for browsers and apps, or a secret key for your servers.
-          </EmptyState>
-        )}
-      >
-        {(data) => {
-          const rows = [...data.data].sort((a, b) => Number(b.active) - Number(a.active));
-          const live = rows.filter((k) => k.active).length;
-          return (
-            <Card bleed flush title="Keys" description={`${live} active${rows.length > live ? `, ${rows.length - live} revoked` : ""}`}>
               <Table
-                rows={rows}
+                framed
+                state={keys}
+                rows={keys.data && [...keys.data.data].sort((a, b) => Number(b.active) - Number(a.active))}
+                search="keys"
+                text={(k) => [k.name, k.key, k.role].filter(Boolean).join(" ")}
+                filters={[{ any: "Any status", of: (k) => (k.active ? "active" : "revoked"), options: [["active", "Active"], ["revoked", "Revoked"]] }]}
+                empty={<EmptyState title="No API keys yet" action={<Button onClick={() => setCreating(true)}><Icon name="plus" size={15} />New key</Button>}>A publishable key for browsers and apps, or a secret key for your servers.</EmptyState>}
                 columns={[
                   { label: "Key", render: (k) => <KeyName k={k} /> },
                   { label: "Access", render: (k) => <Access k={k} catalog={catalog} /> },
@@ -152,10 +145,6 @@ export function KeysPanel({ env, envs, inTabs = false }) {
                   { label: "", align: "right", render: (k) => k.active && <KeyMenu value={k.key} onRotate={() => setRotating(k)} onRevoke={() => setRevoking(k)} /> },
                 ]}
               />
-            </Card>
-          );
-        }}
-      </Loading>
       {creating && <NewKey base={base} catalog={catalog} onClose={() => setCreating(false)} onCreated={(k) => { setCreating(false); setRevealed(k); keys.reload(); }} />}
       {rotating && <RotateKey k={rotating} onClose={() => setRotating(null)} onRotate={rotate} />}
       {revoking && <RevokeKey k={revoking} onClose={() => setRevoking(null)} onRevoke={revoke} />}

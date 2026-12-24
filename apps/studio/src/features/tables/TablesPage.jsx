@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import Layout from "@/app/shell/Layout";
 import { SchemaPicker, chooseSchema, schemaParams, useDataSubnav } from "@/app/shell/DataNav";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, copyToClipboard, Empty, EmptyState, ExportMenu, Field, HeaderActions, PageTabs, Popover, SaveBar, SearchInput, Modal, Select, Sheet, Skeleton, Spinner, Switch, Table, Toolbar, useAction, useToast } from "@/shared/components/ui";
+import { Alert, Badge, Button, Card, copyToClipboard, EmptyState, ExportMenu, Field, HeaderActions, PageTabs, Popover, SaveBar, Modal, Select, Sheet, Skeleton, Spinner, Switch, Table, useAction, useToast } from "@/shared/components/ui";
 import RowForm, { kindOf, parsed } from "@/features/tables/components/RowForm";
 import ImportWizard from "@/features/tables/components/ImportWizard";
 import TableAccess from "@/features/tables/components/TableAccess";
@@ -199,11 +199,8 @@ function TablePicker({ tables, onPick }) {
   );
 }
 
-/** The list of tables, in the design system's own parts: a head, a search toolbar, then a titled card holding the standard table. */
+/** The list of tables, in the design system's own parts: a head, then the standard table under its filters. */
 export function Welcome({ env, tables, loading, onPick, onCreate, onChanged, schemas = [], schema, own, locked = false }) {
-  const [query, setQuery] = useState("");
-  const shown = tables.filter((table) => table.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const count = loading ? "Loading tables…" : `${tables.length} ${tables.length === 1 ? "table" : "tables"}`;
   return <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-gutter pb-12">
     <header className="-mx-gutter flex min-h-19 flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-gutter py-[18px]">
       <div><h1 className="text-display-sm">Tables</h1><p className="mt-1.5 text-ui text-muted">Browse your database. Select a table to view its rows, columns, and settings.</p></div>
@@ -212,33 +209,25 @@ export function Welcome({ env, tables, loading, onPick, onCreate, onChanged, sch
         : <Button variant="primary" onClick={onCreate}><Icon name="plus" size={15} />Create table</Button>}
       </HeaderActions>
     </header>
-    {schemas.length > 1 && <div className="w-[220px]"><SchemaPicker schemas={schemas} value={schema} own={own} onChange={chooseSchema} /></div>}
-    {loading ? <Skeleton rows={6} /> : tables.length === 0 ? (
-      locked
-        ? <Empty art="tables">This schema has no tables. It is read-only: only public can be changed.</Empty>
-        : <EmptyState art="tables" guide title="Create your first table" action={<Button variant="primary" onClick={onCreate}><Icon name="plus" size={14} />Create table</Button>}>Define columns and types, and every table gets an API, realtime events and access rules. No migrations to write by hand.</EmptyState>
-    ) : (
-      <>
-        <Toolbar>
-          <SearchInput className="w-[min(360px,100%)]" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tables" aria-label="Search tables" />
-          <span className="ml-auto text-ui-sm text-muted tabular-nums">{count}</span>
-        </Toolbar>
-        <Card title="All tables" description="Open one to see its rows, columns and settings." flush>
-          {shown.length ? (
-            <Table
-              rows={shown.map((table) => ({ ...table, id: table.name }))}
-              onRowClick={(table) => onPick(table.name)}
-              pageSize={50}
-              columns={[
-                { label: "Table", key: "name", render: (table) => <button type="button" aria-label={`Open table ${table.name}`} onClick={(event) => { event.stopPropagation(); onPick(table.name); }} className="flex min-w-0 items-center gap-2.5 border-0 bg-transparent p-0 text-left text-fg"><Icon name="resources" size={16} className="shrink-0 text-faint" /><b className="truncate font-mono text-ui font-medium">{table.name}</b></button> },
-                { label: "Resource", key: "resource", render: (table) => <span className="text-muted">{table.resource || "—"}</span> },
-                { label: "", render: () => <Icon name="chevronRight" size={15} className="ml-auto text-faint" /> },
-              ]}
-            />
-          ) : <Empty art="tables">No tables match “{query}”.</Empty>}
-        </Card>
-      </>
-    )}
+    <Table
+      framed
+      state={{ loading, data: loading ? null : tables }}
+      rows={tables.map((table) => ({ ...table, id: table.name }))}
+      search="tables"
+      text={(table) => `${table.name} ${table.resource || ""}`}
+      filters={[{ any: "All tables", of: (table) => (table.resource ? "api" : "none"), options: [["api", "Has an API"], ["none", "No API"]] }]}
+      tools={schemas.length > 1 && <div className="w-[160px]"><SchemaPicker schemas={schemas} value={schema} own={own} onChange={chooseSchema} /></div>}
+      empty={locked
+        ? <EmptyState title="No tables in this schema">It is read-only: only public can be changed.</EmptyState>
+        : <EmptyState title="No tables yet" action={<Button onClick={onCreate}><Icon name="plus" size={14} />Create table</Button>}>Every table gets an API, live updates and access rules.</EmptyState>}
+      onRowClick={(table) => onPick(table.name)}
+      pageSize={50}
+      columns={[
+        { label: "Table", key: "name", sortable: true, render: (table) => <button type="button" aria-label={`Open table ${table.name}`} onClick={(event) => { event.stopPropagation(); onPick(table.name); }} className="flex min-w-0 items-center gap-2.5 border-0 bg-transparent p-0 text-left text-fg"><Icon name="resources" size={15} className="shrink-0 text-faint" /><span className="truncate font-medium">{table.name}</span></button> },
+        { label: "API", key: "resource", sortable: true, render: (table) => <span className="text-muted">{table.resource ? `/rest/v1/${table.resource}` : "—"}</span> },
+        { label: "", align: "right", render: () => <Icon name="chevronRight" size={14} className="ml-auto text-faint" /> },
+      ]}
+    />
     {env && !loading && <DeletedTables env={env} onChanged={onChanged} />}
   </section>;
 }

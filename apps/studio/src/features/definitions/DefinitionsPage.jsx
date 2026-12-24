@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import Layout, { useSection, WEBHOOK_PAGES, webhooksSubnav } from "@/app/shell/Layout";
+import Layout, { useSection, webhooksSubnav } from "@/app/shell/Layout";
+import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
 import { useDataSubnav } from "@/app/shell/DataNav";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, CopyText, EmptyState, formatCell, Loading, Modal, PageHead, SearchInput, SectionTabs, Table } from "@/shared/components/ui";
+import { Alert, Badge, Button, CopyText, EmptyState, formatCell, Modal, PageHead, SectionTabs, Table } from "@/shared/components/ui";
 import { DefinitionSheet, singular } from "@/features/definitions/DefinitionSheet";
 import ScheduleHistory from "@/features/definitions/components/ScheduleHistory";
 import { KINDS, editable, keyOf } from "@/app/core/kinds";
@@ -16,14 +17,14 @@ import { del, envPath, get, post, put, useApi } from "@/app/core/api";
 const DATA_KINDS = ["schemas"];
 
 const RENDER = {
-  enabled: (r) => <Badge tone={r.enabled ? "green" : ""}>{r.enabled ? "On" : "Off"}</Badge>,
+  enabled: (r) => <span className={r.enabled ? "" : "text-faint"}>{r.enabled ? "On" : "Off"}</span>,
   name: (r) => <b>{r.name}</b>,
   slug: (r) => <b className="font-mono text-ui-sm">{r.slug}</b>,
   path: (r) => <b className="font-mono text-ui-sm">{r.path}</b>,
   method: (r) => <span className={`op-method font-mono text-2xs font-bold p-[2px_7px] rounded-sm m-${r.method}`}>{r.method}</span>,
   events: (r) => <div className="min-w-0 flex-wrap flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 4 }}>{(r.events || []).map((e) => <Badge key={e} tone="brand">{e}</Badge>)}</div>,
-  target_type: (r) => <Badge>{r.target_type}</Badge>,
-  handler_type: (r) => <Badge>{r.handler_type}</Badge>,
+  target_type: (r) => r.target_type,
+  handler_type: (r) => r.handler_type,
   verification: (r) => <Badge tone={r.verification === "none" ? "yellow" : "green"}>{r.verification}</Badge>,
   cron: (r) => (r.cron ? <code>{r.cron}</code> : formatCell(null)),
   interval_seconds: (r) => (r.interval_seconds ? `every ${r.interval_seconds}s` : formatCell(null)),
@@ -37,6 +38,17 @@ const RENDER = {
     );
   },
 };
+
+// The menus over a list, for the columns its rows have.
+const FILTERS = [
+  ["method", { any: "Any method", of: (r) => r.method }],
+  ["event", { any: "Any event", of: (r) => r.event }],
+  ["events", { any: "Any event", of: (r) => r.events }],
+  ["target_type", { any: "Any target", of: (r) => r.target_type }],
+  ["verification", { any: "Any check", of: (r) => r.verification }],
+  ["public", { any: "Public or private", of: (r) => (r.public ? "public" : "private"), options: [["public", "Public"], ["private", "Private"]] }],
+  ["enabled", { any: "Any state", of: (r) => (r.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] }],
+];
 
 // The Events page's views, each with its own heading.
 const EVENT_HEAD = {
@@ -59,14 +71,9 @@ export default function Definitions({ env, kind }) {
   // The Events page opens on the event log, with its subscriptions and the event map beside it; every other kind is its list alone.
   const [eventView, setEventView] = useSection(EVENT_SECTIONS.map(([key]) => key), "events");
   const [emitting, setEmitting] = useState(false);
-  const [find, setFind] = useState("");
-  // every word typed must appear somewhere in the row's listed columns or its description
-  const matches = (row) => {
-    const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return true;
-    const text = [...meta.columns.map((c) => row[c]), row.description, row.name].map((v) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v))).join(" ").toLowerCase();
-    return words.every((word) => text.includes(word));
-  };
+  // what the search looks through: the listed columns and the description
+  const text = (row) => [...meta.columns.map((c) => row[c]), row.description, row.name].map((v) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v))).join(" ");
+  const noun = meta.title.toLowerCase();
   const view = { value: kind === "subscriptions" ? eventView : "subscriptions", set: setEventView };
   // ?new=1 (the top bar's New menu) opens the create sheet straight away, once.
   useEffect(() => {
@@ -84,44 +91,27 @@ export default function Definitions({ env, kind }) {
         description={kind === "subscriptions" ? EVENT_HEAD[view.value][1] : meta.description}
         tab={kind === "subscriptions" ? EVENT_SECTIONS.find(([key]) => key === view.value)?.[1] : undefined}
         actions={view.value === "subscriptions"
-          ? list.data?.data?.length > 0 && <Button variant="primary" onClick={create}><Icon name="plus" />New {kind === "subscriptions" ? "subscription" : singular(kind).toLowerCase()}</Button>
+          ? <Button variant="primary" onClick={create}><Icon name="plus" />New {kind === "subscriptions" ? "subscription" : singular(kind).toLowerCase()}</Button>
           : view.value === "events" ? <Button onClick={() => setEmitting(true)}>Send test event</Button> : null}
       />
       {view.value === "events" && <div className="pb-6"><EventLog env={env} /></div>}
       {view.value === "insights" && <div className="pb-6"><EventInsights env={env} /></div>}
       {emitting && <EmitEvent env={env} onClose={() => setEmitting(false)} />}
       {view.value === "map" && <div className="pb-6"><EventMap env={env} /></div>}
-      {view.value === "subscriptions" && <Card bleed flush title={kind === "subscriptions" ? "Subscriptions" : meta.title}>
-        <Loading state={list}>
-          {(data) => data.data.length === 0 ? (
-            <EmptyState
-              art={kind}
-              guide
-              title={`Create your first ${meta.title.toLowerCase().replace(/ies$/, "y").replace(/s$/, "")}`}
-              action={<Button variant="primary" onClick={create}><Icon name="plus" />Create the first one</Button>}
-            >
-              {meta.description}
-            </EmptyState>
-          ) : (
-            <>
-            {data.data.length > 8 && (
-              <div className="flex items-center gap-3 border-b border-line px-inset py-2.5">
-                <SearchInput className="max-w-80 flex-1" value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Search ${meta.title.toLowerCase()}`} aria-label={`Search ${meta.title.toLowerCase()}`} />
-                <span className="ml-auto text-ui-sm text-muted tabular-nums">{find ? `${data.data.filter(matches).length} of ${data.data.length}` : data.data.length}</span>
-              </div>
-            )}
-            <Table
-              empty={`No ${meta.title.toLowerCase()} match “${find}”.`}
-              rows={data.data.filter(matches)}
-              onRowClick={(row) => setEditing({ isNew: false, key: keyOf(kind, row), body: editable(row) })}
-              columns={[
-                ...meta.columns.map((c) => ({ label: c.replace(/_/g, " "), key: c, render: RENDER[c] })),
-              ]}
-            />
-            </>
-          )}
-        </Loading>
-      </Card>}
+      {view.value === "subscriptions" && (
+        <Table
+          key={kind}
+          framed
+          state={list}
+          rows={list.data?.data}
+          search={noun}
+          text={text}
+          filters={FILTERS.filter(([column]) => meta.columns.includes(column)).map(([, filter]) => filter)}
+          empty={<EmptyState title={`No ${noun} yet`} action={<Button onClick={create}><Icon name="plus" />New {kind === "subscriptions" ? "subscription" : singular(kind).toLowerCase()}</Button>} />}
+          onRowClick={(row) => setEditing({ isNew: false, key: keyOf(kind, row), body: editable(row) })}
+          columns={meta.columns.map((c) => ({ label: c.replace(/_/g, " "), key: c, render: RENDER[c] }))}
+        />
+      )}
       {editing && (
         <DefinitionSheet
           kind={kind}

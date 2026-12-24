@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Layout, { webhooksSubnav } from "@/app/shell/Layout";
-import { Select, Button, Card, Details, Loading, Modal, PageHead, Segmented, Status, Table, useAction, when } from "@/shared/components/ui";
+import { Select, Button, Details, Loading, Modal, PageHead, Segmented, Status, Table, useAction, when } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
 
 const STATUSES = [["", "All"], ["accepted", "Accepted"], ["rejected", "Rejected"], ["failed", "Failed"]];
@@ -58,15 +58,15 @@ export default function InboundCalls({ env }) {
         title="Received"
         description="Every call to your inbound hooks. A refused call says why, so a wrong secret or a missing signature is easy to spot. A call that was let in can be sent through to its event or flow again."
       />
-      <Card bleed flush
-        title={<Segmented options={STATUSES} value={status} onChange={setStatus} />}
-        actions={<Select value={hook} onChange={(e) => setHook(e.target.value)} style={{ width: 200 }}>
+      <Table framed state={calls} rows={calls.data?.data} search="calls" onRowClick={(c) => setOpen(c.id)}
+        empty={status || hook ? "No calls match." : "No calls yet. They appear when a service calls one of your inbound hooks."}
+        tools={<>
+          <div className="w-[170px]"><Select value={hook} onChange={(e) => setHook(e.target.value)}>
           <option value="">Every hook</option>
           {(hooks.data?.data || []).map((h) => <option key={h.slug} value={h.slug}>{h.slug}</option>)}
-        </Select>}>
-        <Loading state={calls} empty="No calls yet. They appear here when a service calls one of your inbound hooks.">
-          {(data) => (
-            <Table rows={data.data} onRowClick={(c) => setOpen(c.id)} empty="No calls match." columns={[
+        </Select></div>
+          <Segmented options={STATUSES} value={status} onChange={setStatus} />
+        </>} columns={[
               { label: "Hook", render: (c) => <b>{c.hook}</b> },
               { label: "Status", render: (c) => <Status value={c.status} /> },
               { label: "HTTP", render: (c) => c.http_status },
@@ -75,9 +75,6 @@ export default function InboundCalls({ env }) {
               { label: "Received", render: (c) => when(c.created_at) },
               { label: "", render: (c) => <Button size="sm" disabled={busy || !!noReplay(c)} title={noReplay(c) || undefined} onClick={(e) => { e.stopPropagation(); replay(c.id); }}>Replay</Button> },
             ]} />
-          )}
-        </Loading>
-      </Card>
       {open && <CallSheet env={env} id={open} onClose={() => setOpen(null)} onReplayed={() => calls.reload()} />}
     </Layout>
   );

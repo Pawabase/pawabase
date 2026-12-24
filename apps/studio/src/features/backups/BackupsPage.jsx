@@ -2,7 +2,7 @@ import { cloudOnly, WHY } from "@/shared/components/CloudOnly";
 import { useCallback, useEffect, useState } from "react";
 import { fn } from "@/app/cloud/pawabase";
 import Layout from "@/app/shell/Layout";
-import { Alert, Badge, Button, Card, Empty, Loading, Modal, PageHead, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Card, Loading, Modal, PageHead, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 
 /*
  * Backups. Pawabase Cloud takes them, straight from the project's database, and keeps them for you: if the project's server is lost, they are
@@ -62,12 +62,13 @@ function Backups({ env }) {
         <Card title="Latest" description={last ? `Last complete backup ${when(last.created_at)}, ${size(last.size_bytes)}.` : "No complete backup yet."}>
           <p className="m-0 text-muted">The newest {state.data?.keep} complete backups are kept; older ones are removed.</p>
         </Card>
-        {rows.length === 0 ? (
-          <Empty>No backups yet. Back up now to make the first.</Empty>
-        ) : (
-          <Card bleed flush title="Backups" description={`${rows.length} kept`}>
             <Table
+              framed
               rows={rows}
+              search="backups"
+              text={(b) => `${when(b.created_at)} ${KIND[b.kind] || b.kind} ${b.error || ""}`}
+              filters={[{ any: "Any status", of: (b) => b.status, options: Object.entries(STATUS).map(([value, [label]]) => [value, label]) }, { any: "Any kind", of: (b) => b.kind, options: Object.entries(KIND) }]}
+              empty={<EmptyState title="No backups yet">Back up now to make the first.</EmptyState>}
               columns={[
                 { label: "Taken", render: (b) => when(b.created_at) },
                 { label: "How", render: (b) => KIND[b.kind] || b.kind },
@@ -82,8 +83,6 @@ function Backups({ env }) {
                 ) },
               ]}
             />
-          </Card>
-        )}
         </>
         )}
       </Loading>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Select, Badge, Button, Card, CopyText, EmptyState, Field, Loading, PageHead, Section, Sheet, Switch, Table, useAction } from "@/shared/components/ui";
+import { Select, Badge, Button, CopyText, EmptyState, Field, PageHead, Section, Sheet, Switch, Table, useAction } from "@/shared/components/ui";
 import { del, envPath, patch, post, put, useApi } from "@/app/core/api";
 
 const WIDGET_TYPES = [
@@ -26,16 +26,14 @@ export function Dashboards({ env }) {
   const reload = () => list.reload();
   return (
     <>
-      <PageHead title="Dashboards" description="Pages of metrics, tables, kanban boards and forms, published as their own web page. Every read and write goes through the normal REST API, so each resource's own policies decide what a viewer can do." actions={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New dashboard</Button>} />
-      <Card flush title="All dashboards">
-        <Loading state={list} empty={
-          <EmptyState art="dashboards" guide title="Build your first dashboard" action={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New dashboard</Button>}>
-            Build one from your resources — a metric strip, a table, a kanban board, or a form — and publish it as its own page.
-          </EmptyState>
-        }>
-          {(data) => (
+      <PageHead title="Dashboards" description="Pages of charts, tables and forms from your data." actions={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New dashboard</Button>} />
             <Table
-              rows={data.data}
+              framed
+              state={list}
+              rows={list.data?.data}
+              search="dashboards"
+              filters={[{ any: "Any status", of: (d) => (d.published ? "published" : "draft"), options: [["published", "Published"], ["draft", "Draft"]] }]}
+              empty={<EmptyState title="No dashboards yet" action={<Button onClick={() => setCreating(true)}><Icon name="plus" />New dashboard</Button>}>Charts, tables and forms from your data, on a page of their own.</EmptyState>}
               onRowClick={(row) => setEditing(row)}
               columns={[
                 { label: "Dashboard", render: (d) => <div><b>{d.title || d.name}</b><div className="text-xs font-book text-muted leading-[1.45] font-mono text-ui-sm">{d.name}</div></div> },
@@ -45,9 +43,6 @@ export function Dashboards({ env }) {
                 { label: "", render: (d) => <div className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" onClick={(e) => e.stopPropagation()}><Button size="sm" variant="danger" disabled={busy} onClick={async () => { if (confirm(`Delete "${d.title || d.name}"?`) && await run(() => del(envPath(env, `/dashboards/${d.id}`)), "Deleted")) reload(); }}>Delete</Button></div> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {creating && (
         <NewDashboardSheet
           env={env}

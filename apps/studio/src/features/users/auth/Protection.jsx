@@ -22,10 +22,10 @@ export default function Protection({ env, base }) {
         )}
       </Loading>
       <Card icon="secrets" flush title="Locked accounts">
-        <Loading state={locked} empty="No account is locked.">
-          {(data) => (
             <Table
-              rows={data.data}
+              state={locked}
+              rows={locked.data?.data}
+              search="accounts"
               empty="No account is locked."
               columns={[
                 { label: "User", render: (u) => <span className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5"><Avatar text={u.email} size={28} /><b>{u.email}</b></span> },
@@ -34,24 +34,21 @@ export default function Protection({ env, base }) {
                 { label: "", render: (u) => <Button size="sm" disabled={busy} onClick={() => unlock(u)}>Unlock</Button> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       <Card icon="policies" flush title="Recent failed sign-ins">
-        <Loading state={failures} empty="No failed attempts.">
-          {(data) => (
             <Table
-              rows={(data.data || []).slice(0, 20)}
+              state={failures}
+              rows={failures.data?.data}
+              search="attempts"
+              filters={[{ any: "Any reason", of: (e) => e.reason || "failed" }]}
               empty="No failed attempts."
               columns={[
-                { label: "When", render: (e) => when(e.created_at) },
+                { label: "When", render: (e) => when(e.at || e.created_at) },
                 { label: "Email", render: (e) => e.email || <span className="text-faint">—</span> },
                 { label: "Reason", render: (e) => <Badge tone="red">{e.reason || "failed"}</Badge> },
                 { label: "IP", render: (e) => <code>{e.ip || "—"}</code> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
     </SettingsColumn>
   );

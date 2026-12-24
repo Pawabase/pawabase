@@ -4,7 +4,7 @@ import { EmptyState } from "@/shared/components/ui";
 
 /** What a part of Studio that needs Pawabase Cloud says on an instance you run yourself: why it is not here, not an error. */
 export function CloudOnly({ title, why }) {
-  return <EmptyState title={`${title} is part of Pawabase Cloud`} docs={false} framed>{why}</EmptyState>;
+  return <EmptyState title={`${title} is part of Pawabase Cloud`}>{why}</EmptyState>;
 }
 
 /** The page as it is on Cloud; on a self-hosted instance, a short explanation in its place (inside Studio's frame). */

@@ -22,7 +22,6 @@ const brief = (text) => {
 const who = (actor) => (!actor ? "" : /^key:/i.test(actor) ? "API key" : /^restore$/i.test(actor) ? "A restore" : actor);
 /** The SQL of a migration: one fixed look, a bounded height, scrolling in both directions instead of growing the page. */
 const SQL = "m-0 max-h-[240px] overflow-auto rounded-control border border-line bg-sunken px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre text-fg";
-const day = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 
 /** What needs a person, from the tables' own readings: a change per row, and a row for each table altered outside Pawabase. */
 function attention(resources) {
@@ -106,25 +105,24 @@ export default function History({ env }) {
           )}
         </>}
       </Loading>
-      <Loading state={migrations}>
-        {() => (
-          <Card flush title="History" icon="clock" description={`${rows.length} ${rows.length === 1 ? "change" : "changes"} on record, newest first.`} actions={<Button size="sm" onClick={reload}>Refresh</Button>}>
             <Table
+              framed
+              state={migrations}
               pageSize={50}
               rows={rows}
+              search="changes"
+              filters={[{ any: "Any table", of: (row) => row.table }, { any: "Any result", of: (row) => label(row) }]}
+              actions={<Button onClick={reload}>Refresh</Button>}
               empty="Nothing has changed yet. Changes appear here as they are saved."
               onRowClick={(row) => setOpen(row.id)}
               columns={[
-                { label: "When", render: (row) => <span className="flex flex-col whitespace-nowrap" title={row.created_at}><b className="font-medium-plus">{day(row.created_at)}</b><span className="text-ui-sm text-muted">{when(row.created_at)}</span></span> },
+                { label: "When", render: (row) => <span className="text-muted" title={row.created_at}>{when(row.created_at)}</span> },
                 { label: "Table", render: (row) => <Link href={tablesHref(env, row.table)} onClick={(event) => event.stopPropagation()}><code>{row.table}</code></Link> },
                 { label: "Change", render: (row) => <span className="flex min-w-0 flex-col"><span title={row.summary || undefined}>{brief(row.summary)}</span><span className="text-ui-sm text-muted">#{row.number}</span></span> },
                 { label: "By", render: (row) => <span className="text-muted">{who(row.actor) || "—"}</span> },
                 { label: "Result", render: (row) => <Badge tone={tone(row)} dot>{label(row)}</Badge> },
               ]}
             />
-          </Card>
-        )}
-      </Loading>
       {selected && <MigrationSheet row={selected} detail={detail} loading={resourceHistory.loading} busy={busy} onClose={() => setOpen(null)} onRevert={revert} />}
       {pendingOpen && <PendingMigrationSheet row={pendingOpen} change={pendingChange} loading={pendingPlan.loading} busy={busy} confirmation={confirmation} onConfirmation={setConfirmation} onClose={() => { setPendingOpen(null); setConfirmation(""); }} onApply={applyPending} />}
       {externalOpen && <ExternalSheet env={env} row={externalOpen} busy={busy} onClose={() => setExternalOpen(null)} onAccept={accept} />}

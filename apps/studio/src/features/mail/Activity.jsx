@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, cn, Field, Loading, Segmented, Select, Sheet, Spinner, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, cn, Field, Segmented, Select, Sheet, Spinner, Table, useAction, when } from "@/shared/components/ui";
 import { envPath, get, post, useApi } from "@/app/core/api";
 import { MailStatus } from "@/features/mail/common";
 
@@ -40,12 +40,11 @@ export function Activity({ env, openId, onOpened }) {
           </Select>
         )}
       </div>
-      <Card flush title="Sent mail">
-        <Loading state={log} empty={<p className="m-0 px-4 py-6 text-ui text-muted">Nothing has been sent from this environment yet.</p>}>
-          {(data) => (
             <Table
-              rows={data.data}
-              empty="No message matches."
+              framed
+              state={log}
+              rows={log.data?.data}
+              empty={(status && status !== "all") || template || search ? "No messages match." : "Nothing sent yet."}
               onRowClick={(r) => setOpen(r.id)}
               columns={[
                 { label: "Subject", render: (r) => <span className="flex min-w-0 max-w-[420px] flex-col"><b className="truncate font-medium-plus">{r.subject || <span className="font-normal text-faint">(no subject)</span>}</b>{r.status === "failed" && r.error && <small className="truncate text-xs text-danger">{r.error}</small>}</span> },
@@ -55,9 +54,6 @@ export function Activity({ env, openId, onOpened }) {
                 { label: "When", render: (r) => <span className="whitespace-nowrap text-muted">{when(r.scheduled_at && r.status === "scheduled" ? r.scheduled_at : r.created_at)}</span> },
               ]}
             />
-          )}
-        </Loading>
-      </Card>
       {open && <MessageSheet base={base} id={open} onClose={() => setOpen(null)} onChanged={() => log.reload()} onOpen={setOpen} />}
     </div>
   );

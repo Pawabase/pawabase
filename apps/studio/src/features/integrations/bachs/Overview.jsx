@@ -45,7 +45,7 @@ export default function Overview({ env, status, payments, go, open, reload }) {
       </Card>
       <Card flush title="Latest payments" actions={<Button size="sm" onClick={() => go("payments")}>All payments</Button>}>
         {rows.length === 0 ? (
-          <EmptyState art="activity" icon="resources" title="No payments yet">Use Test a payment above, or call the route from your app.</EmptyState>
+          <EmptyState title="No payments yet">Use Test a payment above, or call the route from your app.</EmptyState>
         ) : (
           <Table
             rows={rows.slice(0, 8)}

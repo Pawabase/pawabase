@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, Card, CopyText, Details, EmptyState, Loading, Modal, Table, when } from "@/shared/components/ui";
+import { Badge, Button, Card, CopyText, Details, EmptyState, Modal, Table, when } from "@/shared/components/ui";
 import { envPath, useApi } from "@/app/core/api";
 
 const OUTCOME_TONE = { paid: "ok", ignored: "neutral", flagged: "danger", expired: "warn", cancelled: "warn", pending: "neutral", unknown: "neutral" };
@@ -16,12 +16,12 @@ export default function Events({ env }) {
         <Button size="sm" onClick={events.reload}>Refresh</Button>
       </div>
       <Card flush>
-        <Loading state={events}>
-          {() => rows.length === 0 ? (
-            <EmptyState art="activity" icon="events" title="No deliveries yet">Once Bachs delivers an event, it is listed here with what was done about it.</EmptyState>
-          ) : (
             <Table
+              state={events}
               rows={rows}
+              search="events"
+              filters={[{ any: "Any outcome", of: (r) => r.outcome }]}
+              empty={<EmptyState title="No deliveries yet">Once Bachs delivers an event, it is listed here with what was done about it.</EmptyState>}
               onRowClick={setOpen}
               columns={[
                 { label: "When", render: (r) => <span className="whitespace-nowrap" title={r.created_at}>{when(r.created_at)}</span> },
@@ -31,8 +31,6 @@ export default function Events({ env }) {
                 { label: "Event id", render: (r) => <span className="font-mono text-ui-sm text-muted">{r.event_id}</span> },
               ]}
             />
-          )}
-        </Loading>
       </Card>
       {open && (
         <Modal title={open.type} subtitle={open.event_id} width="lg" onClose={() => setOpen(null)} footer={<Button variant="primary" onClick={() => setOpen(null)}>Done</Button>}>

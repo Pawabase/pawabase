@@ -84,7 +84,7 @@ export default function Payments({ env, payments, status, setStatus, billing }) 
       <Card flush>
         <Loading state={payments}>
           {() => shown.length === 0 ? (
-            <EmptyState art="activity" icon="resources" title={rows.length ? "No payment matches" : "No payments yet"}>{rows.length ? "Try another status or search." : "Start a test payment from the Overview tab, or call the route from your app."}</EmptyState>
+            <EmptyState title={rows.length ? "No payment matches" : "No payments yet"}>{rows.length ? "Try another status or search." : "Start a test payment from the Overview tab, or call the route from your app."}</EmptyState>
           ) : (
             <Table
               rows={shown}

@@ -3,9 +3,8 @@ import { createPortal } from "react-dom";
 import { useHeaderSlot } from "@/shared/ui/headerSlot";
 import { cva } from "class-variance-authority";
 import { Icon } from "@/shared/components/icons";
-import Art, { ArtContext, ArtIcon, artFor, guideFor } from "@/shared/components/illustrations";
 import { cn } from "@/shared/ui/cn";
-import { buttonClass, ChoiceStyle, InPanel } from "@/shared/ui/controls";
+import { ChoiceStyle, InPanel } from "@/shared/ui/controls";
 import { Ticker } from "@/shared/ui/motion";
 import { DotSpinner, PlanetLoader } from "@/shared/ui/loader";
 
@@ -100,7 +99,7 @@ function FlatHead({ title, description, icon, head, actions, small, ruled }) {
 }
 
 /**
- * A container, after Clerk's: a tray with its head (title, description, actions) sitting on it, and the body on a raised panel inside.
+ * A container: a hairline box with its head (title, description, actions) and the content under it.
  * `head` puts other controls in the head instead of a title (a card's own tabs). `flush` drops the panel's padding (a table or a list
  * fills it edge to edge); `bleed` is the same, for a page's main list.
  */
@@ -108,46 +107,11 @@ export function Card({ title, description, icon, head, actions, children, flush,
   const edge = flush || bleed;
   // Inside a docked panel a card is a flat section: a rule above it, no rounded box.
   if (useContext(FlatSections)) return <Section title={title} description={description} icon={icon} actions={actions} flush={edge} className={className}>{children}</Section>;
-  // One tone, everywhere: a hairline box with a ruled head and the content straight under it (no grey tray, no raised inner panel).
-  if (true) { // eslint-disable-line no-constant-condition
-    return (
-      <Tag className={cn("flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface", edge && "[&_tbody_tr:last-child>td]:border-b-0", className)} {...props}>
-        {(title || head || actions) && <ChoiceStyle.Provider value="segmented"><FlatHead {...{ title, description, icon, head, actions }} ruled={edge} /></ChoiceStyle.Provider>}
-        {edge ? children : <div className={cn("flex min-w-0 flex-col gap-3 px-4 py-3.5", bodyClassName)}>{children}</div>}
-      </Tag>
-    );
-  }
-  // With nothing to put on a tray, the card is the panel alone: a tray round a bare panel reads as a doubled border.
-  if (!(title || head || actions)) {
-    return (
-      <Tag className={cn("flex min-w-0 shrink-0 flex-col", panel, edge ? "overflow-hidden" : "gap-3 px-inset pt-inset-y pb-inset", className, bodyClassName)} {...props}>
-        <Nested.Provider value={true}>{children}</Nested.Provider>
-      </Tag>
-    );
-  }
+  // One tone, everywhere: a hairline box with a ruled head and the content straight under it.
   return (
-    <Tag className={cn("flex shrink-0 flex-col", tray, className)} {...props}>
-      {(title || head || actions) && (
-        <ChoiceStyle.Provider value="segmented">
-          <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[14px] pt-2.5 pb-3">
-            {head ?? (
-              <div className="flex min-w-0 items-center gap-2.5">
-                {icon && <Icon name={icon} size={18} className="shrink-0 text-muted" />}
-                <div className="min-w-0">
-                  <h2 className="text-base font-semibold tracking-[-0.01em]">{title}</h2>
-                  {description && <p className="mt-0.5 text-ui-sm text-muted">{description}</p>}
-                </div>
-              </div>
-            )}
-            {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-          </div>
-        </ChoiceStyle.Provider>
-      )}
-      <Nested.Provider value={true}>
-        {edge
-          ? <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", panel, bodyClassName)}>{children}</div>
-          : <div className={cn("flex min-w-0 flex-col gap-3 px-inset pt-inset-y pb-inset", panel, bodyClassName)}>{children}</div>}
-      </Nested.Provider>
+    <Tag className={cn("flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-surface", edge && "[&_tbody_tr:last-child>td]:border-b-0", className)} {...props}>
+      {(title || head || actions) && <ChoiceStyle.Provider value="segmented"><FlatHead {...{ title, description, icon, head, actions }} ruled={edge} /></ChoiceStyle.Provider>}
+      <InCard.Provider value={true}>{edge ? children : <div className={cn("flex min-w-0 flex-col gap-3 px-4 py-3.5", bodyClassName)}>{children}</div>}</InCard.Provider>
     </Tag>
   );
 }
@@ -350,66 +314,23 @@ export function Skeleton({ rows = 4, className }) {
   );
 }
 
-/** The scene for an empty list or page: `art` (a scene or section name), or the page you are on. */
-function useArtKind(art) {
-  const section = useContext(ArtContext);
-  return artFor(art || section);
+/** An empty list inside a container: one quiet line. */
+export function Empty({ children, className }) {
+  return <div className={cn("animate-fade px-6 py-10 text-center text-ui leading-[1.55] text-muted", className)}>{children}</div>;
 }
 
-/** An empty list inside a container: the page's scene, small and without its floating values, and a line. */
-export function Empty({ children, art, className }) {
-  const kind = useArtKind(art);
+/** True inside a Card, which already draws a box: an EmptyState there leaves its own out. */
+export const InCard = createContext(false);
+
+/** Nothing here yet: a short title, one line and the button that makes the first one, in a dashed box. */
+export function EmptyState({ title, children, action, secondary, className }) {
+  const inCard = useContext(InCard);
   return (
-    <div className={cn("flex animate-fade flex-col items-center justify-center gap-3 px-6 pt-6 pb-8 text-center", className)}>
-      <div className="w-full max-w-[340px]"><Art kind={kind} compact /></div>
-      <div className="max-w-[420px] text-ui leading-[1.55] text-muted">{children}</div>
+    <div className={cn("flex animate-fade flex-col items-center px-6 py-12 text-center", !inCard && "rounded-lg border border-dashed border-line-strong", className)}>
+      {title && <h3 className="text-body font-medium-plus text-fg">{title}</h3>}
+      {children && <div className={cn("max-w-[440px] text-ui leading-[1.55] text-muted", title && "mt-1")}>{children}</div>}
+      {(action || secondary) && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}{secondary}</div>}
     </div>
-  );
-}
-
-/**
- * A page or section with nothing in it yet: the page's scene, a title, a line, the action, a link to the docs and, with `guide` (or your own
- * `steps`), three numbered steps that say what comes next. `art` picks the scene; `docs={false}` hides the docs link.
- */
-export function EmptyState({ title, children, action, secondary, hint, art, guide = false, steps, docs, framed = false, className }) {
-  const kind = useArtKind(art);
-  // A section can share another's picture but keep its own guide (Enterprise sign-in draws the organizations scene).
-  const known = guideFor(art) || guideFor(kind);
-  const link = docs === false ? null : docs || known?.docs;
-  const shown = steps || (guide && known?.steps) || null;
-  return (
-    <div className={cn("flex animate-fade flex-col items-center px-6 pt-6 pb-10 text-center", framed && "rounded-card border border-line bg-surface", className)}>
-      <div className="w-full max-w-[560px] animate-settle [animation-delay:60ms]"><Art kind={kind} /></div>
-      {title && <h2 className="mt-5 text-display-md leading-[1.15] font-semibold tracking-[-0.025em] text-fg max-phone:text-display-sm">{title}</h2>}
-      {children && <div className="mt-3 max-w-[540px] text-heading leading-[1.6] text-muted">{children}</div>}
-      {hint && <code className="mt-4 inline-flex items-center gap-2 rounded-control border border-line bg-sunken px-3 py-1.5 text-xs text-muted">{hint}</code>}
-      {(action || secondary || link) && (
-        <div className="mt-6 flex flex-wrap justify-center gap-2.5 [&>a]:h-10 [&>a]:px-4 [&>a]:text-body [&>button]:h-10 [&>button]:px-4 [&>button]:text-body">
-          {action}
-          {secondary}
-          {link && <a href={link} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>Read the docs<ArtIcon name="external" size={15} /></a>}
-        </div>
-      )}
-      {shown && <Steps steps={shown} />}
-    </div>
-  );
-}
-
-/** Three numbered steps under an empty page: an icon, a number, a title and a line each. */
-function Steps({ steps }) {
-  return (
-    <ol className="mt-10 grid w-full max-w-[980px] list-none grid-cols-3 gap-2.5 p-0 text-left max-tablet:grid-cols-1">
-      {steps.map(([icon, title, text], i) => (
-        <li key={title} className="flex flex-col gap-3 rounded-xl border border-[var(--art-card-edge)] bg-[image:var(--art-card-face)] p-6 shadow-[inset_0_1px_0_var(--art-card-lit)]">
-          <div className="flex items-center justify-between">
-            <span className="grid size-11 place-items-center rounded-lg border border-[var(--art-edge)] bg-[image:var(--art-face)] text-muted shadow-[var(--art-lift),var(--art-groove)]"><ArtIcon name={icon} size={18} /></span>
-            <span className="font-mono text-ui-sm text-faint">{String(i + 1).padStart(2, "0")}</span>
-          </div>
-          <b className="mt-4 text-heading font-semibold text-fg">{title}</b>
-          <p className="m-0 text-ui leading-[1.55] text-muted">{text}</p>
-        </li>
-      ))}
-    </ol>
   );
 }
 

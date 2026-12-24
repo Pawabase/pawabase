@@ -3,7 +3,7 @@ import { useState } from "react";
 import Layout from "@/app/shell/Layout";
 import { useDataSubnav } from "@/app/shell/DataNav";
 import SqlEditor from "@/features/sql/SqlEditor";
-import { Badge, badgeVariants, Button, Card, formatCell, Loading, PageHead, Table, truncate } from "@/shared/components/ui";
+import { Badge, badgeVariants, Button, formatCell, Loading, PageHead, Table, truncate } from "@/shared/components/ui";
 import { envPath, useApi } from "@/app/core/api";
 
 /** The SQL page of Data: run queries against the environment's database, with a builder for people who would rather click. */

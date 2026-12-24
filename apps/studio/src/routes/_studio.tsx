@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { type ErrorComponentProps, Outlet, createFileRoute, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { PageProvider } from "@/app/core/nav";
-import { ArtContext } from "@/shared/components/illustrations";
 import { ErrorBoundary } from "@/app/routing/boundaries";
 import { FrameSlot, StudioFrame } from "@/app/shell/Layout";
 import PageLoader from "@/app/shell/PageLoader";
@@ -65,14 +64,12 @@ function StudioLayout() {
   }, [session, project, envs, leaf, url]);
   return (
     <PageProvider value={page}>
-      <ArtContext.Provider value={page.props.section}>
-        <StudioFrame />
-        <FrameSlot>
-          <ErrorBoundary resetKey={page.key}>
-            <Outlet />
-          </ErrorBoundary>
-        </FrameSlot>
-      </ArtContext.Provider>
+      <StudioFrame />
+      <FrameSlot>
+        <ErrorBoundary resetKey={page.key}>
+          <Outlet />
+        </ErrorBoundary>
+      </FrameSlot>
     </PageProvider>
   );
 }

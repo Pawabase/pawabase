@@ -1,44 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { buildCsv, sortRows, sortable } from "@/shared/lib/tableData";
+import { buildCsv, countOf, filterOptions, filterRows, sortRows, sortable } from "@/shared/lib/tableData";
 import { cn } from "@/shared/ui/cn";
 import { highlight } from "@/shared/ui/code";
 import { dateText, kindOf as detailKind, labelOf, orderedEntries, unitOf } from "@/shared/ui/details";
-import { Button } from "@/shared/ui/controls";
+import { Button, SearchInput, Select } from "@/shared/ui/controls";
 import { MenuEntry, MenuList, Popover, useToast } from "@/shared/ui/overlays";
-import { Empty } from "@/shared/ui/surfaces";
+import { Empty, EmptyState, ErrorNote, Skeleton } from "@/shared/ui/surfaces";
 
 /* ── table ────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /** The cells every table shares, for pages that draw their own <table>. */
-export const th = "h-11 border-b border-line bg-transparent px-4 text-left align-middle text-ui-sm font-medium whitespace-nowrap text-muted first:pl-inset last:pr-inset max-phone:px-3";
+export const th = "h-9 border-b border-line bg-transparent px-4 text-left align-middle text-ui-sm font-medium whitespace-nowrap text-muted max-phone:px-3";
 // On a phone a table scrolls sideways: each cell stays on one line (cut short with an ellipsis past 260px) instead of
 // folding a description or an id into a tall, narrow column.
-export const td = "h-13 border-b border-line px-4 align-middle text-body tabular-nums text-fg first:pl-inset last:pr-inset max-phone:max-w-[260px] max-phone:truncate max-phone:px-3";
+export const td = "h-11 border-b border-line px-4 py-1.5 align-middle text-ui tabular-nums text-fg max-phone:max-w-[260px] max-phone:truncate max-phone:px-3";
 export const tr = "transition-colors duration-150 hover:[&>td]:bg-hover";
 /** A table's rows fade in, the first screenful one after another. */
 export const rowEnter = "animate-fade [&:nth-child(n+2)]:[animation-delay:20ms] [&:nth-child(n+4)]:[animation-delay:45ms] [&:nth-child(n+7)]:[animation-delay:70ms] [&:nth-child(n+11)]:[animation-delay:90ms]";
 /** A bordered, rounded container for a list that runs edge to edge (`bleed`). */
 export const tableFrame = "overflow-hidden rounded-lg border border-line bg-surface [&_tbody_tr:last-child>td]:border-b-0";
-/** A page's main list, after Clerk's: the head and the paging sit on a tray, the rows on a raised panel inside it. */
-const trayFrame = "overflow-hidden rounded-lg border border-line bg-surface";
-const panelFill = "bg-screen";
-
-/** The panel's outline drawn on its edge cells (a <table> cannot carry one box round its body). */
-function panelCell(row, rows, col, cols) {
-  return cn(
-    "border-b-line bg-screen",
-    row === 0 && "border-t border-t-edge",
-    row === rows - 1 && "border-b border-b-edge",
-    col === 0 && "border-l border-l-edge",
-    col === cols - 1 && "border-r border-r-edge",
-    row === 0 && col === 0 && "rounded-tl-[13px]",
-    row === 0 && col === cols - 1 && "rounded-tr-[13px]",
-    row === rows - 1 && col === 0 && "rounded-bl-[13px]",
-    row === rows - 1 && col === cols - 1 && "rounded-br-[13px]",
-  );
-}
-
 /** Download *rows* as a CSV file named after *name* and today's date; a column's `csv(row)` overrides its cell. */
 export function downloadCsv(name, columns, rows) {
   const url = URL.createObjectURL(new Blob([buildCsv(columns, rows)], { type: "text/csv;charset=utf-8" }));
@@ -110,32 +91,76 @@ function headerLabel(label) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Which way a column is sorted. Shown only on the sorted column, and faintly on the one under the pointer. */
 function SortMark({ direction }) {
+  return <Icon name={direction === "desc" ? "chevronDown" : "chevronUp"} size={12} className={cn("shrink-0", direction ? "text-fg" : "text-faint opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100")} />;
+}
+
+/** The line of filters over a list: search, a menu for each thing worth narrowing by, then the list's own buttons on the right. */
+function ListBar({ noun, query, onQuery, filters, rows, picked, onPick, tools, actions, inset }) {
+  const narrowed = query || Object.values(picked).some(Boolean);
   return (
-    <svg viewBox="0 0 8 12" aria-hidden="true" className={cn("h-[11px] w-[7px] shrink-0", direction ? "text-fg" : "text-faint/70 group-hover/sort:text-muted")}>
-      {direction !== "desc" && <path d="M4 1 7.5 5h-7Z" fill="currentColor" />}
-      {direction !== "asc" && <path d="M4 11 .5 7h7Z" fill="currentColor" />}
-    </svg>
+    <div className={cn("flex flex-wrap items-center gap-2", inset && "border-b border-line px-4 py-2.5")}>
+      <SearchInput className="w-[min(280px,100%)]" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={`Search ${noun}`} aria-label={`Search ${noun}`} />
+      {filters.map((filter, i) => {
+        const options = filterOptions(filter, rows);
+        return (
+          <div key={filter.any} className="w-[150px]">
+            <Select aria-label={filter.any} menuWidth={200} value={picked[i] || ""} onChange={(e) => onPick(i, e.target.value)}>
+              <option value="">{filter.any}</option>{options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </div>
+        );
+      })}
+      {tools}
+      {narrowed && <Button size="sm" variant="ghost" onClick={() => onQuery("", true)}>Clear</Button>}
+      {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
   );
 }
 
+const NO_FILTERS = [];
+
 /**
  * Rows a page at a time (Previous / Next), never every row at once. Headers sort (ascending, descending, off) for columns with a `key`
- * and no `render`, or a `sort(row)` function. `framed` (or `bleed`) puts it in its own bordered container, for a page's main list;
- * otherwise it fills the container it is in (a flush Card). `exportAs="users"` adds Export CSV above the rows (a page with its own
- * toolbar should put an ExportButton there instead); a column's `csv(row)` overrides its cell; `align: "right"` right-aligns a column (numbers, money) and `width` gives its cells a class. The footer is only for paging.
+ * and no `render`, or a `sort(row)` function. `framed` puts it in its own bordered container, for a page's main list; otherwise it
+ * fills the Card it is in.
+ *
+ * `search="flows"` (what the rows are, in the plural) puts the filters over it: a search box, a menu per `filters` entry
+ * (`{ any: "Any status", of: (row) => value or values, options? }`), `tools` (filters the server applies) and `actions` on the right.
+ * They stay when the list is empty. `text(row)` narrows what the search looks through. `state` (a useApi result) shows loading and
+ * errors under the filters. `empty` is a line, or an <EmptyState>.
+ *
+ * `exportAs="users"` adds an export; a column's `csv(row)` overrides its cell, `align: "right"` right-aligns it and `width` gives its
+ * cells a class.
  */
-export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", framed, bleed, pageSize = 25, exportAs, className }) {
+export function Table({ columns, rows, state, onRowClick, empty = "Nothing here yet.", framed, bleed, pageSize = 25, exportAs, search, filters = NO_FILTERS, text, tools, actions, className }) {
   const [page, setPage] = useState(0);
   const [order, setOrder] = useState(null); // { label, direction }
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState({});
   const frame = framed || bleed;
-  const raised = false; // one tone: a table is a hairline box, never a tray with a raised panel
-  if (!rows || rows.length === 0) {
-    if (raised) return <div className={cn(trayFrame, "pt-1", className)}><div className="bg-transparent"><Empty>{empty}</Empty></div></div>;
-    return <div className={cn(frame && tableFrame, className)}><Empty>{empty}</Empty></div>;
+  const all = rows || [];
+  const matching = search ? filterRows(all, { query, text, filters, picked }) : all;
+  const clear = () => { setQuery(""); setPicked({}); setPage(0); };
+  const bar = search && (
+    <ListBar
+      noun={search} query={query} filters={filters} rows={all} picked={picked} tools={tools} actions={actions} inset={!frame}
+      onQuery={(value, everything) => (everything ? clear() : (setQuery(value), setPage(0)))}
+      onPick={(i, value) => { setPicked((now) => ({ ...now, [i]: value })); setPage(0); }}
+    />
+  );
+  const around = (body) => (bar ? <div className={cn("flex min-w-0 flex-col", frame && "gap-3", className)}>{bar}{body}</div> : body);
+  const own = bar ? undefined : className;
+  if (state?.error) return around(<div className={cn(!frame && "p-4", own)}><ErrorNote error={state.error} /></div>);
+  if (state?.loading && !state.data) return around(<Skeleton className={own} />);
+  if (all.length === 0) {
+    if (typeof empty !== "string") return around(<div className={own}>{empty}</div>);
+    return around(frame ? <EmptyState className={own}>{empty}</EmptyState> : <Empty className={own}>{empty}</Empty>);
   }
+  if (matching.length === 0) return around(<div className={cn(frame && tableFrame)}><Empty>No {search} match. <Button size="sm" variant="ghost" onClick={clear}>Clear filters</Button></Empty></div>);
   const column = order && columns.find((c) => (c.key || c.label) === order.label);
-  const sorted = column ? sortRows(rows, column, order.direction) : rows;
+  const sorted = column ? sortRows(matching, column, order.direction) : matching;
   const pages = Math.ceil(sorted.length / pageSize);
   const current = Math.min(page, pages - 1);
   const shown = sorted.slice(current * pageSize, (current + 1) * pageSize);
@@ -146,11 +171,12 @@ export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", 
     setPage(0);
     setOrder((o) => (!o || o.label !== id ? { label: id, direction: "asc" } : o.direction === "asc" ? { label: id, direction: "desc" } : null));
   };
-  return (
-    <div className={cn("flex min-w-0 flex-col", raised ? trayFrame : frame && tableFrame, className)}>
+  const total = search ? countOf(sorted.length, search) : sorted.length.toLocaleString();
+  return around(
+    <div className={cn("flex min-w-0 flex-col", frame && tableFrame, own)}>
       {exportAs && (
-        <div className={cn("flex items-center justify-between gap-3 px-inset py-2 text-ui-sm text-muted", raised ? "px-3" : "border-b border-line")}>
-          <span className="tabular-nums">{`${sorted.length.toLocaleString()} ${sorted.length === 1 ? "row" : "rows"}`}</span>
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2 text-ui-sm text-muted">
+          <span className="tabular-nums">{countOf(sorted.length, "rows")}</span>
           <ExportMenu size="sm" name={exportAs} columns={columns} rows={sorted} />
         </div>
       )}
@@ -162,12 +188,12 @@ export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", 
                 const id = c.key || c.label;
                 const on = order?.label === id;
                 return sortable(c) ? (
-                  <th key={id} aria-sort={on ? (order.direction === "asc" ? "ascending" : "descending") : "none"} className={cn(th, "p-0 first:pl-0 last:pr-0", raised && "border-b-0 bg-transparent")}>
-                    <button type="button" onClick={() => cycle(c)} title={`Sort by ${c.label}`} className={cn("group/sort inline-flex h-11 w-full items-center gap-1.5 px-4 text-left font-medium hover:text-fg in-[th:first-child]:pl-inset in-[th:last-child]:pr-inset", c.align === "right" && "justify-end text-right")}>
+                  <th key={id} aria-sort={on ? (order.direction === "asc" ? "ascending" : "descending") : "none"} className={cn(th, "p-0 max-phone:p-0")}>
+                    <button type="button" onClick={() => cycle(c)} title={`Sort by ${c.label}`} className={cn("group/sort inline-flex h-9 w-full cursor-pointer items-center gap-1 border-0 bg-transparent px-4 text-left font-medium text-inherit hover:text-fg max-phone:px-3", c.align === "right" && "justify-end text-right")}>
                       {headerLabel(c.label)}<SortMark direction={on ? order.direction : null} />
                     </button>
                   </th>
-                ) : <th key={id} className={cn(th, c.align === "right" && "text-right", raised && "border-b-0 bg-transparent")}>{headerLabel(c.label)}</th>;
+                ) : <th key={id} className={cn(th, c.align === "right" && "text-right")}>{headerLabel(c.label)}</th>;
               })}
             </tr>
           </thead>
@@ -175,30 +201,31 @@ export function Table({ columns, rows, onRowClick, empty = "Nothing here yet.", 
             {shown.map((row, i) => (
               <tr
                 key={row.id ?? row.name ?? i}
-                className={cn(tr, rowEnter, raised && "hover:[&>td]:bg-[color-mix(in_srgb,var(--color-fg)_3.5%,var(--color-screen))] [&:last-child>td]:border-b", onRowClick && "cursor-pointer focus-visible:-outline-offset-2")}
+                className={cn(tr, rowEnter, onRowClick && "cursor-pointer focus-visible:-outline-offset-2")}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
                 onKeyDown={onRowClick ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row); } : undefined}
               >
-                {columns.map((c, j) => (
-                  <td key={c.key || c.label} className={cn(td, c.align === "right" && "text-right", c.width, raised && panelCell(i, shown.length, j, columns.length))}>{c.render ? c.render(row) : formatCell(row[c.key])}</td>
+                {columns.map((c) => (
+                  <td key={c.key || c.label} className={cn(td, c.align === "right" && "text-right", c.width)}>{c.render ? c.render(row) : formatCell(row[c.key])}</td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {pages > 1 && (
-        <div className={cn("flex flex-wrap items-center justify-between gap-3 py-2 text-ui-sm text-muted", raised ? "px-3 pt-2.5 pb-1.5" : "border-t border-line px-inset")}>
-          <span className="tabular-nums">{`${from}–${to} of ${sorted.length.toLocaleString()}`}</span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
-            <span className="tabular-nums">Page {current + 1} of {pages}</span>
-            <Button size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
-          </div>
+      {(pages > 1 || search) && (
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-1.5 text-ui-sm text-muted">
+          <span className="tabular-nums">{pages > 1 ? `${from}–${to} of ${total}` : total}</span>
+          {pages > 1 && (
+            <div className="flex items-center gap-2">
+              <Button size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
+              <Button size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </div>,
   );
 }
 
@@ -221,7 +248,8 @@ export function when(iso) {
   if (Math.abs(seconds) < 60) return "just now";
   if (Math.abs(seconds) < 3600) return `${Math.round(seconds / 60)}m ago`;
   if (Math.abs(seconds) < 86400) return `${Math.round(seconds / 3600)}h ago`;
-  return date.toLocaleString();
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return date.toLocaleString(undefined, { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/ /g, "\u00a0"); // one line in a table
 }
 
 /** A moment still to come, as "in 4 min"; one already past as "due now". */
