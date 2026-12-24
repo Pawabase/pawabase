@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { type ErrorComponentProps, Outlet, createFileRoute, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { PageProvider } from "@/app/core/nav";
+import { pageGap } from "@/app/core/engine";
 import { ErrorBoundary } from "@/app/routing/boundaries";
 import { FrameSlot, StudioFrame } from "@/app/shell/Layout";
 import PageLoader from "@/app/shell/PageLoader";
@@ -8,6 +9,7 @@ import StatusPage, { kindOf } from "@/app/shell/StatusPage";
 import { openProject } from "@/app/routing/session";
 import { onCloud } from "@/app/core/host";
 import { projectAddress } from "@/app/core/address";
+import PageGap from "@/shared/components/PageGap";
 import NotFound from "@/app/errors/NotFound";
 import Unavailable from "@/app/errors/Unavailable";
 
@@ -62,12 +64,13 @@ function StudioLayout() {
     const kind = leaf?.staticData?.kind ?? null;
     return { url, key: leaf?.id ?? url, props: { ...session, studioProject: project, envs, env: project, section, kind, ...data } };
   }, [session, project, envs, leaf, url]);
+  const gap = pageGap(page.props.section, page.props.engine);
   return (
     <PageProvider value={page}>
       <StudioFrame />
       <FrameSlot>
         <ErrorBoundary resetKey={page.key}>
-          <Outlet />
+          {gap ? <PageGap gap={gap} /> : <Outlet />}
         </ErrorBoundary>
       </FrameSlot>
     </PageProvider>

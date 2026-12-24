@@ -28,7 +28,8 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 - `PUBLIC_URL_OVERRIDE`: the address people reach it at, if not `http://localhost` (for example `-e PUBLIC_URL_OVERRIDE=http://localhost:8080` with `-p 8080:80`).
 - `ADMIN_PASSWORD`: the Studio password you choose (otherwise a generated one is kept in `/data/.env`).
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
-- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime` and `logs` (for example `studio,realtime`).
+- `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
+- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs` and `flowrun` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes.
 - `AIO_WORKERS`: processes per service, instead of the profile's number.
 - `OBJECTS_ENDPOINT`, `OBJECTS_BUCKET`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY`: keep files in an S3 store instead of `/data/files`.
 
@@ -45,6 +46,24 @@ It reads the container's own CPU and memory limits when it starts and sizes itse
 | `standard` | more | grows with the machine: a data API process for every 2 CPUs, one for every 4 for sign-in, realtime and flows, and a fifth of the memory for the Postgres cache |
 
 1 CPU with 1 GB is the smallest we recommend: it uses about 620 MB when quiet and starts in about half a minute. It also runs on half a CPU, slowly: over two minutes to start, and about a second a request when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FLOWRUN_WORKER_CONCURRENCY=8`.
+
+## On SQLite
+
+```sh
+docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWABASE_DB=sqlite pawabase/pawabase
+```
+
+`PAWABASE_DB=sqlite` keeps the whole project in SQLite files under `/data/sqlite`, one per schema (`public.db` holds your tables, `idhub.db` your users, and so on), and starts no Postgres. Choose it when the volume is new: a volume made on one engine does not start on the other.
+
+It suits a small project. Tables, the REST API, policies, sign-in, files, realtime, flows, logs and analytics work as they do on Postgres. Single requests and log lines are kept for a day and up to 200 MB, totals by the hour for a month; `LOGS_DAYS`, `LOGS_MAX_MB` and `LOGS_HOUR_DAYS` change that. What needs Postgres, and is marked so in Studio:
+
+- vector fields and search by meaning
+- announcing changes made to tables outside the API
+- the figures of the Postgres server itself in Analytics (connections, cache, PgBouncer)
+- ranked text search, and index types other than B-tree
+- connecting to the database from outside with a connection string
+
+Only one write happens at a time in each file, so a project with many writes at once belongs on Postgres. To back it up, stop the container and copy `/data`.
 
 ## Tags
 

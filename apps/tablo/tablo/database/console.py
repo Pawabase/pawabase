@@ -5,6 +5,7 @@ itself holds read-only. Which environment the SQL can reach is not decided here 
 :mod:`tablo.engine.isolation`.
 """
 
+import asyncio
 import re
 
 from gatekit import PawabaseError
@@ -45,9 +46,20 @@ def validate_statement(sql: str, dialect: str) -> None:
 
 
 async def fetch_read_only(source, sql, params=None):
-    """Run a read the database itself holds read-only: one ``READ ONLY`` transaction on one connection."""
+    """Run a read the database itself holds read-only: one ``READ ONLY`` transaction on one connection, or a connection that cannot write."""
     if not is_read_only(sql, source.dialect):
         raise PawabaseError("Only a single read query is allowed.", status=400, code="write_refused")
+    if source.dialect == "sqlite":
+        return await source.fetch(sql, params)
     async with source.transaction() as transaction:
         await transaction.execute_query("SET TRANSACTION READ ONLY")
         return await timed(transaction, "execute_query_dict", sql, params)
+
+
+async def run_within(source, work, seconds: float):
+    """Wait for *work* at most *seconds*, and stop the statement when the time is up."""
+    try:
+        return await asyncio.wait_for(work, timeout=seconds)
+    except TimeoutError:
+        source.interrupt()
+        raise

@@ -22,7 +22,7 @@ from tablo.engine.store import Filter, ResourceSpec, ResourceStore
 from tablo.structure.schema import observe, plan
 from tortoise.context import TortoiseContext
 
-from tests.conftest import ADMIN_URL
+from tests.conftest import ADMIN_URL, postgres_only
 
 needs_db = pytest.mark.skipif(not ADMIN_URL, reason="no Postgres for tablo's tests")
 
@@ -137,6 +137,7 @@ async def _seeded(source, spec):
 
 
 @needs_db
+@postgres_only
 async def test_nearest_neighbours_come_back_closest_first_with_their_distance(docs):
     source, spec = docs
     store = await _seeded(source, spec)
@@ -170,6 +171,7 @@ async def test_nearest_neighbours_come_back_closest_first_with_their_distance(do
 
 
 @needs_db
+@postgres_only
 async def test_a_wrong_length_or_unknown_field_is_refused_not_run(docs):
     source, spec = docs
     store = await _seeded(source, spec)
@@ -184,6 +186,7 @@ async def test_a_wrong_length_or_unknown_field_is_refused_not_run(docs):
 
 
 @needs_db
+@postgres_only
 async def test_an_hnsw_index_can_be_built_on_the_column(docs):
     source, spec = docs
     await _seeded(source, spec)
@@ -203,6 +206,7 @@ async def test_an_hnsw_index_can_be_built_on_the_column(docs):
 
 
 @needs_db
+@postgres_only
 async def test_full_text_search_across_several_fields_runs_on_real_postgres(docs):
     """The separator between fields once went as an untyped parameter, which Postgres refuses."""
     source, spec = docs
@@ -212,6 +216,7 @@ async def test_full_text_search_across_several_fields_runs_on_real_postgres(docs
 
 
 @needs_db
+@postgres_only
 async def test_pgvector_goes_where_every_environment_can_reach_it(docs):
     """One extension per database: in the first environment's own schema, the others couldn't use it."""
     source, spec = docs

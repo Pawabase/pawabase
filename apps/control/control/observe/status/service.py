@@ -79,6 +79,12 @@ async def workers_ok(n: Control) -> bool:
     return any(row.alive or (row.last_seen and aware(row.last_seen) >= now - WORKER_TTL) for row in rows if (row.kind or "worker") == "worker" or row.status == "running")
 
 
+def watched(n: Control | None) -> tuple[str, ...]:
+    """The parts this instance runs. One left out on purpose (``PAWABASE_OFF``) is not a part that is down."""
+    off = {part.strip() for part in (n.settings.off if n else "").split(",")}
+    return tuple(source for source in PROBED if SERVICES.get(source, "flowrun") not in off)
+
+
 async def probe(n: Control, source: str) -> bool:
     """Whether one component is answering right now."""
     try:
@@ -96,8 +102,9 @@ async def probe(n: Control, source: str) -> bool:
 async def sample_local(n: Control) -> None:
     """Ask every part how it is, once, and keep ninety days of the answers."""
     now = datetime.now(UTC)
-    answers = await asyncio.gather(*(probe(n, source) for source in PROBED))
-    await StatusSample.bulk_create([StatusSample(component=source, at=now, ok=ok) for source, ok in zip(PROBED, answers)])
+    sources = watched(n)
+    answers = await asyncio.gather(*(probe(n, source) for source in sources))
+    await StatusSample.bulk_create([StatusSample(component=source, at=now, ok=ok) for source, ok in zip(sources, answers)])
     await StatusSample.filter(at__lt=now - timedelta(days=HISTORY_DAYS + 5)).delete()
 
 
@@ -175,7 +182,8 @@ async def build(*, include_disabled: bool = False) -> dict[str, Any] | None:
     project = (_control.settings.project_name if _control else "") or "Pawabase"
     title = page.title if page and page.title != "Status" else f"{project} status"
     description = page.description if page and page.description else f"How {project} is doing right now."
-    configured = normalise(page.components if page else None)
+    runs = watched(_control)
+    configured = [item for item in normalise(page.components if page else None) if item["source"] in runs]
     now = datetime.now(UTC)
     since = now - timedelta(days=HISTORY_DAYS)
     samples = await StatusSample.filter(at__gte=since).order_by("-at").limit(200_000)

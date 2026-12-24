@@ -27,7 +27,7 @@ from redis.asyncio import Redis
 from sillo.auth.apikey import hash_api_key
 from gatekit.policy.engine import PolicyEngine, policy_from_definition
 
-from gatekit.direct import Directory, as_json
+from gatekit.direct import directory_for, as_json
 from gatekit.principal import Principal
 
 logger = logging.getLogger("gatekit")
@@ -98,7 +98,7 @@ class Kit:
         self._version: str | None = None
         self._polled = 0.0
         self._signers = _signers(settings.public_keys)
-        self.directory = Directory(settings.database_url) if settings.database_url else None
+        self.directory = directory_for(settings.database_url) if settings.database_url else None
 
     async def close(self) -> None:
         await self.http.aclose()

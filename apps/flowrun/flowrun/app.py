@@ -13,9 +13,10 @@ import socket
 from typing import Any
 
 from gatekit import consume, wire
+from gatekit.database import database
 from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import DatabaseConfig, Record
+from sillo.record import Record
 from tortoise import connections
 
 from flowrun.container import STATE_KEY, Flowrun
@@ -56,7 +57,7 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
     app.use(CustomRouteDispatcher, flowrun=h)
     h.db = wire(
         app, service="flowrun", kit=h.kit, redis=h.redis,
-        record=Record(DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas), model_modules=MODEL_MODULES),
+        record=Record(database(settings.database_url, generate_schemas=settings.generate_schemas, schema="flows"), model_modules=MODEL_MODULES),
     )  # fmt: skip
     errors.install(app)
 

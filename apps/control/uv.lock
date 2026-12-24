@@ -424,6 +424,7 @@ name = "gatekit"
 version = "0.1.0"
 source = { directory = "../../packages/gatekit" }
 dependencies = [
+    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "httpx" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -433,6 +434,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiosqlite", specifier = ">=0.20" },
     { name = "asyncpg", specifier = ">=0.29" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },

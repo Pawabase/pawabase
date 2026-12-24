@@ -8,6 +8,7 @@ from gatekit import manage
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 
+from control.container import control_of
 from control.observe.common import audit, dump
 from control.observe.status import service as status_page
 from control.observe.status.models import StatusPage
@@ -49,9 +50,10 @@ def register(r: Router) -> None:
                 "components": status_page.DEFAULT_COMPONENTS,
             }
         )
-        settings["components"] = status_page.normalise(settings["components"])
+        sources = status_page.watched(control_of(ctx))
+        settings["components"] = [part for part in status_page.normalise(settings["components"]) if part["source"] in sources]
         preview = await status_page.build(include_disabled=True) if page else None
-        return {"settings": settings, "preview": preview, "sources": list(status_page.PROBED)}
+        return {"settings": settings, "preview": preview, "sources": list(sources)}
 
     @r.put(f"{base}/status-page", tags=["status"], request_model=PageBody, summary="Save the status page's settings")
     async def put_page(ctx: HttpContext, payload: PageBody):

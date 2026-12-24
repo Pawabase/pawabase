@@ -14,11 +14,12 @@ import binascii
 import importlib
 import os
 import ssl
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from gatekit import span
+from gatekit.sqlite import client as _sqlite  # noqa: F401 - what ``sqlite:`` addresses open with
+from gatekit.sqlite import is_sqlite
 from tortoise.backends.base.config_generator import expand_db_url
 
 from tablo.engine.sql import dialect_of
@@ -118,9 +119,6 @@ class DataSource:
             credentials = dict(info["credentials"])
             # asyncpg takes a context (Tortoise would only pass ``ssl`` as true: the public authorities), and direct_tls as is
             credentials.update(tls)
-            file_path = credentials.get("file_path")
-            if file_path and file_path != ":memory:":
-                Path(file_path).parent.mkdir(parents=True, exist_ok=True)
             module = importlib.import_module(info["engine"])
             client_class = (
                 module.get_client_class(info)
@@ -128,7 +126,7 @@ class DataSource:
                 else module.client_class
             )
             client = client_class(connection_name=self.alias, **credentials)
-            if getattr(client, "schema", None) and credentials.get("schema"):
+            if not is_sqlite(url) and getattr(client, "schema", None) and credentials.get("schema"):
                 # The environment's own schema first, then ``public``: where an extension such as pgvector keeps its types and operators.
                 # Tortoise uses ``schema`` for nothing but the connection's search_path.
                 client.schema = f"{str(credentials['schema']).replace(chr(34), '')}, public"
@@ -139,7 +137,7 @@ class DataSource:
                     f"could not connect to the environment database: {type(exc).__name__}: {exc}"
                 ) from exc
             schema = credentials.get("schema")
-            if schema:
+            if schema and not is_sqlite(url):
                 # The environment's own schema on a shared Postgres database: made before anything asks for a table in it. Only when
                 # missing: ``IF NOT EXISTS`` still needs CREATE on the database, which an environment's SQL role (data.isolation) lacks.
                 exists = await client.execute_query_dict(
@@ -161,7 +159,7 @@ class DataSource:
                         pass
             self.client = client
             self.schema = str(schema) if schema else None
-            self.file_path = str(file_path) if file_path and file_path != ":memory:" else None
+            self.file_path = str(client.address.file) if is_sqlite(url) else None
             self.dialect = dialect_of(client)
             self.query_class = client.query_class
             return self
@@ -209,6 +207,11 @@ class DataSource:
         except Exception:  # a size is a courtesy, never a failure
             return None
         return None
+
+    def interrupt(self) -> None:
+        """Stop a statement whose caller gave up on it. Postgres stops one itself when the wait is cancelled."""
+        if self.dialect == "sqlite" and self.client is not None:
+            self.client.interrupt()
 
     async def script(self, sql: str) -> None:
         await self.connect()

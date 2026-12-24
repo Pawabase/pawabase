@@ -39,6 +39,8 @@ class Settings(Config):
     change_capture: bool = True
     #: Background loops (change capture, the event reader). Off in tests, which call them directly.
     run_workers: bool = True
+    #: The parts of the instance left out (``PAWABASE_OFF``), so Studio can say so: ``flowrun,logs``.
+    off: str = ""
     debug: bool = False
 
     class Env:

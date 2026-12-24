@@ -6,6 +6,7 @@ import logging
 import re
 from typing import Any
 
+from gatekit.sqlite import SCHEMAS
 from sqlglot import exp, parse
 from sqlglot.errors import SqlglotError
 
@@ -38,8 +39,6 @@ def writable_schemas(source: DataSource) -> set[str]:
 
 
 def schema_is_locked(name: str, source: DataSource) -> bool:
-    if source.dialect != "postgres":
-        return False
     return name not in writable_schemas(source)
 
 
@@ -54,8 +53,9 @@ def mask_secrets(row: dict[str, Any]) -> dict[str, Any]:
 
 async def list_schema_names(source: DataSource) -> list[str]:
     """Every schema a person can open, ``public`` first. SQLite and MySQL have the one schema they already use."""
-    if source.dialect != "postgres":
-        return ["main"] if source.dialect == "sqlite" else ["public"]
+    if source.dialect == "sqlite":
+        address = source.client.address
+        return [name for name in SCHEMAS if address.file_of(name).exists()]
     hidden = ", ".join(f"'{name}'" for name in _HIDDEN_SCHEMAS)
     rows = await source.fetch(
         "SELECT nspname AS name FROM pg_namespace "
@@ -84,19 +84,22 @@ async def list_tables(source: DataSource, schema: str | None = None) -> list[str
     return [row["name"] for row in rows]
 
 
+async def files_catalog(source: DataSource, opened: dict[str, DataSource]) -> dict[str, Any]:
+    """:func:`catalog` for a project on SQLite: *opened* is each schema's file, the project's own first."""
+    return {
+        "schema": source.schema,
+        "schemas": [{"name": name, "locked": schema_is_locked(name, source)} for name in opened],
+        "tables": [
+            {"name": table, "schema": name, "locked": schema_is_locked(name, source)} for name, file in opened.items() for table in await list_tables(file)
+        ],
+    }
+
+
 async def catalog(source: DataSource, reader: DataSource | None = None) -> dict[str, Any]:
     """Schemas and every base table in them that this connection can read. ``schema`` is the one Pawabase manages; the others are locked.
 
     Anything the connection has no right to (the platform's own auth, storage and flows schemas) is left out, so every table offered can be opened.
     """
-    if source.dialect != "postgres":
-        name = "main" if source.dialect == "sqlite" else "public"
-        tables = await list_tables(source)
-        return {
-            "schema": name,
-            "schemas": [{"name": name, "locked": False}],
-            "tables": [{"name": table, "schema": name, "locked": False} for table in tables],
-        }
     own = source.schema or "public"
     looking = reader or source  # a read-only login that can enter every schema sees more than the one tablo works as
     schemas = await list_schema_names(looking)

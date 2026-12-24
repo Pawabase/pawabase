@@ -90,6 +90,21 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}" PAWABASE_PROFILE   # glibc othe
 # PAWABASE_OFF leaves optional parts out: -e PAWABASE_OFF=studio,realtime
 PAWABASE_OFF="${PAWABASE_OFF:-}"; export PAWABASE_OFF
 for part in ${PAWABASE_OFF//,/ }; do
-  case "$part" in studio|realtime|logs) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime and logs, not '$part'"; exit 1 ;; esac
+  case "$part" in studio|realtime|logs|flowrun) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs and flowrun, not '$part'"; exit 1 ;; esac
 done
-echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service processes, Postgres cache $PG_SHARED_BUFFERS${PAWABASE_OFF:+, without $PAWABASE_OFF}"
+
+# PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
+PAWABASE_DB="${PAWABASE_DB:-postgres}"; export PAWABASE_DB
+case "$PAWABASE_DB" in
+  postgres|sqlite) ;;
+  *) echo "pawabase: PAWABASE_DB is postgres or sqlite, not '$PAWABASE_DB'"; exit 1 ;;
+esac
+for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
+  case "$part" in
+    realtime) PROCESSES=$(( PROCESSES - REALTIME_WORKERS )) ;;
+    logs) PROCESSES=$(( PROCESSES - LOGS_WORKERS )) ;;
+    flowrun) PROCESSES=$(( PROCESSES - FLOWRUN_WORKERS )); [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES - FLOWRUN_WORKER_PROCESSES )) ;;
+  esac
+done
+if [ "$PAWABASE_DB" = sqlite ]; then HOLDS="SQLite files"; else HOLDS="Postgres cache $PG_SHARED_BUFFERS"; fi
+echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service processes, $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"

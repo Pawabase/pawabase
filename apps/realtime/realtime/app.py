@@ -7,9 +7,10 @@ services and Studio (publishing past the rules, inspecting connections), and ``/
 from __future__ import annotations
 
 from gatekit import wire
+from gatekit.database import database
 from gatekit.leader import boot
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import DatabaseConfig, Record
+from sillo.record import Record
 from tortoise import connections
 
 from realtime.channels import routes as channel_routes
@@ -37,8 +38,8 @@ def create_app(settings: Settings | None = None, *, realtime: RealtimeService | 
     p = realtime or RealtimeService(settings)
     app = SilloApp(title="Realtime", version=VERSION, description="Realtime for a Pawabase instance.", debug=settings.debug, trailing_slash="ignore")
     app.state[STATE_KEY] = p
-    database = DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas)
-    p.db = wire(app, service="realtime", kit=p.kit, redis=p.redis, record=Record(database, model_modules=MODEL_MODULES))
+    store = database(settings.database_url, generate_schemas=settings.generate_schemas, schema="realtime")
+    p.db = wire(app, service="realtime", kit=p.kit, redis=p.redis, record=Record(store, model_modules=MODEL_MODULES))
     register_routes(app, p.realtime)
     manage = Router(prefix="/realtime/v1/manage")
     channel_routes.register(manage, p.realtime)

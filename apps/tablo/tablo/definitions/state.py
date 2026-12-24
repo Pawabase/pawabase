@@ -28,9 +28,10 @@ from tablo.definitions.models import (
     SchemaDef,
     TransformerDef,
 )
+from tablo.engine import inspect as db_inspect
 from tablo.engine.source import DataSource
 from tablo.engine.store import ResourceSpec, ResourceStore
-from tablo.platform.dburl import data_schema_name, with_schema
+from tablo.platform.dburl import data_schema_name, schema_file, with_schema
 from tablo.platform.settings import InstanceSettings
 
 if TYPE_CHECKING:
@@ -90,6 +91,18 @@ class DataState:
         """A read-only connection that can see every schema, or ``None`` when the instance has none."""
         url = self.platform.settings.studio_database_url
         return await self.platform.sources.get(url, alias="studio") if url else None
+
+    async def schema_source(self, schema: str) -> DataSource:
+        """Another of the project's schemas on SQLite, open for reading only."""
+        return await self.platform.sources.get(schema_file(self.database_url(), schema), alias=f"studio-{schema}")
+
+    async def catalog(self) -> dict[str, Any]:
+        """Every schema and table Studio may open."""
+        source = await self.source()
+        if source.dialect != "sqlite":
+            return await db_inspect.catalog(source, await self.reader())
+        names = await db_inspect.list_schema_names(source) if self.platform.settings.studio_database_url else [source.schema]
+        return await db_inspect.files_catalog(source, {name: source if name == source.schema else await self.schema_source(name) for name in names})
 
     def spec(self, name: str) -> ResourceSpec:
         spec = self.specs.get(name)

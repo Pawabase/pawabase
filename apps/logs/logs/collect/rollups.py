@@ -9,7 +9,8 @@ from typing import Any, NamedTuple
 
 import asyncpg
 
-from logs.store.schema import BOUNDS_US, BUCKETS
+from logs.store import lite
+from logs.store.schema import BOUNDS_US, BUCKETS, LAT
 
 #: How many different values of one dimension can be added in one batch. The rest is counted together, so a scan of random paths or a
 #: flood from many addresses cannot grow the table without end.
@@ -99,16 +100,32 @@ def _upsert(table: str, third: str, fourth: str, kind: str, extra: bool) -> str:
         ON CONFLICT ({keys}) DO UPDATE SET lat = ARRAY[{lat}], {", ".join(f"{c} = {table}.{c} + EXCLUDED.{c}" for c in counts)}"""
 
 
+def _upsert_one(table: str, third: str, fourth: str, extra: bool) -> str:
+    """The same for SQLite, a row at a time: it has no arrays, so the histogram is a column for each bucket."""
+    keys = ["bucket", third, fourth]
+    counts = ["n", "dur_us", "bytes_in", "bytes_out", *(["e4", "e5"] if extra else []), *LAT]
+    return f"""INSERT INTO {table} ({", ".join(keys + counts)}) VALUES ({", ".join(f"${i}" for i in range(1, len(keys + counts) + 1))})
+        ON CONFLICT ({", ".join(keys)}) DO UPDATE SET {", ".join(f"{c} = {table}.{c} + EXCLUDED.{c}" for c in counts)}"""
+
+
 UPSERTS = {"minute": _upsert("rollup_minute", "service", "cls", "smallint", False), "hour": _upsert("rollup_hour", "service", "cls", "smallint", False),
            "dim": _upsert("rollup_dim", "dim", "name", "text", True)}  # fmt: skip
+
+
+UPSERTS_ONE = {"minute": _upsert_one("rollup_minute", "service", "cls", False), "hour": _upsert_one("rollup_hour", "service", "cls", False),
+               "dim": _upsert_one("rollup_dim", "dim", "name", True)}  # fmt: skip
 
 
 async def add(conn: asyncpg.Connection, rows: list[Row]) -> None:
     for unit, groups in fold(rows).items():
         if not groups:
             continue
+        counts = (0, 1, 2, 3, 5, 6) if unit == "dim" else (0, 1, 2, 3)
+        if isinstance(conn, lite.Connection):
+            await conn.executemany(UPSERTS_ONE[unit], [(*key, *(v[i] for i in counts), *v[4]) for key, v in groups.items()])
+            continue
         values = list(groups.values())
         columns = [[key[i] for key in groups] for i in range(3)]
         columns.append([",".join(map(str, v[4])) for v in values])
-        columns += [[v[i] for v in values] for i in ((0, 1, 2, 3, 5, 6) if unit == "dim" else (0, 1, 2, 3))]
+        columns += [[v[i] for v in values] for i in counts]
         await conn.execute(UPSERTS[unit], *columns)

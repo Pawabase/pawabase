@@ -15,6 +15,8 @@ from typing import Any
 
 import asyncpg
 
+from logs.read.stats import slot
+
 TERM = re.compile(r'(-?)(?:([a-z_]+):)?(?:"([^"]*)"|(\S+))')
 COMPARE = re.compile(r"^(>=|<=|>|<)(-?\d+(?:\.\d+)?)$")
 REQUESTS = {"path": "path", "route": "route", "method": "method", "status": "status", "service": "service", "ip": "ip", "country": "country", "key": "key_id", "key_id": "key_id",
@@ -103,7 +105,7 @@ async def requests(pool: asyncpg.Pool, since: dt.datetime, until: dt.datetime, t
         found: dict[str, list[dict[str, Any]]] = {}
         if facets:  # what else could narrow this down, from the newest matches
             columns = ("status", "method", "service", "route", "country", "agent")
-            for r in await conn.fetch(f"WITH m AS (SELECT {', '.join(columns)} FROM requests WHERE {base} ORDER BY ts DESC LIMIT 10000), f AS ({' UNION ALL '.join(f"SELECT '{c}' AS field, {c}::text AS value FROM m" for c in columns)}), c AS (SELECT field, value, count(*) AS n, row_number() OVER (PARTITION BY field ORDER BY count(*) DESC, value) AS at FROM f WHERE value IS NOT NULL GROUP BY 1, 2) SELECT field, value, n FROM c WHERE at <= 8 ORDER BY field, n DESC", *args[:count]):
+            for r in await conn.fetch(f"WITH m AS (SELECT {', '.join(columns)} FROM requests WHERE {base} ORDER BY ts DESC LIMIT 10000), f AS ({' UNION ALL '.join(f"SELECT '{c}' AS field, CAST({c} AS text) AS value FROM m" for c in columns)}), c AS (SELECT field, value, count(*) AS n, row_number() OVER (PARTITION BY field ORDER BY count(*) DESC, value) AS at FROM f WHERE value IS NOT NULL GROUP BY 1, 2) SELECT field, value, n FROM c WHERE at <= 8 ORDER BY field, n DESC", *args[:count]):
                 found.setdefault(r["field"], []).append({"value": r["value"], "n": r["n"]})
     rows, nxt = listing(rows, limit)
     return {"data": [show(r) for r in rows], "next": nxt, **({"facets": found} if facets else {})}
@@ -133,10 +135,12 @@ async def trace(pool: asyncpg.Pool, request_id: str) -> dict[str, Any] | None:
 
 async def errors(pool: asyncpg.Pool, status: str, since: dt.datetime, limit: int) -> list[dict[str, Any]]:
     async with pool.acquire() as conn:
-        rows = await conn.fetch("""SELECT g.*, coalesce(h.n, 0)::bigint AS recent, coalesce(h.series, '[]') AS series FROM error_groups g
-            LEFT JOIN LATERAL (SELECT sum(n) AS n, json_agg(json_build_object('t', bucket, 'n', n) ORDER BY bucket) AS series FROM error_hours WHERE group_id = g.id AND bucket >= $2) h ON true
-            WHERE ($1 = 'all' OR g.status = $1) AND g.last_seen >= $2 ORDER BY g.last_seen DESC LIMIT $3""", status, since, limit)
-    return [{**{k: v for k, v in r.items() if k != "fingerprint"}, "sample": json.loads(r["sample"]), "series": json.loads(r["series"])} for r in rows]
+        rows = await conn.fetch("SELECT * FROM error_groups WHERE ($1 = 'all' OR status = $1) AND last_seen >= $2 ORDER BY last_seen DESC LIMIT $3", status, since, limit)
+        hours = await conn.fetch("SELECT group_id, bucket, n FROM error_hours WHERE group_id = ANY($1::bigint[]) AND bucket >= $2 ORDER BY bucket", [r["id"] for r in rows], since)
+    series: dict[int, list[dict[str, Any]]] = {}
+    for h in hours:
+        series.setdefault(h["group_id"], []).append({"t": h["bucket"].isoformat(), "n": h["n"]})
+    return [{**{k: v for k, v in r.items() if k != "fingerprint"}, "sample": json.loads(r["sample"]), "recent": sum(p["n"] for p in series.get(r["id"], [])), "series": series.get(r["id"], [])} for r in rows]
 
 
 # One stream: every request and every line the services wrote, in the order they happened.
@@ -239,7 +243,7 @@ async def volume(pool: asyncpg.Pool, since: dt.datetime, until: dt.datetime, tex
             args: list[Any] = [since, until]
             which = 0 if kind == "request" else 1
             sums = ", ".join(f"count(*) FILTER (WHERE {LEVELS[name][which]}) AS {name}" for name in LEVELS)
-            for r in await conn.fetch(f"SELECT (floor(extract(epoch FROM ts) / {step}) * {step})::bigint AS t, {sums} FROM {KINDS[kind][1]} WHERE {' AND '.join(stream_where(kind, words, level, extra, args))} GROUP BY 1", *args):
+            for r in await conn.fetch(f"SELECT {slot("ts", step)} AS t, {sums} FROM {KINDS[kind][1]} WHERE {' AND '.join(stream_where(kind, words, level, extra, args))} GROUP BY 1", *args):
                 if r["t"] in points:
                     for name in LEVELS:
                         points[r["t"]][name] += r[name]

@@ -16,7 +16,7 @@ from typing import Any
 
 from gatekit import PawabaseError
 from pypika_tortoise import Order, Table
-from pypika_tortoise.functions import Coalesce, Count, Star
+from pypika_tortoise.functions import Coalesce, Count, Lower, Star
 from tortoise.exceptions import IntegrityError
 
 from tablo.engine import inspect as db_inspect
@@ -40,6 +40,8 @@ from tablo.platform.ids import new_ulid
 MAX_PAGE_SIZE = 200
 #: Most records one unpaginated list may return.
 MAX_UNPAGINATED = 5000
+#: Engines that give back the rows a write touched.
+RETURNING = ("postgres", "sqlite")
 FILTER_OPERATORS = (
     "eq",
     "neq",
@@ -257,7 +259,7 @@ class ResourceStore:
         if op == "like":
             return column.like(value)
         if op == "ilike":
-            return column.ilike(value) if self.source.dialect == "postgres" else column.like(value)
+            return column.ilike(value) if self.source.dialect == "postgres" else Lower(column).like(value.lower())
         raise SqlError(f"unknown filter operator {op!r}")
 
     def _where(self, query: Any, filters: Sequence[Filter]) -> Any:
@@ -364,7 +366,10 @@ class ResourceStore:
             total = int(result[0]["total"]) if result else 0
         return rows, total
 
-    async def get(self, record_id: Any) -> dict[str, Any] | None:
+    async def get(self, record_id: Any, *, client: Any = None) -> dict[str, Any] | None:
+        """One record. Inside a transaction, give its *client*: on SQLite any other connection of this process would wait for it to end."""
+        if client is not None:
+            return await self._get_with(client, record_id)
         rows, _ = await self.list(
             filters=[Filter(self.spec.primary_key, "eq", record_id)], limit=1, count=False
         )
@@ -421,7 +426,7 @@ class ResourceStore:
         query = qc.into(self.table).columns(*values.keys()).insert(*values.values())
         runner = client or self.source.client
         try:
-            if dialect == "postgres":
+            if dialect in RETURNING:
                 # The new row comes back from the insert itself, so it is not read again with a second statement (and a second trip
                 # through the pool). It is the row as stored, defaults included.
                 query = query.returning(Star())
@@ -471,7 +476,7 @@ class ResourceStore:
                 == self._encode(self.spec.primary_key, record_id)
             )
             try:
-                if self.source.dialect == "postgres":
+                if self.source.dialect in RETURNING:
                     # The updated row comes back from the statement itself, so it is not read again (one statement instead of two).
                     sql, params = query.returning(Star()).get_parameterized_sql()
                     rows = await timed(runner, "execute_query_dict", sql, params)

@@ -8,9 +8,10 @@ from typing import Any
 
 import httpx
 from gatekit import open_routes, public, wire
+from gatekit.database import database
 from gatekit.leader import boot, elected
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import DatabaseConfig, Record
+from sillo.record import Record
 from tortoise import connections
 
 from control import manage
@@ -31,8 +32,8 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
     app = SilloApp(title="Control", version=VERSION, description="The central API of a Pawabase instance.", debug=settings.debug, trailing_slash="ignore")
     app.state[STATE_KEY] = n
     models = tuple(path for domain in DOMAINS for path in domain.models)
-    database = DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas)
-    n.db = wire(app, service="control", kit=n.kit, redis=n.redis, record=Record(database, model_modules=models) if models else None)
+    store = database(settings.database_url, generate_schemas=settings.generate_schemas, schema="control")
+    n.db = wire(app, service="control", kit=n.kit, redis=n.redis, record=Record(store, model_modules=models) if models else None)
     for domain in DOMAINS:
         for prepare in domain.setup:
             prepare(n)

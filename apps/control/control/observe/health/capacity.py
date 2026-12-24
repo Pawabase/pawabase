@@ -57,7 +57,7 @@ def directory_bytes(path: Path, limit: int = FILE_LIMIT) -> tuple[int, bool]:
 async def environment_usage(n: Control) -> dict[str, Any]:
     """One environment's keys, buckets and tables (from the services that hold them), and its database's size (tablo)."""
     if n.data is not None:
-        sized = await n.data.sql("SELECT pg_database_size(current_database())", [], write=False)
+        sized = {"rows": [[await n.data.size_bytes()]]}
     else:
         sized = await feeds.ask(n, "tablo", "/internal/v1/sql", method="POST", json={"sql": "SELECT pg_database_size(current_database())", "params": [], "write": False})
     rows = sized.get("rows") or [[None]]
@@ -68,7 +68,7 @@ async def environment_usage(n: Control) -> dict[str, Any]:
         "api_keys": await count_rows(n, "idhub", "/platform/v1/keys"),
         "buckets": await count_rows(n, "storage_api", "/platform/v1/buckets"),
         "resources": await count_rows(n, "tablo", "/platform/v1/resources"),
-        "database": {"dialect": "postgres", "bytes": size},
+        "database": {"dialect": n.engine, "bytes": size},
         "storage": {
             "driver": stored.get("driver"),
             "bytes": stored.get("bytes"),
