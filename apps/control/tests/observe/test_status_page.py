@@ -45,3 +45,13 @@ def test_an_older_pages_parts_become_the_ones_watched_today():
     mixed = [{"name": "Mine", "source": "api"}, {"name": "By hand", "source": "manual"}, {"name": "Mail", "source": "mail"}]
     assert status.normalise(mixed) == [{"name": "Mine", "source": "data"}]
     assert status.normalise([]) == status.DEFAULT_COMPONENTS
+
+
+async def test_a_part_left_out_of_the_instance_is_not_shown_as_down(api):
+    api.settings.off = "logs, flowrun"
+    try:
+        page = (await api.http.get("/status.json")).json()
+        names = {part["name"] for part in page["components"]}
+        assert "Data API" in names and not names & {"Flows", "Jobs and schedules"}
+    finally:
+        api.settings.off = ""
