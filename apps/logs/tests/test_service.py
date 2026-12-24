@@ -1,4 +1,4 @@
-"""The log service against a real Postgres (``LOGS_TEST_POSTGRES`` as an admin URL): what the services send, the front door's access log, and every read route."""
+"""The log service on SQLite and, with ``LOGS_TEST_POSTGRES`` as an admin URL, on a real Postgres: what the services send, the front door's access log, and every read route."""
 
 from __future__ import annotations
 
@@ -35,8 +35,11 @@ async def run(url: str, sql: str) -> None:
         await conn.close()
 
 
-@pytest.fixture
-def database():
+@pytest.fixture(params=["sqlite", "postgres"])
+def database(request, tmp_path):
+    if request.param == "sqlite":
+        yield f"sqlite://{tmp_path}/data"
+        return
     if not ADMIN:
         pytest.skip("no Postgres for the log service's tests")
     name = "logs_test_" + uuid.uuid4().hex[:10]
@@ -109,7 +112,9 @@ def test_the_front_doors_access_log_becomes_requests(client, key):
     assert overview["totals"]["requests"] == 2 and overview["totals"]["server_errors"] == 1
 
 
-def test_the_databases_own_log_becomes_lines_from_the_service_postgres(client, key):
+def test_the_databases_own_log_becomes_lines_from_the_service_postgres(client, key, database):
+    if database.startswith("sqlite"):
+        pytest.skip("there is no Postgres to have a log")
     time.sleep(3.5)
     found = read(client, key, "/v1/logs?minutes=100000&source=postgres").json()["data"]
     by_message = {row["message"]: row for row in found}
