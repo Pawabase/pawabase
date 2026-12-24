@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
-import { PageHead, Segmented } from "@/shared/components/ui";
+import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
+import { sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
 import { WINDOWS } from "@/features/observability/Health";
 import Boards, { useReports } from "@/features/analytics/Boards";
@@ -48,6 +49,7 @@ export default function Analytics({ env }) {
   const find = (q) => router.visit(`${envHref(env, "logs")}?q=${encodeURIComponent(q)}`);
   const part = PARTS.find(([k]) => section === `svc:${k}`);
   const engine = ENGINES.find(([k]) => section === `eng:${k}`);
+  const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, useEngine());
   const report = reports.reports.find((r) => section === `report:${r.id}`);
   const title = part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
   const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "bolt", "svc:flowrun": "flows", "svc:control": "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
@@ -70,7 +72,7 @@ export default function Analytics({ env }) {
         <PageHead variant="plain" title={title || "Analytics"} description={ABOUT[section] || (part ? "How this part of your project is doing." : engine ? (engine[0] === "postgres" ? "The database engine: connections, transactions, memory use and size." : "The connection pooler between the services and the database: throughput and how long clients wait.") : "Your own dashboard: add panes and choose what each one shows.")} />
         <div className="flex shrink-0 items-center justify-between gap-3 pb-3">
           <select aria-label="Section" value={section} onChange={(e) => subnav.onSelect(e.target.value)} className="h-control rounded-control border border-line bg-surface px-2 text-ui navigation:hidden">{subnav.groups.flatMap((g) => g.items).map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}</select>
-          {!["live", "errors", "unusual"].includes(section) && <span className="ml-auto"><Segmented options={WINDOWS} value={minutes} onChange={setMinutes} /></span>}
+          {!["live", "errors", "unusual"].includes(section) && !(engine && gap) && <span className="ml-auto"><Segmented options={WINDOWS} value={minutes} onChange={setMinutes} /></span>}
         </div>
         <div className="flex min-w-0 flex-col">
           {section === "overview" && <Overview env={env} minutes={minutes} go={setSection} />}
@@ -82,7 +84,8 @@ export default function Analytics({ env }) {
           {section === "unusual" && <Unusual env={env} />}
           {section === "queries" && <Database env={env} minutes={minutes} onFind={find} />}
           {section === "network" && <Network env={env} minutes={minutes} onFind={find} />}
-          {engine && <Engine key={engine[0]} env={env} minutes={minutes} source={engine[0]} onFind={find} />}
+          {engine && gap && <EmptyState title={gap.title}>{gap.why}</EmptyState>}
+          {engine && !gap && <Engine key={engine[0]} env={env} minutes={minutes} source={engine[0]} onFind={find} />}
           {part && <Service key={part[0]} env={env} minutes={minutes} part={part} onFind={find} />}
           {report && <Boards key={report.id} env={env} minutes={minutes} report={report} update={reports.update} remove={(id) => { reports.remove(id); setSection("overview"); }} />}
         </div>

@@ -6,6 +6,7 @@ import { Icon } from "@/shared/components/icons";
 import { DataTable, DockedPanel } from "@/shared/components/DockedTable";
 import { envPath, get } from "@/app/core/api";
 import RequestTrace from "@/features/observability/RequestTrace";
+import { needsPostgres, useEngine } from "@/app/core/engine";
 import { levelTone, ms, number, SERVICES, serviceName, statusTone, useTW } from "@/features/traffic/api";
 import AdvancedFilter from "@/features/traffic/AdvancedFilter";
 import FilterBar from "@/features/traffic/FilterBar";
@@ -25,13 +26,15 @@ const SHOW_OPTIONS = [["request", "Requests", "networking"], ...SERVICES.map(([k
 
 /** What the list shows: requests first, then each service's own lines. Pick any number; none picked shows everything. */
 function ShowMenu({ value, onChange }) {
+  const noServer = needsPostgres("engine_metrics", useEngine()); // on SQLite no Postgres or PgBouncer writes lines
+  const options = SHOW_OPTIONS.filter(([key]) => !(noServer && ["postgres", "pgbouncer"].includes(key)));
   const toggle = (key) => onChange(value.includes(key) ? value.filter((k) => k !== key) : SHOW_OPTIONS.map(([k]) => k).filter((k) => k === key || value.includes(k)));
   const label = !value.length ? "Everything" : value.length === 1 ? SHOW_OPTIONS.find(([k]) => k === value[0])?.[1] : `${value.length} selected`;
   return (
     <Popover label="Show" width={240} align="start" trigger={(props) => <Button {...props}>{label}<Icon name="chevronDown" size={14} /></Button>}>
       {() => (
         <div className="flex flex-col gap-0.5 p-2" role="menu">
-          {SHOW_OPTIONS.map(([key, name, icon], i) => (
+          {options.map(([key, name, icon], i) => (
             <div key={key}>
               {i === 1 && <div className="-mx-2 my-1.5 border-t border-line" />}
               <label className="flex cursor-pointer items-center gap-2.5 rounded-control px-2 py-1.5 text-ui-sm hover:bg-hover">

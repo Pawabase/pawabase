@@ -36,10 +36,12 @@ export function pageGap(section, engine) {
   const part = PART_OF[section];
   if (!part || !engine) return null;
   const one = part === "realtime";
-  if (needsPostgres(part, engine)) return { title: `${SAYS[part]} need Postgres`, why: "This project runs on SQLite. The rest of your project works as usual." };
   if (engine.off?.includes(part)) return { title: `${SAYS[part]} ${one ? "is" : "are"} turned off`, why: `This project was set up without ${one ? "it" : "them"}, to keep it small.` };
   return null;
 }
+
+/** The same for a section inside a page that only a Postgres project has. */
+export const sectionGap = (feature, title, engine) => (needsPostgres(feature, engine) ? { title, why: "This project runs on SQLite, so there is nothing to show here." } : null);
 
 /** This project's engine, for a page. */
 export const useEngine = () => usePage().props.engine || EVERYTHING;

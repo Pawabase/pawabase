@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EVERYTHING, needsPostgres, pageGap } from "./engine";
+import { EVERYTHING, needsPostgres, pageGap, sectionGap } from "./engine";
 
-const sqlite = { engine: "sqlite", needs_postgres: ["vector", "capture", "logs"], off: ["flowrun", "logs"] };
+const sqlite = { engine: "sqlite", needs_postgres: ["vector", "capture", "engine_metrics"], off: ["flowrun"] };
 
 describe("what a project's database leaves out", () => {
   it("shows every page on Postgres, and before the engine is known", () => {
@@ -10,9 +10,11 @@ describe("what a project's database leaves out", () => {
       expect(pageGap(page, undefined)).toBeNull();
     }
   });
-  it("says a page needs Postgres rather than that it is off, when both are true", () => {
-    expect(pageGap("logs", sqlite).title).toMatch(/need Postgres$/);
-    expect(pageGap("traffic", sqlite).title).toMatch(/need Postgres$/);
+  it("shows logs, traffic and analytics on SQLite, except the figures of the Postgres server", () => {
+    for (const page of ["logs", "traffic", "analytics", "observability"]) expect(pageGap(page, sqlite)).toBeNull();
+    expect(sectionGap("engine_metrics", "PgBouncer needs Postgres", sqlite).title).toBe("PgBouncer needs Postgres");
+    expect(sectionGap("engine_metrics", "PgBouncer needs Postgres", EVERYTHING)).toBeNull();
+    expect(pageGap("logs", { ...sqlite, off: ["logs"] }).title).toMatch(/turned off$/);
   });
   it("says when a part was left out", () => {
     expect(pageGap("webhooks", sqlite).title).toMatch(/turned off$/);
