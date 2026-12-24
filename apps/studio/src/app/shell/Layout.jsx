@@ -14,6 +14,7 @@ import Tour from "@/app/shell/Tour";
 import { StudioMfaReminder } from "@/app/shell/MfaReminder";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
+import { pageGap, useEngine } from "@/app/core/engine";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
 import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
@@ -582,7 +583,8 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   const [open, setOpen] = useState(active);
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
-  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} className={navItem} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
+  const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
+  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
   return <div>
     <div className="relative">
       <Link data-tour={`nav-${navKey}`} href={href} className={cn(navItem, "pr-9", active && "text-fg")} aria-label={label} data-label={label} onClick={() => onExpand()}>
