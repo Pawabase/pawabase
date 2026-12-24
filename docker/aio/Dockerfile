@@ -53,7 +53,7 @@ COPY --from=studio /app /srv/studio
 
 COPY docker/db/init.sh /aio/db-init.sh
 COPY bin/setup.py /aio/bin/setup.py
-COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/aio/supervisord.conf /aio/
+COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/aio/profile.sh docker/aio/supervisord.conf /aio/
 RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \
     && mkdir -p /data && ln -sf /data/.env /aio/.env
 
