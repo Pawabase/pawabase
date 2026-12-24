@@ -38,3 +38,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: cd ${{ matrix.app }} && uv run pytest -q
+
+  # The same tests with the service's tables in SQLite files. They need no database server, so here they really run.
+  sqlite:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [idhub, tablo, storage_api, flowrun]
+    env: {PAWABASE_TEST_ENGINE: sqlite}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: cd apps/${{ matrix.app }} && uv run --with pytest-xdist pytest -q -n 4

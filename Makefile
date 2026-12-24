@@ -4,7 +4,7 @@ PB = bin/pawabase
 SERVICES = idhub tablo realtime storage_api flowrun control logs
 
 .DEFAULT_GOAL := help
-.PHONY: help env up down restart status logs psql doctor backup test studio clean
+.PHONY: help env up down restart status logs psql doctor backup test test-sqlite studio clean
 
 help: ## list the targets
 	@grep -E '^[a-z_]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ backup: ## dump the database and files into ./backups
 
 studio: ## where Studio is and how to sign in
 	@$(PB) studio
+
+test-sqlite: ## the services' tests with their tables in SQLite files (no database server needed)
+	@for s in idhub tablo storage_api flowrun; do echo "== $$s"; (cd apps/$$s && PAWABASE_TEST_ENGINE=sqlite uv run pytest -q) || exit 1; done
 
 test: ## every package's and app's own tests
 	cd packages/gatekit && uv run pytest -q
