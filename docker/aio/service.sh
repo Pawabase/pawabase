@@ -5,7 +5,7 @@ set -euo pipefail
 . /data/.env
 PUBLIC_URL="${PUBLIC_URL_OVERRIDE:-${PUBLIC_URL:-http://localhost}}"
 DB="db:24583"; REDIS="redis://:${REDIS_PASSWORD}@cache:22917/0"
-UV="--host 0.0.0.0 --loop uvloop --http httptools --backlog 4096 --timeout-keep-alive 65"
+UV="--host 0.0.0.0 --loop uvloop --http httptools --backlog 4096 --timeout-keep-alive 65 --no-access-log"   # the gateway logs every request
 wait_for() { until (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; do sleep 1; done; }
 is_off() { case ",${PAWABASE_OFF:-}," in *",$1,"*) return 0 ;; esac; return 1; }
 on_sqlite() { [ "${PAWABASE_DB:-postgres}" = sqlite ]; }
@@ -70,7 +70,9 @@ case "$1" in
       -c logging_collector=on -c log_destination=jsonlog -c log_directory=/var/log/postgresql -c log_filename=postgres.log -c log_file_mode=0644 \
       -c log_rotation_age=0 -c log_rotation_size=50MB -c log_truncate_on_rotation=on -c log_min_duration_statement=500 ;;
   cache)
-    exec runuser -u redis -- redis-server --port 22917 --bind 127.0.0.1 --appendonly yes --dir /data/redis --requirepass "$REDIS_PASSWORD" ;;
+    # the password goes in a file only redis reads: on the command line, everything in the container could see it
+    (umask 077; printf 'requirepass "%s"\n' "$REDIS_PASSWORD" > /tmp/redis.conf); chown redis:redis /tmp/redis.conf
+    exec runuser -u redis -- redis-server /tmp/redis.conf --port 22917 --bind 127.0.0.1 --appendonly yes --dir /data/redis ;;
   idhub)
     common "$IDHUB_WORKERS"; env_idhub
     run_py idhub .venv/bin/uvicorn idhub.app:app $UV --port 38471 --limit-concurrency 250 --proxy-headers ;;
@@ -83,7 +85,7 @@ case "$1" in
     run_py storage_api .venv/bin/uvicorn storage_api.app:app $UV --port 35219 --proxy-headers ;;
   realtime)
     common "$REALTIME_WORKERS"; env_realtime
-    wait_for 38471; run_py realtime .venv/bin/uvicorn realtime.app:app $UV --port 41827 --ws-ping-interval 30 --ws-ping-timeout 90 --ws-max-size 1048576 --proxy-headers --no-access-log ;;
+    wait_for 38471; run_py realtime .venv/bin/uvicorn realtime.app:app $UV --port 41827 --ws-ping-interval 30 --ws-ping-timeout 90 --ws-max-size 1048576 --proxy-headers ;;
   flowrun)
     common "$FLOWRUN_WORKERS"; env_flowrun
     wait_for 38471; run_py flowrun .venv/bin/uvicorn flowrun.app:app $UV --port 46093 --proxy-headers ;;
@@ -92,7 +94,7 @@ case "$1" in
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
     on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
-    run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;
+    run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
   services)   # all of them in one process (PAWABASE_ONE_PROCESS, see profile.sh)
     common 1; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files

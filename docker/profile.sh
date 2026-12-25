@@ -69,7 +69,7 @@ case "$PAWABASE_PROFILE" in
     default DB_POOL_SIZE 1; default DB_MAX_OVERFLOW 5                            # connections kept open per process, and how many more when busy
     default PG_SHARED_BUFFERS 64MB; default PG_CACHE_SIZE 256MB; default PG_WORK_MEM 2MB; default PG_MAINTENANCE_MEM 32MB
     default PG_MAX_CONNECTIONS 100; default PG_MAX_WAL 512MB; default PG_PARALLEL 0
-    default GOMEMLIMIT 48MiB; default NODE_OPTIONS "--max-old-space-size=96" ;;
+    default GOMEMLIMIT 64MiB; default NODE_OPTIONS "--max-old-space-size=96" ;;
   small)
     default FLOWRUN_INLINE_SCHEDULER true
     default FLOWRUN_WORKER_CONCURRENCY 8

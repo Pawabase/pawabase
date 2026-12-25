@@ -68,5 +68,5 @@ RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \
 
 EXPOSE 80 443 43519
 VOLUME /data
-HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 CMD curl -fsS http://127.0.0.1:80/status >/dev/null || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 CMD curl -fsS http://127.0.0.1:80/healthz/control >/dev/null || exit 1
 ENTRYPOINT ["/aio/entrypoint.sh"]
