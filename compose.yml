@@ -75,14 +75,16 @@ services:
   cache:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--port", "22917", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    # the password goes in a file only redis reads: on the command line, everything on the server could see it
+    command: ["sh", "-c", "umask 077; printf 'requirepass \"%s\"\\n' \"$$REDIS_PASSWORD\" > /tmp/redis.conf && chown redis:redis /tmp/redis.conf && exec docker-entrypoint.sh redis-server /tmp/redis.conf --port 22917 --appendonly yes"]
     volumes: [cache:/data]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -p 22917 -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      test: ["CMD-SHELL", "redis-cli -p 22917 ping | grep PONG"]
       interval: 5s
       retries: 20
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}   # redis-cli reads it from here
 
   idhub:
     <<: *service
