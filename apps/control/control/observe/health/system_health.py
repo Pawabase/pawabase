@@ -94,8 +94,7 @@ class Buckets:
             self.rows[index][key] += amount
 
 
-async def system_report(n: Control, minutes: int) -> dict[str, Any]:
-    now = datetime.now(UTC)
+def window_of(minutes: int, now: datetime) -> tuple[datetime, datetime, timedelta, dict[str, Any]]:
     step = timedelta(minutes=step_for(minutes))
     end = datetime.fromtimestamp(
         (now.timestamp() // step.total_seconds() + 1) * step.total_seconds(), UTC
@@ -107,7 +106,17 @@ async def system_report(n: Control, minutes: int) -> dict[str, Any]:
         "start": start.isoformat(),
         "end": end.isoformat(),
     }
+    return start, end, step, window
 
+
+async def mail_report(minutes: int) -> dict[str, Any]:
+    start, end, step, window = window_of(minutes, datetime.now(UTC))
+    return {"window": window, "mail": await _mail(start, end, step)}
+
+
+async def system_report(n: Control, minutes: int) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    start, end, step, window = window_of(minutes, now)
     down: set[str] = set()
     traffic = await _traffic(start, end, step)
     jobs = await _jobs(n, start, end, step, now, down)

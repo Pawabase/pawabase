@@ -108,3 +108,11 @@ async def test_report_endpoint(api):
     assert len(report["traffic"]["series"]) == len(report["jobs"]["series"])
     assert report["traffic"]["totals"]["requests"] == 0
     assert any(p["area"] == "mail" for p in report["problems"])
+
+
+async def test_the_mail_page_asks_for_mail_alone(api):
+    await MailLog.create(subject="Welcome", template="welcome", status="sent", to=["ada@example.com"])
+    await MailLog.create(subject="Welcome", template="welcome", status="failed", error="No such mailbox", to=["bob@example.com"])
+    found = await api.studio.get("/ops/v1/manage/observability/system", params={"minutes": 60, "only": "mail"})
+    assert set(found) == {"window", "mail"}
+    assert found["mail"]["totals"] == {"total": 2, "sent": 1, "suppressed": 0, "failed": 1}

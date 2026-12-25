@@ -26,7 +26,7 @@ export const FLOW_SECTIONS = [["flows", "Flows", "flows"], ["runs", "Runs", "eve
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
 
 /** Analytics' views: how the running project is doing, service by service. */
-export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "Flows", "flows"], ["svc:control", "Mail and tools", "mail"]];
+export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "FLOWRUN", "bolt"], ["svc:control", "Mail and tools", "mail"]];
 
 /** Settings' sections. */
 /** The published API reference's settings (Develop → API docs). */
@@ -48,7 +48,7 @@ export function sectionDestinations({ authGroups = [], authPages = [], dataPages
     ...authGroups.flatMap((group) => of("users", "Users & sign-in", group.items)),
     ...authPages.map((item) => [item.page, null, item.label, "users", "Users & sign-in"]),
     ...dataPages.map(([key, label, icon]) => [key, null, label, icon, "Database"]),
-    ...flowrunPages.map(([key, label]) => [key, null, label, key, "Flowrun"]),
+    ...flowrunPages.map(([key, label]) => [key, null, label, key, "FLOWRUN"]),
     ...of("traffic", "Traffic", TRAFFIC_SECTIONS),
     ...of("analytics", "Analytics", ANALYTICS_SECTIONS),
     ...of("mail", "Mail", MAIL_SECTIONS),

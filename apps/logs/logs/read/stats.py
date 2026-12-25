@@ -102,21 +102,52 @@ async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None)
 ORDERS = {"requests": "n", "errors": "e5", "client_errors": "e4", "bandwidth": "bytes_out", "slowest": "1.0 * dur_us / greatest(n, 1)", "time": "dur_us"}
 
 
-async def breakdown(pool: asyncpg.Pool, minutes: int, by: str, order: str = "requests", limit: int = 25) -> list[dict[str, Any]]:
-    """Traffic grouped by one dimension. ``time`` orders by total time spent, which is where making something faster pays most."""
+#: A route's name starts with the service that answers it: ``tablo GET /rest/v1/orders``.
+OF_SERVICE = "substr(name, 1, length($3::text)) = $3::text"
+
+
+def of(service: str | None) -> str:
+    return f"{service} " if service else ""
+
+
+async def breakdown(pool: asyncpg.Pool, minutes: int, by: str, order: str = "requests", limit: int = 25, service: str | None = None) -> list[dict[str, Any]]:
+    """Traffic grouped by one dimension. ``time`` orders by total time spent, which is where making something faster pays most. ``service`` keeps one
+    service's routes, and their shares are then of that service's requests."""
     if by not in DIMENSIONS:
         raise ValueError(f"by must be one of {', '.join(DIMENSIONS)}")
     if order not in ORDERS:
         raise ValueError(f"order must be one of {', '.join(ORDERS)}")
     since = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes + 5)
     async with pool.acquire() as conn:
-        rows = await conn.fetch(f"SELECT * FROM (SELECT name, sum(e4)::bigint AS e4, sum(e5)::bigint AS e5, {SUMS} FROM rollup_dim WHERE dim = $1 AND bucket >= $2 GROUP BY 1) t ORDER BY {ORDERS[order]} DESC, name LIMIT {int(limit)}", by, since)
-        total = await conn.fetchval("SELECT sum(n) FROM rollup_dim WHERE dim = $1 AND bucket >= $2", by, since) or 0
+        rows = await conn.fetch(f"SELECT * FROM (SELECT name, sum(e4)::bigint AS e4, sum(e5)::bigint AS e5, {SUMS} FROM rollup_dim WHERE dim = $1 AND bucket >= $2 AND {OF_SERVICE} GROUP BY 1) t ORDER BY {ORDERS[order]} DESC, name LIMIT {int(limit)}", by, since, of(service))
+        total = await conn.fetchval(f"SELECT sum(n) FROM rollup_dim WHERE dim = $1 AND bucket >= $2 AND {OF_SERVICE}", by, since, of(service)) or 0
     out = []
     for r in rows:
         s = summary([r])
         out.append({"name": r["name"], "n": s["requests"], "errors": s["server_errors"], "share": s["requests"] / total if total else 0.0, **{k: s[k] for k in ("client_errors", "error_rate", "avg_ms", "p50_ms", "p95_ms", "p99_ms", "bytes_in", "bytes_out")}})
     return out
+
+
+async def routes_over_time(pool: asyncpg.Pool, minutes: int, service: str, limit: int = 200) -> dict[str, Any]:
+    """Each of a service's busiest routes in equal stretches of the window: requests, failures and bytes. What a service was asked to do, when."""
+    step = 300 if minutes <= 180 else 1800 if minutes <= 1440 else 6 * 3600 if minutes <= 10080 else 12 * 3600
+    now = dt.datetime.now(dt.UTC)
+    first = int((now - dt.timedelta(minutes=minutes)).timestamp()) // step * step
+    stamps = {t: i for i, t in enumerate(range(first, int(now.timestamp()) + 1, step))}
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            f"SELECT name, {slot("bucket", step)} AS t, sum(n)::bigint AS n, sum(e4)::bigint AS e4, sum(e5)::bigint AS e5, sum(bytes_in)::bigint AS bytes_in, sum(bytes_out)::bigint AS bytes_out "
+            f"FROM rollup_dim WHERE dim = $1 AND bucket >= $2 AND {OF_SERVICE} GROUP BY 1, 2", "route", dt.datetime.fromtimestamp(first, dt.UTC), of(service))  # fmt: skip
+    routes: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        at = stamps.get(r["t"])
+        if at is None:
+            continue
+        route = routes.setdefault(r["name"], {"name": r["name"], **{k: [0] * len(stamps) for k in ("n", "refused", "failed", "bytes_in", "bytes_out")}})
+        for key, column in (("n", "n"), ("refused", "e4"), ("failed", "e5"), ("bytes_in", "bytes_in"), ("bytes_out", "bytes_out")):
+            route[key][at] = r[column]
+    ranked = sorted(routes.values(), key=lambda route: (-sum(route["n"]), route["name"]))
+    return {"window_minutes": minutes, "step_seconds": step, "times": [said(t) for t in stamps], "routes": ranked[:limit]}
 
 
 async def one(pool: asyncpg.Pool, minutes: int, by: str, name: str) -> dict[str, Any]:

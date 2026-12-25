@@ -10,11 +10,13 @@ from typing import Any
 
 import httpx
 from gatekit import EventBus, GateSettings, Kit, consume
-from redis.asyncio import Redis
 from gatekit.data import data_for
+from gatekit.leader import elected
+from gatekit.ship import measure
+from redis.asyncio import Redis
 
 from realtime.hub import Realtime
-from realtime.platform.cluster import Cluster
+from realtime.platform.cluster import Cluster, merge_sum
 from realtime.platform.instance import Instance
 from realtime.platform.tablo import Tablo
 from realtime.records.changes import GROUP, Changes
@@ -22,6 +24,11 @@ from realtime.settings import Settings
 from realtime.usage.meter import UsageMeter
 
 logger = logging.getLogger("realtime")
+
+#: How often what is connected and what was sent is noted down, and which numbers. The first are as they stand; the others are what was added since the last time.
+REPORT_SECONDS = 30
+STANDING = ("connections", "channels", "subscriptions", "live_queries")
+COUNTED = ("published", "delivered", "dropped", "failed", "denied", "live_query_updates", "connections_total")
 
 STATE_KEY = "realtime"
 
@@ -54,6 +61,7 @@ class RealtimeService:
     async def start(self) -> None:
         await self.realtime.start()
         self._tasks.append(asyncio.create_task(housekeeping(self.realtime, self.settings.sweep_interval), name="realtime-housekeeping"))
+        self._tasks.append(asyncio.create_task(reporting(self.realtime), name="realtime-reporting"))
         if self.settings.run_workers and self.redis is not None:
             reader = consume(self.redis, GROUP, f"{os.getpid()}-{self.realtime.instance}", self.changes.handle)
             self._tasks.append(asyncio.create_task(reader, name="realtime-changes"))
@@ -78,3 +86,25 @@ async def housekeeping(realtime: RealtimeService, interval: float) -> None:
             await realtime.sweep()
         except Exception:
             logger.exception("realtime housekeeping pass failed")
+
+
+async def reporting(realtime: Realtime, interval: float = REPORT_SECONDS) -> None:
+    """Note down what is connected and what was sent, for Analytics. One process does it for all of them, so nothing is counted twice."""
+    before: dict[str, int] = {}
+    while True:
+        await asyncio.sleep(interval)
+        if not elected("realtime-reporting"):
+            continue
+        try:
+            now = merge_sum(await realtime.cluster.gather("realtime.summary"))
+            report(now, before)
+            before = now
+        except Exception:
+            logger.exception("could not note down what realtime is doing")
+
+
+def report(now: dict[str, Any], before: dict[str, Any]) -> None:
+    for name in STANDING:
+        measure(f"realtime_{name}", now.get(name) or 0)
+    for name in COUNTED:
+        measure(f"realtime_{name}", max(0, (now.get(name) or 0) - (before.get(name) or 0)))  # a process that restarted counts from nothing again

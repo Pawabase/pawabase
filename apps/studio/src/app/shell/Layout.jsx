@@ -100,7 +100,7 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
  */
 export const ENV_NAV = [
   { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
-  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "Flowrun", "flows", "bolt"]] },
+  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "FLOWRUN", "flows", "bolt"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["mcp", "MCP server", null, "mcp"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
@@ -401,7 +401,7 @@ function FlowrunLinks({ env, section }) {
   useAddressSection("flowrun", true); // the address can change which entry is open without changing the page
   const search = typeof window === "undefined" ? "" : window.location.search;
   return FLOWRUN_GROUPS.map((group, index) => (
-    <div key={group.title || "pages"} role="group" aria-label={group.title || "Flowrun"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
+    <div key={group.title || "pages"} role="group" aria-label={group.title || "FLOWRUN"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
       {group.title && <div className={groupTitle}>{group.title}</div>}
       {group.items.map((item) => {
         const [page, name, icon, part] = item;
@@ -576,7 +576,7 @@ function navIcon(navKey, icon) {
   if (navKey === "pawa") {
     return <BrandMark size={18} alt="" />;
   }
-  return <Icon name={icon || navKey} size={18} />;
+  return <Icon name={icon || navKey} size={18} filled={navKey === "flowrun"} />; // FLOWRUN is a service of its own: its icon is the solid one
 }
 
 /** Pages still in beta: the sidebar says so next to their name. */
@@ -600,7 +600,7 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
   const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
-  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
+  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={cn(navTile, navKey === "flowrun" && "text-fg")}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
   return <div>
     <div className="relative">
       <Link data-tour={`nav-${navKey}`} href={href} className={cn(navItem, "pr-9", active && "text-fg")} aria-label={label} data-label={label} onClick={() => onExpand()}>
