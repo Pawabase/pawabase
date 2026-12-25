@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -81,8 +84,24 @@ def _definition(record: asyncpg.Record) -> dict[str, Any]:
     return row
 
 
+class _Connection(asyncpg.Connection):
+    """A pooled connection that is not reset on every release: the statements written here change nothing that outlives them, and the reset
+    is a trip to the database as long as the statement itself. What can change something (:meth:`PostgresData.sql`) cleans up after itself."""
+
+    def get_reset_query(self) -> str:
+        return ""
+
+
+RESET = "SELECT pg_advisory_unlock_all(); CLOSE ALL; UNLISTEN *; RESET ALL"
+
+
 class PostgresData:
     """One connection pool on the database that holds definitions and resource tables."""
+
+    #: Seconds a table's definition is used before it is read again. A record's step needs its table, key and field types, which change rarely.
+    KEEP = 2.0
+    _known: tuple[float, dict[str, dict[str, Any]]] = (float("-inf"), {})
+    _reading: asyncio.Lock | None = None
 
     def __init__(self, url: str) -> None:
         self.url = _plain_url(url)
@@ -91,7 +110,9 @@ class PostgresData:
     async def _ready(self) -> asyncpg.Pool:
         if self._pool is None:
             try:
-                self._pool = await asyncpg.create_pool(self.url, min_size=0, max_size=5)
+                self._pool = await asyncpg.create_pool(
+                    self.url, min_size=0, max_size=5, connection_class=_Connection, server_settings={"search_path": data_schema_name()}
+                )
             except Exception as exc:  # noqa: BLE001
                 raise DataUnavailable(str(exc)) from exc
         return self._pool
@@ -117,11 +138,25 @@ class PostgresData:
             raise DataUnavailable(str(exc)) from exc
         return {row["name"]: list(_json(row["fields"]) or []) for row in rows}
 
+    async def known(self, *names: str) -> dict[str, dict[str, Any]]:
+        """Every definition by name, at most ``KEEP`` seconds old, and read again at once when one of *names* is not there."""
+        if self._reading is None:
+            self._reading = asyncio.Lock()
+        asked = time.monotonic()
+
+        def usable() -> bool:
+            read_at, held = self._known
+            return read_at >= asked or (asked - read_at < self.KEEP and all(name in held for name in names))
+
+        if not usable():
+            async with self._reading:  # one read, however many are waiting for it
+                if not usable():
+                    started = time.monotonic()
+                    self._known = (started, {row["name"]: row for row in await self.resources()})
+        return self._known[1]
+
     async def resource(self, name: str) -> dict[str, Any] | None:
-        for row in await self.resources():
-            if row.get("name") == name:
-                return row
-        return None
+        return (await self.known(name)).get(name)
 
     # ── what an engine says differently ──────────────────────────────────
 
@@ -143,25 +178,34 @@ class PostgresData:
         return int(found["rows"][0]["size"]) if found["rows"] else None
 
     def _table(self, resource: dict[str, Any]) -> str:
-        return quote(resource.get("table") or resource["name"])
+        return f"{quote(data_schema_name())}.{quote(resource.get('table') or resource['name'])}"
 
     def _key(self, resource: dict[str, Any]) -> str:
         return resource.get("primary_key") or "id"
 
-    async def _with_schema(self, work):
+    async def _run(self, work):
+        """*work* on a connection, for statements that name their tables in full and leave the session as it was."""
         pool = await self._ready()
-        schema = data_schema_name()
         try:
             async with pool.acquire() as conn:
-                try:
-                    await conn.execute(f"SET search_path TO {quote(schema)}, public")
-                    return await work(conn)
-                finally:
-                    await conn.execute("SET search_path TO public")
+                return await work(conn)
         except DataUnavailable:
             raise
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
+
+    async def _run_anything(self, work):
+        """*work* on a connection, for a statement someone else wrote: it finds the project's tables by their short names, and whatever it
+        set on the session is gone afterwards."""
+
+        async def confined(conn):
+            await conn.execute(f"SET search_path TO {quote(data_schema_name())}")
+            try:
+                return await work(conn)
+            finally:
+                await conn.execute(RESET)
+
+        return await self._run(confined)
 
     async def list(
         self,
@@ -206,7 +250,7 @@ class PostgresData:
                 total = int(await conn.fetchval(f"SELECT count(*) FROM {table}{where}", *params) or 0)
             return {"data": [self._out(definition, row) for row in rows], "total": total}
 
-        return await self._with_schema(work)
+        return await self._run(work)
 
     async def get(self, resource: str, record_id: Any) -> dict[str, Any] | None:
         definition = await self.resource(resource)
@@ -218,7 +262,7 @@ class PostgresData:
             row = await conn.fetchrow(f"SELECT * FROM {self._table(definition)} WHERE {quote(key)} = $1", record_id)
             return self._out(definition, row) if row else None
 
-        return await self._with_schema(work)
+        return await self._run(work)
 
     def _fresh(self, definition: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         out = dict(data)
@@ -247,7 +291,7 @@ class PostgresData:
         async def work(conn):
             return self._out(definition, await conn.fetchrow(sql, *values))
 
-        return await self._with_schema(work)
+        return await self._run(work)
 
     async def update(self, resource: str, record_id: Any, data: dict[str, Any]) -> dict[str, Any] | None:
         definition = await self.resource(resource)
@@ -267,7 +311,7 @@ class PostgresData:
             row = await conn.fetchrow(sql, *values)
             return self._out(definition, row) if row else None
 
-        return await self._with_schema(work)
+        return await self._run(work)
 
     async def delete(self, resource: str, record_id: Any) -> dict[str, Any] | None:
         definition = await self.resource(resource)
@@ -281,7 +325,7 @@ class PostgresData:
             )
             return self._out(definition, row) if row else None
 
-        return await self._with_schema(work)
+        return await self._run(work)
 
     async def sql(self, statement: str, params: list[Any] | None = None, *, write: bool = False) -> dict[str, Any]:
         params = list(params or [])
@@ -298,7 +342,7 @@ class PostgresData:
             decoded = await self._plain(rows)
             return {"columns": list(decoded[0]) if decoded else [], "rows": decoded, "row_count": len(decoded)}
 
-        return await self._with_schema(work)
+        return await self._run_anything(work)
 
     async def search(
         self,
@@ -338,7 +382,7 @@ class PostgresData:
                     out.append({"record": row, "score": 1 - distance, "distance": distance})
                 return out
 
-            return await self._with_schema(work)
+            return await self._run(work)
         page = await self.list(resource, filters=filter, limit=limit)
         text = (query or "").lower()
         rows = page["data"]
@@ -348,11 +392,12 @@ class PostgresData:
 
     async def transaction(self, operations: list[dict[str, Any]]) -> list[Any]:
         # Read before a connection is taken: a write that held one and then asked for a second would, with enough of them at once, wait forever.
-        known = {item["name"]: item for item in await self.resources()}
+        known = await self.known(*(str(item.get("resource")) for item in operations))
 
         async def work(conn):
             results = []
-            async with conn.transaction():
+            # one statement already happens in full or not at all
+            async with conn.transaction() if len(operations) > 1 else contextlib.nullcontext():
                 for item in operations:
                     kind, name, record_id, data = item.get("op"), item.get("resource"), item.get("id"), dict(item.get("data") or {})
                     definition = known.get(name)
@@ -396,4 +441,4 @@ class PostgresData:
                         results.append(None)
             return results
 
-        return await self._with_schema(work)
+        return await self._run(work)

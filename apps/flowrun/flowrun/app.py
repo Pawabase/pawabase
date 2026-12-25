@@ -19,7 +19,7 @@ from sillo import HttpContext, Router, SilloApp, json
 from sillo.record import Record
 from tortoise import connections
 
-from flowrun.container import STATE_KEY, Flowrun
+from flowrun.container import ROUTED, STATE_KEY, Flowrun
 from flowrun.definitions import routes as definition_routes
 from flowrun.endpoints.dispatch import CustomRouteDispatcher
 from flowrun.flows import invoke
@@ -77,7 +77,8 @@ def create_app(settings: Settings | None = None, *, flowrun: Flowrun | None = No
     async def handle_event(event: dict[str, Any]) -> None:
         if (event.get("type") or "") == "database.restored":
             h.forget()
-        await h.intake(event)
+        if not event.get(ROUTED):
+            await h.intake(event)
 
     @app.on_startup
     async def start():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import secrets as token_source
 from datetime import UTC, datetime, timedelta
@@ -102,6 +103,7 @@ def register(r: Router, platform: Flowrun) -> None:
         except NotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except FlowError as exc:
+            await platform.ledger.flush()
             record = await FlowRun.filter(flow=name).order_by("-created_at").first()
             return {
                 "status": "failed", "error": exc.message, "code": exc.code, "node": exc.node,
@@ -152,6 +154,10 @@ def register(r: Router, platform: Flowrun) -> None:
     @r.get(f"{base}/flow-runs/{{run_id}}", auth=MANAGE, tags=["flows"], summary="One flow run with its trace")
     async def flow_run(ctx: HttpContext, run_id: str):
         run = await FlowRun.get_or_none(id=run_id)
+        if run is None:  # it may have just finished, in this process or another, and be waiting to be written
+            await platform.ledger.flush()
+            await asyncio.sleep(platform.settings.run_record_delay * 2)
+            run = await FlowRun.get_or_none(id=run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="no such run")
         return dump(run)

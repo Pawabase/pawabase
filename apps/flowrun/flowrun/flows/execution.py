@@ -19,7 +19,6 @@ from gatekit import note, span
 from flowrun.flows import FlowError, FlowRun
 from flowrun.flows.api_runtime import ApiRuntime
 from flowrun.flows.engine import FlowPlan
-from flowrun.flows.models import FlowRun as FlowRunRecord
 from flowrun.platform import limits as quotas
 from flowrun.platform.http import json_safe
 
@@ -33,7 +32,7 @@ class NotFound(LookupError):
 async def metered(platform: Platform, state: State, limit: str) -> None:
     """Count one run against the project's monthly plan, as a :class:`FlowError` the caller already knows how to answer."""
     try:
-        await quotas.consume(state, limit)
+        await platform.ledger.count(state, limit)
     except quotas.QuotaExceeded as exc:
         raise FlowError(exc.message, status=exc.status, code=exc.code, details=exc.details) from exc
 
@@ -110,18 +109,17 @@ async def run_flow(
         request_flow["status"] = status
         request_flow["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
         if flow.record_runs:
-            await FlowRunRecord.create(**dict(
-                    id=run.id,
-                                flow=name,
-                    trigger=trigger,
-                    status=status,
-                    input=json_safe(input),
-                    output=json_safe(run.result()) if status == "succeeded" else None,
-                    error=error,
-                    trace=run.trace(),
-                    logs=json_safe(run.logs),
-                    duration_ms=request_flow["duration_ms"],
-                    request_id=request_id,
-                    job_id=job_id,
-                )
+            await platform.ledger.record(
+                id=run.id,
+                flow=name,
+                trigger=trigger,
+                status=status,
+                input=json_safe(input),
+                output=json_safe(run.result()) if status == "succeeded" else None,
+                error=error,
+                trace=run.trace(),
+                logs=json_safe(run.logs),
+                duration_ms=request_flow["duration_ms"],
+                request_id=request_id,
+                job_id=job_id,
             )

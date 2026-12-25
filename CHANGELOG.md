@@ -4,6 +4,7 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Flows do less work around each step.** A step that reads or writes a table is one trip to the database instead of six to eight: table definitions are kept for 2 seconds (a new table is found at once), and the connection is no longer prepared and reset each time. Runs are counted and saved to the history together, up to a quarter of a second after the caller was answered (`FLOWRUN_RUN_RECORD_DELAY`; 0 saves each run first, as before). A process that is killed loses the history of that moment, not what the flow did. An event a flow emits is taken in once instead of twice. On 2 CPUs, a flow that writes to several tables ran about 50% more often, for about a quarter less CPU each.
 - **Fixed: flows writing on Postgres at the same moment.** About 20 flow writes at once could wait on each other until they timed out, and `resource.increment` could lose changes, so a stock counter could be oversold. An increment is now one statement in the database.
 - **Fixed: an event could run its flows twice.** An event emitted by a flow reached the queue twice, and with more than one process both copies could run. Each event is now queued once.
 - A route's or schema's field with `min` or `max` is refused with the right names (`minimum`, `maximum`). They were ignored before.
