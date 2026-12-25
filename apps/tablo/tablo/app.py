@@ -31,7 +31,6 @@ from tablo.rest.dispatch import DataPlaneDispatcher
 from tablo.settings import Settings
 from tablo.structure import internal as schema_internal
 from tablo.structure import routes as structure_routes
-from tablo.structure.watch import watch_for
 
 VERSION = "1.0.0"
 
@@ -69,12 +68,8 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
     public.register(app)
     tasks: list[asyncio.Task[None]] = []
 
-    watch = watch_for(settings.listen_url or settings.database_url)
-
     @app.on_startup
     async def start():
-        if settings.run_workers:
-            watch.start()  # every process: each keeps its own reading of the tables
         if not settings.run_workers or not elected("tablo"):
             return
         if settings.change_capture:
@@ -86,7 +81,6 @@ def create_app(settings: Settings | None = None, *, tablo: Tablo | None = None) 
 
     @app.on_shutdown
     async def stop():
-        await watch.stop()
         for task in tasks:
             task.cancel()
         with contextlib.suppress(BaseException):

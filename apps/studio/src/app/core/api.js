@@ -1,7 +1,8 @@
 // Calls from the browser go to the Studio API of the project's own server, never to the services directly:
 // /studio/api/platform → API, /auth → Akountz, /realtime → Angula. The project's server checks the Cloud-signed token (see host.js)
 // and holds every call to this project.
-import { useCallback, useEffect, useState } from "react";
+import { ask } from "@/app/core/batch";
+import { changed, useRead } from "@/app/core/reads";
 import { studioFetch, studioSend, studioUrl } from "@/app/core/host";
 import { noteFailure, requestIdOf } from "@/app/cloud/failures";
 
@@ -30,10 +31,24 @@ function describe(body) {
   return detail || "";
 }
 
+const BATCHED = ["platform", "auth", "realtime", "telemetry"];
+
+function failed(status, data, requestId, path) {
+  const error = new ApiError(status, data);
+  error.requestId ||= requestId || undefined;
+  if (status !== 401) noteFailure({ status, message: error.message, requestId: error.requestId, path });
+  return error;
+}
+
 export async function api(method, path, body, { service = "platform", params } = {}) {
-  const allParams = { ...(params || {}) };
-  const query = Object.keys(allParams).length ? "?" + new URLSearchParams(Object.entries(allParams).filter(([, v]) => v !== undefined && v !== null && v !== "")) : "";
-  const response = await studioFetch(`/studio/api/${service}${path}${query}`, {
+  const query = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
+  const address = `/studio/api/${service}${path}${query && `${path.includes("?") ? "&" : "?"}${query}`}`;
+  if (method === "GET" && BATCHED.includes(service)) {
+    const { status, data, requestId } = await ask(address);
+    if (status >= 400) throw failed(status, data, requestId, path);
+    return data;
+  }
+  const response = await studioFetch(address, {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -45,12 +60,8 @@ export async function api(method, path, body, { service = "platform", params } =
   } catch {
     data = text;
   }
-  if (!response.ok) {
-    const error = new ApiError(response.status, data);
-    error.requestId ||= requestIdOf(response, data) || undefined;
-    if (response.status !== 401) noteFailure({ status: response.status, message: error.message, requestId: error.requestId, path });
-    throw error;
-  }
+  if (method !== "GET") changed();
+  if (!response.ok) throw failed(response.status, data, requestIdOf(response, data), path);
   return data;
 }
 
@@ -60,28 +71,15 @@ export const put = (path, body, opts) => api("PUT", path, body, opts);
 export const patch = (path, body, opts) => api("PATCH", path, body, opts);
 export const del = (path, opts) => api("DELETE", path, undefined, opts);
 
-/** Load something from the bridge; `reload()` fetches it again. */
-export function useApi(path, { service, params, interval } = {}) {
-  const [state, setState] = useState({ data: null, error: null, loading: true });
-  const key = JSON.stringify([path, service, params]);
-  const load = useCallback(async () => {
-    if (!path) return;
-    try {
-      const data = await get(path, { service, params });
-      setState({ data, error: null, loading: false });
-    } catch (error) {
-      setState((s) => ({ ...s, error, loading: false }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  useEffect(() => {
-    setState((s) => ({ ...s, loading: true }));
-    load();
-    if (!interval) return undefined;
-    const timer = setInterval(load, interval);
-    return () => clearInterval(timer);
-  }, [load, interval]);
-  return { ...state, reload: load };
+/** Where a read is held, for the few that share one another way. */
+export const apiKey = (path, { service, params } = {}) => `api ${JSON.stringify([service || "platform", path, params])}`;
+
+/**
+ * Load something from the bridge; `reload()` fetches it again. Components that ask for the same thing share one request and its answer.
+ * `interval` refreshes it while someone is looking; `keep` is how long an answer is good for when a page opens again.
+ */
+export function useApi(path, { service, params, interval, keep } = {}) {
+  return useRead(path ? apiKey(path, { service, params }) : null, () => get(path, { service, params }), { interval, keep });
 }
 
 export function envPath(env, rest = "") {
@@ -92,6 +90,7 @@ async function sent(path, init) {
   const { status, ok, text } = await studioSend(path, init);
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  changed();
   if (!ok) throw new ApiError(status, data);
   return data;
 }

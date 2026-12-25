@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Icon } from "@/shared/components/icons";
 import { Button, Modal, Segmented, Select, Table } from "@/shared/components/ui";
 import { useEngine } from "@/app/core/engine";
-import { TOGETHER, tw, useTW } from "@/features/traffic/api";
+import { TOGETHER, useTW } from "@/features/traffic/api";
 import { Pane, SPAN } from "@/features/analytics/Pane";
-import { bytes, cpu, Delta, Gauge, Heat, mb, ms, number, PARTS, percent, serviceName, Spark } from "@/features/analytics/shared";
+import { bytes, cpu, Delta, Gauge, Heat, mb, ms, number, PARTS, percent, serviceName, serviceTraffic, Spark } from "@/features/analytics/shared";
 
 const pc = (v) => `${v.toFixed(v > 0 && v < 1 ? 2 : 1)}%`;
 /** What a pane can measure. ``from`` is where the numbers come from; ``sum`` says whether services add up (memory) or not (delay). */
@@ -102,20 +102,13 @@ function TablePane({ env, minutes, pane }) {
   return <Table rows={dim.data?.data || []} columns={[{ label: TABLES.find(([k]) => k === pane.table)?.[1], render: (r) => <span className="block max-w-[240px] truncate">{r.name}</span> }, { label: "Requests", align: "right", render: (r) => number(r.n) }, { label: "Failed", align: "right", render: (r) => percent(r.error_rate) }, { label: "Slowest 5%", align: "right", render: (r) => ms(r.p95_ms) }, { label: "Egress", align: "right", render: (r) => bytes(r.bytes_out) }]} />;
 }
 
+/** How busy each service was over the window. The same read as the page's own totals, so it costs nothing beside them. */
 export function useServiceSeries(env, minutes) {
-  const [rows, setRows] = useState(null);
-  useEffect(() => {
-    if (!env) return undefined;
-    let alive = true;
-    const load = async () => {
-      const all = await Promise.all(PARTS.map(([key]) => tw(env, "/v1/overview", { params: { minutes, service: key } }).catch(() => null)));
-      if (alive) setRows(PARTS.map(([key, label], i) => ({ key, label, total: all[i]?.totals, cells: (all[i]?.series || []).map((p) => ({ n: p.requests, e: p.server_errors })) })));
-    };
-    load();
-    const timer = setInterval(load, 15000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [env, minutes]);
-  return rows;
+  const { data } = useTW(env, env ? "/v1/overview" : null, { minutes, each: 1 });
+  return data && PARTS.map(([key, label]) => {
+    const mine = serviceTraffic(data, key);
+    return { key, label, total: mine.totals, cells: mine.series.map((p) => ({ n: p.requests, e: p.server_errors })) };
+  });
 }
 
 export function useServices(env, minutes) {

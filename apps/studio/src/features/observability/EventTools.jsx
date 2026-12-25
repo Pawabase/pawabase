@@ -10,7 +10,7 @@ export function EventLog({ env }) {
   const base = envPath(env);
   const [name, setName] = useState("");
   const [open, setOpen] = useState(null);
-  const events = useApi(`${base}/events`, { params: { name, limit: 100 }, interval: 5000 });
+  const events = useApi(`${base}/events`, { params: { name, limit: 100 }, interval: 10000 });
   const graph = useApi(`${base}/events-graph`);
   const names = [...new Set([...(graph.data?.data || []).map((r) => r.event), ...(events.data?.data || []).map((e) => e.name), name])].filter((n) => n && !n.includes("*")).sort();
   return (
@@ -57,7 +57,7 @@ export function FlowRuns({ env }) {
   const base = envPath(env);
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(null);
-  const runs = useApi(`${base}/flow-runs`, { params: { status, limit: 100 }, interval: 5000 });
+  const runs = useApi(`${base}/flow-runs`, { params: { status, limit: 100 }, interval: 10000 });
   return (
     <>
       <Table framed state={runs} rows={runs.data?.data} search="runs" text={(r) => `${r.flow} ${r.trigger || ""} ${r.error || ""}`} empty={status ? "No runs match." : "No runs yet."}

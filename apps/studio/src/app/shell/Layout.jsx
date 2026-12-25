@@ -308,16 +308,14 @@ function SecondaryNav({ env, section, subnav, flowPage }) {
   const navKey = entry?.[0];
   const label = entry?.[1];
   const here = useAddressSection(navKey, true);
-  const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
-  const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
   const gap = pageGap(section, useEngine());
   if (!env || !entry || gap) return null;
-  if (navKey === "data") return <DataSidebar env={env} section={section} drifted={drifted} />;
+  if (navKey === "data") return <DataSidebar env={env} section={section} />;
   if (navKey === "flowrun") return flowPage ? null : <FlowrunSidebar env={env} section={section} label={label} />; // the flow editor fills the screen
   if (navKey === "users") return <AuthSidebar env={env} section={section} label={label} />;
   let nested = null;
   if (!sections) {
-    nested = navKey === "data" ? dataNavigation(env, section, drifted ? { history: "warn" } : {})
+    nested = navKey === "data" ? dataNavigation(env, section)
       : navKey === "users" ? groupMenu(env, "users", label, AUTH_GROUPS, true, false, AUTH_PAGES, section)
       : !PAGE_TABS.has(navKey) && subnav ? subnav
       : PAGE_TABS.has(navKey) ? null : sidebarSections(navKey, (to, child) => envHref(env, to, child), here);
@@ -426,7 +424,7 @@ function FlowrunSidebar({ env, section, label }) {
 }
 
 /** Database's second sidebar: the tables (search and create at the top, each with its own menu), and the other Database pages pinned at the foot. */
-function DataSidebar({ env, section, drifted }) {
+function DataSidebar({ env, section }) {
   const [query, setQuery] = useState("");
   const { tables: listed, schemas, schema, own, locked, loading, reload } = useDataSubnav(env, section === "tables" ? "tables" : section);
   const current = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("table");
@@ -459,7 +457,6 @@ function DataSidebar({ env, section, drifted }) {
         {pinned.map(([key, label, icon]) => (
           <Link key={key} href={envHref(env, key)} data-subnav className={flatItem} aria-current={section === key ? "page" : undefined}>
             <Icon name={icon} size={15} className="shrink-0 text-faint" /><span className="min-w-0 flex-1 truncate">{label}</span>
-            {key === "history" && drifted && <i className="size-2 rounded-full bg-warn" title="Tables need a migration" />}
           </Link>
         ))}
       </div>
@@ -589,9 +586,6 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   const here = useAddressSection(navKey, active);
   // These drop down to their groups. The pages inside a group are the tabs on that page.
   const menu = navKey === "users" ? groupMenu(env, "users", label, AUTH_GROUPS, active, false, AUTH_PAGES, section) : null;
-  // Tables that no longer match their definitions: Data and its Migrations page carry a dot until someone has looked.
-  const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
-  const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
   // The pages inside a page are listed in the second sidebar (SecondaryNav), not under it: the main sidebar stays one flat list.
   const nested = null; // eslint-disable-line no-unused-vars
   void [live, menu, here];
@@ -600,12 +594,11 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
   const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
-  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={cn(navTile, navKey === "flowrun" && "text-fg")}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{PAGE_STAGE[navKey] && <span className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">{PAGE_STAGE[navKey]}</span>}</Link>;
+  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={cn(navTile, navKey === "flowrun" && "text-fg")}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{PAGE_STAGE[navKey] && <span className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">{PAGE_STAGE[navKey]}</span>}</Link>;
   return <div>
     <div className="relative">
       <Link data-tour={`nav-${navKey}`} href={href} className={cn(navItem, "pr-9", active && "text-fg")} aria-label={label} data-label={label} onClick={() => onExpand()}>
         <span className={cn(navTile, active && "text-fg")}>{navIcon(navKey, icon)}</span><span className={cn(navLabel, active && "font-semibold text-fg")}>{label}</span>
-        {drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}
       </Link>
       <button type="button" className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-control border-0 bg-transparent p-0 text-faint hover:bg-hover hover:text-fg navigation:group-data-[sidebar=collapsed]/shell:hidden" aria-label={`${open ? "Hide" : "Show"} ${label} pages`} aria-expanded={open} aria-controls={`navigation-${navKey}`} onClick={() => { onExpand(); setOpen(!open); }}>
         <Icon name="chevronDown" size={14} className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")} />

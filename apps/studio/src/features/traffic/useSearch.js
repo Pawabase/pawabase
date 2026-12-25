@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { every } from "@/app/core/reads";
 import { Refresh, tw } from "@/features/traffic/api";
 
 /** A searched list that refreshes from the top and grows downwards. A refresh keeps what "Load older" already brought. */
@@ -25,8 +26,7 @@ export function useSearch(env, path, params, paused) {
     setState((now) => ({ ...now, loading: true }));
     load();
     if (!live || paused) return undefined;
-    const timer = setInterval(() => { if (!older.current) load(); }, 3000);
-    return () => clearInterval(timer);
+    return every(10000, () => { if (!older.current) return load(); });
   }, [load, live, paused]);
   return { ...state, more: () => load(state.next) };
 }

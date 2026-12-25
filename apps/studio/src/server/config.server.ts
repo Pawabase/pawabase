@@ -4,6 +4,9 @@ import { createPrivateKey, type KeyObject } from "node:crypto";
 export interface StudioConfig {
   project: string;
   apiUrl: string;
+  /** The services behind Studio's own calls, on the instance's private network. */
+  controlUrl: string;
+  logsUrl: string;
   password: string;
   kid: string;
   key: KeyObject | null;
@@ -27,7 +30,7 @@ function load(): StudioConfig {
     if (raw.length !== 32) throw new Error("STUDIO_EDGE_SEED is not a 32-byte base64url seed");
     key = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, raw]), format: "der", type: "pkcs8" });
   }
-  return { project: env("STUDIO_PROJECT", "local"), apiUrl: env("STUDIO_API_URL").replace(/\/+$/, ""), password: env("STUDIO_ADMIN_TOKEN"), kid, key };
+  return { project: env("STUDIO_PROJECT", "local"), apiUrl: env("STUDIO_API_URL").replace(/\/+$/, ""), controlUrl: env("STUDIO_CONTROL_URL", "http://control:31748").replace(/\/+$/, ""), logsUrl: env("STUDIO_LOGS_URL", "http://logs:44219").replace(/\/+$/, ""), password: env("STUDIO_ADMIN_TOKEN"), kid, key };
 }
 
 let cached: StudioConfig | null = null;

@@ -14,7 +14,7 @@ const words = (value) => { const text = String(value || "unknown").replace(/[_:]
 
 /** Signing in: who gets in, who does not and why, and how well accounts are protected. */
 export default function SignIn({ env, minutes, onFind }) {
-  const found = useApi("/insights", { service: "auth", params: { minutes }, interval: 15000 });
+  const found = useApi("/insights", { service: "auth", params: { minutes }, interval: 60000 });
   const stats = useApi("/stats", { service: "auth", interval: 60000 });
   const s = stats.data;
   void env;

@@ -114,7 +114,7 @@ export default function Workspace({ env, status, reload }) {
   const [tab, setTab] = useSection([...BASE_TABS, ...BILLING_TABS].map(([key]) => key), "overview");
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState(null);
-  const payments = useApi(envPath(env, "/resources/bachs_payments/records"), { params: { per_page: 200, sort: "-created_at" }, interval: 15000 });
+  const payments = useApi(envPath(env, "/resources/bachs_payments/records"), { params: { per_page: 200, sort: "-created_at" }, interval: 60000 });
   const go = (to, next = "all") => { setFilter(next); setTab(to); };
   const live = status.mode === "live";
   return (

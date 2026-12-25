@@ -6,7 +6,7 @@ import { Icon } from "@/shared/components/icons";
 
 /** Every active session in the environment, who holds it, and how long sessions last. */
 export default function Sessions({ env, base }) {
-  const sessions = useApi(`${base}/sessions`, { ...AUTH, interval: 20000 });
+  const sessions = useApi(`${base}/sessions`, { ...AUTH, interval: 60000 });
   const config = useAuthConfig(env);
   const [run, busy] = useAction();
   const [settingsOpen, setSettingsOpen] = useState(false);

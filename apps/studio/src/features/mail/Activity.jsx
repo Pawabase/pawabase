@@ -30,7 +30,7 @@ export function Activity({ env, openId, onOpened, filter }) {
   useEffect(() => { if (openId) { setOpen(openId); onOpened?.(); } }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(() => setSearch(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   const chosen = Object.fromEntries(Object.entries({ ...picked, q: search }).filter(([, value]) => value));
-  const log = useApi(`${base}/mail/log`, { params: { limit, ...chosen }, interval: 10000 });
+  const log = useApi(`${base}/mail/log`, { params: { limit, ...chosen }, interval: 30000 });
   const templates = useApi(`${base}/mail-templates`);
   const pick = (key) => (e) => { setPicked((now) => ({ ...now, [key]: e.target.value })); setLimit(PAGE); };
   const clear = () => { setPicked(Object.fromEntries(FILTERS.map((key) => [key, ""]))); setQ(""); setSearch(""); setLimit(PAGE); };

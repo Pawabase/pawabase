@@ -8,7 +8,7 @@ import { AUTH, useAuthConfig, useSection } from "@/features/users/auth/shared";
 /** Which devices people sign in from, and whether a known device may skip the second factor. */
 export default function Devices({ env, base }) {
   const [configuring, setConfiguring] = useState(false);
-  const devices = useApi(`${base}/devices`, { ...AUTH, interval: 30000 });
+  const devices = useApi(`${base}/devices`, { ...AUTH, interval: 60000 });
   const [run, busy] = useAction();
   const forget = async (row) => { if (await run(() => del(`${base}/users/${row.user_id}/devices/${row.id}`, AUTH), "Device forgotten")) devices.reload(); };
   return (

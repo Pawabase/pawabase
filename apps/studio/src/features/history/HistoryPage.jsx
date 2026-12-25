@@ -3,7 +3,7 @@ import Layout from "@/app/shell/Layout";
 import { tablesHref, useDataSubnav } from "@/app/shell/DataNav";
 import { Link } from "@/app/core/nav";
 import { Alert, Badge, Button, Card, Field, Loading, PageHead, Section, Sheet, Table, useAction, when } from "@/shared/components/ui";
-import { envPath, get, post, useApi } from "@/app/core/api";
+import { envPath, post, useApi } from "@/app/core/api";
 
 /*
  * History. Saving a table changes it straight away, so this is only a record: every change that ran, newest first, with who made it
@@ -42,7 +42,7 @@ const STATE = { ready: ["Ready to run", "info"], review: ["Needs a careful look"
 /** Every table against its definition, the changes waiting, and the history of every change that ran. */
 export default function History({ env }) {
   const { subnav } = useDataSubnav(env, "history");
-  const overview = useApi(envPath(env, "/schema"), { interval: 30000 });
+  const overview = useApi(envPath(env, "/schema"), { interval: 60000 });
   const migrations = useApi(envPath(env, "/schema/migrations"));
   const [open, setOpen] = useState(null);
   const [pendingOpen, setPendingOpen] = useState(null);
@@ -61,7 +61,6 @@ export default function History({ env }) {
   const reload = () => {
     migrations.reload();
     overview.reload();
-    get(envPath(env, "/schema/drift"), { params: { fresh: 1 } }).catch(() => {}); // so the sidebar's dot and the notifications follow
   };
   const revert = async () => {
     if (!detail || !confirm(`Undo change #${detail.number} on ${detail.table || selected.table}?${detail.restores_definition ? " The table's columns and settings go back as they were." : ""}`)) return;

@@ -68,7 +68,7 @@ function speeds(speed) {
 
 /** Mail: whether it gets there, what sends it, where it goes, and why some of it does not arrive. */
 export default function Mail({ env, minutes }) {
-  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes }, interval: 15000 });
+  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes }, interval: 60000 });
   const setup = useApi(envPath(env, "/mail/config"));
   return (
     <Loading state={found}>

@@ -21,6 +21,8 @@ class Settings(Config):
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
     flowrun_url: str = "http://flowrun:46093"
+    #: Studio's reads of the logs come through control when it asks for several things at once. Only ever with the person's own token.
+    logs_url: str = "http://logs:44219"
     #: Empty when the project has no Mail; nothing here needs it.
     mail_url: str = ""
     #: Background loops (event readers, schedulers). Off in tests, which call them directly.

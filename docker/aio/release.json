@@ -1,2 +1,19 @@
-{"version": "1.1.1", "min_from": "1.0.0", "requires": {}, "security": false, "schema": "compatible",
- "parts": {"idhub": "1.1.0", "tablo": "1.0.0", "storage_api": "1.0.0", "realtime": "1.0.0", "flowrun": "1.0.0", "mail": "1.0.0", "control": "1.0.0", "logs": "1.0.0", "gateway": "1.0.0", "studio": "1.1.0"}}
+{
+  "version": "1.2.0",
+  "min_from": "1.0.0",
+  "requires": {},
+  "security": false,
+  "schema": "compatible",
+  "parts": {
+    "idhub": "1.2.0",
+    "tablo": "1.1.0",
+    "storage_api": "1.1.0",
+    "realtime": "1.1.0",
+    "flowrun": "1.1.0",
+    "mail": "1.0.0",
+    "control": "1.1.0",
+    "logs": "1.1.0",
+    "gateway": "1.1.0",
+    "studio": "1.2.0"
+  }
+}

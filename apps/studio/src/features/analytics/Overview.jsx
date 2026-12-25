@@ -39,7 +39,7 @@ function findings({ t, services, holders, slow, rows }) {
 export default function Overview({ env, minutes, go }) {
   const routes = useTW(env, "/v1/breakdown", { minutes, by: "route", order: "time", limit: 6 });
   const errors = useTW(env, "/v1/errors", { status: "open", limit: 5 });
-  const traffic = useTW(env, "/v1/overview", { minutes });
+  const traffic = useTW(env, "/v1/overview", { minutes, each: 1 });
   const compute = useServices(env, minutes);
   const slow = useTW(env, "/v1/slow-queries", { minutes, over: 100, limit: 20 });
   const rows = useServiceSeries(env, minutes);

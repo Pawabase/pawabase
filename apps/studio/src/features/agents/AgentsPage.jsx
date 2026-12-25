@@ -1,3 +1,4 @@
+import { every } from "@/app/core/reads";
 import { Fragment, useEffect, useState } from "react";
 import { usePage } from "@/app/core/nav";
 import { apiUrl, fn } from "@/app/cloud/pawabase";
@@ -94,7 +95,7 @@ function Agents() {
     fn("integrations.connections.list", { project }).then((a) => setAgents({ rows: a.connections || [], loading: false }), (error) => setAgents((now) => ({ ...now, loading: false, error }))),
     fn("projects.activity", { project, prefix: "mcp.tool", limit: 100 }).then((a) => setCalls({ rows: a.activity || [], loading: false }), (error) => setCalls((now) => ({ ...now, loading: false, error }))),
   ]);
-  useEffect(() => { reload(); const t = setInterval(reload, 10000); return () => clearInterval(t); }, [project]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); return every(30000, reload); }, [project]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!copied) return undefined;
     const t = setTimeout(() => setCopied(false), 1500);

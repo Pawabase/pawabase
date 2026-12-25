@@ -18,7 +18,7 @@ const count = (value) => <Ticker value={value}>{Number(value ?? 0).toLocaleStrin
 
 export function Overview({ env }) {
   const base = ``;
-  const summary = useApi(`${base}/summary`, { ...RT, interval: 5000 });
+  const summary = useApi(`${base}/summary`, { ...RT, interval: 10000 });
   return (
     <div className="flex flex-col gap-6">
       <Loading state={summary}>
@@ -46,7 +46,7 @@ export function Overview({ env }) {
 
 export function Connections({ env }) {
   const base = ``;
-  const connections = useApi(`${base}/connections`, { ...RT, interval: 4000 });
+  const connections = useApi(`${base}/connections`, { ...RT, interval: 10000 });
   const [run, busy] = useAction();
   return (
     <>
@@ -236,7 +236,7 @@ export function Playground({ env, socket, initialChannel, onConsumedInitial }) {
     setActive((current) => (current === name ? null : current));
   };
   // Channels others are on right now, one click from being watched (Studio's own watch counts as a subscriber, so skip those).
-  const inUse = useApi(`/channels`, { ...RT, interval: 5000 });
+  const inUse = useApi(`/channels`, { ...RT, interval: 10000 });
   const suggestions = (inUse.data?.data || []).filter((c) => c.subscribers && !channels.includes(c.channel)).slice(0, 12);
 
   return (

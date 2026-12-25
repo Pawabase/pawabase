@@ -21,7 +21,7 @@ const level = (row) => (row.percent == null ? "none" : row.percent >= 90 ? "dang
 
 /** What this project may use, measured live. Pick a group, click a line for the detail. */
 function Limits({ env, project }) {
-  const usage = useApi(env ? envPath(env, "/plan-usage") : null, { interval: 20000 });
+  const usage = useApi(env ? envPath(env, "/plan-usage") : null, { interval: 60000 });
   const rows = usage.data?.data || [];
   const [group, setGroup] = useState("All");
   const [open, setOpen] = useState(null);

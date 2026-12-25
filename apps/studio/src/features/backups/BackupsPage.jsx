@@ -1,3 +1,4 @@
+import { every } from "@/app/core/reads";
 import { cloudOnly, WHY } from "@/shared/components/CloudOnly";
 import { useCallback, useEffect, useState } from "react";
 import { fn } from "@/app/cloud/pawabase";
@@ -43,8 +44,7 @@ function Backups({ env }) {
   const running = state.data?.backups.some((b) => b.status === "running");
   useEffect(() => {
     if (!running) return undefined;
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
+    return every(3000, load);
   }, [running, load]);
 
   const rows = state.data?.backups || [];

@@ -198,7 +198,7 @@ function BarIcon({ className, ...props }) {
 
 /** What the platform says needs attention right now, for the profile menu: the same findings the Activity overview shows. */
 export function useNotifications(env) {
-  const system = useApi(env ? `${envPath(env)}/advisor` : null, { interval: 60000 });
+  const system = useApi(env ? `${envPath(env)}/advisor` : null, { keep: 5 * 60_000 });
   if (!env) return null;
   return {
     findings: system.data?.findings || [],

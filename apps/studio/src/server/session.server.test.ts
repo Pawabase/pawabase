@@ -5,7 +5,7 @@ import type { StudioConfig } from "./config.server";
 
 describe("signSession", () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const config: StudioConfig = { project: "p", apiUrl: "", password: "x", kid: "k1", key: privateKey };
+  const config: StudioConfig = { project: "p", apiUrl: "", controlUrl: "http://control", logsUrl: "http://logs", password: "x", kid: "k1", key: privateKey };
 
   it("signs a short-lived service-role key that verifies with the public key", () => {
     const token = signSession(config, 1_000_000_000);

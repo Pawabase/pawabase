@@ -27,7 +27,7 @@ function took(ms) {
 
 export default function FlowHistory({ env, name, onClose }) {
   const [status, setStatus] = useState("");
-  const runs = useApi(`${envPath(env)}/flow-runs`, { params: { flow: name, status, limit: 50 }, interval: 5000 });
+  const runs = useApi(`${envPath(env)}/flow-runs`, { params: { flow: name, status, limit: 50 }, interval: 10000 });
   const [open, setOpen] = useState(null);
   return (
     <>

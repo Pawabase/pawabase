@@ -46,7 +46,7 @@ export default function InboundCalls({ env }) {
   const base = envPath(env);
   const [status, setStatus] = useState("");
   const [hook, setHook] = useState("");
-  const calls = useApi(`${base}/inbound-calls`, { params: { status: status || undefined, hook: hook || undefined, limit: 200 }, interval: 5000 });
+  const calls = useApi(`${base}/inbound-calls`, { params: { status: status || undefined, hook: hook || undefined, limit: 200 }, interval: 10000 });
   const hooks = useApi(`${base}/inbound-hooks`);
   const [open, setOpen] = useState(null);
   const [run, busy] = useAction();

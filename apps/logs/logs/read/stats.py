@@ -73,7 +73,8 @@ def change(now: dict[str, Any], before: dict[str, Any]) -> dict[str, float | Non
     return {k: ((now[k] - before[k]) / before[k] if before[k] else None) for k in now}
 
 
-async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None) -> dict[str, Any]:
+async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None, each: bool = False) -> dict[str, Any]:
+    """Totals and a chart for the window. ``each`` gives every service its own chart too, so a page about all of them is one question."""
     unit, step = plan(minutes)
     now = dt.datetime.now(dt.UTC)
     since, before = now - dt.timedelta(minutes=minutes), now - dt.timedelta(minutes=2 * minutes)
@@ -93,9 +94,16 @@ async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None)
     totals, was = summary(rows), summary(previous)
     start = int(since.timestamp()) // step * step
     stamps = range(start, int(now.timestamp()) + 1, step)
+    by_service = [{"service": k, **summary(v)} for k, v in sorted(services.items(), key=lambda kv: -sum(r["n"] for r in kv[1]))]
+    if each:
+        for entry in by_service:
+            mine: dict[int, list[asyncpg.Record]] = {}
+            for r in services[entry["service"]]:
+                mine.setdefault(r["t"], []).append(r)
+            entry["series"] = [{"t": said(t), **summary(mine.get(t, []))} for t in stamps]
     return {"window_minutes": minutes, "step_seconds": step, "totals": totals, "previous": was, "change": change(totals, was),
             "series": [{"t": said(t), **summary(points.get(t, []))} for t in stamps],  # a quiet stretch is a zero, not a gap closed up
-            "by_service": [{"service": k, **summary(v)} for k, v in sorted(services.items(), key=lambda kv: -sum(r["n"] for r in kv[1]))],
+            "by_service": by_service,
             "by_status": {f"{k}xx": v for k, v in sorted(classes.items())}, "detections": [dict(r) for r in noticed]}  # fmt: skip
 
 

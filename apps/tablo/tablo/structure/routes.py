@@ -10,7 +10,7 @@ from tablo.capture import cdc
 from tablo.container import Tablo
 from tablo.definitions.models import Resource
 from tablo.platform.http import MANAGE, actor, audit, changed
-from tablo.structure import drift, schema
+from tablo.structure import schema
 from tablo.structure.models import SchemaMigration
 
 
@@ -82,15 +82,6 @@ def register(r: Router, platform: Tablo) -> None:
             "external": sum(1 for item in resources if item["state"] == "external"),
             "total": len(resources),
         }
-
-    @r.get(
-        f"{base}/schema/drift",
-        auth=MANAGE,
-        tags=["schema"],
-        summary="Which tables no longer match their definitions",
-    )
-    async def drifted(ctx: HttpContext):
-        return await drift.scan(platform, fresh=ctx.query_params.get("fresh") == "1")
 
     @r.get(
         f"{base}/schema/migrations",

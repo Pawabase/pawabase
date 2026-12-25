@@ -10,8 +10,6 @@ from gatekit.sqlite.connection import connect, on
 from tablo.database.console import run_within
 from tablo.database.copy import copy_resource
 from tablo.engine.source import DataSource
-from tablo.structure import drift
-from tablo.structure.watch import FileWatch
 from tortoise.backends.base.executor import EXECUTOR_CACHE
 
 from tests.conftest import ServiceError
@@ -123,25 +121,6 @@ async def test_a_restored_table_has_its_rows_and_indexes(notes):
     assert (await source.fetch("SELECT title FROM notes")) == [{"title": "first"}]
     indexes = await source.fetch("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notes'")
     assert any("title" in index["name"] for index in indexes)
-
-
-async def test_a_change_made_by_another_process_is_noticed(notes, database_url, monkeypatch):
-    noticed = asyncio.Event()
-    monkeypatch.setattr(drift, "forget", noticed.set)
-    monkeypatch.setattr(FileWatch, "EVERY", 0.05)
-    watch = FileWatch(f"{database_url}?schema=public")
-    watch.start()
-    try:
-        await asyncio.wait_for(noticed.wait(), 5)
-        noticed.clear()
-        await asyncio.sleep(0.2)
-        assert not noticed.is_set()  # rows and time change nothing
-        other = await connect(Address.parse(database_url).of("public"))
-        await on(other, lambda db: (db.execute("ALTER TABLE notes ADD COLUMN extra TEXT"), db.commit()))
-        await other.close()
-        await asyncio.wait_for(noticed.wait(), 5)
-    finally:
-        await watch.stop()
 
 
 async def test_rows_can_be_copied_out(notes, tmp_path):

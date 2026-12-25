@@ -14,7 +14,7 @@ const BY = { http: "A request", event: "An event", schedule: "A schedule", manua
 
 /** FLOWRUN: what ran by itself, which flows take the time, what set them off and what went wrong. */
 export default function Flowrun({ env, minutes }) {
-  const found = useApi("/flow-insights", { params: { minutes }, interval: 15000 });
+  const found = useApi("/flow-insights", { params: { minutes }, interval: 60000 });
   const go = (page) => router.visit(`${envHref(env, page.split("?")[0])}${page.includes("?") ? `?${page.split("?")[1]}` : ""}`);
   return (
     <Loading state={found}>

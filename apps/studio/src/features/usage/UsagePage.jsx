@@ -182,7 +182,7 @@ function Detail({ row }) {
 }
 
 function Usage({ env }) {
-  const plan = useApi(env ? envPath(env, "/plan-usage") : null, { interval: 15000 });
+  const plan = useApi(env ? envPath(env, "/plan-usage") : null, { interval: 60000 });
   const rows = plan.data?.data || [];
   const fromHash = () => { try { return window.location.hash.replace("#", "") || "overview"; } catch { return "overview"; } };
   const [section, setSection] = useState(fromHash);

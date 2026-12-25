@@ -35,7 +35,7 @@ export default function Payouts({ env, status, go }) {
   const allowed = Boolean(status.settings?.allow_payouts);
   const balances = useApi(envPath(env, "/integrations/bachs/balances"));
   const dests = useApi(envPath(env, "/integrations/bachs/payout-destinations"));
-  const sent = useApi(envPath(env, "/integrations/bachs/payouts"), { interval: 20000 });
+  const sent = useApi(envPath(env, "/integrations/bachs/payouts"), { interval: 60000 });
   const [sending, setSending] = useState(false);
   const destinations = dests.data?.data || [];
   const cap = status.settings?.max_payout_amount;

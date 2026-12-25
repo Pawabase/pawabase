@@ -228,7 +228,7 @@ export function Welcome({ env, tables, loading, onPick, onCreate, onChanged, sch
         { label: "", align: "right", render: () => <Icon name="chevronRight" size={14} className="ml-auto text-faint" /> },
       ]}
     />
-    {env && !loading && <DeletedTables env={env} onChanged={onChanged} />}
+    {env && <DeletedTables env={env} onChanged={onChanged} waiting={loading} />}
   </section>;
 }
 
@@ -703,12 +703,12 @@ export function TableSettings({ env, table, resource, onDeleted, onDisabled, emb
 }
 
 /** Deleted tables that can still come back: restore one with its rows and definition, or delete it for good. */
-function DeletedTables({ env, onChanged }) {
+function DeletedTables({ env, onChanged, waiting }) {
   const list = useApi(envPath(env, "/schema/deleted"));
   const [run, busy] = useAction();
   const [forgetting, setForgetting] = useState(null);
   const rows = list.data?.data || [];
-  if (list.loading || rows.length === 0) return null;
+  if (waiting || list.loading || rows.length === 0) return null;
   const restore = async (row) => {
     const result = await run(() => post(envPath(env, `/schema/deleted/${row.id}/restore`), {}), `${row.name} is back`);
     if (result) { list.reload(); onChanged?.(); }

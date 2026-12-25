@@ -209,50 +209,6 @@ async def _skipped_schedules(n: Control) -> list[dict[str, str]]:
     ]
 
 
-def _names(names: list[str]) -> str:
-    shown = ", ".join(names[:3])
-    return shown + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-
-
-async def _schema_drift(n: Control) -> list[dict[str, str]]:
-    """Tables that no longer match their definition: a migration is waiting, or the table was changed behind Pawabase's back."""
-    answer = await feeds.ask(n, "tablo", "/platform/v1/schema/drift")
-    seen = {key: answer.get(key) or [] for key in ("pending", "missing", "external", "review")}
-    found: list[dict[str, str]] = []
-    waiting = seen["pending"] + seen["missing"]
-    if waiting:
-        found.append(
-            _finding(
-                "warning",
-                "schema",
-                f"{len(waiting)} table{'s need' if len(waiting) != 1 else ' needs'} a migration",
-                f"{_names(waiting)}: the definition and the database differ. Review and apply the change in Migrations.",
-                "history",
-            )
-        )
-    if seen["external"]:
-        found.append(
-            _finding(
-                "warning",
-                "schema",
-                f"{len(seen['external'])} table{'s were' if len(seen['external']) != 1 else ' was'} changed outside Pawabase",
-                f"{_names(seen['external'])}: the columns changed in the database itself. Accept the change, or undo it, in Migrations.",
-                "history",
-            )
-        )
-    if seen["review"]:
-        found.append(
-            _finding(
-                "warning",
-                "schema",
-                f"{len(seen['review'])} migration{'s need' if len(seen['review']) != 1 else ' needs'} a careful look",
-                f"{_names(seen['review'])}: the change would remove or rewrite something, so it waits for you.",
-                "history",
-            )
-        )
-    return found
-
-
 _CACHE_SECONDS = 20.0
 _cache: dict[int, tuple[float, dict[str, Any]]] = {}
 _locks: dict[int, asyncio.Lock] = {}
@@ -261,7 +217,7 @@ _locks: dict[int, asyncio.Lock] = {}
 async def advise(n: Control, minutes: int = 60) -> dict[str, Any]:
     """Findings for one environment over the last *minutes*, most urgent first, and its usage against its limits.
 
-    Every open Studio tab asks once a minute, so the answer is worked out once and shared for a few seconds; callers that arrive while it is
+    Several Studio tabs may ask at once, so the answer is worked out once and shared for a few seconds; callers that arrive while it is
     being worked out wait for that one answer instead of each starting their own.
     """
     lock = _locks.setdefault(minutes, asyncio.Lock())
@@ -294,7 +250,6 @@ async def _advise(n: Control, minutes: int) -> dict[str, Any]:
         timed("requests", _requests(since, window)),
         timed("system", _system(n, minutes, window)),
         timed("schedules", _skipped_schedules(n)),
-        timed("schema", _schema_drift(n)),
         timed("limits", _limits(n)),
     )
     found: list[dict[str, str]] = []

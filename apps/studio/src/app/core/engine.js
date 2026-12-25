@@ -2,13 +2,16 @@
 // showing where those features are, and says in one place why they are not here.
 import { usePage } from "@/app/core/nav";
 import { get } from "@/app/core/api";
+import { readOnce } from "@/app/core/reads";
 
 /** A project whose server does not say (an older one) is on Postgres with everything on. */
 export const EVERYTHING = { engine: "postgres", needs_postgres: [], off: [] };
 
-export async function loadEngine() {
+/** What the session says about the database; a server from before it did is asked. */
+export async function engineOf(session) {
+  if (session?.engine) return { ...EVERYTHING, ...session.engine };
   try {
-    return { ...EVERYTHING, ...(await get("/database/engine")) };
+    return { ...EVERYTHING, ...(await readOnce("engine", () => get("/database/engine"), { keep: 5 * 60_000 })) };
   } catch {
     return EVERYTHING;
   }
