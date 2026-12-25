@@ -62,7 +62,7 @@ move() {
     -e MOVE_TO="postgres://postgres:$(env_value POSTGRES_PASSWORD)@db:24583/pawabase" -e MOVE_TABLO="postgres://tablo:$(env_value TABLO_DB_PASSWORD)@db:24583/pawabase" \
     "$image" -m tablo.database.move copy --from /data/sqlite | tee /dev/stderr | tail -1)" || { printf '%s' "$report" > move.report; exit 1; }
   if [ -z "$(env_value FILES_ROLE_ARN)$(env_value OBJECTS_ENDPOINT)" ]; then   # files kept on this disk are in the old volume
-    docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_files:/to --entrypoint sh "$image" -c '[ ! -d /from/files ] || { cp -a /from/files/. /to/ && chown -R --reference=/to /to; }'
+    docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_files:/to --entrypoint sh "$image" -ec '[ ! -d /from/files ] || { owner=$(stat -c %u:%g /to) && cp -a /from/files/. /to/ && chown -R $owner /to; }'
   fi
 
   step "Starting your project"

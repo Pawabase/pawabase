@@ -86,7 +86,7 @@ jobs:
       - name: Use it
         run: |
           export STUDIO_KEY="$(python3 bin/setup.py key service_role 600)"
-          if [ "${{ matrix.from }}" = fresh ]; then python3 docker/check/smoke.py make studio mail; else python3 docker/check/smoke.py find studio; fi
+          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail ;; moved) python3 docker/check/smoke.py find studio mail ;; *) python3 docker/check/smoke.py find studio ;; esac
       - name: Back it up and put it back
         run: |
           cd /opt/pawabase
