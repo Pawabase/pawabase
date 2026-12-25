@@ -36,8 +36,12 @@ run_single() {   # replaces the container; the project is away for the seconds i
   for _ in $(seq 1 "${1:-180}"); do curl -fs -m 5 -o /dev/null http://127.0.0.1/status && return 0; sleep 1; done
   docker logs --tail 40 pawabase >&2; return 1
 }
-small_swap() {   # a server with about 1 GB: somewhere to put what is not in use, so a busy moment does not stop the project
-  [ "$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)" -lt 1500 ] && [ ! -e /swapfile ] || return 0
+move_clear() {   # what a move to Postgres that did not finish has left (docker/vm/move.sh). A project on SQLite has nothing else here
+  single || return 0
+  $COMPOSE down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true
+}
+small_swap() {   # a server with about 1 GB (or less than $1 MB): somewhere to put what is not in use, so a busy moment does not stop the project
+  [ "$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)" -lt "${1:-1500}" ] && [ ! -e /swapfile ] || return 0
   fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile || { rm -f /swapfile; return 0; }
   grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 }
