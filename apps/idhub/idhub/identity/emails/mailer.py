@@ -1,7 +1,7 @@
 """Sending sign-in mail: a message is written down first and sent a moment later, so no sign-in waits for a mail server.
 
-A failure never fails the request that caused it. A message is tried up to :data:`ATTEMPTS` times within a few minutes (a code or a link
-is of no use much later), and what became of it is kept without its text for :data:`KEEP`. The last 100 are also in
+A failure never fails the request that caused it. A message is tried up to :data:`ATTEMPTS` times within a quarter of an hour (a code or a
+link is of no use much later), and what became of it is kept without its text for :data:`KEEP`. The last 100 are also in
 :attr:`Mailer.outbox`, for tests.
 """
 
@@ -26,9 +26,9 @@ from idhub.settings import Settings
 
 logger = logging.getLogger("idhub.mail")
 
-ATTEMPTS = 4
-#: Seconds before the second, third and fourth try.
-WAITS = (5, 30, 120)
+ATTEMPTS = 5
+#: Seconds before each try after the first.
+WAITS = (5, 30, 120, 600)
 #: How long a sender may hold a message before another takes it over.
 LEASE = timedelta(minutes=2)
 KEEP = timedelta(days=30)
@@ -93,7 +93,7 @@ class Mailer:
                 await self.senders.consume()
             body = json.loads(self.box.open(row.sealed))
             message = transport.Message(row.to, row.subject, body["text"], body["html"])
-            await transport.send(sender.values, message, key=row.id, name=body["name"], http=self.http)
+            await transport.send(sender.values, message, key=row.id, name=body["name"], project_key=self.senders.settings.control_key, http=self.http)
         except transport.NotSent as exc:
             error, final = str(exc), exc.final
         except LimitReached as exc:
