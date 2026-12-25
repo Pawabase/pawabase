@@ -63,10 +63,14 @@ import { Route as StudioUsageRouteImport } from './routes/_studio/usage'
 import { Route as StudioUsersRouteImport } from './routes/_studio/users'
 import { Route as StudioWebhookDeliveriesRouteImport } from './routes/_studio/webhook-deliveries'
 import { Route as StudioWebhooksRouteImport } from './routes/_studio/webhooks'
+import { Route as StudioCallRouteImport } from './routes/studio.$call'
 import { Route as StudioFlowsIndexRouteImport } from './routes/_studio/flows/index'
 import { Route as StudioFlowsNameRouteImport } from './routes/_studio/flows/$name'
 import { Route as StudioIntegrationsIndexRouteImport } from './routes/_studio/integrations/index'
 import { Route as StudioIntegrationsNameRouteImport } from './routes/_studio/integrations/$name'
+import { Route as LogsV1SplatRouteImport } from './routes/logs.v1.$'
+import { Route as StudioApiSplatRouteImport } from './routes/studio.api.$'
+import { Route as StudioRealtimeTicketRouteImport } from './routes/studio.realtime.ticket'
 
 const StudioRoute = StudioRouteImport.update({
   id: '/_studio',
@@ -337,6 +341,11 @@ const StudioWebhooksRoute = StudioWebhooksRouteImport.update({
   path: '/webhooks',
   getParentRoute: () => StudioRoute,
 } as any)
+const StudioCallRoute = StudioCallRouteImport.update({
+  id: '/studio/$call',
+  path: '/studio/$call',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StudioFlowsIndexRoute = StudioFlowsIndexRouteImport.update({
   id: '/flows/',
   path: '/flows/',
@@ -356,6 +365,21 @@ const StudioIntegrationsNameRoute = StudioIntegrationsNameRouteImport.update({
   id: '/integrations/$name',
   path: '/integrations/$name',
   getParentRoute: () => StudioRoute,
+} as any)
+const LogsV1SplatRoute = LogsV1SplatRouteImport.update({
+  id: '/logs/v1/$',
+  path: '/logs/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioApiSplatRoute = StudioApiSplatRouteImport.update({
+  id: '/studio/api/$',
+  path: '/studio/api/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioRealtimeTicketRoute = StudioRealtimeTicketRouteImport.update({
+  id: '/studio/realtime/ticket',
+  path: '/studio/realtime/ticket',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -412,8 +436,12 @@ export interface FileRoutesByFullPath {
   '/users': typeof StudioUsersRoute
   '/webhook-deliveries': typeof StudioWebhookDeliveriesRoute
   '/webhooks': typeof StudioWebhooksRoute
+  '/studio/$call': typeof StudioCallRoute
   '/flows/$name': typeof StudioFlowsNameRoute
   '/integrations/$name': typeof StudioIntegrationsNameRoute
+  '/logs/v1/$': typeof LogsV1SplatRoute
+  '/studio/api/$': typeof StudioApiSplatRoute
+  '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
   '/flows/': typeof StudioFlowsIndexRoute
   '/integrations/': typeof StudioIntegrationsIndexRoute
 }
@@ -470,9 +498,13 @@ export interface FileRoutesByTo {
   '/users': typeof StudioUsersRoute
   '/webhook-deliveries': typeof StudioWebhookDeliveriesRoute
   '/webhooks': typeof StudioWebhooksRoute
+  '/studio/$call': typeof StudioCallRoute
   '/': typeof StudioIndexRoute
   '/flows/$name': typeof StudioFlowsNameRoute
   '/integrations/$name': typeof StudioIntegrationsNameRoute
+  '/logs/v1/$': typeof LogsV1SplatRoute
+  '/studio/api/$': typeof StudioApiSplatRoute
+  '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
   '/flows': typeof StudioFlowsIndexRoute
   '/integrations': typeof StudioIntegrationsIndexRoute
 }
@@ -531,9 +563,13 @@ export interface FileRoutesById {
   '/_studio/users': typeof StudioUsersRoute
   '/_studio/webhook-deliveries': typeof StudioWebhookDeliveriesRoute
   '/_studio/webhooks': typeof StudioWebhooksRoute
+  '/studio/$call': typeof StudioCallRoute
   '/_studio/': typeof StudioIndexRoute
   '/_studio/flows/$name': typeof StudioFlowsNameRoute
   '/_studio/integrations/$name': typeof StudioIntegrationsNameRoute
+  '/logs/v1/$': typeof LogsV1SplatRoute
+  '/studio/api/$': typeof StudioApiSplatRoute
+  '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
   '/_studio/flows/': typeof StudioFlowsIndexRoute
   '/_studio/integrations/': typeof StudioIntegrationsIndexRoute
 }
@@ -593,8 +629,12 @@ export interface FileRouteTypes {
     | '/users'
     | '/webhook-deliveries'
     | '/webhooks'
+    | '/studio/$call'
     | '/flows/$name'
     | '/integrations/$name'
+    | '/logs/v1/$'
+    | '/studio/api/$'
+    | '/studio/realtime/ticket'
     | '/flows/'
     | '/integrations/'
   fileRoutesByTo: FileRoutesByTo
@@ -651,9 +691,13 @@ export interface FileRouteTypes {
     | '/users'
     | '/webhook-deliveries'
     | '/webhooks'
+    | '/studio/$call'
     | '/'
     | '/flows/$name'
     | '/integrations/$name'
+    | '/logs/v1/$'
+    | '/studio/api/$'
+    | '/studio/realtime/ticket'
     | '/flows'
     | '/integrations'
   id:
@@ -711,9 +755,13 @@ export interface FileRouteTypes {
     | '/_studio/users'
     | '/_studio/webhook-deliveries'
     | '/_studio/webhooks'
+    | '/studio/$call'
     | '/_studio/'
     | '/_studio/flows/$name'
     | '/_studio/integrations/$name'
+    | '/logs/v1/$'
+    | '/studio/api/$'
+    | '/studio/realtime/ticket'
     | '/_studio/flows/'
     | '/_studio/integrations/'
   fileRoutesById: FileRoutesById
@@ -724,6 +772,10 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   LoginRoute: typeof LoginRoute
   SessionRoute: typeof SessionRoute
+  StudioCallRoute: typeof StudioCallRoute
+  LogsV1SplatRoute: typeof LogsV1SplatRoute
+  StudioApiSplatRoute: typeof StudioApiSplatRoute
+  StudioRealtimeTicketRoute: typeof StudioRealtimeTicketRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1106,6 +1158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StudioWebhooksRouteImport
       parentRoute: typeof StudioRoute
     }
+    '/studio/$call': {
+      id: '/studio/$call'
+      path: '/studio/$call'
+      fullPath: '/studio/$call'
+      preLoaderRoute: typeof StudioCallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_studio/flows/': {
       id: '/_studio/flows/'
       path: '/flows'
@@ -1133,6 +1192,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/integrations/$name'
       preLoaderRoute: typeof StudioIntegrationsNameRouteImport
       parentRoute: typeof StudioRoute
+    }
+    '/logs/v1/$': {
+      id: '/logs/v1/$'
+      path: '/logs/v1/$'
+      fullPath: '/logs/v1/$'
+      preLoaderRoute: typeof LogsV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio/api/$': {
+      id: '/studio/api/$'
+      path: '/studio/api/$'
+      fullPath: '/studio/api/$'
+      preLoaderRoute: typeof StudioApiSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio/realtime/ticket': {
+      id: '/studio/realtime/ticket'
+      path: '/studio/realtime/ticket'
+      fullPath: '/studio/realtime/ticket'
+      preLoaderRoute: typeof StudioRealtimeTicketRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -1258,6 +1338,10 @@ const rootRouteChildren: RootRouteChildren = {
   HealthzRoute: HealthzRoute,
   LoginRoute: LoginRoute,
   SessionRoute: SessionRoute,
+  StudioCallRoute: StudioCallRoute,
+  LogsV1SplatRoute: LogsV1SplatRoute,
+  StudioApiSplatRoute: StudioApiSplatRoute,
+  StudioRealtimeTicketRoute: StudioRealtimeTicketRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
