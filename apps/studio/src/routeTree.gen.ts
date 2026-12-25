@@ -17,6 +17,7 @@ import { Route as SessionRouteImport } from './routes/session'
 import { Route as StudioIndexRouteImport } from './routes/_studio/index'
 import { Route as StudioSplatRouteImport } from './routes/_studio/$'
 import { Route as StudioActivityRouteImport } from './routes/_studio/activity'
+import { Route as StudioAgentsRouteImport } from './routes/_studio/agents'
 import { Route as StudioAlertsRouteImport } from './routes/_studio/alerts'
 import { Route as StudioAnalyticsRouteImport } from './routes/_studio/analytics'
 import { Route as StudioApiDocsRouteImport } from './routes/_studio/api-docs'
@@ -37,7 +38,6 @@ import { Route as StudioJobsRouteImport } from './routes/_studio/jobs'
 import { Route as StudioKeysRouteImport } from './routes/_studio/keys'
 import { Route as StudioLogsRouteImport } from './routes/_studio/logs'
 import { Route as StudioMailRouteImport } from './routes/_studio/mail'
-import { Route as StudioMcpRouteImport } from './routes/_studio/mcp'
 import { Route as StudioNetworkingRouteImport } from './routes/_studio/networking'
 import { Route as StudioObservabilityRouteImport } from './routes/_studio/observability'
 import { Route as StudioOverviewRouteImport } from './routes/_studio/overview'
@@ -104,6 +104,11 @@ const StudioSplatRoute = StudioSplatRouteImport.update({
 const StudioActivityRoute = StudioActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => StudioRoute,
+} as any)
+const StudioAgentsRoute = StudioAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioAlertsRoute = StudioAlertsRouteImport.update({
@@ -204,11 +209,6 @@ const StudioLogsRoute = StudioLogsRouteImport.update({
 const StudioMailRoute = StudioMailRouteImport.update({
   id: '/mail',
   path: '/mail',
-  getParentRoute: () => StudioRoute,
-} as any)
-const StudioMcpRoute = StudioMcpRouteImport.update({
-  id: '/mcp',
-  path: '/mcp',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioNetworkingRoute = StudioNetworkingRouteImport.update({
@@ -360,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/session': typeof SessionRoute
   '/$': typeof StudioSplatRoute
   '/activity': typeof StudioActivityRoute
+  '/agents': typeof StudioAgentsRoute
   '/alerts': typeof StudioAlertsRoute
   '/analytics': typeof StudioAnalyticsRoute
   '/api-docs': typeof StudioApiDocsRoute
@@ -380,7 +381,6 @@ export interface FileRoutesByFullPath {
   '/keys': typeof StudioKeysRoute
   '/logs': typeof StudioLogsRoute
   '/mail': typeof StudioMailRoute
-  '/mcp': typeof StudioMcpRoute
   '/networking': typeof StudioNetworkingRoute
   '/observability': typeof StudioObservabilityRoute
   '/overview': typeof StudioOverviewRoute
@@ -417,6 +417,7 @@ export interface FileRoutesByTo {
   '/session': typeof SessionRoute
   '/$': typeof StudioSplatRoute
   '/activity': typeof StudioActivityRoute
+  '/agents': typeof StudioAgentsRoute
   '/alerts': typeof StudioAlertsRoute
   '/analytics': typeof StudioAnalyticsRoute
   '/api-docs': typeof StudioApiDocsRoute
@@ -437,7 +438,6 @@ export interface FileRoutesByTo {
   '/keys': typeof StudioKeysRoute
   '/logs': typeof StudioLogsRoute
   '/mail': typeof StudioMailRoute
-  '/mcp': typeof StudioMcpRoute
   '/networking': typeof StudioNetworkingRoute
   '/observability': typeof StudioObservabilityRoute
   '/overview': typeof StudioOverviewRoute
@@ -477,6 +477,7 @@ export interface FileRoutesById {
   '/session': typeof SessionRoute
   '/_studio/$': typeof StudioSplatRoute
   '/_studio/activity': typeof StudioActivityRoute
+  '/_studio/agents': typeof StudioAgentsRoute
   '/_studio/alerts': typeof StudioAlertsRoute
   '/_studio/analytics': typeof StudioAnalyticsRoute
   '/_studio/api-docs': typeof StudioApiDocsRoute
@@ -497,7 +498,6 @@ export interface FileRoutesById {
   '/_studio/keys': typeof StudioKeysRoute
   '/_studio/logs': typeof StudioLogsRoute
   '/_studio/mail': typeof StudioMailRoute
-  '/_studio/mcp': typeof StudioMcpRoute
   '/_studio/networking': typeof StudioNetworkingRoute
   '/_studio/observability': typeof StudioObservabilityRoute
   '/_studio/overview': typeof StudioOverviewRoute
@@ -538,6 +538,7 @@ export interface FileRouteTypes {
     | '/session'
     | '/$'
     | '/activity'
+    | '/agents'
     | '/alerts'
     | '/analytics'
     | '/api-docs'
@@ -558,7 +559,6 @@ export interface FileRouteTypes {
     | '/keys'
     | '/logs'
     | '/mail'
-    | '/mcp'
     | '/networking'
     | '/observability'
     | '/overview'
@@ -595,6 +595,7 @@ export interface FileRouteTypes {
     | '/session'
     | '/$'
     | '/activity'
+    | '/agents'
     | '/alerts'
     | '/analytics'
     | '/api-docs'
@@ -615,7 +616,6 @@ export interface FileRouteTypes {
     | '/keys'
     | '/logs'
     | '/mail'
-    | '/mcp'
     | '/networking'
     | '/observability'
     | '/overview'
@@ -654,6 +654,7 @@ export interface FileRouteTypes {
     | '/session'
     | '/_studio/$'
     | '/_studio/activity'
+    | '/_studio/agents'
     | '/_studio/alerts'
     | '/_studio/analytics'
     | '/_studio/api-docs'
@@ -674,7 +675,6 @@ export interface FileRouteTypes {
     | '/_studio/keys'
     | '/_studio/logs'
     | '/_studio/mail'
-    | '/_studio/mcp'
     | '/_studio/networking'
     | '/_studio/observability'
     | '/_studio/overview'
@@ -770,6 +770,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/activity'
       preLoaderRoute: typeof StudioActivityRouteImport
+      parentRoute: typeof StudioRoute
+    }
+    '/_studio/agents': {
+      id: '/_studio/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof StudioAgentsRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/alerts': {
@@ -910,13 +917,6 @@ declare module '@tanstack/react-router' {
       path: '/mail'
       fullPath: '/mail'
       preLoaderRoute: typeof StudioMailRouteImport
-      parentRoute: typeof StudioRoute
-    }
-    '/_studio/mcp': {
-      id: '/_studio/mcp'
-      path: '/mcp'
-      fullPath: '/mcp'
-      preLoaderRoute: typeof StudioMcpRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/networking': {
@@ -1121,6 +1121,7 @@ declare module '@tanstack/react-router' {
 interface StudioRouteChildren {
   StudioSplatRoute: typeof StudioSplatRoute
   StudioActivityRoute: typeof StudioActivityRoute
+  StudioAgentsRoute: typeof StudioAgentsRoute
   StudioAlertsRoute: typeof StudioAlertsRoute
   StudioAnalyticsRoute: typeof StudioAnalyticsRoute
   StudioApiDocsRoute: typeof StudioApiDocsRoute
@@ -1141,7 +1142,6 @@ interface StudioRouteChildren {
   StudioKeysRoute: typeof StudioKeysRoute
   StudioLogsRoute: typeof StudioLogsRoute
   StudioMailRoute: typeof StudioMailRoute
-  StudioMcpRoute: typeof StudioMcpRoute
   StudioNetworkingRoute: typeof StudioNetworkingRoute
   StudioObservabilityRoute: typeof StudioObservabilityRoute
   StudioOverviewRoute: typeof StudioOverviewRoute
@@ -1176,6 +1176,7 @@ interface StudioRouteChildren {
 const StudioRouteChildren: StudioRouteChildren = {
   StudioSplatRoute: StudioSplatRoute,
   StudioActivityRoute: StudioActivityRoute,
+  StudioAgentsRoute: StudioAgentsRoute,
   StudioAlertsRoute: StudioAlertsRoute,
   StudioAnalyticsRoute: StudioAnalyticsRoute,
   StudioApiDocsRoute: StudioApiDocsRoute,
@@ -1196,7 +1197,6 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioKeysRoute: StudioKeysRoute,
   StudioLogsRoute: StudioLogsRoute,
   StudioMailRoute: StudioMailRoute,
-  StudioMcpRoute: StudioMcpRoute,
   StudioNetworkingRoute: StudioNetworkingRoute,
   StudioObservabilityRoute: StudioObservabilityRoute,
   StudioOverviewRoute: StudioOverviewRoute,
