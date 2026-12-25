@@ -29,28 +29,27 @@ if [ -z "${MAIL_SERVICE_KEY:-}" ]; then   # made by an older version of Pawabase
   case ",$PAWABASE_OFF," in *,mail,*) ;; *) echo "pawabase: no MAIL_SERVICE_KEY, so Mail is left out"; PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}mail"; export PAWABASE_OFF ;; esac
 fi
 
-# a volume belongs to the engine that filled it: starting it on the other one would show an empty project
+# A volume belongs to the engine that filled it: starting it on the other one would show an empty project. From SQLite to Postgres it can be moved.
+. /aio/database.sh
+if [ -d /data/sqlite ] && [ -n "$(ls -A /data/pg 2>/dev/null)" ]; then rm -rf /data/pg; mkdir -p /data/pg; fi   # a move that was cut short: the SQLite files are still the project
 if [ "$PAWABASE_DB" = sqlite ] && [ -s /data/pg/PG_VERSION ]; then
   echo "pawabase: this volume holds a project on Postgres. Start it without PAWABASE_DB=sqlite, or use a new volume."; exit 1
 elif [ "$PAWABASE_DB" = postgres ] && [ -d /data/sqlite ]; then
-  echo "pawabase: this volume holds a project on SQLite. Start it with PAWABASE_DB=sqlite, or use a new volume."; exit 1
+  if [ "${PAWABASE_MOVE:-}" != yes ]; then
+    echo "pawabase: this volume holds a project on SQLite. Start it with PAWABASE_DB=sqlite, move it to Postgres with PAWABASE_MOVE=yes, or use a new volume."; exit 1
+  fi
+  chown -R redis:redis /data/redis
+  if ! move_to_postgres; then   # nothing was changed: the project goes on as it was
+    echo "pawabase: the project was not moved and starts on SQLite, as before. Why is above and in /data/move.json. It is tried again at the next start."
+    PAWABASE_DB=sqlite; [ "$PAWABASE_SHARED" -le 1 ] || PAWABASE_SHARED=1; export PAWABASE_DB PAWABASE_SHARED
+  fi
 fi
 
 chown -R redis:redis /data/redis
 if [ "$PAWABASE_DB" = sqlite ]; then
   mkdir -p /data/sqlite; chmod 700 /data/sqlite
 else
-  chown -R postgres:postgres /data/pg /var/log/postgresql
-  chmod 700 /data/pg
-  if [ ! -s /data/pg/PG_VERSION ]; then
-    echo "first start: making the database"
-    PWF=$(mktemp); printf '%s' "$POSTGRES_PASSWORD" > "$PWF"; chown postgres "$PWF"
-    runuser -u postgres -- "$PGBIN/initdb" -D /data/pg -U postgres --auth-local=trust --auth-host=scram-sha-256 --pwfile="$PWF" >/dev/null
-    rm -f "$PWF"
-    runuser -u postgres -- "$PGBIN/pg_ctl" -D /data/pg -o "-p 24583 -c listen_addresses='' -c unix_socket_directories=/tmp" -w start >/dev/null
-    PGHOST=/tmp POSTGRES_USER=postgres PGPORT=24583 STUDIO_DB_PASSWORD="${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}" runuser -u postgres --preserve-environment -- /aio/db-init.sh
-    runuser -u postgres -- "$PGBIN/pg_ctl" -D /data/pg -m fast -w stop >/dev/null
-  fi
+  if [ -s /data/pg/PG_VERSION ]; then own_postgres; else make_postgres; fi
   # every start, so a project made by an older version gets it too; Postgres is not running yet, hence --single (one statement a line)
   runuser -u postgres -- "$PGBIN/postgres" --single -D /data/pg postgres < /aio/db-roles.sql >/tmp/db-roles.log 2>&1 && ! grep -q ERROR /tmp/db-roles.log \
     || { echo "pawabase: could not set the database roles; Studio's SQL editor may not work"; tail -5 /tmp/db-roles.log; }
