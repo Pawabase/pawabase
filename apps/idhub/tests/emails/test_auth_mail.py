@@ -179,13 +179,49 @@ async def test_a_server_in_trouble_is_tried_again_and_counted_once(akz, sendly):
     await cloud(akz, credentials=CLOUD, limits={"per_hour": 10})
     sendly.status = 503
     await write(akz)
-    for attempt in range(1, 5):
+    for attempt in range(1, 6):
         assert await akz.idhub.mail.send_due() == 1
         row = await AuthMail.get(kind="magic")
         assert row.attempts == attempt and await akz.idhub.mail.send_due() == 0
         await AuthMail.filter(status="queued").update(due_at=datetime.now(UTC) - timedelta(seconds=1))
     assert row.status == "failed" and row.sealed is None
     assert (await manage(akz, "GET")).json()["used"] == {"per_hour": 1, "per_month": 1}
+
+
+async def test_cloud_sends_with_the_projects_key_until_it_has_a_provider_of_its_own(akz):
+    calls, answer = [], [httpx.Response(200, json={"sent": True})]
+
+    def reply(request):
+        calls.append(request)
+        return answer[0]
+
+    akz.idhub.mail.http = httpx.MockTransport(reply)
+    akz.idhub.mail.senders.settings.control_key = "project-key"
+    through = {"kind": "cloud", "url": "https://cloud.test/hooks/v1/cloud/project-mail", "from": "no-reply@pawabase.test"}
+    assert (await manage(akz, "PUT", json=through)).status_code == 422  # an owner may not say where the project's key goes
+    seen = await cloud(akz, credentials=through, limits={"per_hour": 10})
+    assert (seen["via"], seen["from"]) == ("pawabase", "no-reply@pawabase.test")
+    await write(akz)
+    await akz.idhub.mail.send_due()
+    row, body = await AuthMail.get(status="sent"), json.loads(calls[0].content)
+    assert str(calls[0].url) == through["url"] and calls[0].headers["authorization"] == "Bearer project-key"
+    assert body == {"to": "ada@example.com", "name": "Acme", "subject": "Hi", "text": "A link", "html": None, "key": row.id}
+
+    answer[0] = httpx.Response(429, json={"error": "limit_reached", "message": "The limit is reached."})
+    await write(akz)
+    await akz.idhub.mail.send_due()
+    assert (await AuthMail.get(status="failed")).error == "The limit is reached."
+    answer[0] = httpx.Response(502, text="bad gateway")
+    await write(akz)
+    await akz.idhub.mail.send_due()
+    assert (await AuthMail.get(status="queued")).attempts == 1  # Cloud is away: tried again
+
+    asked = len(calls)
+    await manage(akz, "PUT", json={"kind": "sendly", "api_key": "sk_live_own", "from": "hi@shop.test"})
+    answer[0] = httpx.Response(202, json={"accepted": 1})
+    await write(akz)
+    await akz.idhub.mail.send_due()
+    assert calls[asked].headers["authorization"] == "Bearer sk_live_own" and calls[asked].url.host == "api.sendlyai.com"
 
 
 async def test_with_no_credentials_the_sign_in_goes_on_and_the_log_says_why(akz):
