@@ -347,12 +347,15 @@ class PostgresData:
         return [{"record": row, "score": 1 / (1 + i), "distance": i} for i, row in enumerate(rows[:limit])]
 
     async def transaction(self, operations: list[dict[str, Any]]) -> list[Any]:
+        # Read before a connection is taken: a write that held one and then asked for a second would, with enough of them at once, wait forever.
+        known = {item["name"]: item for item in await self.resources()}
+
         async def work(conn):
             results = []
             async with conn.transaction():
                 for item in operations:
                     kind, name, record_id, data = item.get("op"), item.get("resource"), item.get("id"), dict(item.get("data") or {})
-                    definition = await self.resource(name) if name else None
+                    definition = known.get(name)
                     if definition is None:
                         results.append(None)
                         continue
@@ -380,16 +383,14 @@ class PostgresData:
                         found = await conn.fetchrow(f"DELETE FROM {table} WHERE {key} = $1 RETURNING *", record_id)
                         results.append(self._out(definition, found) if found else None)
                     elif kind == "increment":
-                        current = await conn.fetchrow(f"SELECT * FROM {table} WHERE {key} = $1", record_id)
-                        if current is None:
-                            results.append(None)
-                            continue
-                        patch = {column: (current[column] or 0) + amount for column, amount in data.items()}
+                        # The database adds, in one statement: two at the same moment both count. Reading, adding and writing back loses one.
+                        sets = [f"{quote(column)} = COALESCE({quote(column)}, 0) + ${i}" for i, column in enumerate(data, start=1)]
+                        values = [int(amount) if isinstance(amount, float) and amount.is_integer() else amount for amount in data.values()]
                         if definition.get("timestamps", True):
-                            patch["updated_at"] = datetime.now(UTC)
-                        sets = ", ".join(f"{quote(column)} = ${i}" for i, column in enumerate(patch, start=1))
-                        values = list(patch.values()) + [record_id]
-                        found = await conn.fetchrow(f"UPDATE {table} SET {sets} WHERE {key} = ${len(values)} RETURNING *", *values)
+                            values.append(datetime.now(UTC))
+                            sets.append(f"{quote('updated_at')} = ${len(values)}")
+                        values.append(record_id)
+                        found = await conn.fetchrow(f"UPDATE {table} SET {', '.join(sets)} WHERE {key} = ${len(values)} RETURNING *", *values)
                         results.append(self._out(definition, found) if found else None)
                     else:
                         results.append(None)
