@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import fakeredis.aioredis as fakeredis
@@ -144,6 +145,7 @@ def test_wire_records_requests_for_control(idhub, redis):
 
     with TestClient(app) as c:
         c.get("/rest/v1/open?apikey=" + SECRET, headers=idhub.headers("u1"))
+        c.portal.call(asyncio.sleep, 0.3)  # requests are sent a moment later, together
         entries = c.portal.call(redis.xrange, "pawabase:requests")
     row = json.loads(entries[0][1]["request"])
     assert (row["service"], row["role"], row["status"], row["user"], row["path"]) == ("demo", "anon", 200, "u1", "/rest/v1/open")

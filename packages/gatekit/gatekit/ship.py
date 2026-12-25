@@ -57,6 +57,8 @@ def resource_mb() -> float:
 _active: dict[str, Shipper] = {}
 #: "Work out who from the request being served" (as opposed to ``None``, which says nobody).
 INFER: Any = object()
+#: A statement gets a log line of its own when it took this long or failed; the others are only counted (each is still a step of its request's trace).
+SLOW_QUERY_MS = 50.0
 #: Most queries one request records as actions, and how much of a statement is kept.
 MAX_QUERIES = 100
 MAX_SQL = 1_000
@@ -79,10 +81,11 @@ class Shipper(logging.Handler):
         super().__init__(level)
         self.url, self.project, self.service = url.rstrip("/"), project, service
         self.owner = current_service()
-        self.headers = {"authorization": f"Bearer {token}"}
+        self.headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
         self.logs: deque[dict[str, Any]] = deque(maxlen=QUEUE)
         self.metrics: deque[dict[str, Any]] = deque(maxlen=QUEUE)
-        self.traces: deque[dict[str, Any]] = deque(maxlen=QUEUE)
+        self.traces: deque[str] = deque(maxlen=QUEUE)  # already JSON
+        self.queries, self.query_ms = 0, 0.0  # run since the last heartbeat
         self.tasks: list[asyncio.Task] = []
         self.client: httpx.AsyncClient | None = None
         self.failing = False
@@ -114,25 +117,36 @@ class Shipper(logging.Handler):
         self.logs.append(event)
 
     async def trace(self, item: RequestRecord) -> None:
-        """A telemetry sink: queue what one request did, and each database statement it ran as an action by whoever made it."""
+        """A telemetry sink: queue what one request did, and each slow or failed database statement as an action by whoever made it."""
         if item.path.startswith(UNTRACED) or not item.request_id:
             return
-        for step in [s for s in item.notes.get("spans", []) if s.get("kind") == "db"][:MAX_QUERIES]:
+        ran = [s for s in item.notes.get("spans", ()) if s.get("kind") == "db"]
+        self.queries += len(ran)
+        self.query_ms += sum(s.get("duration_ms") or 0 for s in ran)
+        for step in [s for s in ran if s.get("status") == "error" or (s.get("duration_ms") or 0) >= SLOW_QUERY_MS][:MAX_QUERIES]:
             failed = step.get("status") == "error"
             self.logs.append({"ts": item.started_at, "level": "error" if failed else "info", "message": str(step.get("name") or "")[:MAX_SQL], "action": "db.query", "user_id": item.user, "role": item.role, "request_id": item.request_id,
                               "fields": {"service": item.service, "duration_ms": step.get("duration_ms"), "op": (step.get("attrs") or {}).get("op"), "rows": (step.get("attrs") or {}).get("rows"), **({"error": step["attrs"]["error"]} if failed else {})}})  # fmt: skip
         body = json.dumps(item.to_dict(), default=str)
-        self.traces.append(json.loads(body) if len(body) <= MAX_TRACE else {**json.loads(body), "notes": {"dropped": "too large"}})
+        self.traces.append(body if len(body) <= MAX_TRACE else json.dumps(item.to_dict() | {"notes": {"dropped": "too large"}}, default=str))
 
     def measure(self, name: str, value: float) -> None:
         self.metrics.append({"ts": datetime.now(UTC).isoformat(), "name": name, "value": float(value)})
 
-    async def post(self, path: str, key: str, queue: deque[dict[str, Any]]) -> None:
+    def count_queries(self) -> None:
+        if self.queries:
+            self.measure("db_queries", self.queries)
+            self.measure("db_query_ms", self.query_ms)
+            self.queries, self.query_ms = 0, 0.0
+
+    async def post(self, path: str, key: str, queue: deque[Any]) -> None:
         batch = [queue.popleft() for _ in range(min(BATCH, len(queue)))]
         if not batch or self.client is None:
             return
         try:
-            answer = await self.client.post(f"{self.url}/ingest/v1/{path}", json={"project": self.project, "source": self.service, key: batch}, headers=self.headers)
+            entries = ",".join(entry if isinstance(entry, str) else json.dumps(entry, default=str) for entry in batch)
+            body = f'{{"project":{json.dumps(self.project)},"source":{json.dumps(self.service)},"{key}":[{entries}]}}'
+            answer = await self.client.post(f"{self.url}/ingest/v1/{path}", content=body, headers=self.headers)
             problem = f"it answered {answer.status_code}" if answer.status_code >= 400 else ""
         except Exception as exc:  # noqa: BLE001 - The log service being away must not matter here; the batch is dropped
             problem = type(exc).__name__
@@ -178,6 +192,7 @@ class Shipper(logging.Handler):
             await asyncio.sleep(METRICS_SECONDS)
             lag = max(0.0, time.monotonic() - started - METRICS_SECONDS) * 1000
             self.measure("up", 1)
+            self.count_queries()
             if not self.owner:  # what a shared process costs is reported once, by the process
                 cpu, wall = self.sample(cpu, wall, lag)
 
@@ -193,6 +208,7 @@ class Shipper(logging.Handler):
         for task in self.tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
+        self.count_queries()
         await self.ship()
         if self.client:
             await self.client.aclose()
