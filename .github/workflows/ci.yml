@@ -33,31 +33,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs]
+        app: [packages/gatekit, apps/idhub, apps/tablo, apps/storage_api, apps/realtime, apps/flowrun, apps/control, apps/logs]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: {POSTGRES_PASSWORD: ci}
+        ports: ["24583:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: cd ${{ matrix.app }} && uv run pytest -q
+      - name: Test, on the job's own Postgres where it is given (realtime's and control's database tests are out of date)
+        run: |
+          for app in IDHUB TABLO STORAGE_API FLOWRUN LOGS; do export "${app}_TEST_POSTGRES=postgres://postgres:ci@127.0.0.1:24583/postgres"; done
+          cd ${{ matrix.app }} && uv run --with pytest-xdist pytest -q -n 4
 
-  # All services in one process, really started.
+  # All services in one process, really started, on a database made by the script that makes a project's.
   together:
     runs-on: ubuntu-latest
-    services: {redis: {image: "redis:7-alpine", ports: ["6379:6379"]}}
+    services:
+      redis: {image: "redis:7-alpine", ports: ["6379:6379"]}
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: {POSTGRES_PASSWORD: ci}
+        ports: ["24583:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: cd apps/together && uv run pytest -q
-        env: {TOGETHER_TEST_REDIS: "redis://127.0.0.1:6379/0"}
-
-  # The same tests with the service's tables in SQLite files. They need no database server, so here they really run.
-  sqlite:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [idhub, tablo, storage_api, flowrun]
-    env: {PAWABASE_TEST_ENGINE: sqlite}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: cd apps/${{ matrix.app }} && uv run --with pytest-xdist pytest -q -n 4
+        env: {TOGETHER_TEST_REDIS: "redis://127.0.0.1:6379/0", TOGETHER_TEST_POSTGRES: "postgres://postgres:ci@127.0.0.1:24583/postgres"}
