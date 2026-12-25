@@ -104,6 +104,9 @@ def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path, count):
                             del waiting[name]
                 time.sleep(0.2)
             assert not waiting, said.read_text()[-4000:]
+            while count > 1 and "processes are up" not in said.read_text() and time.monotonic() < until:
+                time.sleep(0.2)  # the ports answer as soon as the first process does
+            assert count == 1 or f"all {count} processes are up" in said.read_text(), said.read_text()[-4000:]
             # control asks every other service for its routes, with its own key: they reach each other, and know who is asking
             open_routes = httpx.get("http://127.0.0.1:31748/.well-known/pawabase-open-routes", timeout=20).json()["routes"]
             assert {route.split("/")[1] for route in open_routes} >= {"auth", "storage", "status"}, (open_routes, said.read_text()[-3000:])
