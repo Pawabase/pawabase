@@ -282,7 +282,7 @@ function Row({ href, children, ...props }) {
 
 // What each service looks like on its tile.
 const SERVICE_COLOURS = { tablo: "#5b5bd6", idhub: "#0e9fbc", storage_api: "#c98a1b", realtime: "#9b5de5", flowrun: "#d6456f", control: "#6b7280" };
-const SERVICE_ICONS = { tablo: "database", idhub: "users", storage_api: "buckets", realtime: "realtime", flowrun: "flows", control: "mail" };
+const SERVICE_ICONS = { tablo: "database", idhub: "users", storage_api: "buckets", realtime: "realtime", flowrun: "flows", control: "settings" };
 const VIEWS = [["requests", "Requests"], ["latency", "Latency"], ["bandwidth", "Bandwidth"]];
 
 /** Every service's last 24 hours, whether each is running, and the whole project's own series for the graph. */

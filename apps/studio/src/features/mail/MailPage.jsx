@@ -43,6 +43,7 @@ export default function Mail({ env }) {
   const [template, setTemplate] = useTemplateParam();
   const [createSignal, setCreateSignal] = useState(0);
   const [composing, setComposing] = useState(false);
+  const [filter, setFilter] = useState(null); // what Sent mail opens narrowed to, when a link in the overview asked
   const [branding, setBranding] = useState(false);
   const [message, setMessage] = useState(null);
   const setup = useApi(`${base}/mail/config`);
@@ -63,6 +64,7 @@ export default function Mail({ env }) {
 
   const go = (next, opts = {}) => {
     if (opts.create) setCreateSignal((n) => n + 1);
+    setFilter(opts.status ? { status: opts.status } : null);
     setSection(next);
   };
   const write = <Button onClick={() => setComposing(true)}><Icon name="send" />Write email</Button>;
@@ -72,7 +74,7 @@ export default function Mail({ env }) {
     <Layout title="Mail">
       <SectionTabs groups={[{ title: "Mail", items: MAIL_SECTIONS }]} value={section} onChange={go} />
       {section === "overview" && <>
-        <PageHead title="Mail" tab="Overview" description="Whether email is on, and what went out recently." actions={<>{write}{create}</>} />
+        <PageHead title="Mail" tab="Overview" description="Whether mail is going out, and what needs a look." actions={<>{write}{create}</>} />
         <div className="pt-1 pb-6"><Overview env={env} setup={setup.data} onGo={go} onOpenMessage={(id) => { setMessage(id); setSection("activity"); }} /></div>
       </>}
       {section === "templates" && <>
@@ -80,11 +82,11 @@ export default function Mail({ env }) {
         <div className="pt-1 pb-6"><Library env={env} kit={kit} createSignal={createSignal} onOpen={setTemplate} /></div>
       </>}
       {section === "activity" && <>
-        <PageHead title="Sent mail" tab="Sent mail" description="Every message this environment sent, or would have sent, and what the server answered." actions={write} />
-        <div className="pt-1 pb-6"><Activity env={env} openId={message} onOpened={() => setMessage(null)} /></div>
+        <PageHead title="Sent mail" tab="Sent mail" description="Every message, and what became of it." actions={write} />
+        <div className="pt-1 pb-6"><Activity env={env} openId={message} onOpened={() => setMessage(null)} filter={filter} /></div>
       </>}
       {section === "delivery" && <>
-        <PageHead title="Setup" tab="Setup" description="Who sends this environment's email, and from which address." />
+        <PageHead title="Setup" tab="Setup" description="Who sends your mail, and from which address." />
         <div className="pt-1 pb-6"><Delivery env={env} environment={environment} setup={setup.data} onSaved={() => setup.reload()} /></div>
       </>}
       {branding && (
