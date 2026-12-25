@@ -19,7 +19,7 @@ _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings"}
 AREAS = {
     "idhub": ("keys", "key-scopes", "policies", "settings", "auth"),
     "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi"),
-    "storage_api": ("buckets",),
+    "storage_api": ("buckets", "storage-insights"),
     "realtime": ("realtime-channels", "push"),
     "flowrun": (
         "routes", "flows", "flow-runs", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",

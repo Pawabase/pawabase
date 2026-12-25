@@ -23,7 +23,7 @@ from storage_api.links import routes as links
 from storage_api.objects import admin_routes as objects_admin
 from storage_api.objects import routes as objects
 from storage_api.settings import Settings
-from storage_api.usage import quotas
+from storage_api.usage import insights, quotas
 
 VERSION = "1.0.0"
 MODEL_MODULES = ("storage_api.buckets.models", "storage_api.links.models", "storage_api.usage.models")
@@ -42,7 +42,7 @@ def create_app(settings: Settings | None = None, *, storage_api: StorageApi | No
     for feature in (buckets, delivery, objects, links):  # delivery first: /object/public/… before /object/{bucket}/…
         feature.register(storage)
     manage = Router(prefix="/storage/v1/manage")
-    for feature in (buckets, objects_admin, links_admin):
+    for feature in (buckets, objects_admin, links_admin, insights):
         feature.register_manage(manage)
     app.mount_router(storage)
     app.mount_router(manage)
