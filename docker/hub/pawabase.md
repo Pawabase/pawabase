@@ -27,6 +27,7 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 
 - `PUBLIC_URL_OVERRIDE`: the address people reach it at, if not `http://localhost` (for example `-e PUBLIC_URL_OVERRIDE=http://localhost:8080` with `-p 8080:80`).
 - `ADMIN_PASSWORD`: the Studio password you choose (otherwise a generated one is kept in `/data/.env`).
+- `AUTH_SMTP_HOST`, `AUTH_SMTP_PORT` (587), `AUTH_SMTP_USERNAME`, `AUTH_SMTP_PASSWORD`, or `AUTH_SENDLY_KEY`: what sign-in email is sent with, from `AUTH_MAIL_FROM`. `AUTH_MAIL_PER_HOUR` and `AUTH_MAIL_PER_MONTH` limit it. It can also be set in Studio, under Users & sign-in, Email.
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
 - `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
 - `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs` and `flowrun` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes.
