@@ -81,8 +81,7 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
         "max_realtime_channels": await _count(n, "realtime", "/platform/v1/realtime-channels"),
     }
     try:
-        runs = await feeds.rows(n, "flow_runs", since=start)
-        measures["max_flow_runs_per_month"] = len(runs)
+        measures["max_flow_runs_per_month"] = await feeds.count(n, "flow_runs", since=start)
     except feeds.SourceDown:
         measures["max_flow_runs_per_month"] = None
     try:
