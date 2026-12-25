@@ -47,7 +47,7 @@ export function Spark({ values, bad = [], height = 56 }) {
 }
 
 /** What each part of the project is called, in the order the sidebar lists them. */
-export const PARTS = [["tablo", "Data API"], ["idhub", "Sign-in"], ["storage_api", "Storage"], ["realtime", "Realtime"], ["flowrun", "Flows"], ["control", "Mail and tools"]];
+export const PARTS = [["tablo", "Data API"], ["idhub", "Sign-in"], ["storage_api", "Storage"], ["realtime", "Realtime"], ["flowrun", "FLOWRUN"], ["control", "Mail and tools"]];
 
 /** How a number moved against the period before: an arrow and a share. ``worse`` says which way is bad, so only a bad move is coloured. */
 export function Delta({ value, worse = "up" }) {
@@ -109,13 +109,13 @@ export function Heat({ rows }) {
   );
 }
 
-/** A bar for a share of a limit, said in words beside it. */
-export function Gauge({ label, used, total, text }) {
+/** A bar for a share of a limit, said in words beside it. ``calm`` when nearly full is no reason to worry. */
+export function Gauge({ label, used, total, text, calm }) {
   const share = total ? Math.min(used / total, 1) : 0;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3 text-ui-sm"><span className="text-muted">{label}</span><span className="text-fg">{text}</span></div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full" style={{ width: `${Math.max(share * 100, used ? 2 : 0)}%`, background: share > 0.85 ? "var(--color-danger)" : "var(--color-fg)" }} /></div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full" style={{ width: `${Math.max(share * 100, used ? 2 : 0)}%`, background: share > 0.85 && !calm ? "var(--color-danger)" : "var(--color-fg)" }} /></div>
     </div>
   );
 }
