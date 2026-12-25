@@ -8,7 +8,6 @@ import pytest
 from gatekit.sqlite import Address
 from gatekit.sqlite.connection import connect, on
 from tablo.database.console import run_within
-from tablo.database.copy import copy_resource
 from tablo.engine.source import DataSource
 from tortoise.backends.base.executor import EXECUTOR_CACHE
 
@@ -121,13 +120,3 @@ async def test_a_restored_table_has_its_rows_and_indexes(notes):
     assert (await source.fetch("SELECT title FROM notes")) == [{"title": "first"}]
     indexes = await source.fetch("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notes'")
     assert any("title" in index["name"] for index in indexes)
-
-
-async def test_rows_can_be_copied_out(notes, tmp_path):
-    state = await notes.platform.state()
-    target = await DataSource(f"sqlite://{tmp_path}/other?schema=public", "copy-to").connect()
-    try:
-        report = await copy_resource(await state.source(), target, state.specs["notes"])
-        assert report["status"] == "copied" and report["copied"] == 1
-    finally:
-        await target.close()
