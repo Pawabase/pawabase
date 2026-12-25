@@ -65,6 +65,12 @@ class JobQueue:
             row["params"] = json.loads(row["params"])
         return Claimed(**row)
 
+    async def due(self, queues: list[str]) -> bool:
+        """Whether any of *queues* has a job to claim. One cheap read, for a worker with nothing to do."""
+        names = ", ".join(f"${n}" for n in range(2, len(queues) + 2))
+        where = f"queue IN ({names}) AND available_at <= $1 AND (reserved_until IS NULL OR reserved_until <= $1)"
+        return bool(await connections.get("default").execute_query_dict(f"SELECT 1 AS due FROM pb_job_queue WHERE {where} LIMIT 1", [datetime.now(UTC), *queues]))
+
     async def ack(self, job_id: str) -> None:
         await connections.get("default").execute_query("DELETE FROM pb_job_queue WHERE id = $1", [job_id])
 
