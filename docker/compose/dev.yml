@@ -45,8 +45,5 @@ services:
     volumes:
       - ./apps/logs/logs:/srv/apps/logs/logs
     command: ["/srv/apps/logs/.venv/bin/uvicorn", "logs.app:app", "--host", "0.0.0.0", "--port", "44219", "--reload", "--reload-dir", "/srv/apps/logs/logs"]
-  db:
-    environment:
-      PG_LOG_MIN_DURATION: "0"
   pgbouncer:
     ports: ["127.0.0.1:${PGBOUNCER_HOST_PORT:-6432}:6432"]
