@@ -30,6 +30,7 @@ import { Route as StudioDashboardsRouteImport } from './routes/_studio/dashboard
 import { Route as StudioDatabaseRouteImport } from './routes/_studio/database'
 import { Route as StudioEventsRouteImport } from './routes/_studio/events'
 import { Route as StudioExplorerRouteImport } from './routes/_studio/explorer'
+import { Route as StudioFunctionsRouteImport } from './routes/_studio/functions'
 import { Route as StudioHistoryRouteImport } from './routes/_studio/history'
 import { Route as StudioImportRouteImport } from './routes/_studio/import'
 import { Route as StudioInboundCallsRouteImport } from './routes/_studio/inbound-calls'
@@ -169,6 +170,11 @@ const StudioEventsRoute = StudioEventsRouteImport.update({
 const StudioExplorerRoute = StudioExplorerRouteImport.update({
   id: '/explorer',
   path: '/explorer',
+  getParentRoute: () => StudioRoute,
+} as any)
+const StudioFunctionsRoute = StudioFunctionsRouteImport.update({
+  id: '/functions',
+  path: '/functions',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioHistoryRoute = StudioHistoryRouteImport.update({
@@ -373,6 +379,7 @@ export interface FileRoutesByFullPath {
   '/database': typeof StudioDatabaseRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
+  '/functions': typeof StudioFunctionsRoute
   '/history': typeof StudioHistoryRoute
   '/import': typeof StudioImportRoute
   '/inbound-calls': typeof StudioInboundCallsRoute
@@ -430,6 +437,7 @@ export interface FileRoutesByTo {
   '/database': typeof StudioDatabaseRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
+  '/functions': typeof StudioFunctionsRoute
   '/history': typeof StudioHistoryRoute
   '/import': typeof StudioImportRoute
   '/inbound-calls': typeof StudioInboundCallsRoute
@@ -490,6 +498,7 @@ export interface FileRoutesById {
   '/_studio/database': typeof StudioDatabaseRoute
   '/_studio/events': typeof StudioEventsRoute
   '/_studio/explorer': typeof StudioExplorerRoute
+  '/_studio/functions': typeof StudioFunctionsRoute
   '/_studio/history': typeof StudioHistoryRoute
   '/_studio/import': typeof StudioImportRoute
   '/_studio/inbound-calls': typeof StudioInboundCallsRoute
@@ -551,6 +560,7 @@ export interface FileRouteTypes {
     | '/database'
     | '/events'
     | '/explorer'
+    | '/functions'
     | '/history'
     | '/import'
     | '/inbound-calls'
@@ -608,6 +618,7 @@ export interface FileRouteTypes {
     | '/database'
     | '/events'
     | '/explorer'
+    | '/functions'
     | '/history'
     | '/import'
     | '/inbound-calls'
@@ -667,6 +678,7 @@ export interface FileRouteTypes {
     | '/_studio/database'
     | '/_studio/events'
     | '/_studio/explorer'
+    | '/_studio/functions'
     | '/_studio/history'
     | '/_studio/import'
     | '/_studio/inbound-calls'
@@ -861,6 +873,13 @@ declare module '@tanstack/react-router' {
       path: '/explorer'
       fullPath: '/explorer'
       preLoaderRoute: typeof StudioExplorerRouteImport
+      parentRoute: typeof StudioRoute
+    }
+    '/_studio/functions': {
+      id: '/_studio/functions'
+      path: '/functions'
+      fullPath: '/functions'
+      preLoaderRoute: typeof StudioFunctionsRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/history': {
@@ -1134,6 +1153,7 @@ interface StudioRouteChildren {
   StudioDatabaseRoute: typeof StudioDatabaseRoute
   StudioEventsRoute: typeof StudioEventsRoute
   StudioExplorerRoute: typeof StudioExplorerRoute
+  StudioFunctionsRoute: typeof StudioFunctionsRoute
   StudioHistoryRoute: typeof StudioHistoryRoute
   StudioImportRoute: typeof StudioImportRoute
   StudioInboundCallsRoute: typeof StudioInboundCallsRoute
@@ -1189,6 +1209,7 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioDatabaseRoute: StudioDatabaseRoute,
   StudioEventsRoute: StudioEventsRoute,
   StudioExplorerRoute: StudioExplorerRoute,
+  StudioFunctionsRoute: StudioFunctionsRoute,
   StudioHistoryRoute: StudioHistoryRoute,
   StudioImportRoute: StudioImportRoute,
   StudioInboundCallsRoute: StudioInboundCallsRoute,
