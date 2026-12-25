@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-#: Resource tables live in this schema, apart from the platform's own tables in ``public``.
-DATA_SCHEMA = "pb"
+#: Resource tables live in this schema; each service's own tables are in a schema of that service.
+DATA_SCHEMA = "public"
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
 

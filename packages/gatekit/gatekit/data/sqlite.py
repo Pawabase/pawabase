@@ -138,8 +138,10 @@ class SqliteData(PostgresData):
         except Exception as exc:  # noqa: BLE001
             raise DataUnavailable(str(exc)) from exc
 
-    async def _with_schema(self, work: Any) -> Any:
+    async def _run(self, work: Any) -> Any:
         return await self._with(work, read_only=False)
+
+    _run_anything = _run
 
     # ── what SQLite says differently ─────────────────────────────────────
 
@@ -156,7 +158,7 @@ class SqliteData(PostgresData):
     async def _plain(self, rows: list[Any]) -> list[dict[str, Any]]:
         """A column is decoded when every resource that has one of that name agrees what it holds."""
         kinds: dict[str, str | None] = {}
-        for definition in await self.resources():
+        for definition in (await self.known()).values():
             for name, kind in _kinds(definition).items():
                 kinds[name] = kind if kinds.get(name, kind) == kind else None
         return [{name: _value(kinds.get(name), value) for name, value in row.items()} for row in rows]
