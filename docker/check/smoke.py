@@ -22,7 +22,7 @@ failed: list[str] = []
 
 
 def call(method: str, path: str, body=None, *, key: str = SECRET, token: str = "", raw: bytes | None = None, accept: int = 60) -> tuple[int, object]:
-    headers = {"apikey": key, "authorization": f"Bearer {token or key}"}
+    headers = {"apikey": key, **({"authorization": f"Bearer {token}"} if token else {})}
     data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
     if data is not None:
         headers["content-type"] = "text/plain" if raw is not None else "application/json"
