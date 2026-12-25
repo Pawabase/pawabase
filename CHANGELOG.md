@@ -4,6 +4,9 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Pawabase's own sign-in email can go through Pawabase Cloud**, so a project's server never holds the credentials. `PUT /platform/v1/mail` takes `{"kind": "cloud", "url", "from"}`, from the platform's admin token only; the auth service then sends each message there with its own key, and Cloud keeps the limits. A provider saved in Studio still comes first and is not limited, and an instance you run yourself keeps `AUTH_SMTP_*` and `AUTH_SENDLY_KEY`.
+- Sign-in email that could not be sent is tried five times over about 13 minutes, instead of four over 3.
+
 ## 1.4.0: from SQLite to Postgres (2026-12-25)
 
 `pawabase` and `studio` 1.4.0; `deploy` 1.3.0; `tablo` 1.2.0. The other parts did not change.
