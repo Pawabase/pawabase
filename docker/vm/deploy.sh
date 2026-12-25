@@ -23,5 +23,7 @@ if single || ! $COMPOSE config --quiet || ! $COMPOSE up -d --no-build --wait --w
   if single; then . docker/vm/lib.sh; run_single || true; else $COMPOSE up -d --no-build --wait --wait-timeout 300 || true; fi
   exit 1
 fi
+. docker/vm/lib.sh   # the new one
+database_roles
 cp versions.env .versions.good
 echo "deploy $OLD -> $VERSION"

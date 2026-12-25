@@ -25,4 +25,5 @@ if single; then
 fi
 $COMPOSE pull --quiet
 $COMPOSE up -d --no-build --wait --wait-timeout 600
+database_roles
 cp versions.env .versions.good

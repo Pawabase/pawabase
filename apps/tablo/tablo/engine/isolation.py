@@ -56,6 +56,14 @@ def role_url(url: str, role: str, password: str) -> str:
     )
 
 
+def direct_url(settings: Any, url: str) -> str:
+    """*url*, at the database itself when tablo reaches it through a pooler: a pooler lets in only the roles it was started with, and this
+    role is made later. ``listen_url`` is the direct address; it is the same database unless resource data has an address of its own."""
+    if not settings.listen_url or settings.data_url:
+        return url
+    return urlunsplit(urlsplit(url)._replace(netloc=urlsplit(settings.listen_url).netloc))
+
+
 def _ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
@@ -143,5 +151,5 @@ async def developer_source(platform: Any, state: Any, *, read_only: bool = False
         # Tables made since (a new resource): hand them over too. One catalogue query.
         await adopt_tables(source, role)
     return await platform.sources.get(
-        role_url(source.url, role, password), alias="sql"
+        role_url(direct_url(platform.settings, source.url), role, password), alias="sql"
     )

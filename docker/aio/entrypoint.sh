@@ -45,6 +45,9 @@ else
     PGHOST=/tmp POSTGRES_USER=postgres PGPORT=24583 STUDIO_DB_PASSWORD="${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}" runuser -u postgres --preserve-environment -- /aio/db-init.sh
     runuser -u postgres -- "$PGBIN/pg_ctl" -D /data/pg -m fast -w stop >/dev/null
   fi
+  # every start, so a project made by an older version gets it too; Postgres is not running yet, hence --single (one statement a line)
+  runuser -u postgres -- "$PGBIN/postgres" --single -D /data/pg postgres < /aio/db-roles.sql >/tmp/db-roles.log 2>&1 && ! grep -q ERROR /tmp/db-roles.log \
+    || { echo "pawabase: could not set the database roles; Studio's SQL editor may not work"; tail -5 /tmp/db-roles.log; }
 fi
 # leave out the parts PAWABASE_OFF names
 WITHOUT="$PAWABASE_OFF"

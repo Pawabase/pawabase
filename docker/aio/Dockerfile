@@ -61,6 +61,7 @@ COPY apps/together/together /srv/apps/together/together
 RUN for s in idhub tablo storage_api realtime flowrun control logs together; do python -m compileall -q /srv/apps/$s/$s; done
 
 COPY docker/db/init.sh /aio/db-init.sh
+COPY docker/db/roles.sql /aio/db-roles.sql
 COPY bin/setup.py /aio/bin/setup.py
 COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/profile.sh docker/aio/supervisord.conf /aio/
 RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \

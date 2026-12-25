@@ -2,6 +2,7 @@
 
 import uuid
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from gatekit import PawabaseError
@@ -45,7 +46,7 @@ async def _world(url):
         f"CREATE TABLE public.pbt_{tag}_platform (secret text); INSERT INTO public.pbt_{tag}_platform VALUES ('x')"
     )
     platform = SimpleNamespace(
-        settings=SimpleNamespace(sql_isolation="role", secret="test-master-key"), sources=pool
+        settings=SimpleNamespace(sql_isolation="role", secret="test-master-key", listen_url="", data_url=""), sources=pool
     )
     state = SimpleNamespace(source=lambda: pool.get(schema_url(url, mine), alias="a"))
     yield SimpleNamespace(
@@ -138,3 +139,32 @@ async def test_a_role_that_cannot_be_made_refuses_sql(world, monkeypatch):
 def test_role_url_replaces_only_the_credentials():
     url = role_url("postgres://u:p@db:5432/x?schema=s&minsize=1", "r", "pw")
     assert url == "postgres://r:pw@db:5432/x?schema=s&minsize=1"
+
+
+def test_the_role_logs_in_past_a_pooler():
+    url = "postgres://tablo:x@pgbouncer:6432/pawabase?schema=public"
+    settings = SimpleNamespace(listen_url="postgres://tablo:x@db:24583/pawabase", data_url="")
+    assert role_url(isolation.direct_url(settings, url), "r", "p") == "postgres://r:p@db:24583/pawabase?schema=public"
+    settings.data_url = url  # resource data somewhere else: that address is the one to use
+    assert isolation.direct_url(settings, url) == url
+
+
+async def test_a_user_with_createrole_is_enough(world, database_url):
+    """What docker/db/roles.sql gives tablo, which is not a superuser."""
+    name = f"pbt_{world.tag}_tablo"
+    db = urlsplit(database_url).path.strip("/")
+    await world.admin.client.execute_script(
+        f'CREATE ROLE {name} LOGIN CREATEROLE PASSWORD \'x\'; GRANT CONNECT ON DATABASE "{db}" TO {name} WITH GRANT OPTION; '
+        f'ALTER SCHEMA "{world.mine}" OWNER TO {name}; ALTER TABLE "{world.mine}".orders OWNER TO {name}'
+    )
+    try:
+        url = role_url(schema_url(database_url, world.mine), name, "x")
+        state = SimpleNamespace(source=lambda: world.platform.sources.get(url, alias="tablo"))
+        sql = await developer_source(world.platform, state)
+        await sql.execute("CREATE TABLE made_here (id int)")
+        assert await sql.fetch("SELECT total FROM orders") == [{"total": 10}]
+        assert await (await state.source()).fetch("SELECT id FROM made_here") == []
+    finally:
+        await world.admin.client.execute_script(
+            f'DROP OWNED BY {name} CASCADE; DROP OWNED BY "{role_name(world.mine)}" CASCADE; DROP ROLE "{role_name(world.mine)}"; DROP ROLE {name}'
+        )
