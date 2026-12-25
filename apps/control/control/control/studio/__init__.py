@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from sillo import HttpContext, SilloApp
 from sillo.responses import JSONResponse
 from sillo.security import CorsConfig, CORSMiddleware
 
 from control.container import STATE_KEY, Control
 from control.control.services import ServiceError
-from control.control.studio import bridge, console, health
+from control.control.studio import batch, bridge, console, health
 from control.control.studio.core import core_of
 from control.control.studio.gate import SESSION, StudioTokenGate
 from control.control.studio.scope import ProjectScope, narrow_runtime
@@ -23,14 +25,20 @@ def mount(app: SilloApp) -> None:
     @app.get(SESSION, exclude_from_schema=True)
     async def session(ctx: HttpContext):
         """What Studio opens with: this project's record, and the address its applications call."""
-        try:
-            runtime = await core.request("GET", "/platform/v1/runtime")
-        except ServiceError as exc:
-            return error_response(exc)
+        runtime, engine = await asyncio.gather(
+            core.request("GET", "/platform/v1/runtime"),
+            core.request("GET", "/platform/v1/database/engine"),
+            return_exceptions=True,
+        )
+        if isinstance(runtime, ServiceError):
+            return error_response(runtime)
+        if isinstance(runtime, BaseException):
+            raise runtime
         runtime = narrow_runtime(runtime, ctx.scope["studio_project"])
         return JSONResponse(
             {
                 "runtime": runtime,
+                "engine": None if isinstance(engine, BaseException) else engine,  # Studio still opens when the data service is down
                 "confined": True,
                 "runtime_name": n.settings.project_name,
                 "gateway_url": n.settings.public_url,
@@ -40,6 +48,7 @@ def mount(app: SilloApp) -> None:
 
     console.register(app, secret=n.settings.secret, server_url=n.settings.realtime_url, service_key=n.settings.service_key, prefix="/studio")
     health.register(app, core)
+    batch.register(app, core)  # before the bridge, whose route takes any path
     bridge.register(app, core, scope)
 
     app.use(StudioTokenGate, raw=True, public_keys=n.settings.edge_public_keys, project=n.settings.project_ref, scope=scope)

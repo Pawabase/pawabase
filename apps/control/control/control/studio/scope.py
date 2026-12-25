@@ -20,7 +20,7 @@ OPEN_PATHS = {"/", "/studio/status", "/studio-access", "/studio/realtime/ticket"
 PROJECT_OPEN = {"/studio/api/project/usage", "/studio/api/platform/usage", "/studio/api/gateway/usage"}
 OPEN_PREFIXES = ("/assets/",)
 #: What ``/studio/api/<target>`` may be.
-TARGETS = {"platform", "auth", "realtime", "telemetry", "gateway", "object", "avatar", "document", "explorer", "project"}
+TARGETS = {"platform", "auth", "realtime", "telemetry", "gateway", "object", "avatar", "document", "explorer", "project", "batch"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 
 
