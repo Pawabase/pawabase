@@ -111,6 +111,18 @@ def for_sqlite(schema: str) -> str:
     return schema
 
 
+#: Log lines do not wait until the disk has them: a crash of the database can lose the last moment of them, and nothing else. Only for the role this
+#: service has to itself, never one that also writes a project's data. New connections follow it.
+NO_WAIT = """
+DO $$ BEGIN
+  IF current_user = 'logs' AND NOT EXISTS (
+      SELECT 1 FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'logs' AND s.setconfig::text LIKE '%synchronous_commit=off%') THEN
+    ALTER ROLE logs SET synchronous_commit = off;
+  END IF;
+END $$
+"""
+
+
 async def migrate(pool: asyncpg.Pool | lite.Pool) -> None:
     if isinstance(pool, lite.Pool):
         async with pool.acquire() as conn:
@@ -119,3 +131,4 @@ async def migrate(pool: asyncpg.Pool | lite.Pool) -> None:
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(8700)")
         await conn.execute(SCHEMA)
+        await conn.execute(NO_WAIT)
