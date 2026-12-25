@@ -14,7 +14,7 @@ class SendMailJob(PawabaseJob):
 
     async def perform(self) -> Any:
         platform, state = await self.runtime()
-        # Control sends mail now; it queues and retries the message itself once it has accepted it.
+        # The mail service queues and retries the message itself once it has accepted it.
         return await platform.services.send_mail({
             "to": list(self.params["to"]),
             "subject": self.params.get("subject") or "",

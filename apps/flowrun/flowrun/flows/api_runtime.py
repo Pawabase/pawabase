@@ -1,7 +1,7 @@
 """The capabilities flows call (the old ``ApiRuntime``), backed by the instance's services.
 
 Each method keeps the old one's arguments and answers; what touched another part of the monolith now calls its owner over HTTP through
-``flowrun.platform.clients.Services``: records and SQL to tablo, files to storage_api, publishing to realtime, mail and secrets to control, AI and agents
+``flowrun.platform.clients.Services``: records and SQL to tablo, files to storage_api, publishing to realtime, mail to mail, secrets to control, AI and agents
 to ai, people to idhub. Operations made through the runtime are trusted: flows are the developer's server-side logic. A flow that must
 enforce a caller's rights does so explicitly with ``policy.check`` or ``auth.require``.
 """
@@ -183,7 +183,7 @@ class ApiRuntime(BaseRuntime):
     async def publish(self, channel, event, payload):
         return await self.platform.publish(self.state, channel, event, payload)
 
-    # ── storage (storage_api) and mail (control) ──────────────────────────────────
+    # ── storage (storage_api) and mail (mail) ──────────────────────────────────
 
     async def storage_put(self, bucket, key, content, content_type=""):
         return await self.services.put_object(bucket, key, content, content_type)
