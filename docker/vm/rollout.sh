@@ -35,6 +35,7 @@ PREVIOUS="$(installed_version "$SERVICE")"
 [ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
 
 docker_login
+database_roles   # a new version may count on a role an older deploy.sh did not set
 set_version "$SERVICE" "$VERSION"
 if ! $COMPOSE pull --quiet "$SERVICE"; then
   set_version "$SERVICE" "$PREVIOUS"; echo "could not pull $SERVICE $VERSION; nothing was changed" >&2; exit 1

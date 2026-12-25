@@ -5,7 +5,7 @@ COMPOSE="docker compose --env-file .env --env-file versions.env -f compose.yml -
 env_value() { sed -n "s/^$1=//p" .env | head -1; }
 # A server made before mail was a service of its own has no key for it, and only Cloud can sign one: it runs without Mail until .env has both.
 has_mail() { [ -n "$(env_value MAIL_SERVICE_KEY)" ] && [ -n "$(env_value MAIL_DB_PASSWORD)" ]; }
-has_mail || COMPOSE="$COMPOSE -f docker/compose/without-mail.yml"
+if has_mail; then COMPOSE="$COMPOSE --profile mail"; else COMPOSE="$COMPOSE -f docker/compose/without-mail.yml"; fi
 version_var() { printf '%s_VERSION' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 installed_version() { sed -n "s/^$(version_var "$1")=//p" versions.env | head -1; }
 set_version() {

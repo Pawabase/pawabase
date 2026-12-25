@@ -6,7 +6,7 @@ name: stack
 on:
   workflow_call:
   workflow_dispatch:
-  pull_request: {paths: [".github/workflows/stack.yml", "docker/check/**"]}
+  pull_request: {paths: [".github/workflows/stack.yml", "docker/check/**", "docker/vm/**", "docker/compose/**", "docker/db/**"]}
 
 permissions: {contents: read}
 
