@@ -35,3 +35,12 @@ async def traces(ctx: HttpContext):
 async def metrics(ctx: HttpContext):
     core, source, data = await read(ctx)
     return {"accepted": await ingest.metrics(core.pool, source, ingest.items(data, "metrics"))}
+
+
+@router.put("/plan")
+async def plan(ctx: HttpContext):
+    """What the project's plan lets it see. idhub sends it when the platform sets the plan."""
+    core, data = core_of(ctx), await body(ctx)
+    core.auth.sender(ctx)
+    await core.plan.save(core.pool, data)
+    return {"ok": True}

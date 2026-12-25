@@ -14,6 +14,7 @@ from sillo import HttpContext
 from logs.auth import Auth
 from logs.collect import engine, pgbouncer, postgres, tail
 from logs.collect.live import Hub
+from logs.plan import Plan
 from logs.settings import Settings
 from logs.store import lite, retention, schema
 from logs.watch import alerts, detect, outbox
@@ -27,6 +28,7 @@ class Core:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.auth = Auth(settings)
+        self.plan = Plan()
         self.hub = Hub()
         self.pool: asyncpg.Pool | lite.Pool = None  # type: ignore[assignment]  # made in start(), before any request
         self.task: asyncio.Task | None = None
@@ -41,7 +43,7 @@ class Core:
     def work(self) -> list[Coroutine[Any, Any, None]]:
         s = self.settings
         servers = [] if isinstance(self.pool, lite.Pool) else [postgres.run(self.pool, self.hub, s), pgbouncer.run(self.pool, self.hub, s), engine.run(self.pool)]
-        return [tail.run(self.pool, self.hub, s), *servers, alerts.run(self.pool, s.alert_interval), detect.run(self.pool, s.detect_interval), outbox.run(self.pool, s.private_webhooks), retention.run(self.pool, s)]
+        return [tail.run(self.pool, self.hub, s), *servers, alerts.run(self.pool, s.alert_interval), detect.run(self.pool, s.detect_interval), outbox.run(self.pool, s.private_webhooks), retention.run(self.pool, s, lambda: self.plan.number(self.pool, "log_days"))]
 
     @contextlib.asynccontextmanager
     async def turn(self) -> AsyncIterator[Callable[[], Awaitable[Any]]]:

@@ -8,10 +8,12 @@ from sillo import HttpContext, Router, sse
 from sillo.exceptions import HTTPException
 
 from logs.core import core_of
+from logs.plan import AUDIENCE
 from logs.read import observe, search, stats
 from logs.routes.params import bad, body, integer, minutes, window
 
 router = Router(prefix="/v1", tags=["read"])
+ENGINES = ("postgres", "pgbouncer")
 LIVE_SECONDS = 600  # a live tail ends with the token that opened it; Studio opens the next one
 
 
@@ -22,10 +24,23 @@ def who(ctx: HttpContext):
     return core
 
 
+async def span(core, ctx: HttpContext) -> int:
+    """The period asked for, once the plan reaches that far back."""
+    return await core.plan.reach(core.pool, minutes(ctx))
+
+
+async def by(core, ctx: HttpContext) -> str:
+    """What to group by. Who is calling is a part of its own."""
+    found = ctx.query_params.get("by") or "route"
+    if found in AUDIENCE:
+        await core.plan.need(core.pool, "audience")
+    return found
+
+
 @router.get("/overview")
 async def overview(ctx: HttpContext):
     core = who(ctx)
-    return await stats.overview(core.pool, minutes(ctx), ctx.query_params.get("service") or None, ctx.query_params.get("each") == "1")
+    return await stats.overview(core.pool, await span(core, ctx), ctx.query_params.get("service") or None, ctx.query_params.get("each") == "1")
 
 
 @router.get("/breakdown")
@@ -33,7 +48,7 @@ async def breakdown(ctx: HttpContext):
     core = who(ctx)
     q = ctx.query_params
     try:
-        return {"data": await stats.breakdown(core.pool, minutes(ctx), q.get("by") or "route", q.get("order") or "requests", integer(ctx, "limit", 25, 1, 300), q.get("service") or None)}
+        return {"data": await stats.breakdown(core.pool, await span(core, ctx), await by(core, ctx), q.get("order") or "requests", integer(ctx, "limit", 25, 1, 300), q.get("service") or None)}
     except ValueError as exc:
         raise bad(str(exc)) from exc
 
@@ -44,14 +59,14 @@ async def breakdown_routes(ctx: HttpContext):
     service = ctx.query_params.get("service")
     if not service:
         raise bad("say which service")
-    return await stats.routes_over_time(core.pool, minutes(ctx), service, integer(ctx, "limit", 200, 1, 300))
+    return await stats.routes_over_time(core.pool, await span(core, ctx), service, integer(ctx, "limit", 200, 1, 300))
 
 
 @router.get("/breakdown/one")
 async def breakdown_one(ctx: HttpContext):
     core = who(ctx)
     try:
-        return await stats.one(core.pool, minutes(ctx), ctx.query_params.get("by") or "route", ctx.query_params.get("name") or "")
+        return await stats.one(core.pool, await span(core, ctx), await by(core, ctx), ctx.query_params.get("name") or "")
     except ValueError as exc:
         raise bad(str(exc)) from exc
 
@@ -98,6 +113,7 @@ async def volume(ctx: HttpContext):
 @router.get("/trace")
 async def trace(ctx: HttpContext):
     core = who(ctx)
+    await core.plan.need(core.pool, "tracing")
     found = await search.trace(core.pool, ctx.query_params.get("id") or "")
     if found is None:
         raise HTTPException(status_code=404, detail="Nothing is kept about that request. It may be older than this project's log retention.")
@@ -130,22 +146,25 @@ async def usage(ctx: HttpContext):
 @router.get("/compute")
 async def compute(ctx: HttpContext):
     core = who(ctx)
-    return await observe.compute(core.pool, minutes(ctx))
+    return await observe.compute(core.pool, await span(core, ctx))
 
 
 @router.get("/slow-queries")
 async def slow_queries(ctx: HttpContext):
     core = who(ctx)
-    return await observe.slow_queries(core.pool, minutes(ctx), float(integer(ctx, "over", 100, 1, 600000)), integer(ctx, "limit", 50, 1, 300), ctx.query_params.get("service") or None)
+    await core.plan.need(core.pool, "queries")
+    return await observe.slow_queries(core.pool, await span(core, ctx), float(integer(ctx, "over", 100, 1, 600000)), integer(ctx, "limit", 50, 1, 300), ctx.query_params.get("service") or None)
 
 
 @router.get("/metrics")
 async def metrics(ctx: HttpContext):
     core = who(ctx)
     name = ctx.query_params.get("name")
+    if ctx.query_params.get("service") in ENGINES:
+        await core.plan.need(core.pool, "engines")
     if not name:
         return {"data": await observe.catalogue(core.pool)}
-    return await observe.series(core.pool, name, ctx.query_params.get("service") or None, minutes(ctx))
+    return await observe.series(core.pool, name, ctx.query_params.get("service") or None, await span(core, ctx))
 
 
 @router.get("/errors")

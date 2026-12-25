@@ -19,6 +19,7 @@ MOST_RULES = 100
 @router.get("/detections")
 async def detections(ctx: HttpContext):
     core = who(ctx)
+    await core.plan.need(core.pool, "unusual")
     rows = await core.pool.fetch("SELECT id, kind, subject, severity, title, detail, opened_at, last_seen, closed_at, muted_until FROM detections WHERE (closed_at IS NULL OR closed_at >= $1) ORDER BY closed_at IS NOT NULL, opened_at DESC LIMIT 200", window(ctx)[0])
     return {"data": [{**dict(r), "detail": json.loads(r["detail"])} for r in rows]}
 
@@ -44,6 +45,8 @@ async def alert_list(ctx: HttpContext):
 @router.post("/alerts")
 async def alert_create(ctx: HttpContext):
     core = who(ctx)
+    await core.plan.need(core.pool, "alerts")
+    most = await core.plan.number(core.pool, "max_alerts") or MOST_RULES
     data = await body(ctx)
     metric, op, channel, url = data.get("metric"), data.get("op", ">"), data.get("channel") or "webhook", data.get("webhook") or None
     measured = metric in alerts.METRICS
@@ -58,8 +61,8 @@ async def alert_create(ctx: HttpContext):
             await outbox.public_address(str(url), core.settings.private_webhooks)
         except outbox.Refused as exc:
             raise bad(str(exc)) from exc
-    if await core.pool.fetchval("SELECT count(*) FROM alert_rules") >= MOST_RULES:
-        raise bad(f"A project can have {MOST_RULES} alerts")
+    if await core.pool.fetchval("SELECT count(*) FROM alert_rules") >= most:
+        raise bad(f"This project can have {most} alert{'s' if most != 1 else ''}")
     secret = secrets.token_hex(24) if url and channel == "webhook" else None
     rule = await core.pool.fetchval("INSERT INTO alert_rules (name, metric, op, threshold, window_s, service, route, channel, webhook, secret, cooldown_s) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
                                     str(data["name"]).strip()[:80], metric, op, float(number(data, "threshold")) if measured else 0.0, int(number(data, "window_s", 300, 60, 86_400)), data.get("service") or None,
