@@ -60,7 +60,7 @@ function Recipients({ env, value, onChange, placeholder }) {
 /** A date as a datetime-local input value, in the reader's time zone. */
 const localInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-export function Composer({ env, kit, senders, defaultFrom, onSent, onSavedTemplate }) {
+export function Composer({ env, kit, defaultFrom, onSent, onSavedTemplate }) {
   const base = envPath(env);
   const toast = useToast();
   const saved = useMemo(() => restore(env), [env]);
@@ -123,7 +123,7 @@ export function Composer({ env, kit, senders, defaultFrom, onSent, onSavedTempla
       const filled = await post(`${base}/mail/render`, { subject, html: rendered.html, text: rendered.text, data });
       return post(`${base}/mail/send`, {
         to, cc, bcc, subject: filled.subject, html: filled.html, text: filled.text, data,
-        from_email: from || null, reply_to: replyTo || null,
+        from_email: from.trim() || null, reply_to: replyTo || null,
         attachments: files.map(({ filename, content_type, content }) => ({ filename, content_type, content })),
         scheduled_at: later && at ? new Date(at).toISOString() : null,
       });
@@ -141,12 +141,7 @@ export function Composer({ env, kit, senders, defaultFrom, onSent, onSavedTempla
     <div className="flex flex-col gap-4">
       <Card flush className="mail-compose-head">
         <div className="flex flex-col [&>label]:flex [&>label]:min-w-0 [&>label]:items-center [&>label]:gap-2.5 [&>label]:border-b [&>label]:border-line [&>label]:px-[18px] [&>label]:py-1.5 [&>whitespace-nowrap>span:first-child]:w-[88px] [&>whitespace-nowrap>span:first-child]:flex-none [&>whitespace-nowrap>span:first-child]:text-ui-sm [&>whitespace-nowrap>span:first-child]:text-muted [&>whitespace-nowrap>input]:flex-1 [&>whitespace-nowrap>input]:border-transparent [&>whitespace-nowrap>input]:bg-transparent [&>whitespace-nowrap>input:focus]:border-line-strong [&>whitespace-nowrap>[aria-haspopup]]:flex-1">
-          <label><span>From</span>
-            <Select value={from} onChange={(e) => setFrom(e.target.value)}>
-              <option value="">{defaultFrom ? `Default · ${defaultFrom}` : "The environment's default sender"}</option>
-              {senders.map((s) => <option key={s.email} value={s.name ? `${s.name} <${s.email}>` : s.email}>{s.name ? `${s.name} <${s.email}>` : s.email}</option>)}
-            </Select>
-          </label>
+          <label><span>From</span><input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={defaultFrom || "The default sender"} /></label>
           <label><span>To</span><Recipients env={env} value={to} onChange={setTo} placeholder="Type an address or search your users" />{!showCc && <button type="button" className="border-0 bg-transparent p-0 text-ui-sm whitespace-nowrap text-brand-fg hover:underline" onClick={() => setShowCc(true)}>Cc / Bcc</button>}</label>
           {showCc && <label><span>Cc</span><Recipients env={env} value={cc} onChange={setCc} placeholder="Copied" /></label>}
           {showCc && <label><span>Bcc</span><Recipients env={env} value={bcc} onChange={setBcc} placeholder="Copied without the others seeing" /></label>}

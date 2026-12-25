@@ -4,14 +4,14 @@
 // SendGrid; an SMTP login for Mailgun, Amazon SES, Brevo, Zoho, Gmail and Postmark; a host for any other SMTP server. Without one,
 // the environment sends through Pawabase mail.
 //
-// Everything is stored on the environment (`infra.mail`). The active provider sits at the top of that block, where the server reads
-// it; keys and passwords are encrypted secrets referenced as `secret://NAME`, never stored in the block itself.
+// It is all one saved block (`/mail/provider`). The server seals it: a key or password comes back as a mask, and sending the mask back
+// keeps the stored value.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
 import { logoUrl } from "@/shared/components/ProviderLogo";
-import { Alert, Badge, Button, Card, Field, Modal, Skeleton, Switch, useAction, when } from "@/shared/components/ui";
-import { envPath, patch, post, put } from "@/app/core/api";
+import { Alert, Badge, Button, Card, Field, Modal, Skeleton, Switch, useAction } from "@/shared/components/ui";
+import { envPath, post, put } from "@/app/core/api";
 
 const SES_REGIONS = ["us-east-1", "us-east-2", "us-west-1", "us-west-2", "eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1", "eu-north-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ap-northeast-1", "ca-central-1", "sa-east-1", "af-south-1"];
 const key = (id, label, extra = {}) => ({ id, label, secret: true, ...extra });
@@ -31,40 +31,38 @@ export const PROVIDERS = [
 ];
 const byKey = (k) => PROVIDERS.find((p) => p.key === k) || PROVIDERS[PROVIDERS.length - 1];
 
-const secretName = (ref) => (String(ref || "").startsWith("secret://") ? String(ref).slice(9) : null);
-const upper = (id) => String(id).toUpperCase().replace(/[^A-Z0-9]/g, "_");
 const presetOfHost = (host) => (PROVIDERS.find((p) => p.smtp?.host && p.smtp.host === host) || (/^email-smtp\..+\.amazonaws\.com$/.test(host || "") ? byKey("ses") : byKey("custom"))).key;
 
-/** The mail block as Studio edits it. An older block with one provider at the top becomes that provider. */
-export function readMail(block) {
-  const mail = block || {};
-  let providers = Array.isArray(mail.providers) ? mail.providers : [];
-  if (!providers.length && mail.kind === "sendly" && mail.api_key) {
-    providers = [{ id: "sendly", kind: "sendly", preset: "sendly", name: "Sendly", api_key: mail.api_key, webhook_secret: mail.webhook_secret || "" }];
-  } else if (!providers.length && mail.host) {
-    const preset = presetOfHost(mail.host);
-    providers = [{ id: "primary", name: byKey(preset).name, preset, host: mail.host, port: mail.port || 587, username: mail.username || "", password: mail.password || "", use_ssl: mail.use_ssl, use_tls: mail.use_tls }];
-  }
-  providers = providers.map((p) => (p.preset ? p : { ...p, preset: p.kind === "sendly" ? "sendly" : presetOfHost(p.host) }));
-  const senders = Array.isArray(mail.senders) && mail.senders.length ? mail.senders : mail.from ? [{ name: "", email: mail.from, default: true }] : [];
-  return { providers, defaultId: mail.default_provider || providers[0]?.id || null, senders, replyTo: mail.reply_to || "", suppress: Boolean(mail.suppress) };
+/** "Acme <team@acme.com>" as its two parts; either can be missing. */
+export function parseSender(from) {
+  const text = (from || "").trim();
+  const match = /^(.*?)\s*<([^<>]*)>$/.exec(text);
+  if (!match) return { name: "", email: text };
+  const quoted = /^"(.*)"$/.exec(match[1]);
+  return { name: quoted ? quoted[1].replace(/\\(.)/g, "$1") : match[1], email: match[2].trim() };
 }
 
-/** Back to the stored block: the active provider and default sender at the top, where the server reads them. */
-export function writeMail({ providers, defaultId, senders, replyTo, suppress }) {
-  const active = providers.find((p) => p.id === defaultId) || providers[0];
-  const sender = senders.find((s) => s.default) || senders[0];
-  const base = { from: sender ? (sender.name ? `${sender.name} <${sender.email}>` : sender.email) : undefined, reply_to: replyTo || undefined, suppress: suppress || undefined };
-  const list = providers.map(({ last_test, ...p }) => ({ ...p, ...(last_test ? { last_test } : {}) }));
-  if (active?.kind === "sendly") {
-    return { kind: "sendly", api_key: active.api_key, ...(active.webhook_secret ? { webhook_secret: active.webhook_secret } : {}), ...base, providers: list, default_provider: active.id, senders };
-  }
-  if (!active) return senders.length ? { providers: [], senders, reply_to: replyTo || undefined, suppress: suppress || undefined } : null;
-  return {
-    host: active.host, port: Number(active.port) || 587, username: active.username || undefined, password: active.password || undefined,
-    ...(active.use_ssl !== undefined ? { use_ssl: active.use_ssl } : {}), ...(active.use_tls !== undefined ? { use_tls: active.use_tls } : {}),
-    ...base, providers: list, default_provider: active.id, senders,
-  };
+/** Both parts as one address. A name with a comma or another special character is quoted, or mail servers read it as two addresses. */
+export function senderText({ name, email }) {
+  if (!name) return email;
+  const safe = /[()<>[\]:;@\\,."]/.test(name) ? `"${name.replace(/(["\\])/g, "\\$1")}"` : name;
+  return `${safe} <${email}>`;
+}
+
+/** The saved block as Studio shows it: the provider, if there is one, and who mail is from. */
+export function readMail(block) {
+  const mail = block || {};
+  const preset = mail.kind === "sendly" ? "sendly" : mail.host ? presetOfHost(mail.host) : null;
+  const sender = mail.from ? parseSender(mail.from) : null;
+  return { provider: preset && { ...mail, preset }, sender, replyTo: mail.reply_to || "", suppress: Boolean(mail.suppress) };
+}
+
+/** The block a provider's form saves. A key left empty keeps the saved one. */
+export function writeProvider(def, values, saved) {
+  if (def.kind === "sendly") return { kind: "sendly", api_key: values.api_key || saved?.api_key, webhook_secret: saved?.webhook_secret || undefined };
+  const { host, port, username } = connectionOf(def, values, saved);
+  const same = saved?.host === host && saved?.port === port;
+  return { host, port, username: username || undefined, password: values.password || saved?.password || undefined, ...(same ? { use_ssl: saved.use_ssl, use_tls: saved.use_tls } : {}) };
 }
 
 /** What a connection check found, in one line. */
@@ -75,17 +73,14 @@ export function checkSummary(result) {
   return `Sendly accepted the key (${result.mode === "live" ? "live" : "test"})${domains ? ` · sends from ${domains}` : ""}${result.note ? ` · ${result.note}` : ""}`;
 }
 
-/** The request that checks a provider without sending: its saved secrets, or what is typed now. */
+/** The request that checks a provider without sending. What is left empty, the server takes from what is saved. */
 export function checkRequest(def, values, saved) {
-  if (def.kind === "sendly") return { provider: "sendly", api_key: values.api_key || null, api_key_secret: values.api_key ? null : secretName(saved?.api_key) };
-  const smtp = connectionOf(def, values, saved);
-  return {
-    host: smtp.host, port: smtp.port, username: smtp.username || null,
-    password: values.password || null, password_secret: values.password ? null : secretName(saved?.password),
-  };
+  if (def.kind === "sendly") return { provider: "sendly", api_key: values.api_key || null };
+  const { host, port, username } = connectionOf(def, values, saved);
+  return { host, port, username: username || null, password: values.password || null, use_ssl: saved?.use_ssl, use_tls: saved?.use_tls };
 }
 
-/** Host, port and login for an SMTP provider, from what its form holds. A login that is a saved secret stays a reference. */
+/** Host, port and login for an SMTP provider, from what its form holds. A login that is the token itself (Postmark) stays masked. */
 export function connectionOf(def, values, saved) {
   const host = def.host ? def.host(values) : def.smtp?.host || (values.host || "").trim();
   const port = Number(def.smtp?.port || values.port) || 587;
@@ -104,53 +99,49 @@ export function valuesOf(def, saved) {
   return values;
 }
 
-export function Delivery({ env, environment, setup, onSaved }) {
+export function Delivery({ env, saved, setup, onSaved }) {
   const base = envPath(env);
-  const [state, setState] = useState(null);
   const [form, setForm] = useState(null); // { def, saved } while a provider's credentials are being entered
   const [picking, setPicking] = useState(false);
+  const [editingSender, setEditingSender] = useState(false);
+  const [tested, setTested] = useState(null);
   const [run, busy] = useAction();
-  useEffect(() => { if (environment.data && !state) setState(readMail(environment.data.infra?.mail)); }, [environment.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!state) return <Skeleton />;
+  if (saved.error && !saved.data) return <Alert tone="error">{saved.error.message || String(saved.error)}</Alert>;
+  if (!saved.data) return <Skeleton />;
 
-  const active = state.providers.find((p) => p.id === state.defaultId) || state.providers[0] || null;
+  const block = saved.data.provider;
+  const { provider, sender, replyTo, suppress } = readMail(block);
   const persist = async (next, message) => {
-    const ok = await run(() => patch(base, { infra: { mail: writeMail(next) } }), message);
-    if (ok) { setState(next); environment.reload(); onSaved?.(); }
+    const ok = await run(() => put(`${base}/mail/provider`, next), message);
+    if (ok) { setTested(null); saved.reload(); onSaved?.(); }
     return ok;
   };
-  const check = async (provider) => {
+  const check = async () => {
     const def = byKey(provider.preset);
-    const result = await post(`${base}/mail/connection`, checkRequest(def, valuesOf(def, provider), provider));
-    const last_test = { ok: result.ok, at: new Date().toISOString(), detail: checkSummary(result) };
-    await persist({ ...state, providers: state.providers.map((p) => (p.id === provider.id ? { ...p, last_test } : p)) }, result.ok ? `${def.name} is working` : null);
+    const result = await run(() => post(`${base}/mail/connection`, checkRequest(def, valuesOf(def, provider), provider)));
+    if (result) setTested(result);
   };
-  const testKey = active?.kind === "sendly" && setup?.sendly?.mode === "test";
-  const sender = state.senders.find((x) => x.default) || state.senders[0] || null;
-  const [editingSender, setEditingSender] = [form === "sender", (on) => setForm(on ? "sender" : null)];
+  const testKey = provider?.kind === "sendly" && setup?.sendly?.mode === "test";
 
   return (
     <div className="flex flex-col gap-5">
-      <Card icon="send" title="Provider" description={active ? "Everything this environment sends goes through it." : "Where this environment's email is sent from."}
+      <Card icon="send" title="Provider" description={provider ? "Everything this environment sends goes through it." : "Where this environment's email is sent from."}
         actions={<>
-          {active && <Switch size="sm" checked={state.suppress} onChange={(v) => persist({ ...state, suppress: v }, v ? "Sending paused" : "Sending resumed")} label="Pause sending" />}
-          <Button size="sm" variant={active ? "default" : "primary"} onClick={() => setPicking(true)}><Icon name="plus" />{active ? "Change provider" : "Add provider"}</Button>
+          {provider && <Switch size="sm" checked={suppress} onChange={(v) => persist({ ...block, suppress: v }, v ? "Sending paused" : "Sending resumed")} label="Pause sending" />}
+          <Button size="sm" variant={provider ? "default" : "primary"} onClick={() => setPicking(true)}><Icon name="plus" />{provider ? "Change provider" : "Add provider"}</Button>
         </>}>
-        {active
-          ? <Current provider={active} sender={sender} replyTo={state.replyTo} testKey={testKey} busy={busy} onCheck={() => check(active)} onEdit={() => setForm({ def: byKey(active.preset), saved: active })}
-              onRemove={() => confirm(`Stop using ${active.name}? Mail goes back to Pawabase mail.`) && persist({ ...state, providers: [], defaultId: null }, "Back to Pawabase mail")} />
-          : <PawabaseMail setup={setup} sender={sender} replyTo={state.replyTo} onEditSender={() => setEditingSender(true)} />}
+        {provider
+          ? <Current provider={provider} sender={sender} replyTo={replyTo} testKey={testKey} tested={tested} busy={busy} onCheck={check} onEdit={() => setForm({ def: byKey(provider.preset), saved: provider })}
+              onRemove={() => confirm(`Stop using ${byKey(provider.preset).name}? Its saved key is deleted, and mail goes back to Pawabase mail.`) && persist({ from: block.from, reply_to: block.reply_to }, "Back to Pawabase mail")} />
+          : <PawabaseMail setup={setup} sender={sender} replyTo={replyTo} onEditSender={() => setEditingSender(true)} />}
       </Card>
 
-      {picking && <PickerModal current={active?.preset} onClose={() => setPicking(false)} onPick={(def) => { setPicking(false); setForm({ def, saved: null }); }} />}
-      {editingSender && <SenderModal sender={sender} replyTo={state.replyTo} busy={busy} onClose={() => setEditingSender(false)} onSave={async (name, email) => {
-        const senders = [{ name, email, default: true }, ...state.senders.filter((x) => x !== sender)];
-        if (await persist({ ...state, senders, replyTo: "" }, "Saved")) setEditingSender(false);
+      {picking && <PickerModal current={provider?.preset} onClose={() => setPicking(false)} onPick={(def) => { setPicking(false); setForm({ def, saved: null }); }} />}
+      {editingSender && <SenderModal sender={sender} replyTo={replyTo} busy={busy} onClose={() => setEditingSender(false)} onSave={async (name, email) => {
+        if (await persist({ from: senderText({ name, email: "" }), reply_to: email || undefined }, "Saved")) setEditingSender(false);
       }} />}
-      {form && form !== "sender" && <ProviderModal base={base} def={form.def} saved={form.saved} sender={sender} replyTo={state.replyTo} onClose={() => setForm(null)} onSave={async (provider, from, replyTo) => {
-        const others = state.senders.filter((x) => !x.default && x.email !== from.email);
-        const senders = [{ ...from, default: true }, ...others];
-        if (await persist({ ...state, providers: [provider], defaultId: provider.id, senders, replyTo }, `${provider.name} saved`)) setForm(null);
+      {form && <ProviderModal base={base} def={form.def} saved={form.saved} sender={sender} replyTo={replyTo} onClose={() => setForm(null)} onSave={async (next) => {
+        if (await persist({ ...next, suppress: suppress || undefined }, `${form.def.name} saved`)) setForm(null);
       }} />}
     </div>
   );
@@ -184,7 +175,7 @@ export function Mark({ name, size = 36 }) {
   );
 }
 
-export function Current({ provider, sender, replyTo, testKey, busy, onCheck, onEdit, onRemove }) {
+export function Current({ provider, sender, replyTo, testKey, tested, busy, onCheck, onEdit, onRemove }) {
   const def = byKey(provider.preset);
   const detail = provider.kind === "sendly" ? "api.sendlyai.com" : `${provider.host}:${provider.port}`;
   const [checking, setChecking] = useState(false);
@@ -194,7 +185,7 @@ export function Current({ provider, sender, replyTo, testKey, busy, onCheck, onE
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-2"><b className="text-heading">{def.name}</b>{testKey && <Badge tone="warn" dot>Test key: nothing is delivered</Badge>}</span>
         <small className="truncate text-xs text-muted">{sender ? <>From {sender.name ? `${sender.name} <${sender.email}>` : sender.email}{replyTo ? ` · replies to ${replyTo}` : ""} · </> : <span className="text-warn">No from address · </span>}<span className="font-mono">{detail}</span></small>
-        {provider.last_test && <small className={`text-xs ${provider.last_test.ok ? "text-ok" : "text-danger"}`}>{provider.last_test.ok ? "Working" : "Failed"} {when(provider.last_test.at)}: {provider.last_test.detail}</small>}
+        {tested && <small className={`text-xs ${tested.ok ? "text-ok" : "text-danger"}`}>{tested.ok ? "Working" : "Failed"}: {checkSummary(tested)}</small>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={checking || busy} onClick={async () => { setChecking(true); try { await onCheck(); } finally { setChecking(false); } }}>{checking ? "Checking…" : "Check"}</Button>
@@ -236,27 +227,11 @@ function ProviderModal({ base, def, saved, sender, replyTo, onClose, onSave }) {
     setBusy(true);
     try { setResult(await post(`${base}/mail/connection`, checkRequest(def, values, saved))); } catch (e) { setResult({ ok: false, error: e.message }); } finally { setBusy(false); }
   };
-  const keep = async (value, previous, name, description) => {
-    if (!value) return previous || "";
-    const existing = secretName(previous) || name;
-    await put(`${base}/secrets/${existing}`, { value, description });
-    return `secret://${existing}`;
-  };
   const save = async () => {
     setBusy(true);
     try {
-      const id = saved?.id || Date.now().toString(36);
-      const from = { name: values.from_name.trim(), email: values.from_email.trim() };
-      const last_test = result ? { ok: result.ok, at: new Date().toISOString(), detail: checkSummary(result) } : saved?.last_test;
-      const out = { id, preset: def.key, name: def.name, ...(last_test ? { last_test } : {}) };
-      if (def.kind === "sendly") {
-        const api_key = await keep(values.api_key, saved?.api_key, `SENDLY_API_KEY_${upper(id)}`, "Sendly API key");
-        await onSave({ ...out, kind: "sendly", api_key, webhook_secret: saved?.webhook_secret || "" }, from, values.reply_to.trim());
-        return;
-      }
-      const password = await keep(values.password, saved?.password, `MAIL_SMTP_PASSWORD_${upper(id)}`, `${def.name} password`);
-      const { host, port, username } = connectionOf(def, values, saved);
-      await onSave({ ...out, host, port, username: def.tokenIsLogin ? password : username, password }, from, values.reply_to.trim());
+      const from = senderText({ name: values.from_name.trim(), email: values.from_email.trim() });
+      await onSave({ ...writeProvider(def, values, saved), from, reply_to: values.reply_to.trim() || undefined });
     } finally { setBusy(false); }
   };
   return (

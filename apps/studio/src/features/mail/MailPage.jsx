@@ -47,12 +47,11 @@ export default function Mail({ env }) {
   const [branding, setBranding] = useState(false);
   const [message, setMessage] = useState(null);
   const setup = useApi(`${base}/mail/config`);
-  const environment = useApi(base);
+  const provider = useApi(`${base}/mail/provider`);
   const kitState = useApi(`${base}/mail/kit`);
   const kit = kitState.data ? { ...kitState.data, reload: kitState.reload } : null;
-  const mail = readMail(environment.data?.infra?.mail);
-  const sender = mail.senders.find((s) => s.default) || mail.senders[0];
-  const defaultFrom = sender ? (sender.name ? `${sender.name} <${sender.email}>` : sender.email) : "";
+  const { sender } = readMail(provider.data?.provider);
+  const defaultFrom = sender ? (sender.name && sender.email ? `${sender.name} <${sender.email}>` : sender.name || sender.email) : "";
 
   useEffect(() => {
     const old = LEGACY[new URLSearchParams(window.location.search).get("section")];
@@ -91,7 +90,7 @@ export default function Mail({ env }) {
       </>}
       {section === "delivery" && <>
         <PageHead title="Setup" tab="Setup" description="Who sends your mail, and from which address." />
-        <div className="pt-1 pb-6"><Delivery env={env} environment={environment} setup={setup.data} onSaved={() => setup.reload()} /></div>
+        <div className="pt-1 pb-6"><Delivery env={env} saved={provider} setup={setup.data} onSaved={() => setup.reload()} /></div>
       </>}
       {branding && (
         <Sheet title="Brand kit" subtitle="Styles, colours, blocks and folders every template shares." icon="sparkle" onClose={() => setBranding(false)}>
@@ -100,7 +99,7 @@ export default function Mail({ env }) {
       )}
       {composing && (
         <Sheet title="Write email" subtitle="Send one message now or later, with or without a template." icon="send" onClose={() => setComposing(false)}>
-          <Composer env={env} kit={kit} senders={mail.senders} defaultFrom={defaultFrom} onSent={(result) => { setComposing(false); setMessage(result.id); setSection("activity"); }} onSavedTemplate={(name) => { setComposing(false); setTemplate(name); }} />
+          <Composer env={env} kit={kit} defaultFrom={defaultFrom} onSent={(result) => { setComposing(false); setMessage(result.id); setSection("activity"); }} onSavedTemplate={(name) => { setComposing(false); setTemplate(name); }} />
         </Sheet>
       )}
       {template && <TemplateWorkspace env={env} name={template} kit={kit} onClose={() => setTemplate(null)} onRenamed={setTemplate} onDuplicated={setTemplate} />}
