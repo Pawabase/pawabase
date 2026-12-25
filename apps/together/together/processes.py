@@ -56,6 +56,7 @@ def share(count: int, services: list[Service]) -> int:
         """A new process, and whether it came up. Waits for it: they create tables when they start, and take turns doing so."""
         ready = spawn.Event()
         process = spawn.Process(target=_work, args=(services, ports, ready), name="pawabase")
+        process.ready = ready  # type: ignore[attr-defined]  # kept as long as the process: one told to stop early may not have opened it yet
         process.start()
         while process.is_alive() and not stopping and not ready.wait(0.2):
             pass
