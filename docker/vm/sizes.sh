@@ -25,6 +25,7 @@ ceiling TABLO "$TABLO_WORKERS" 1024
 ceiling FLOWRUN $(( FLOWRUN_WORKERS + FLOWRUN_WORKER_PROCESSES )) 1024
 for part in IDHUB REALTIME CONTROL LOGS; do count="${part}_WORKERS"; ceiling "$part" "${!count}" 768; done
 ceiling STORAGE_API "$STORAGE_API_WORKERS" 512
+ceiling MAIL "$MAIL_WORKERS" 512
 default PAWABASE_CPU_GATEWAY "$cores"
 default PAWABASE_PIDS "$(atleast $(( cores * 64 )) 512)"
 default PG_SHM "$(atleast $(( MEM_MB / 16 )) 64)m"   # where parallel queries share their work

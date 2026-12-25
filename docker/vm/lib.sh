@@ -3,6 +3,9 @@
 cd /opt/pawabase
 COMPOSE="docker compose --env-file .env --env-file versions.env -f compose.yml -f docker/compose/prod.yml -f docker/compose/public.yml"
 env_value() { sed -n "s/^$1=//p" .env | head -1; }
+# A server made before mail was a service of its own has no key for it, and only Cloud can sign one: it runs without Mail until .env has both.
+has_mail() { [ -n "$(env_value MAIL_SERVICE_KEY)" ] && [ -n "$(env_value MAIL_DB_PASSWORD)" ]; }
+has_mail || COMPOSE="$COMPOSE -f docker/compose/without-mail.yml"
 version_var() { printf '%s_VERSION' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 installed_version() { sed -n "s/^$(version_var "$1")=//p" versions.env | head -1; }
 set_version() {
@@ -16,6 +19,10 @@ docker_login() {
 }
 database_roles() {   # what the roles may do, also on a database made by an older version
   $COMPOSE exec -T db psql -q -v ON_ERROR_STOP=1 -p 24583 -U postgres < docker/db/roles.sql || echo "could not set the database roles; Studio's SQL editor may not work" >&2
+  MAIL_DB_PASSWORD="$(env_value MAIL_DB_PASSWORD)" sh docker/db/mail.sh | $COMPOSE exec -T db psql -q -v ON_ERROR_STOP=1 -p 24583 -U postgres -d pawabase || echo "could not make Mail's part of the database; Mail may not work" >&2
+}
+database_up() {   # the database first, with every role a service signs in as, then the rest can start
+  $COMPOSE up -d --no-build --wait --wait-timeout 300 db && database_roles
 }
 
 # A project on SQLite (PAWABASE_DB=sqlite in .env) is one container, the all-in-one image, instead of one per service: it needs a fraction of the

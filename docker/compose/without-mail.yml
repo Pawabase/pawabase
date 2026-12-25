@@ -1,0 +1,17 @@
+# A project without Mail: the service is not started, and everything else is told so. Sign-in email is sent by idhub itself and does not need it.
+#   docker compose -f compose.yml -f docker/compose/without-mail.yml up -d
+name: pawabase-instance
+
+services:
+  mail:
+    profiles: ["mail"]
+  tablo:
+    environment:
+      TABLO_OFF: mail   # what Studio is told
+  flowrun:
+    environment:
+      FLOWRUN_MAIL_URL: ""
+  control:
+    environment:
+      CONTROL_MAIL_URL: ""
+      CONTROL_OFF: mail

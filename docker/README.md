@@ -6,7 +6,8 @@ Everything around `compose.yml`: variants you layer on top, tuning presets, and 
 docker/
   compose/     overlays, layered with -f on top of ../compose.yml
   env/         tuning presets (worker counts, pool sizes)
-  db/          init.sh: creates each service's schema and role on first start; roles.sql: what the roles may do, also run on databases that exist
+  db/          init.sh: creates each service's schema and role on first start; roles.sql: what the roles may do, also run on databases that exist;
+               mail.sh: the mail service's role and schema, the same way
   pgbouncer/   entrypoint.sh: writes pgbouncer.ini and userlist from the same passwords
   backup/      backup.sh: used by the backup overlay
   monitoring/  Prometheus and Grafana config for the monitoring overlay
@@ -33,6 +34,7 @@ Later files win. Overlays are independent unless noted, so combine freely. Relat
 | `public.yml` | The gateway reachable from the internet on 80 and 443. Put your certificate in `docker/certs`. | `BIND_ADDRESS`, `GATEWAY_HOST_PORT` |
 | `backup.yml` | A sidecar that runs `pg_dump` on a schedule and copies the files volume into the `backups` volume. | see the top of `backup/backup.sh` |
 | `monitoring.yml` | cAdvisor, Prometheus and Grafana (provisioned with an instance dashboard). | `GRAFANA_PORT` |
+| `without-mail.yml` | A project without Mail: the service is not started, Studio hides it, and everything else keeps working. Sign-in email is not affected. | |
 | `ci.yml` | A throwaway instance: database on tmpfs, no restarts. Generate secrets with `bin/setup.py` first. | |
 
 Notes:

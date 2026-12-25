@@ -77,6 +77,14 @@ services:
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
+  mail:
+    <<: *hardened
+    mem_limit: ${PAWABASE_MEM_MAIL:-512m}
+    cpus: ${PAWABASE_CPU_MAIL:-1.0}
+    pids_limit: ${PAWABASE_PIDS:-512}
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
   logs:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_LOGS:-768m}
