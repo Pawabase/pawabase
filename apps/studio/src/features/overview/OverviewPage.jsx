@@ -2,13 +2,11 @@ import { Link } from "@/app/core/nav";
 import AnimatedEmoji, { GREETING_EMOJI } from "@/features/overview/components/AnimatedEmoji";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Chart, { compact } from "@/shared/components/Chart";
-import DateRange, { formatDay, rangeParams } from "@/features/overview/components/DateRange";
 import Layout, { envHref } from "@/app/shell/Layout";
 import { useProjectLabel } from "@/app/shell/TopBar";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, buttonClass, Card, cn, CountUp, DotGlyph, DotSpinner, EmptyState, Segmented, Skeleton, Sparkline, Table, when } from "@/shared/components/ui";
-import { envPath, get, useApi } from "@/app/core/api";
-import { every } from "@/app/core/reads";
+import { Badge, buttonClass, Card, cn, CountUp, DotGlyph, DotSpinner, EmptyState, Segmented, Skeleton, Sparkline, Table, when } from "@/shared/components/ui";
+import { envPath, useApi } from "@/app/core/api";
 import { hasFlowrun, hasMail, pageGap, useEngine } from "@/app/core/engine";
 import { who } from "@/app/cloud/pawabase";
 import { byteLabel } from "@/features/observability/shared";
@@ -16,8 +14,6 @@ import { PARTS, serviceTraffic } from "@/features/analytics/shared";
 import { useTW } from "@/features/traffic/api";
 import { freshKeys, rowKey } from "@/features/overview/lib/liveTail";
 
-const RANGES = [["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]];
-const RANGE_NAMES = { "1h": "last hour", "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
 
 const C = {
   requests: "var(--color-brand)",
@@ -164,7 +160,7 @@ function Stat({ label, value, format, delta, goodWhenDown = false, sub, bad, hre
 const LIVE_KEY = "pawabase.overview.live";
 
 /**
- * The last requests through the gateway; each opens its trace in Activity. Quiet by default (refreshed every 10 seconds); with Live on it
+ * The last requests through the gateway; each opens its trace in Activity. Quiet by default (refreshed every minute); with Live on it
  * is a tail of the API: new requests slide in every two seconds, and it pauses while the pointer is over the list so a row you are
  * reading does not move away.
  */
@@ -172,7 +168,7 @@ function RecentRequests({ env }) {
   const [live, setLive] = useState(() => { try { return localStorage.getItem(LIVE_KEY) === "1"; } catch { return false; } });
   const [hover, setHover] = useState(false);
   const paused = live && hover;
-  const requests = useApi(`${envPath(env)}/requests`, { params: { app: 1, limit: live ? 12 : 7 }, interval: live ? (hover ? 0 : 2000) : 10000 });
+  const requests = useApi(`${envPath(env)}/requests`, { params: { app: 1, limit: live ? 12 : 7 }, interval: live ? (hover ? 0 : 2000) : 60000 });
   const rows = requests.data?.data || [];
   const seen = useRef(null);
   const fresh = useMemo(() => (live ? freshKeys(seen.current, rows) : new Set()), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -288,8 +284,8 @@ const VIEWS = [["requests", "Requests"], ["latency", "Latency"], ["bandwidth", "
 
 /** Every service's last 24 hours, whether each is running, and the whole project's own series for the graph. */
 function useBoard(env) {
-  const total = useTW(env, "/v1/overview", { minutes: 1440, each: 1 }, { interval: 30000 });
-  const compute = useTW(env, "/v1/compute", { minutes: 1440 }, { interval: 30000 });
+  const total = useTW(env, "/v1/overview", { minutes: 1440, each: 1 }, { interval: 60000 });
+  const compute = useTW(env, "/v1/compute", { minutes: 1440 }, { interval: 60000 });
   const rows = total.data && PARTS.map(([key, name]) => ({ key, name, data: serviceTraffic(total.data, key) }));
   const running = (key) => (compute.data ? compute.data.services.find((x) => x.service === key)?.reporting : undefined);
   return { rows, running, total: total.data };
@@ -366,63 +362,17 @@ function ServiceBoard({ env }) {
   );
 }
 
-export default function Overview({ runtime, envs, env, overview }) {
+export default function Overview({ runtime, envs, env }) {
   const label = useProjectLabel(runtime, envs, env);
-  const range = "24h";
-  const custom = null;
-  const [tab, setTab] = useState("traffic");
-  const [stats, setStats] = useState(overview.analytics);
-  const [loading, setLoading] = useState(false);
-  const first = useRef(true);
   const keys = useApi(envPath(env, "/keys"));
   const gap = pageGap("traffic", useEngine()); // the board is made of the log service's figures
-
-  useEffect(() => {
-    let alive = true;
-    async function load() {
-      setLoading(true);
-      try {
-        const params = custom ? rangeParams(custom) : { range };
-        const data = await get(`/analytics`, { params });
-        if (alive) setStats(data);
-      } catch {
-        /* keep what's on screen */
-      } finally {
-        if (alive) setLoading(false);
-      }
-    }
-    if (first.current) first.current = false;
-    else load();
-    const stop = custom ? null : every(range === "1h" ? 30000 : 60000, load);
-    return () => {
-      alive = false;
-      stop?.();
-    };
-  }, [range, custom, env]);
-
-  const s = stats?.summary || {};
-  const p = stats?.previous || {};
-  const series = stats?.series || [];
-  const step = stats?.step_seconds || 3600;
-  const stepName = step < 3600 ? `${Math.round(step / 60)} min` : step < 86400 ? `${step / 3600} h` : "day";
-  const short = custom ? "range" : range;
-  const span = custom ? (custom[0].getTime() === custom[1].getTime() ? formatDay(custom[0]) : `${formatDay(custom[0])} – ${formatDay(custom[1])}`) : RANGE_NAMES[range];
-  const bytes = (x) => (x.bytes_in || 0) + (x.bytes_out || 0);
-  const activity = envHref(env, "traffic");
 
   return (
     <Layout title={`${label.project} · ${label.env}`}>
       {/* The welcome: a greeting by name and what this page shows. Everything else lives on the device below. */}
       <div data-bleed className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6 border-b border-line px-gutter pt-8 pb-7">
-        <Greeting line={<>Here is how <b className="font-medium text-fg">{label.project}</b> is doing over the {span}.</>} />
+        <Greeting line={<>Here is how <b className="font-medium text-fg">{label.project}</b> is doing over the last 24 hours.</>} />
       </div>
-
-      {overview.problems?.length > 0 && (
-        <Alert tone="warn">
-          <b>Definitions with problems</b>
-          <ul className="mt-1.5 list-disc pl-[18px]">{overview.problems.map((x, i) => <li key={i}>{typeof x === "string" ? x : JSON.stringify(x)}</li>)}</ul>
-        </Alert>
-      )}
 
       {gap ? <EmptyState title={gap.title}>{gap.why}</EmptyState> : <ServiceBoard env={env} />}
 

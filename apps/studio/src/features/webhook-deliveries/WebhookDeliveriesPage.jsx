@@ -11,7 +11,7 @@ export default function WebhookDeliveries({ env }) {
   const base = envPath(env);
   const [status, setStatus] = useState("");
   const [endpoint, setEndpoint] = useState("");
-  const deliveries = useApi(`${base}/webhook-deliveries`, { params: { status: status || undefined, endpoint: endpoint || undefined, limit: 200 }, interval: 5000 });
+  const deliveries = useApi(`${base}/webhook-deliveries`, { params: { status: status || undefined, endpoint: endpoint || undefined, limit: 200 }, interval: 10000 });
   const endpoints = useApi(`${base}/webhooks`);
   const [open, setOpen] = useState(null);
   const [view] = useSection(["deliveries", "insights"], "deliveries");

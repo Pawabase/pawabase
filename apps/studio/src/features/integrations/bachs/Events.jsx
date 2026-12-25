@@ -6,7 +6,7 @@ const OUTCOME_TONE = { paid: "ok", ignored: "neutral", flagged: "danger", expire
 
 /** What Bachs has told Pawabase: every delivery that was handled, and what was done about it. */
 export default function Events({ env }) {
-  const events = useApi(envPath(env, "/resources/bachs_events/records"), { params: { limit: 100, sort: "-created_at" }, interval: 15000 });
+  const events = useApi(envPath(env, "/resources/bachs_events/records"), { params: { limit: 100, sort: "-created_at" }, interval: 60000 });
   const [open, setOpen] = useState(null);
   const rows = events.data?.data || [];
   return (

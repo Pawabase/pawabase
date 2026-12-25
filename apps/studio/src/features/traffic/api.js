@@ -24,7 +24,7 @@ export async function tw(env, path, { params, method = "GET", body } = {}) {
 export const Refresh = createContext({ live: true });
 
 /** A read that refreshes itself. Same shape as Studio's other loaders: ``{ data, error, loading, reload }``. */
-export function useTW(env, path, params, { interval = 10000 } = {}) {
+export function useTW(env, path, params, { interval = 30000 } = {}) {
   const { live } = useContext(Refresh);
   const state = useRead(path ? `logs ${JSON.stringify([env, path, params])}` : null, () => tw(env, path, { params }), { interval: live ? interval : 0 });
   return path ? state : { ...state, data: null, error: null, loading: false };

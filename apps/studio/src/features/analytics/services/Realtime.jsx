@@ -9,7 +9,7 @@ import { Fact, Key, Ranked, shade } from "@/features/analytics/services/visuals"
 
 const OPEN = [{ key: "avg", label: "Connected", color: "var(--color-brand)", type: "area" }];
 const SENT = [{ key: "delivered", label: "Delivered", color: "var(--color-brand)", type: "bar" }, { key: "dropped", label: "Not delivered", color: "var(--color-danger)", type: "bar" }, { key: "denied", label: "Refused", color: shade(3), type: "bar" }];
-const LIVE = { service: "realtime", interval: 5000 };
+const LIVE = { service: "realtime", interval: 10000 };
 const total = (data, name) => data.reduce((n, p) => n + (p[name] || 0), 0);
 const second = (at) => new Date(typeof at === "number" ? at * 1000 : at).toISOString();
 

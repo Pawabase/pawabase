@@ -22,7 +22,7 @@ const LABELS = { ...Object.fromEntries(MESSAGES), test: "Test email" };
 
 export default function Email({ env, base }) {
   const sender = useApi(`${base}/mail`, AUTH);
-  const log = useApi(`${base}/mail/log`, { ...AUTH, params: { limit: 200 }, interval: 15000 });
+  const log = useApi(`${base}/mail/log`, { ...AUTH, params: { limit: 200 }, interval: 60000 });
   return (
     <SettingsColumn>
       <Loading state={sender}>{(data) => <Sending base={base} data={data} onChanged={() => { sender.reload(); log.reload(); }} />}</Loading>

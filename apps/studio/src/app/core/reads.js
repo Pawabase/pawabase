@@ -7,6 +7,7 @@ const KEEP_MS = 10_000;
 const TOGETHER_MS = 50; // two asks this close are the same ask
 const STILL_AFTER_MS = 5 * 60_000;
 const STILL_SLOWER = 4;
+const BEAT_MS = 10_000;
 const HELD = 200;
 
 const entries = new Map(); // key → { data, error, at, change, run, started, inflight, readers }
@@ -74,6 +75,12 @@ export function hold(key, data) {
   tell(entry);
 }
 
+/** How long until *ms* after *at*. Slow refreshes fall on the same ten-second beat, so the ones on a page leave as one request. */
+function wait(at, ms) {
+  const due = Math.max(at + ms * slower(), Date.now());
+  return (ms < BEAT_MS ? due : Math.ceil(due / BEAT_MS) * BEAT_MS) - Date.now();
+}
+
 function plan(entry) {
   clearTimeout(entry.timer);
   const every = Math.min(...[...entry.readers].map((r) => r.interval || Infinity));
@@ -81,7 +88,7 @@ function plan(entry) {
   entry.timer = setTimeout(() => {
     const reader = [...entry.readers].find((r) => r.interval);
     if (reader && !hidden()) load(entry, reader.fetch);
-  }, Math.max(0, entry.at + every * slower() - Date.now()));
+  }, wait(entry.at, every));
 }
 
 const loops = new Set(); // every()'s: { run, ms, last }
@@ -117,7 +124,7 @@ export function every(ms, work) {
         try { await work(); } catch { /* the work shows its own errors */ }
         last = Date.now();
         loop.plan();
-      }, last === Infinity ? 2 ** 31 - 1 : Math.max(0, last + ms * slower() - Date.now()));
+      }, last === Infinity ? 2 ** 31 - 1 : wait(last, ms));
     },
   };
   loops.add(loop);

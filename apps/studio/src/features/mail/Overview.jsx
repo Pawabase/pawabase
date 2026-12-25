@@ -12,8 +12,8 @@ import { PROBLEMS, reasonFix, reasonName, sourceName } from "@/features/mail/wor
 const MONTH = 30 * 24 * 60;
 
 export function Overview({ env, setup, onGo, onOpenMessage }) {
-  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes: MONTH }, interval: 20000 });
-  const recent = useApi(envPath(env, "/mail/log"), { params: { limit: 8 }, interval: 15000 });
+  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes: MONTH }, interval: 60000 });
+  const recent = useApi(envPath(env, "/mail/log"), { params: { limit: 8 }, interval: 60000 });
   const from = (setup?.settings || []).find((r) => r.setting === "from")?.value;
   const through = setup?.transport === "sendly" ? "Sendly" : (setup?.settings || []).find((r) => r.setting === "host")?.value;
   return (

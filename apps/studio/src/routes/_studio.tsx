@@ -7,8 +7,7 @@ import { FrameSlot, StudioFrame } from "@/app/shell/Layout";
 import PageLoader from "@/app/shell/PageLoader";
 import StatusPage, { kindOf } from "@/app/shell/StatusPage";
 import { openProject } from "@/app/routing/session";
-import { onCloud } from "@/app/core/host";
-import { changed } from "@/app/core/reads";
+import { onCloud, openAfresh } from "@/app/core/host";
 import { projectAddress } from "@/app/core/address";
 import PageGap from "@/shared/components/PageGap";
 import NotFound from "@/app/errors/NotFound";
@@ -47,7 +46,7 @@ function OpenFailed({ error }: ErrorComponentProps) {
       error={error}
       title={refused ? "This project refused the connection" : kind === "error" ? "Studio couldn't open this project" : undefined}
       lead={refused ? refusedLead(error) : kind === "error" ? "Something went wrong while connecting to it. Your project and its data are safe." : undefined}
-      onRetry={() => { changed(); router.invalidate(); }}
+      onRetry={() => { openAfresh(); router.invalidate(); }}
       home={org ? `/${org}/projects` : "/"}
       homeLabel={org ? "Back to projects" : "Reload"}
     />

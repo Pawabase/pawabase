@@ -3,9 +3,8 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { onCloud } from "@/app/core/host";
+import { onCloud, openAfresh } from "@/app/core/host";
 import { projectAddress } from "@/app/core/address";
-import { changed } from "@/app/core/reads";
 
 /** The page now shown, as Studio's pages read it: ``{ props, url, key }`` where ``url`` is the address and ``props`` is the project's session plus the page's own data. */
 const PageContext = createContext({ props: {}, url: "/", key: "/" });
@@ -46,7 +45,7 @@ export const router = {
   },
   /** Load the current page's data again. */
   reload() {
-    changed();
+    openAfresh();
     routerRef?.invalidate();
   },
 };

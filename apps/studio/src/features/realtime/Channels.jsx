@@ -48,7 +48,7 @@ const PRESETS = [
 export function Channels({ env, onWatch }) {
   const rulesPath = envPath(env, "/realtime-channels");
   const rules = useApi(rulesPath);
-  const live = useApi(`/channels`, { ...RT, interval: 4000 });
+  const live = useApi(`/channels`, { ...RT, interval: 10000 });
   const policies = useApi(envPath(env, "/policies"));
   const names = (policies.data?.data || []).map((p) => p.name);
   const [open, setOpen] = useState(null);
@@ -109,7 +109,7 @@ export function Channels({ env, onWatch }) {
 const CHANNEL_TABS = [{ value: "subscribers", label: "Subscribers" }, { value: "messages", label: "Messages" }, { value: "presence", label: "Presence" }, { value: "rule", label: "Rule" }];
 
 function ChannelSheet({ env, channel, onClose, onWatch, onEditRule }) {
-  const detail = useApi(channelPath(env, channel, "?limit=100"), { ...RT, interval: 3000 });
+  const detail = useApi(channelPath(env, channel, "?limit=100"), { ...RT, interval: 10000 });
   const [tab, setTab] = useState("subscribers");
   const d = detail.data;
   const tabs = CHANNEL_TABS.map((t) => ({ ...t, count: t.value === "subscribers" ? d?.subscribers?.length : t.value === "presence" ? d?.presence?.length : t.value === "messages" ? d?.history?.length : undefined }));

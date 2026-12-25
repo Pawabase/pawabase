@@ -22,7 +22,7 @@ export default function BotProtectionPage({ env }) {
   const config = useAuthConfig(env);
   const [run, busy] = useAction();
   const mode = (config.value.captcha || {}).mode || "off";
-  const overview = useApi(`${base}/captcha`, { ...AUTH, params: { hours }, interval: 20000 });
+  const overview = useApi(`${base}/captcha`, { ...AUTH, params: { hours }, interval: 60000 });
   const unblock = async (address) => {
     if (await run(() => unblockAddress(base, address), "Unblocked")) overview.reload();
   };

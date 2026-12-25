@@ -7,7 +7,7 @@ import { AUTH, useAuthConfig, useSection } from "@/features/users/auth/shared";
 /** Keys people create for themselves to call the API as themselves. */
 export default function ApiKeys({ env, base }) {
   const [configuring, setConfiguring] = useState(false);
-  const keys = useApi(`${base}/api-keys`, { ...AUTH, interval: 30000 });
+  const keys = useApi(`${base}/api-keys`, { ...AUTH, interval: 60000 });
   const [run, busy] = useAction();
   const revoke = async (row) => { if (await run(() => del(`${base}/api-keys/${row.id}`, AUTH), "Key revoked")) keys.reload(); };
   return (

@@ -8,9 +8,9 @@ function Quiet({ children }) {
 
 // Live state for this environment: its busiest channels, who is connected, and what failed lately.
 export default function RealtimeHealth({ env }) {
-  const channels = useApi(`/channels`, { service: "realtime", interval: 5000 });
-  const connections = useApi(`/connections`, { service: "realtime", interval: 5000 });
-  const activity = useApi(`/activity`, { service: "realtime", interval: 5000 });
+  const channels = useApi(`/channels`, { service: "realtime", interval: 10000 });
+  const connections = useApi(`/connections`, { service: "realtime", interval: 10000 });
+  const activity = useApi(`/activity`, { service: "realtime", interval: 10000 });
   const mine = connections.data?.data?.length;
   const errors = activity.data?.errors || [];
   return (

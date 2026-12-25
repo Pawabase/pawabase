@@ -6,7 +6,7 @@ import { studioFetch } from "@/app/core/host";
 
 /** Who changed what in this project. */
 export default function Audit({ env }) {
-  const audit = useApi("/audit", { params: { limit: 100 }, interval: 20000 });
+  const audit = useApi("/audit", { params: { limit: 100 }, interval: 60000 });
   const [saving, setSaving] = useState(false);
   // a download through the session's own token (never put in the address): fetch the file, then hand it to the browser
   const download = async () => {

@@ -26,7 +26,7 @@ export function useSearch(env, path, params, paused) {
     setState((now) => ({ ...now, loading: true }));
     load();
     if (!live || paused) return undefined;
-    return every(5000, () => { if (!older.current) return load(); });
+    return every(10000, () => { if (!older.current) return load(); });
   }, [load, live, paused]);
   return { ...state, more: () => load(state.next) };
 }

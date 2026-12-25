@@ -13,7 +13,7 @@ const faint = (text) => <span className="text-faint">{text}</span>;
 
 /** Services and AI agents that call the API as themselves: their own roles, permissions and keys. */
 export default function Machines({ env, base }) {
-  const machines = useApi(`${base}/machines`, { ...AUTH, interval: 30000 });
+  const machines = useApi(`${base}/machines`, { ...AUTH, interval: 60000 });
   const roles = useApi(`${base}/roles`, AUTH);
   const config = useAuthConfig(env);
   const [policy] = useSection(config, "machines");

@@ -38,7 +38,7 @@ function took(ms) {
 
 export default function ScheduleHistory({ env, name, onClose }) {
   const path = `${envPath(env)}/schedules/${encodeURIComponent(name)}`;
-  const runs = useApi(`${path}/runs`, { params: { limit: 50 }, interval: 5000 });
+  const runs = useApi(`${path}/runs`, { params: { limit: 50 }, interval: 10000 });
   const [open, setOpen] = useState(null);
   const [run, busy] = useAction();
   const runNow = async () => { if (await run(() => post(`${path}/run`), "Schedule fired")) runs.reload(); };

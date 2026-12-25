@@ -1,7 +1,7 @@
 // Reads that are asked for in the same moment travel as one request: POST /studio/api/batch, answered a line at a time as each is known.
 import { studioFetch } from "@/app/core/host";
 
-const WAIT_MS = 5; // a page's components ask within the same tick or two
+const WAIT_MS = 10; // a page's components ask within the same tick or two
 const MOST = 40;
 
 let queue = [];
@@ -66,9 +66,10 @@ function flush() {
 }
 
 /** Read one address (``/studio/api/platform/…`` or ``/logs/v1/…``): ``{ status, data, requestId }``. Fails only when nothing answered. */
-export function ask(path) {
+export function ask(path, { along = false } = {}) {
   return new Promise((resolve, reject) => {
     queue.push({ path, resolve, reject });
+    if (along) return; // no hurry: it goes with whatever is asked next
     timer ??= setTimeout(flush, WAIT_MS);
   });
 }

@@ -3,7 +3,8 @@
 // server. The token lives ten minutes and is renewed before it runs out.
 
 import { fn } from "@/app/cloud/pawabase";
-import { forgetReads, readOnce } from "@/app/core/reads";
+import { ask } from "@/app/core/batch";
+import { changed, forgetReads, hold, readOnce } from "@/app/core/reads";
 
 /** Whether this is the build Pawabase Cloud serves (under /<org>/<project>), not an instance's own Studio. */
 export const onCloud = typeof __STUDIO_CLOUD__ !== "undefined" && __STUDIO_CLOUD__;
@@ -21,7 +22,7 @@ function remember(project, answer) {
     // Where Studio's own calls go: an instance's Studio takes them itself and hands them to the services, so they never touch the project's gateway.
     base: local ? window.location.origin : String(answer.api_url || "").replace(/\/$/, ""),
     token: answer.token,
-    expiresAt: Date.now() + (answer.expires_in || 600) * 1000,
+    expiresAt: answer.until || Date.now() + (answer.expires_in || 600) * 1000,
     name: answer.project?.name || project,
     type: answer.project?.type || "shared",
     logs: answer.logs || null,
@@ -33,19 +34,27 @@ function remember(project, answer) {
  * Self-hosted Studio is served by the instance's own studio service, which says so at /config.json and signs the operator's session
  * itself (POST /session with the operator password). With no such service, Studio is Pawabase Cloud's and asks Cloud instead.
  */
-let signed = null; // the last sign-in's answer, until it is used
 let local = null; // { mode, apiUrl, project }
 const PASSWORD_KEY = "pb_operator";
 
 export const selfHosted = () => local;
 
+/** What this tab keeps so a reload opens at once: the instance, the key until it runs out, and what Studio last opened with. */
+const HELD_KEY = "pb_studio_held";
+const held = () => { try { return JSON.parse(sessionStorage.getItem(HELD_KEY)) || {}; } catch { return {}; } };
+const holdOn = (more) => { try { sessionStorage.setItem(HELD_KEY, JSON.stringify({ ...held(), ...more })); } catch { /* asked again next time */ } };
+/** Ask what Studio opens with again instead of using what the tab holds: the project itself was changed, or the person pressed Try again. */
+export const openAfresh = () => { holdOn({ opened: null }); changed(); };
+
 export async function detectSelfHosted() {
   if (onCloud) return (local = null);
-  if (local) return local; // it does not change while the page is open
+  if (local) return local; // it does not change while the tab is open
+  if (operatorPassword() && held().local) return (local = held().local);
   try {
     const response = await fetch("/config.json", { headers: { Accept: "application/json" } });
     const found = response.ok ? await response.json() : null;
     local = found?.mode === "self-hosted" ? found : null;
+    if (local) holdOn({ local });
   } catch {
     local = null;
   }
@@ -53,7 +62,7 @@ export async function detectSelfHosted() {
 }
 
 export const operatorPassword = () => { try { return sessionStorage.getItem(PASSWORD_KEY) || ""; } catch { return ""; } };
-export const forgetOperator = () => { try { sessionStorage.removeItem(PASSWORD_KEY); } catch { /* nothing kept */ } };
+export const forgetOperator = () => { try { sessionStorage.removeItem(PASSWORD_KEY); sessionStorage.removeItem(HELD_KEY); } catch { /* nothing kept */ } };
 
 /** Check the operator password with the studio service and keep it for this tab. Throws a 401 error when it is wrong. */
 export async function signInOperator(password) {
@@ -61,13 +70,13 @@ export async function signInOperator(password) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.message || "That password is not right."), { status: response.status });
   try { sessionStorage.setItem(PASSWORD_KEY, password); } catch { /* the tab will ask again */ }
-  signed = { answer: data, at: Date.now() };
+  holdOn({ key: { ...data, until: Date.now() + (data.expires_in || 600) * 1000 } });
   return data;
 }
 
-async function localSession() {
-  const answer = signed && Date.now() - signed.at < 30_000 ? signed.answer : await signInOperator(operatorPassword()); // signed in a moment ago
-  signed = null;
+async function localSession({ fresh = false } = {}) {
+  let answer = fresh ? null : held().key;
+  if (!answer || answer.until - Date.now() < RENEW_BEFORE_MS) answer = await signInOperator(operatorPassword());
   return { ...answer, api_url: answer.api_url || local.apiUrl, logs: { url: `${window.location.origin}/logs`, token: answer.token }, project: { name: answer.project?.name || local.project } };
 }
 
@@ -81,7 +90,7 @@ async function renew() {
   if (!current) throw new Error("Studio is not connected to a project.");
   if (!renewing) {
     const project = current.project;
-    renewing = (local ? localSession() : fn("projects.studio_session", { project, renew: true }))
+    renewing = (local ? localSession({ fresh: true }) : fn("projects.studio_session", { project, renew: true }))
       .then((answer) => remember(project, answer))
       .finally(() => { renewing = null; });
   }
@@ -134,8 +143,25 @@ export async function studioSend(path, { method = "PUT", headers = {}, body, onP
   return send(true);
 }
 
-/** What Studio opens with: the project's record and what its database can do, from its server. Every page asks; the answer is kept until something is changed. */
-export const studioSession = () => readOnce("session", loadSession, { keep: 5 * 60_000 });
+/** What Studio opens with: the project's record and what its database can do, from its server. Every page asks; the answer is kept until
+ *  something is changed. After a reload Studio opens with the answer the tab holds, and asks again along with the page's own reads. */
+export const studioSession = () => readOnce("session", openSession, { keep: 5 * 60_000 });
+
+async function openSession() {
+  const { opened } = held();
+  if (opened?.project === current?.project && Date.now() - opened.at < 60 * 60_000) {
+    const { project } = opened;
+    ask("/studio/session", { along: true }).then(({ status, data }) => {
+      if (status !== 200 || current?.project !== project) return;
+      holdOn({ opened: { project, at: Date.now(), data } });
+      hold("session", data); // the next page shows it
+    }).catch(() => {});
+    return opened.data;
+  }
+  const data = await loadSession();
+  holdOn({ opened: { project: current.project, at: Date.now(), data } });
+  return data;
+}
 
 async function loadSession() {
   const response = await studioFetch("/studio/session", { headers: { Accept: "application/json" } });

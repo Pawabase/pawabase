@@ -5,8 +5,8 @@ import { AUTH, Avatar, SettingsColumn, SettingsPanel, useAuthConfig } from "@/fe
 /** Locking accounts after repeated failures, and who is locked now. */
 export default function Protection({ env, base }) {
   const config = useAuthConfig(env);
-  const locked = useApi(`${base}/users`, { ...AUTH, params: { status: "locked" }, interval: 15000 });
-  const failures = useApi(`${base}/events`, { ...AUTH, params: { failed: "true" }, interval: 15000 });
+  const locked = useApi(`${base}/users`, { ...AUTH, params: { status: "locked" }, interval: 60000 });
+  const failures = useApi(`${base}/events`, { ...AUTH, params: { failed: "true" }, interval: 60000 });
   const [run, busy] = useAction();
   const unlock = async (user) => { if (await run(() => patch(`${base}/users/${user.id}`, { unlock: true }, AUTH), "Unlocked")) locked.reload(); };
   return (
