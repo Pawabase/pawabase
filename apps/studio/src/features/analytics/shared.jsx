@@ -17,6 +17,14 @@ export function Health({ item }) {
   );
 }
 
+const QUIET = { requests: 0, server_errors: 0, client_errors: 0, error_rate: 0, avg_ms: 0, p50_ms: 0, p95_ms: 0, p99_ms: 0, bytes_in: 0, bytes_out: 0 };
+
+/** One service's part of ``/v1/overview?each=1``: its totals and its own chart. One that answered nothing is not in there: it is all zeros. */
+export function serviceTraffic(data, service) {
+  const mine = data.by_service.find((s) => s.service === service);
+  return { totals: mine || QUIET, series: mine?.series || data.series.map((p) => ({ t: p.t, ...QUIET })) };
+}
+
 /** One line of a chart per service from ``/v1/compute``: ``name`` picks which number. */
 export function merge(services, name, field = "avg") {
   const times = new Map();

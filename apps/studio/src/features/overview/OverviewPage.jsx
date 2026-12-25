@@ -8,11 +8,12 @@ import { useProjectLabel } from "@/app/shell/TopBar";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, buttonClass, Card, cn, CountUp, DotGlyph, DotSpinner, EmptyState, Segmented, Skeleton, Sparkline, Table, when } from "@/shared/components/ui";
 import { envPath, get, useApi } from "@/app/core/api";
+import { every } from "@/app/core/reads";
 import { hasFlowrun, hasMail, pageGap, useEngine } from "@/app/core/engine";
 import { who } from "@/app/cloud/pawabase";
 import { byteLabel } from "@/features/observability/shared";
-import { PARTS } from "@/features/analytics/shared";
-import { tw, useTW } from "@/features/traffic/api";
+import { PARTS, serviceTraffic } from "@/features/analytics/shared";
+import { useTW } from "@/features/traffic/api";
 import { freshKeys, rowKey } from "@/features/overview/lib/liveTail";
 
 const RANGES = [["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]];
@@ -171,7 +172,7 @@ function RecentRequests({ env }) {
   const [live, setLive] = useState(() => { try { return localStorage.getItem(LIVE_KEY) === "1"; } catch { return false; } });
   const [hover, setHover] = useState(false);
   const paused = live && hover;
-  const requests = useApi(`${envPath(env)}/requests`, { params: { limit: live ? 12 : 7 }, interval: live ? (hover ? 0 : 2000) : 10000 });
+  const requests = useApi(`${envPath(env)}/requests`, { params: { app: 1, limit: live ? 12 : 7 }, interval: live ? (hover ? 0 : 2000) : 10000 });
   const rows = requests.data?.data || [];
   const seen = useRef(null);
   const fresh = useMemo(() => (live ? freshKeys(seen.current, rows) : new Set()), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -287,19 +288,9 @@ const VIEWS = [["requests", "Requests"], ["latency", "Latency"], ["bandwidth", "
 
 /** Every service's last 24 hours, whether each is running, and the whole project's own series for the graph. */
 function useBoard(env) {
-  const [rows, setRows] = useState(null);
-  const total = useTW(env, "/v1/overview", { minutes: 1440 });
-  const compute = useTW(env, "/v1/compute", { minutes: 1440 });
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const all = await Promise.all(PARTS.map(([key]) => tw(env, "/v1/overview", { params: { minutes: 1440, service: key } }).catch(() => null)));
-      if (alive) setRows(PARTS.map(([key, name], i) => ({ key, name, data: all[i] })));
-    };
-    load();
-    const timer = setInterval(load, 30000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [env]);
+  const total = useTW(env, "/v1/overview", { minutes: 1440, each: 1 }, { interval: 30000 });
+  const compute = useTW(env, "/v1/compute", { minutes: 1440 }, { interval: 30000 });
+  const rows = total.data && PARTS.map(([key, name]) => ({ key, name, data: serviceTraffic(total.data, key) }));
   const running = (key) => (compute.data ? compute.data.services.find((x) => x.service === key)?.reporting : undefined);
   return { rows, running, total: total.data };
 }
@@ -402,10 +393,10 @@ export default function Overview({ runtime, envs, env, overview }) {
     }
     if (first.current) first.current = false;
     else load();
-    const timer = custom ? null : setInterval(load, range === "1h" ? 30000 : 60000);
+    const stop = custom ? null : every(range === "1h" ? 30000 : 60000, load);
     return () => {
       alive = false;
-      if (timer) clearInterval(timer);
+      stop?.();
     };
   }, [range, custom, env]);
 

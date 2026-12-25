@@ -301,6 +301,9 @@ function SubNav({ subnav, flat }) {
   );
 }
 
+/** Comparing every table with its definition is work for the database: an answer is good for five minutes, or until something is changed. */
+const DRIFT_KEEP = 5 * 60_000;
+
 /** The pages inside the open page, as a second sidebar: the page's name, then its sections in groups. Nothing shows when it has none. */
 function SecondaryNav({ env, section, subnav, flowPage }) {
   const sections = useSections();
@@ -308,7 +311,7 @@ function SecondaryNav({ env, section, subnav, flowPage }) {
   const navKey = entry?.[0];
   const label = entry?.[1];
   const here = useAddressSection(navKey, true);
-  const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
+  const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { keep: DRIFT_KEEP });
   const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
   const gap = pageGap(section, useEngine());
   if (!env || !entry || gap) return null;
@@ -589,8 +592,8 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   const here = useAddressSection(navKey, active);
   // These drop down to their groups. The pages inside a group are the tabs on that page.
   const menu = navKey === "users" ? groupMenu(env, "users", label, AUTH_GROUPS, active, false, AUTH_PAGES, section) : null;
-  // Tables that no longer match their definitions: Data and its Migrations page carry a dot until someone has looked.
-  const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
+  // Tables that no longer match their definitions: Data and its Migrations page carry a dot. Asked only while Data is open; elsewhere the notifications say it.
+  const drift = useApi(navKey === "data" && active && env ? envPath(env, "/schema/drift") : null, { keep: DRIFT_KEEP });
   const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
   // The pages inside a page are listed in the second sidebar (SecondaryNav), not under it: the main sidebar stays one flat list.
   const nested = null; // eslint-disable-line no-unused-vars

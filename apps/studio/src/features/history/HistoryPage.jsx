@@ -3,7 +3,8 @@ import Layout from "@/app/shell/Layout";
 import { tablesHref, useDataSubnav } from "@/app/shell/DataNav";
 import { Link } from "@/app/core/nav";
 import { Alert, Badge, Button, Card, Field, Loading, PageHead, Section, Sheet, Table, useAction, when } from "@/shared/components/ui";
-import { envPath, get, post, useApi } from "@/app/core/api";
+import { apiKey, envPath, get, post, useApi } from "@/app/core/api";
+import { hold } from "@/app/core/reads";
 
 /*
  * History. Saving a table changes it straight away, so this is only a record: every change that ran, newest first, with who made it
@@ -61,7 +62,7 @@ export default function History({ env }) {
   const reload = () => {
     migrations.reload();
     overview.reload();
-    get(envPath(env, "/schema/drift"), { params: { fresh: 1 } }).catch(() => {}); // so the sidebar's dot and the notifications follow
+    get(envPath(env, "/schema/drift"), { params: { fresh: 1 } }).then((found) => hold(apiKey(envPath(env, "/schema/drift")), found)).catch(() => {}); // so the sidebar's dot and the notifications follow
   };
   const revert = async () => {
     if (!detail || !confirm(`Undo change #${detail.number} on ${detail.table || selected.table}?${detail.restores_definition ? " The table's columns and settings go back as they were." : ""}`)) return;
