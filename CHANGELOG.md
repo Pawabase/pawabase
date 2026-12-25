@@ -4,6 +4,13 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Mail is a service of its own**, `mail` on port 33917, with its own database schema, version and releases. It was part of `control`. It is optional and nothing needs it: with it off or down, the API, sign-in, files, realtime, flows, secrets, domains, integrations and Studio keep working. A flow step that sends an email then fails and says Mail is turned off.
+- **Leave Mail out** with `PAWABASE_OFF=mail` in the all-in-one image, or `PAWABASE_STACKS=without-mail` with separate containers. Studio then hides Mail, its analytics and its flow block.
+- Addresses did not change: `/mail/v1` goes to the new service, and `/mail/v1/manage/secrets`, `/domains` and `/integrations` still go to `control`.
+- **Moving to it.** `bin/pawabase up` and the all-in-one image add the two new values (`MAIL_DB_PASSWORD`, `MAIL_SERVICE_KEY`) and move the templates, the mail log and the saved provider to the new schema. On SQLite they are not moved: set the provider and templates up again. A server Pawabase Cloud made before this has no key for Mail and runs without it.
+- What your apps' email is sent with by default is set with `MAIL_SMTP_*` and `MAIL_SENDER`, or `MAIL_SENDLY_KEY` and `MAIL_SENDLY_FROM`.
+- idhub's `IDHUB_MAIL_URL` and `IDHUB_MAIL_KEY` are now `IDHUB_CONTROL_URL` and `IDHUB_CONTROL_KEY`: they were always control's.
+- **Fixed: a mail template could be read without a key** at `GET /mail/v1/templates/<name>`. It needs a secret key.
 - **Sign-in email is sent by the auth service itself**, with credentials and limits of its own, no longer through Mail. It takes an SMTP server or a Sendly key from Studio, from Pawabase Cloud, or from `AUTH_SMTP_*`, `AUTH_SENDLY_KEY` and `AUTH_MAIL_*`. Sign-ups and resets no longer wait for it: a message is queued, tried up to four times, and kept without its text for 30 days in a log. **A provider set up in Mail is not used for sign-in email any more: add it again under Users & sign-in, Email.**
 - **Limits on sign-in email.** `PUT /platform/v1/mail` sets Pawabase's credentials and how many emails an hour and a month they may send. Only the instance's admin token may call it, so a project's owner can see the limit but not raise it. A project's own provider is not limited.
 - **Studio: Users & sign-in has an Email page**: who sends, a test, the wording of each of the nine messages, and what went out. It replaces choosing a Mail template for them: a chosen template is dropped, and that message goes back to Pawabase's wording until you write your own.

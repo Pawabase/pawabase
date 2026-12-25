@@ -16,12 +16,13 @@ One instance = one project = one environment. No `{env}` in any path. Nothing is
 | storage_api | 35219 | buckets, rules, links; files local or S3 |
 | realtime | 41827 | record changes, channels, presence |
 | flowrun | 46093 | flows, jobs, schedules, webhooks |
-| control | 31748 | `/ops/v1`, `/mail/v1`, `/studio/v1`, `/status`, AI gateway, MCP |
+| mail | 33917 | `/mail/v1`: sending, templates, the mail log. Optional: nothing may need it |
+| control | 31748 | `/ops/v1`, secrets, domains, integrations, `/studio/v1`, `/status`, AI gateway, MCP |
 | logs | 44219 | logs and metrics, reads Postgres and PgBouncer |
 | gateway | 80/443 | Traefik plus a Go plugin: key check, CORS, rate limit |
 | studio | 43519 | dashboard (TanStack Start) |
 
-Up to 4 CPUs the all-in-one image runs the seven Python services together (`apps/together`), one process per CPU, each service on its own port and in
+Up to 4 CPUs the all-in-one image runs the eight Python services together (`apps/together`), one process per CPU, each service on its own port and in
 its own context. So a service must not keep per-service state in `gatekit` or a library's module globals: key it by `gatekit.together.current_service()`.
 Module globals inside the service's own package are fine. A service's new dependency also goes in `apps/together/pyproject.toml`; a test checks it.
 
@@ -29,7 +30,7 @@ Infrastructure: `db` Postgres 16 + pgvector on 24583, `pgbouncer` 6432, `cache` 
 
 ## Database
 
-One database `pawabase` with schemas `public` (users' tables), `meta`, `idhub`, `storage`, `flows`, `control`, `realtime`, `logs`, and one
+One database `pawabase` with schemas `public` (users' tables), `meta`, `idhub`, `storage`, `flows`, `control`, `mail`, `realtime`, `logs`, and one
 role per app. Apps reach it through PgBouncer in transaction mode. Two exceptions go straight to `db`: tablo's LISTEN/NOTIFY schema watcher
 and the logs leader lock.
 
