@@ -15,14 +15,14 @@ docker_login() {
   if [ -n "$user" ] && [ -n "$token" ]; then printf '%s' "$token" | docker login --username "$user" --password-stdin >/dev/null; fi
 }
 
-# A project on SQLite (PAWABASE_DB=sqlite in .env) is one container, the all-in-one image, instead of one per service: it needs a fraction of the
+# A project on a small server (PAWABASE_ONE_CONTAINER=1 in .env) is one container, the all-in-one image, instead of one per service: it needs a fraction of the
 # memory. Its version is PAWABASE_VERSION, and everything it keeps is in the pawabase-data volume.
-single() { [ "$(env_value PAWABASE_DB)" = sqlite ]; }
+single() { [ "$(env_value PAWABASE_ONE_CONTAINER)" = 1 ]; }
 single_image() { printf '%s/pawabase:%s' "$(env_value PAWABASE_REGISTRY)" "$(installed_version pawabase)"; }
 run_single() {   # replaces the container; the project is away for the seconds it takes to start
   docker stop -t 30 pawabase >/dev/null 2>&1 || true; docker rm pawabase >/dev/null 2>&1 || true
   docker run -d --name pawabase --restart unless-stopped --init --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=5 \
-    -p 80:80 -p 443:443 -v pawabase-data:/data -v /opt/pawabase/.env:/data/.env:ro -e PAWABASE_DB=sqlite -e PAWABASE_OFF=studio "$(single_image)" >/dev/null
+    -p 80:80 -p 443:443 -v pawabase-data:/data -v /opt/pawabase/.env:/data/.env:ro -e PAWABASE_OFF=studio "$(single_image)" >/dev/null
   for _ in $(seq 1 "${1:-180}"); do curl -fs -m 5 -o /dev/null http://127.0.0.1/status && return 0; sleep 1; done
   docker logs --tail 40 pawabase >&2; return 1
 }

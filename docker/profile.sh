@@ -93,12 +93,6 @@ for part in ${PAWABASE_OFF//,/ }; do
   case "$part" in studio|realtime|logs|flowrun) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs and flowrun, not '$part'"; exit 1 ;; esac
 done
 
-# PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
-PAWABASE_DB="${PAWABASE_DB:-postgres}"; export PAWABASE_DB
-case "$PAWABASE_DB" in
-  postgres|sqlite) ;;
-  *) echo "pawabase: PAWABASE_DB is postgres or sqlite, not '$PAWABASE_DB'"; exit 1 ;;
-esac
 for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
   case "$part" in
     realtime) PROCESSES=$(( PROCESSES - REALTIME_WORKERS )) ;;
@@ -110,5 +104,4 @@ done
 # At the tiny size the services share one process, which saves most of what they use. PAWABASE_ONE_PROCESS=0 or 1 decides otherwise.
 [ "$PAWABASE_PROFILE" = tiny ] && default PAWABASE_ONE_PROCESS 1 || default PAWABASE_ONE_PROCESS 0
 [ "$PAWABASE_ONE_PROCESS" = 1 ] && { PROCESSES=1; default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true; }
-if [ "$PAWABASE_DB" = sqlite ]; then HOLDS="SQLite files"; else HOLDS="Postgres cache $PG_SHARED_BUFFERS"; fi
-echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service process$([ "$PROCESSES" = 1 ] || echo es), $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"
+echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service process$([ "$PROCESSES" = 1 ] || echo es), Postgres cache $PG_SHARED_BUFFERS${PAWABASE_OFF:+, without $PAWABASE_OFF}"

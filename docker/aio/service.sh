@@ -8,13 +8,10 @@ DB="db:24583"; REDIS="redis://:${REDIS_PASSWORD}@cache:22917/0"
 UV="--host 0.0.0.0 --loop uvloop --http httptools --backlog 4096 --timeout-keep-alive 65"
 wait_for() { until (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; do sleep 1; done; }
 is_off() { case ",${PAWABASE_OFF:-}," in *",$1,"*) return 0 ;; esac; return 1; }
-on_sqlite() { [ "${PAWABASE_DB:-postgres}" = sqlite ]; }
-address() {   # $1: a role, $2: its password
-  if on_sqlite; then echo "sqlite:///data/sqlite"; else echo "postgres://$1:$2@$DB/pawabase"; fi
-}
+address() { echo "postgres://$1:$2@$DB/pawabase"; }   # $1: a role, $2: its password
 common() {   # $1: how many processes (profile.sh decides)
   export WEB_CONCURRENCY="${1:-1}" LOGS_URL=http://logs:44219 LOGS_TOKEN LOGS_PROJECT="${PROJECT_REF:-local}" EDGE_PUBLIC_KEYS
-  on_sqlite || wait_for 24583
+  wait_for 24583
   wait_for 22917
 }
 run_py() { cd "/srv/apps/$1"; shift; exec "$@"; }
@@ -30,7 +27,7 @@ env_idhub() {
 env_tablo() {
   export TABLO_DATABASE_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_STUDIO_DATABASE_URL="$(address studio "${STUDIO_DB_PASSWORD:-$POSTGRES_PASSWORD}")" \
     TABLO_LISTEN_URL="$(address tablo "${TABLO_DB_PASSWORD}")" TABLO_GENERATE_SCHEMAS=true TABLO_REDIS_URL="$REDIS" \
-    TABLO_IDHUB_URL=http://idhub:38471 TABLO_ISSUER="$PUBLIC_URL" TABLO_SERVICE_KEY="$TABLO_SERVICE_KEY" TABLO_OFF="${PAWABASE_OFF:-}"
+    TABLO_IDHUB_URL=http://idhub:38471 TABLO_ISSUER="$PUBLIC_URL" TABLO_SERVICE_KEY="$TABLO_SERVICE_KEY"
 }
 env_storage_api() {
   export STORAGE_API_DATABASE_URL="$(address storage_api "${STORAGE_API_DB_PASSWORD}")" STORAGE_API_GENERATE_SCHEMAS=true STORAGE_API_REDIS_URL="$REDIS" \
@@ -53,9 +50,6 @@ env_control() {
     CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE="${EDGE_SEED:+self-hosted}" CONTROL_OFF="${PAWABASE_OFF:-}"
 }
 env_logs() {
-  if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
-    export LOGS_DAYS="${LOGS_DAYS:-1}" LOGS_MAX_MB="${LOGS_MAX_MB:-200}" LOGS_MINUTE_DAYS="${LOGS_MINUTE_DAYS:-7}" LOGS_HOUR_DAYS="${LOGS_HOUR_DAYS:-30}" LOGS_RETENTION_INTERVAL="${LOGS_RETENTION_INTERVAL:-300}"
-  fi
   export LOGS_DATABASE_URL="$(address logs "${LOGS_DB_PASSWORD}")" LOGS_LEADER_URL="$(address logs "${LOGS_DB_PASSWORD}")" \
     LOGS_PROJECT="${PROJECT_REF:-local}" LOGS_TOKEN LOGS_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" LOGS_ACCESS_LOG=/front-logs/access.log LOGS_REQUESTS_DAYS="${LOGS_DAYS:-7}" LOGS_LOGS_DAYS="${LOGS_DAYS:-7}"
   ln -sfn /var/log/postgresql /pg-logs
@@ -91,7 +85,7 @@ case "$1" in
     common "$CONTROL_WORKERS"; env_control
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
   logs)
-    on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
+    wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 --no-access-log ;;
   services)   # all of them in one process (PAWABASE_ONE_PROCESS, see profile.sh)
     common 1; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
