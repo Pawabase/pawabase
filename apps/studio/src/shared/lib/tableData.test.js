@@ -26,5 +26,5 @@ it("lists a filter's choices from the rows", () => {
 });
 
 it("counts in words", () => {
-  expect([countOf(1, "policies"), countOf(1, "flows"), countOf(1, "searches"), countOf(2, "keys"), countOf(1, "deliveries"), countOf(1, "schedules")]).toEqual(["1 policy", "1 flow", "1 search", "2 keys", "1 delivery", "1 schedule"]);
+  expect([countOf(1, "policies"), countOf(1, "flows"), countOf(1, "searches"), countOf(2, "keys"), countOf(1, "deliveries"), countOf(1, "schedules"), countOf(1, "addresses")]).toEqual(["1 policy", "1 flow", "1 search", "2 keys", "1 delivery", "1 schedule", "1 address"]);
 });

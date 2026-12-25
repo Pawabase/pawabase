@@ -64,5 +64,5 @@ export function filterOptions(filter, rows) {
 
 /** "1 policy", "3 policies". `noun` is the plural. */
 export function countOf(n, noun) {
-  return `${n.toLocaleString()} ${n === 1 ? noun.replace(/ies$/, "y").replace(/(s|x|ch)es$/, "$1").replace(/s$/, "") : noun}`;
+  return `${n.toLocaleString()} ${n === 1 ? noun.replace(/ies$/, "y").replace(/(s|x|ch)es$/, "$1").replace(/(?<!s)s$/, "") : noun}`;
 }
