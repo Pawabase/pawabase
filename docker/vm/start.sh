@@ -15,6 +15,14 @@ ORG="$(env_value DOCKERHUB_ORG)"; ORG="${ORG:-pawabase}"
 grep -v '^PAWABASE_REGISTRY=' .env > .env.new || true; printf 'PAWABASE_REGISTRY=%s\n' "$ORG" >> .env.new; mv .env.new .env; chmod 600 .env
 
 docker_login
+if single; then
+  [ -n "$(installed_version pawabase)" ] || set_version pawabase latest
+  small_swap
+  docker pull --quiet "$(single_image)"
+  run_single 300
+  cp versions.env .versions.good
+  exit 0
+fi
 $COMPOSE pull --quiet
 $COMPOSE up -d --no-build --wait --wait-timeout 600
 cp versions.env .versions.good

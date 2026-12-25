@@ -14,4 +14,21 @@ docker_login() {
   # A logged-in pull counts against our account, not against this server's shared address.
   if [ -n "$user" ] && [ -n "$token" ]; then printf '%s' "$token" | docker login --username "$user" --password-stdin >/dev/null; fi
 }
-. docker/vm/sizes.sh
+
+# A project on SQLite (PAWABASE_DB=sqlite in .env) is one container, the all-in-one image, instead of one per service: it needs a fraction of the
+# memory. Its version is PAWABASE_VERSION, and everything it keeps is in the pawabase-data volume.
+single() { [ "$(env_value PAWABASE_DB)" = sqlite ]; }
+single_image() { printf '%s/pawabase:%s' "$(env_value PAWABASE_REGISTRY)" "$(installed_version pawabase)"; }
+run_single() {   # replaces the container; the project is away for the seconds it takes to start
+  docker stop -t 30 pawabase >/dev/null 2>&1 || true; docker rm pawabase >/dev/null 2>&1 || true
+  docker run -d --name pawabase --restart unless-stopped --init --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=5 \
+    -p 80:80 -p 443:443 -v pawabase-data:/data -v /opt/pawabase/.env:/data/.env:ro -e PAWABASE_DB=sqlite -e PAWABASE_OFF=studio "$(single_image)" >/dev/null
+  for _ in $(seq 1 "${1:-180}"); do curl -fs -m 5 -o /dev/null http://127.0.0.1/status && return 0; sleep 1; done
+  docker logs --tail 40 pawabase >&2; return 1
+}
+small_swap() {   # a server with about 1 GB: somewhere to put what is not in use, so a busy moment does not stop the project
+  [ "$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)" -lt 1500 ] && [ ! -e /swapfile ] || return 0
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile || { rm -f /swapfile; return 0; }
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+}
+single || . docker/vm/sizes.sh
