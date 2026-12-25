@@ -84,14 +84,14 @@ export default function Definitions({ env, kind }) {
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Layout title={kind === "subscriptions" ? "Events" : meta.title} subnav={DATA_KINDS.includes(kind) ? subnav : undefined}>
-      {kind === "subscriptions" && <SectionTabs groups={[{ title: "Events", items: EVENT_SECTIONS }]} value={view.value} onChange={view.set} />}
+      {kind === "subscriptions" && <SectionTabs groups={[{ title: "Events", items: EVENT_SECTIONS }]} value={view.value} onChange={view.set} onPage />}
       <PageHead
         title={kind === "subscriptions" ? EVENT_HEAD[view.value][0] : meta.title}
         description={kind === "subscriptions" ? EVENT_HEAD[view.value][1] : meta.description}
         tab={kind === "subscriptions" ? EVENT_SECTIONS.find(([key]) => key === view.value)?.[1] : undefined}
         actions={view.value === "subscriptions"
           ? <Button variant="primary" onClick={create}><Icon name="plus" />New {kind === "subscriptions" ? "subscription" : singular(kind).toLowerCase()}</Button>
-          : view.value === "events" ? <Button onClick={() => setEmitting(true)}>Send test event</Button> : null}
+          : view.value === "events" ? <><Button onClick={() => setEmitting(true)}>Send test event</Button><Button variant="primary" onClick={create}><Icon name="plus" />New subscription</Button></> : null}
       />
       {view.value === "events" && <div className="pb-6"><EventLog env={env} /></div>}
       {view.value === "insights" && <div className="pb-6"><EventInsights env={env} /></div>}
@@ -121,6 +121,7 @@ export default function Definitions({ env, kind }) {
           onClose={(result) => {
             setEditing(null);
             if (result === undefined) return;
+            if (kind === "subscriptions") view.set("subscriptions"); // made from the event log: show it in its list
             list.reload();
             if (result && (result.secret || result.key)) setReveal(result);
           }}

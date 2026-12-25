@@ -84,11 +84,12 @@ function useNarrowScreen() {
   return narrow;
 }
 
-export function SectionTabs({ groups, value, onChange }) {
+/** `onPage` keeps the strip on the page inside Studio too: for a page whose second sidebar lists other pages (Flowrun's). */
+export function SectionTabs({ groups, value, onChange, onPage = false }) {
   const list = (groups || []).filter((group) => group.items?.length);
   const current = list.find((group) => group.items.some(([key]) => key === value)) || list[0];
   const narrow = useNarrowScreen();
-  const beside = sectionsHost.enabled && !narrow;
+  const beside = sectionsHost.enabled && !narrow && !onPage;
   useLayoutEffect(() => {
     if (!beside) return undefined;
     publish({ groups: list, value, onChange });

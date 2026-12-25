@@ -30,7 +30,7 @@ export default function Flows({ env }) {
   const editor = (name) => envHref(env, "flows", name);
   return (
     <Layout title="Flows">
-      <SectionTabs groups={[{ title: "Flows", items: FLOW_SECTIONS }]} value={view} onChange={setView} />
+      <SectionTabs groups={[{ title: "Flows", items: FLOW_SECTIONS }]} value={view} onChange={setView} onPage />
       <PageHead
         title={HEAD[view][0]}
         description={HEAD[view][1]}
