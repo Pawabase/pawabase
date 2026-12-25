@@ -28,6 +28,12 @@ const HEALTH = [["reliability", "Reliability"], ["errors", "Errors"], ["unusual"
 const RESOURCES = [["queries", "Query performance"], ["network", "Network"]];
 const ALL = [...GENERAL, ...TRAFFIC, ...HEALTH, ...RESOURCES];
 const ABOUT = {
+  "svc:tablo": "Which tables are read and written, and what makes them slow.",
+  "svc:idhub": "Who gets in, who does not and why.",
+  "svc:storage_api": "What fills your space, and what goes in and out.",
+  "svc:realtime": "Who is connected, and whether messages arrive.",
+  "svc:flowrun": "What ran by itself, how long it took and what set it off.",
+  "svc:control": "Mail that left your project, and the tools beside it.",
   overview: "How the project is running: traffic, the database, what the services cost and how each one is doing.",
   endpoints: "Every route ranked by requests, time spent, speed and failures. Pick one to see it over time.",
   audience: "Who is using the project: where from, with what client, under which key.",
@@ -53,7 +59,7 @@ export default function Analytics({ env }) {
   const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, useEngine());
   const report = reports.reports.find((r) => section === `report:${r.id}`);
   const title = part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
-  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "bolt", "svc:flowrun": "flows", "svc:control": "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
+  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", "svc:control": "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
   const item = ([key, label]) => ({ key, label, icon: ICONS[key] || "dashboards" });
   const subnav = {
     title: "Analytics", rail: true, active: section,
@@ -70,7 +76,7 @@ export default function Analytics({ env }) {
   return (
     <Layout title="Analytics" subnav={subnav}>
       <div className="mx-auto flex w-full max-w-[1040px] min-w-0 flex-1 flex-col">
-        <PageHead variant="plain" title={title || "Analytics"} description={ABOUT[section] || (part ? "How this part of your project is doing." : engine ? (engine[0] === "postgres" ? "The database engine: connections, transactions, memory use and size." : "The connection pooler between the services and the database: throughput and how long clients wait.") : "Your own dashboard: add panes and choose what each one shows.")} />
+        <PageHead variant="plain" title={title || "Analytics"} description={ABOUT[section] || (engine ? (engine[0] === "postgres" ? "The database engine: connections, transactions, memory use and size." : "The connection pooler between the services and the database: throughput and how long clients wait.") : "Your own dashboard: add panes and choose what each one shows.")} />
         <div className="flex shrink-0 items-center justify-between gap-3 pb-3">
           <select aria-label="Section" value={section} onChange={(e) => subnav.onSelect(e.target.value)} className="h-control rounded-control border border-line bg-surface px-2 text-ui navigation:hidden">{subnav.groups.flatMap((g) => g.items).map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}</select>
           {!["live", "errors", "unusual"].includes(section) && !(engine && gap) && <span className="ml-auto"><Segmented options={WINDOWS} value={minutes} onChange={setMinutes} /></span>}
