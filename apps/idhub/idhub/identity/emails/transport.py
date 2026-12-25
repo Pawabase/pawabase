@@ -1,4 +1,5 @@
-"""Handing one message to a mail server (SMTP) or to Sendly. A failure says whether trying again can help."""
+"""Handing one message to a mail server (SMTP), to Sendly, or to Pawabase Cloud, which sends it with credentials this server never sees.
+A failure says whether trying again can help."""
 
 from __future__ import annotations
 
@@ -37,10 +38,15 @@ def address(sender: dict[str, Any], name: str = "") -> str:
     return formataddr((own or name, mailbox))
 
 
-async def send(sender: dict[str, Any], message: Message, *, key: str, name: str = "", http: httpx.AsyncBaseTransport | None = None) -> None:
-    """Send *message* with *sender*'s credentials, or raise :class:`NotSent`. *key* makes a repeat at Sendly count as one message."""
+async def send(
+    sender: dict[str, Any], message: Message, *, key: str, name: str = "", project_key: str = "", http: httpx.AsyncBaseTransport | None = None
+) -> None:
+    """Send *message* with *sender*'s credentials, or raise :class:`NotSent`. *key* makes a repeat count as one message at Sendly and at
+    Cloud. *project_key* is what Cloud knows this project by."""
     if sender.get("kind") == "sendly":
         await _sendly(sender, message, key, name, http)
+    elif sender.get("kind") == "cloud":
+        await _cloud(sender, message, key, name, project_key, http)
     else:
         await run_in_threadpool(_smtp, sender, message, name)
 
@@ -118,3 +124,23 @@ async def _sendly(sender: dict[str, Any], message: Message, key: str, name: str,
     why = {401: "Sendly did not accept the API key.", 402: "The Sendly account has no credit left."}.get(reply.status_code)
     why = why or f"Sendly refused the message: {reply.status_code} {said.get('message') or said.get('error') or ''}".strip()
     raise NotSent(why, final=reply.status_code < 500 and reply.status_code != 429)
+
+
+async def _cloud(sender: dict[str, Any], message: Message, key: str, name: str, project_key: str, http: httpx.AsyncBaseTransport | None) -> None:
+    """Ask Cloud to send it. Cloud decides the From address and keeps the limits; *name* is only the name beside the address."""
+    if not project_key:
+        raise NotSent("This server has no key to ask Pawabase Cloud with.", final=True)
+    body = {"to": message.to, "name": name, "subject": message.subject, "text": message.text, "html": message.html, "key": key}
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT, transport=http) as client:
+            reply = await client.post(sender["url"], json=body, headers={"Authorization": f"Bearer {project_key}"})
+    except httpx.HTTPError as exc:
+        raise NotSent(f"Pawabase Cloud could not be reached: {type(exc).__name__}") from exc
+    if reply.status_code < 300:
+        return
+    try:
+        said = reply.json()
+    except ValueError:
+        said = {}
+    why = said.get("message") if isinstance(said, dict) else None
+    raise NotSent(str(why or f"Pawabase Cloud answered {reply.status_code}."), final=reply.status_code < 500)
