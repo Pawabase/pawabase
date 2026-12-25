@@ -4,6 +4,17 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+## 1.3.0: plans (2026-12-25)
+
+`pawabase`, `idhub` and `studio` 1.3.0; `control`, `flowrun`, `logs` and `storage_api` 1.2.0; `mail` 1.1.0. `tablo`, `realtime`, `gateway` and `deploy` did not change. An instance you run yourself has no plan, and nothing here limits it.
+
+- **A project can be on a plan.** `PUT /platform/v1/plan` takes the plan's name, its limits and the parts it leaves out. Only the instance's admin token may set it; a secret key may read it, with the month's active users beside it.
+- **Fixed: a project's owner could change its limits.** `project_limits` could be written through the sign-in settings. It is now read-only there, and comes from the plan. Limits saved in the settings before this no longer apply.
+- **Analytics by plan.** `analytics_days` is how far back analytics goes, and `log_days` how long requests and log lines are kept. A plan can leave out audience figures, unusual activity, query performance, network, dashboards, database engine figures, alerts and request traces. The API answers 403 `plan_needed`; Studio says so on the page and does not ask for them.
+- A plan can also leave out enterprise sign-in, custom domains, the audit log, and hiding "Powered by Pawabase". Connections, domains and alerts made before keep working.
+- **Studio says that Pawabase's own mail is for testing**, on the sign-in Email page and in Mail: add your own provider before you go live.
+- **Usage counts monthly active users and stored files.** `GET /storage/v1/manage/storage-used` answers the second.
+
 ## 1.2.0: every part (2026-12-25)
 
 `pawabase`, `deploy`, `idhub` and `studio` 1.2.0; `tablo`, `storage_api`, `realtime`, `flowrun`, `control`, `logs` and `gateway` 1.1.0; `mail` 1.0.0, its first release. On a compose server `idhub`, `tablo`, `flowrun`, `control` and `gateway` need `deploy` 1.2.0 first.
