@@ -3,14 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/shared/components/icons";
 import { cn } from "@/shared/ui/cn";
-import { ENV_NAV, envHref } from "@/app/shell/Layout";
+import { envHref, navFor } from "@/app/shell/Layout";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { DATA_PAGES } from "@/app/core/dataNavigation";
-import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
+import { FLOWRUN_PAGES } from "@/app/core/flowrunNavigation";
+import { hasFlowrun, useEngine } from "@/app/core/engine";
 import { sectionAddress, sectionDestinations } from "@/app/core/sidebarSections";
 
 // The sections inside pages, found by name once something is typed.
-const SECTIONS = sectionDestinations({ authGroups: AUTH_GROUPS, authPages: AUTH_PAGES, dataPages: DATA_PAGES, webhookPages: WEBHOOK_PAGES });
+const SECTIONS = sectionDestinations({ authGroups: AUTH_GROUPS, authPages: AUTH_PAGES, dataPages: DATA_PAGES, flowrunPages: FLOWRUN_PAGES });
 import { useToast } from "@/shared/components/ui";
 import { dashboardPage } from "@/app/core/codeView";
 import { useScrollLock } from "@/app/core/scrollLock";
@@ -45,6 +46,7 @@ const typingIn = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.
 export default function CommandSearch({ variant } = {}) {
   const { props } = usePage();
   const { runtime, envs, env, gateway_url: gatewayUrl, confined } = props;
+  const engine = useEngine();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,7 +68,7 @@ export default function CommandSearch({ variant } = {}) {
         setOpen(true);
       } else if (!open && !typingIn() && !e.metaKey && !e.ctrlKey && !e.altKey && env) {
         if (e.key === "g") chord.current = Date.now();
-        else if (Date.now() - chord.current < 900 && JUMPS[e.key]) {
+        else if (Date.now() - chord.current < 900 && JUMPS[e.key] && (hasFlowrun(engine) || !FLOWRUN_PAGES.some(([page]) => page === JUMPS[e.key]))) {
           chord.current = 0;
           const href = envHref(env, JUMPS[e.key]);
           remember(href);
@@ -78,7 +80,7 @@ export default function CommandSearch({ variant } = {}) {
     window.addEventListener("keydown", onKey);
     window.addEventListener("pawabase:search", show);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pawabase:search", show); };
-  }, [open, env]);
+  }, [open, env, engine]);
 
   useEffect(() => { if (open) requestAnimationFrame(() => input.current?.focus()); }, [open]);
   useEffect(() => setActive(0), [query, open]);
@@ -96,14 +98,15 @@ export default function CommandSearch({ variant } = {}) {
       pages.push(inCode
         ? { group: "Pages", label: "Back to the dashboard", hint: "Leave the code", icon: "overview", href: envHref(env, dashboardPage()) }
         : { group: "Pages", label: "Edit as code", hint: "This project written as code", icon: "code", href: envHref(env, "code"), keys: "c" });
-      for (const group of ENV_NAV) {
+      for (const group of navFor(engine)) {
         for (const [key, label] of group.items) {
-          pages.push({ group: "Pages", label, hint: group.title || "Overview", icon: key, href: envHref(env, key), keys: Object.entries(JUMPS).find(([, v]) => v === key)?.[0] });
+          if (key === "flowrun") for (const [page, name] of FLOWRUN_PAGES) pages.push({ group: "Pages", label: name, hint: label, icon: page, href: envHref(env, page), keys: Object.entries(JUMPS).find(([, v]) => v === page)?.[0] });
+          else pages.push({ group: "Pages", label, hint: group.title || "Overview", icon: key, href: envHref(env, key), keys: Object.entries(JUMPS).find(([, v]) => v === key)?.[0] });
         }
       }
     }
     const seen = new Set(pages.map((p) => p.href));
-    const sections = env ? SECTIONS.map(([page, key, label, icon, where]) => ({ group: "Sections", label, hint: where, icon, href: sectionAddress(page, key, (to) => envHref(env, to)) }))
+    const sections = env ? SECTIONS.filter(([page]) => hasFlowrun(engine) || !FLOWRUN_PAGES.some(([key]) => key === page)).map(([page, key, label, icon, where]) => ({ group: "Sections", label, hint: where, icon, href: sectionAddress(page, key, (to) => envHref(env, to)) }))
       .filter((item) => !seen.has(item.href) && (seen.add(item.href), true)) : [];
     const actions = [];
     if (env) {
@@ -126,7 +129,7 @@ export default function CommandSearch({ variant } = {}) {
       .slice(0, 14)
       .reduce((kinds, item) => { (kinds.get(item.group) || kinds.set(item.group, []).get(item.group)).push(item); return kinds; }, new Map())
       .values().toArray().flat(); // one heading per kind, each kind where its best match ranked
-  }, [runtime, env, envs, gatewayUrl, confined, query, copy]);
+  }, [runtime, env, envs, gatewayUrl, confined, query, copy, engine]);
 
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });

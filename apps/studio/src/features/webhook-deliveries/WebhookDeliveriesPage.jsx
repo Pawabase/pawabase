@@ -1,6 +1,6 @@
 import { WebhookInsights } from "@/features/observability/Health";
 import { useState } from "react";
-import Layout, { useSection, webhooksSubnav } from "@/app/shell/Layout";
+import Layout, { useSection } from "@/app/shell/Layout";
 import { Select, Button, Details, Modal, PageHead, Segmented, Status, Table, useAction, until, when } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
 
@@ -30,14 +30,14 @@ export default function WebhookDeliveries({ env }) {
 
   if (view === "insights") {
     return (
-      <Layout title="Webhook insights" subnav={webhooksSubnav(env, "webhook-insights")}>
+      <Layout title="Webhook insights">
         <PageHead title="Webhook insights" description="Deliveries over time, each endpoint's success rate and speed, and recent failures." />
         <div className="pb-6"><WebhookInsights env={env} /></div>
       </Layout>
     );
   }
   return (
-    <Layout title="Webhook deliveries" subnav={webhooksSubnav(env, "webhook-deliveries")}>
+    <Layout title="Webhook deliveries">
       <PageHead
         title="Deliveries"
         description="Every attempt to deliver an event to an endpoint. Failed attempts are retried on a growing schedule up to the endpoint's attempt limit; then they wait here to be sent again."

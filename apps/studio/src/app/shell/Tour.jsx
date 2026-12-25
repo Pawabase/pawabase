@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon } from "@/shared/components/icons";
 import { Button, celebrate, cn, copyToClipboard, DotGlyph, PlanetLoader, useToast } from "@/shared/components/ui";
 import { envHref } from "@/app/shell/Layout";
-import { PATHS, pathOf, readTour, stepsOf, writeTour } from "@/app/core/tour";
+import { PATHS as ALL_PATHS, pathOf, readTour, stepsOf, writeTour } from "@/app/core/tour";
+import { hasFlowrun, useEngine } from "@/app/core/engine";
 
 const PAD = 8;
 const CARD_W = 404;
@@ -52,6 +53,8 @@ function Progress({ count, at }) {
 
 /** The Studio guide: pick a goal, then follow a few steps that light up the real parts of Studio with the page opened behind them. */
 export default function Tour({ env, section }) {
+  const flowrun = hasFlowrun(useEngine());
+  const PATHS = flowrun ? ALL_PATHS : ALL_PATHS.filter((item) => item.id !== "automate"); // that guide walks through Flowrun
   const toast = useToast();
   const [tour, setTour] = useState(() => readTour());
   const [rect, setRect] = useState(null);
@@ -169,7 +172,7 @@ export default function Tour({ env, section }) {
   ] : [{ left: 0, top: 0, width: "100%", height: "100%" }];
   const move = "transition-[left,top,width,height] duration-[420ms] ease-smooth motion-reduce:transition-none";
   const copy = async () => { toast((await copyToClipboard(step.try.command)) ? "Copied" : "Could not copy", "ok"); };
-  const target = step?.last && step.next ? pathOf(step.next) : null;
+  const target = step?.last && step.next ? PATHS.find((item) => item.id === step.next) : null;
   const allDone = PATHS.every((item) => (tour.done || []).includes(item.id));
   const finished = (id) => (tour.done || []).includes(id);
 

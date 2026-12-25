@@ -14,9 +14,9 @@ import Tour from "@/app/shell/Tour";
 import { StudioMfaReminder } from "@/app/shell/MfaReminder";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
-import { pageGap, useEngine } from "@/app/core/engine";
+import { hasFlowrun, pageGap, useEngine } from "@/app/core/engine";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
-import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
+import { FLOWRUN_GROUPS, FLOWRUN_PAGES, FLOWRUN_SECTIONS, flowrunItemOpen } from "@/app/core/flowrunNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
 import { useTableListHidden } from "@/app/core/secondaryNav";
 
@@ -91,37 +91,23 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
   };
 }
 
-/** The secondary navigation shared by every Webhooks page. */
-export function webhooksSubnav(env, active) {
-  return {
-    title: "Webhooks",
-    groups: [
-      { items: [
-        ...WEBHOOK_PAGES.map(([key, label]) => ({ key, label, icon: key === "webhook-deliveries" ? "webhooks" : key === "inbound-calls" ? "inbound-hooks" : key, href: envHref(env, key) })),
-        { key: "webhook-insights", label: "Insights", icon: "usage", href: `${envHref(env, "webhook-deliveries")}?section=insights` },
-      ] },
-    ],
-    active,
-  };
-}
-
 /**
- * The sidebar, grouped by what a person is doing: Build (database, sign-in, flows, files, policies: the core, side by side),
- * Automate (what runs on its own and the services it uses), Connect (how the outside reaches the API), Monitor (how it is
+ * The sidebar, grouped by what a person is doing: Build (database, sign-in, files, policies and the
+ * services beside them, with Flowrun, which holds everything that runs on its own), Connect (how the outside reaches the API), Monitor (how it is
  * doing) and Project (backups, secrets, plan). A page goes in the group of what it is
  * about. Every entry is a page; one with sections lists them under itself only while it is open. Keep it short enough to read
  * without scrolling: a deep section is found with ⌘K (see ``sectionDestinations``) rather than with another sidebar row.
  */
 export const ENV_NAV = [
   { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
-  // The four things most projects are made of sit together: where the data lives, who signs in, what runs, where files go.
-  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["flows", "Flows"], ["routes", "Routes"], ["storage", "Storage"], ["policies", "Policies"]] },
-  { title: "Automate", items: [["subscriptions", "Events", null, "bolt"], ["schedules", "Schedules"], ["webhooks", "Webhooks"], ["mail", "Mail"], ["realtime", "Realtime"]]  },
+  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "Flowrun", "flows", "bolt"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["mcp", "MCP server", null, "mcp"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
 ];
 
+/** The sidebar of this project: Flowrun is only there when the project has it. */
+export const navFor = (engine) => (hasFlowrun(engine) ? ENV_NAV : ENV_NAV.map((group) => ({ ...group, items: group.items.filter(([key]) => key !== "flowrun") })));
 
 // The pastel each section wears on its sheet headers and empty states.
 export const SECTION_TONES = {
@@ -316,7 +302,7 @@ function SubNav({ subnav, flat }) {
 }
 
 /** The pages inside the open page, as a second sidebar: the page's name, then its sections in groups. Nothing shows when it has none. */
-function SecondaryNav({ env, section, subnav }) {
+function SecondaryNav({ env, section, subnav, flowPage }) {
   const sections = useSections();
   const entry = navEntry(section);
   const navKey = entry?.[0];
@@ -327,12 +313,12 @@ function SecondaryNav({ env, section, subnav }) {
   const gap = pageGap(section, useEngine());
   if (!env || !entry || gap) return null;
   if (navKey === "data") return <DataSidebar env={env} section={section} drifted={drifted} />;
+  if (navKey === "flowrun") return flowPage ? null : <FlowrunSidebar env={env} section={section} label={label} />; // the flow editor fills the screen
   if (navKey === "users") return <AuthSidebar env={env} section={section} label={label} />;
   let nested = null;
   if (!sections) {
     nested = navKey === "data" ? dataNavigation(env, section, drifted ? { history: "warn" } : {})
       : navKey === "users" ? groupMenu(env, "users", label, AUTH_GROUPS, true, false, AUTH_PAGES, section)
-      : navKey === "webhooks" ? webhooksSubnav(env, section)
       : !PAGE_TABS.has(navKey) && subnav ? subnav
       : PAGE_TABS.has(navKey) ? null : sidebarSections(navKey, (to, child) => envHref(env, to, child), here);
   }
@@ -406,6 +392,35 @@ function AuthSidebar({ env, section, label }) {
           );
         })}
       </div>
+    </aside>
+  );
+}
+
+/** Flowrun's pages as links, for its second sidebar and, on a narrow screen, under its link in the menu. */
+function FlowrunLinks({ env, section }) {
+  useAddressSection("flowrun", true); // the address can change which entry is open without changing the page
+  const search = typeof window === "undefined" ? "" : window.location.search;
+  return FLOWRUN_GROUPS.map((group, index) => (
+    <div key={group.title || "pages"} role="group" aria-label={group.title || "Flowrun"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
+      {group.title && <div className={groupTitle}>{group.title}</div>}
+      {group.items.map((item) => {
+        const [page, name, icon, part] = item;
+        return (
+          <Link key={`${page}${part || ""}`} href={`${envHref(env, page)}${part ? `?section=${part}` : ""}`} data-subnav data-tour={part ? undefined : `nav-${page}`} className={navItem} aria-current={flowrunItemOpen(item, section, search) ? "page" : undefined}>
+            <span className={navTile}><Icon name={icon} size={18} /></span>
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+          </Link>
+        );
+      })}
+    </div>
+  ));
+}
+
+function FlowrunSidebar({ env, section, label }) {
+  return (
+    <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-canvas navigation:flex" aria-label={`${label} pages`}>
+      <h2 className="m-0 shrink-0 border-b border-line px-5 pt-[18px] pb-3 text-heading font-semibold tracking-[-0.01em]">{label}</h2>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-6"><FlowrunLinks env={env} section={section} /></div>
     </aside>
   );
 }
@@ -605,8 +620,8 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
 
 /** Whether *item* is the page open now, or one of its sections or sub-pages is. */
 function holdsSection([navKey], section) {
-  // A page that has its own sidebar link (Webhooks, Events) is never claimed by a sign-in tab that happens to share its name.
-  return section === navKey || (navKey === "users" && !ENV_NAV.some((group) => group.items.some(([key]) => key === section)) && AUTH_GROUPS.some((group) => group.items.some(([key]) => key === section))) || (navKey === "data" && DATA_SECTIONS.includes(section)) || (navKey === "webhooks" && WEBHOOK_PAGES.some(([page]) => page === section)) || (navKey === "explorer" && ["api-docs"].includes(section));
+  // A page of Flowrun (Webhooks, Events) is never claimed by a sign-in tab that happens to share its name.
+  return section === navKey || (navKey === "users" && !FLOWRUN_SECTIONS.has(section) && !ENV_NAV.some((group) => group.items.some(([key]) => key === section)) && AUTH_GROUPS.some((group) => group.items.some(([key]) => key === section))) || (navKey === "data" && DATA_SECTIONS.includes(section)) || (navKey === "flowrun" && FLOWRUN_SECTIONS.has(section)) || (navKey === "explorer" && ["api-docs"].includes(section));
 }
 
 /** One group of the sidebar. Its name folds it away (remembered); the group holding the open page never folds. */
@@ -639,7 +654,8 @@ function navEntry(section) {
 const SUB_PAGES = Object.fromEntries([
   ...DATA_PAGES.map(([key, label]) => [key, label]),
   ...AUTH_PAGES.map((item) => [item.page, item.label]),
-  ...WEBHOOK_PAGES.map(([key, label]) => [key, label]),
+  ...FLOWRUN_PAGES,
+  ["events", "Events"],
   ["api-docs", "API docs"],
 ]);
 
@@ -657,7 +673,7 @@ function pageTrail(env, section, title, crumbs) {
   if (section !== navKey && SUB_PAGES[section] && SUB_PAGES[section] !== label) steps.push({ label: SUB_PAGES[section], href: env ? envHref(env, section) : undefined });
   const seen = (text) => steps.some((s) => String(s.label).toLowerCase() === String(text).toLowerCase());
   // A page that is the sidebar entry itself (Users & auth under Users & sign-in) does not repeat its own name.
-  const rest = crumbs.length ? crumbs : title && navKey !== "overview" && section !== navKey ? [title] : [];
+  const rest = crumbs.length ? crumbs : title && navKey !== "overview" && navKey !== "flowrun" && section !== navKey ? [title] : [];
   for (const c of rest) { const text = crumbText(c); if (text && seen(text)) continue; steps.push({ label: text || c }); }
   return { icon: navIcon(navKey, icon), steps };
 }
@@ -736,6 +752,7 @@ function RailTip({ tip }) {
 /** The project navigation: the grouped pages and Settings, plus the handle on the sidebar's edge that collapses it. */
 export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar, navRef, setNavOpen, confined, runtime, studioProject, onCreateEnv }) {
   const [tip, setTip] = useState(null);
+  const engine = useEngine();
   const collapsed = sidebar === "collapsed";
   const flip = () => setSidebar(sidebar === "expanded" ? "collapsed" : "expanded");
   useEffect(() => { if (!collapsed) setTip(null); }, [collapsed]);
@@ -765,8 +782,14 @@ export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar,
         <div className="shrink-0 px-3 pt-1.5 pb-1 navigation:group-data-[sidebar=collapsed]/shell:flex navigation:group-data-[sidebar=collapsed]/shell:justify-center"><CommandSearch variant="sidebar" /></div>
         <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pt-2.5 pb-3 navigation:group-data-[sidebar=collapsed]/shell:px-[9px]" aria-label="Project pages" ref={navRef} onMouseOver={point} onMouseLeave={() => setTip(null)} onScroll={() => setTip(null)}>
           {env ? (
-            ENV_NAV.filter((group) => !group.footer).map((group) => {
-              const rows = group.items.map((item) => <NavigationItem key={item[0]} item={item} env={env} section={section} subnav={subnav} onNavigate={() => setNavOpen(false)} onExpand={() => { if (sidebar !== "expanded") setSidebar("expanded"); }} />);
+            navFor(engine).filter((group) => !group.footer).map((group) => {
+              const rows = group.items.map((item) => (
+                <div key={item[0]}>
+                  <NavigationItem item={item} env={env} section={section} subnav={subnav} onNavigate={() => setNavOpen(false)} onExpand={() => { if (sidebar !== "expanded") setSidebar("expanded"); }} />
+                  {/* the second sidebar has no room on a narrow screen, so its links are here instead */}
+                  {item[0] === "flowrun" && FLOWRUN_SECTIONS.has(section) && <div className="mt-0.5 ml-5 border-l border-line pl-2 navigation:hidden"><FlowrunLinks env={env} section={section} /></div>}
+                </div>
+              ));
               return group.title ? <NavGroup key={group.title} group={group} section={section}>{rows}</NavGroup> : <div key="top" role="group" aria-label="Overview" className="flex flex-col gap-0.5">{rows}</div>;
             })
           ) : (
@@ -920,7 +943,7 @@ export function StudioFrame() {
           <Sidebar env={env} envs={envs} section={section} subnav={subnav} name={name} sidebar={mode} setSidebar={setSidebar} navRef={navRef} setNavOpen={setNavOpen} confined={confined}
             runtime={runtime} studioProject={studioProject} />
         </div>
-        <SecondaryNav env={env} section={section} subnav={subnav} />
+        <SecondaryNav env={env} section={section} subnav={subnav} flowPage={flowPage} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1">
             {navOpen && <div className="fixed inset-0 z-39 animate-fade bg-overlay" onClick={() => setNavOpen(false)} />}

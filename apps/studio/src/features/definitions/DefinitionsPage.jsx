@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import Layout, { useSection, webhooksSubnav } from "@/app/shell/Layout";
-import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
+import Layout, { useSection } from "@/app/shell/Layout";
 import { useDataSubnav } from "@/app/shell/DataNav";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, Button, CopyText, EmptyState, formatCell, Modal, PageHead, SectionTabs, Table } from "@/shared/components/ui";
@@ -13,7 +12,7 @@ import { EventInsights } from "@/features/observability/Health";
 import { del, envPath, get, post, put, useApi } from "@/app/core/api";
 
 // Only these Definitions kinds belong to the Data area (they're two of DataNav's own Tools); everything else here
-// (policies, routes, subscriptions, schedules, inbound-hooks) gets no secondary sidebar at all.
+// (policies, and Flowrun's routes, subscriptions, schedules and hooks) brings no sidebar of its own.
 const DATA_KINDS = ["schemas"];
 
 const RENDER = {
@@ -84,7 +83,7 @@ export default function Definitions({ env, kind }) {
     window.history.replaceState({}, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`);
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Layout title={kind === "subscriptions" ? "Events" : meta.title} subnav={WEBHOOK_PAGES.some(([page]) => page === kind) ? webhooksSubnav(env, kind) : DATA_KINDS.includes(kind) ? subnav : undefined}>
+    <Layout title={kind === "subscriptions" ? "Events" : meta.title} subnav={DATA_KINDS.includes(kind) ? subnav : undefined}>
       {kind === "subscriptions" && <SectionTabs groups={[{ title: "Events", items: EVENT_SECTIONS }]} value={view.value} onChange={view.set} />}
       <PageHead
         title={kind === "subscriptions" ? EVENT_HEAD[view.value][0] : meta.title}
