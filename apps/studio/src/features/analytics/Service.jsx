@@ -53,7 +53,7 @@ export default function Service({ env, minutes, part, onFind }) {
               {!shared && RESOURCES.filter(([name]) => mine?.series[name]).map(([name, title, fmt]) => (
                 <Measure key={name} title={title} value={fmt(mine.latest[name])} note={`Highest ${fmt(mine.peak[name])}`}><Chart data={line(name)} series={area("v", title)} stepSeconds={compute.data.step_seconds} format={fmt} height={100} bare /></Measure>
               ))}
-              {shared && <p className="m-0 px-5 py-8 text-center text-ui text-muted">The services share one process on this server. The overview shows what they use together.</p>}
+              {shared && <p className="m-0 px-5 py-8 text-center text-ui text-muted">The services run together on this server. The overview shows what they use.</p>}
               {!mine && !shared && <p className="m-0 px-5 py-8 text-center text-ui text-muted">No process numbers yet.</p>}
             </Pane>
             {slow.data?.data.length > 0 && (
