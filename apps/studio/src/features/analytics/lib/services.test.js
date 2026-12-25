@@ -36,7 +36,7 @@ describe("a service's routes, in its own words", () => {
   });
 
   it("names the tools and counts by hour of the day", () => {
-    expect(toolCall("control POST /mcp").tool).toBe("MCP server");
+    expect(toolCall("control POST /mcp").tool).toBe("Agents");
     const at = new Date(2026, 0, 5, 9, 30).toISOString(), next = new Date(2026, 0, 6, 9, 0).toISOString();
     expect(byHour([{ t: at, n: 2 }, { t: next, n: 3 }])[9]).toBe(5);
   });

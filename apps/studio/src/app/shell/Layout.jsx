@@ -101,7 +101,7 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
 export const ENV_NAV = [
   { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
   { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "FLOWRUN", "flows", "bolt"]] },
-  { title: "Connect", items: [["explorer", "API reference"], ["mcp", "MCP server", null, "mcp"], ["integrations", "Integrations", null, "link"]] },
+  { title: "Connect", items: [["explorer", "API reference"], ["agents", "Agents", null, "sparkle"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
 ];

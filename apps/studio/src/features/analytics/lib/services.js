@@ -36,7 +36,7 @@ export function fileCall(name) {
 }
 
 /** The parts of the project that share a service with mail, by the first word of the address. */
-const TOOLS = { mail: "Mail", mcp: "MCP server", docs: "API reference", status: "Status page", dashboards: "Dashboards", ops: "Project tools", hooks: "Mail reports" };
+const TOOLS = { mail: "Mail", mcp: "Agents", docs: "API reference", status: "Status page", dashboards: "Dashboards", ops: "Project tools", hooks: "Mail reports" };
 export const toolCall = (name) => {
   const { path } = routeOf(name);
   return { tool: TOOLS[path.split("/")[1]] || "Other" };
