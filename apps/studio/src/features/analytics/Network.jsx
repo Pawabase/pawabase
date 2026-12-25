@@ -1,3 +1,4 @@
+import { inPlan } from "@/app/core/plan";
 import { useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Loading, Segmented, Table } from "@/shared/components/ui";
@@ -37,7 +38,7 @@ export default function Network({ env, minutes, onFind }) {
                 { label: "Bandwidth", align: "right", render: (r) => rate(r.bytes_in + r.bytes_out) },
               ]} />
             </Pane>
-            <Pane className="md:col-span-6" title="What used the most" actions={<Segmented options={BY} value={by} onChange={setBy} />} flush>
+            <Pane className="md:col-span-6" title="What used the most" actions={<Segmented options={inPlan("audience") ? BY : BY.slice(0, 1)} value={by} onChange={setBy} />} flush>
               <Loading state={most}>
                 {(d) => (
                   <Table rows={d.data} empty="Nothing in this period." onRowClick={by === "route" ? undefined : (r) => onFind(term(by, r.name))} columns={[

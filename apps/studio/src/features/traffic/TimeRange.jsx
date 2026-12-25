@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { withinLogs } from "@/app/core/plan";
 import { Icon } from "@/shared/components/icons";
 import { Button, Input, Select } from "@/shared/components/ui";
 import { Popover } from "@/shared/components/ui";
@@ -49,7 +50,7 @@ function Panel({ range, onApply, close }) {
   return (
     <div className="flex w-[300px] flex-col gap-3 p-3">
       <div className="flex flex-col gap-0.5">
-        {PRESETS.map(([m, label]) => (
+        {withinLogs(PRESETS).map(([m, label]) => (
           <button key={m} type="button" onClick={() => apply({ minutes: m })} className={`h-8 rounded-control border-0 px-2 text-left text-ui-sm hover:bg-hover ${!range.since && range.minutes === m ? "bg-brand-soft text-brand-fg" : "bg-transparent"}`}>{label}</button>
         ))}
       </div>

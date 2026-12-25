@@ -1,3 +1,4 @@
+import { inPlan } from "@/app/core/plan";
 import { useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Loading, Segmented, Table, Tile } from "@/shared/components/ui";
@@ -34,7 +35,7 @@ export default function Bandwidth({ env, minutes, onFind }) {
           </>
         )}
       </Loading>
-      <Block flush title="What used the most" actions={<Segmented options={BY} value={by} onChange={setBy} />}>
+      <Block flush title="What used the most" actions={<Segmented options={inPlan("audience") ? BY : BY.slice(0, 1)} value={by} onChange={setBy} />}>
         <Loading state={most}>
           {(d) => (
             <Table

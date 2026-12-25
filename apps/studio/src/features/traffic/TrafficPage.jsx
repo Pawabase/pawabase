@@ -2,10 +2,11 @@ import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { PageHead, Segmented } from "@/shared/components/ui";
 import { router } from "@/app/core/nav";
 import { TRAFFIC_SECTIONS } from "@/app/core/sidebarSections";
-import { WINDOWS } from "@/features/observability/Health";
+import { windows } from "@/features/observability/Health";
 import Locations from "@/features/observability/Locations";
 import Bandwidth from "@/features/traffic/Bandwidth";
 import Overview from "@/features/traffic/Overview";
+import { inPlan, NotInPlan } from "@/app/core/plan";
 import { useMinutes } from "@/features/traffic/useMinutes";
 
 const ABOUT = {
@@ -30,12 +31,13 @@ export default function Traffic({ env }) {
             className="-mb-px border-0 border-b-2 border-transparent bg-transparent px-0.5 pt-2 pb-3 text-ui font-medium text-muted hover:text-fg aria-selected:border-fg aria-selected:text-fg">{label}</button>
         ))}
       </div>
-      <div className="mb-1.5 ml-auto"><Segmented options={WINDOWS} value={minutes} onChange={setMinutes} /></div>
+      <div className="mb-1.5 ml-auto"><Segmented options={windows()} value={minutes} onChange={setMinutes} /></div>
       </div>
       <div className="flex min-w-0 flex-col">
         {section === "overview" && <Overview env={env} minutes={minutes} />}
         {section === "bandwidth" && <Bandwidth env={env} minutes={minutes} onFind={find} />}
-        {section === "locations" && <Locations env={env} minutes={minutes} onCountry={(code) => find(`country:${code}`)} />}
+        {section === "locations" && !inPlan("audience") && <NotInPlan title="Locations" />}
+        {section === "locations" && inPlan("audience") && <Locations env={env} minutes={minutes} onCountry={(code) => find(`country:${code}`)} />}
       </div>
       </div>
     </Layout>

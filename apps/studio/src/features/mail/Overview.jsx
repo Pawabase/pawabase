@@ -1,6 +1,7 @@
 // Mail at a glance: whether it is going out and through whom, the last 30 days, what needs attention, and the latest messages.
 
-import { Button, Card, Loading, Table, when } from "@/shared/components/ui";
+import { reachDays } from "@/app/core/plan";
+import { Alert, Button, Card, Loading, Table, when } from "@/shared/components/ui";
 import { envHref } from "@/app/shell/Layout";
 import { router } from "@/app/core/nav";
 import { envPath, useApi } from "@/app/core/api";
@@ -9,10 +10,11 @@ import { MailHero, MailVerdict } from "@/features/analytics/services/Mail";
 import { MailStatus } from "@/features/mail/common";
 import { PROBLEMS, reasonFix, reasonName, sourceName } from "@/features/mail/words";
 
-const MONTH = 30 * 24 * 60;
+const DAY = 24 * 60;
 
 export function Overview({ env, setup, onGo, onOpenMessage }) {
-  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes: MONTH }, interval: 60000 });
+  const days = reachDays(30);
+  const found = useApi(envPath(env, "/mail/insights"), { params: { minutes: days * DAY }, interval: 60000 });
   const recent = useApi(envPath(env, "/mail/log"), { params: { limit: 8 }, interval: 60000 });
   const from = (setup?.settings || []).find((r) => r.setting === "from")?.value;
   const through = setup?.transport === "sendly" ? "Sendly" : (setup?.settings || []).find((r) => r.setting === "host")?.value;
@@ -24,7 +26,8 @@ export function Overview({ env, setup, onGo, onOpenMessage }) {
             {setup?.configured && <span className="mr-3 text-muted">{setup.provider === "pawabase" ? "Pawabase mail" : through}{from ? ` · ${from}` : ""}</span>}
             <Button size="sm" variant={setup && !setup.configured ? "primary" : "default"} onClick={() => onGo("delivery")}>{setup && !setup.configured ? "Set up mail" : "Setup"}</Button>
           </MailVerdict>
-          <MailHero d={d} title="Last 30 days" />
+          {setup?.provider === "pawabase" && <Alert tone="warn" className="md:col-span-6">For testing only. Add your own provider before you go live: this sender is shared, and stops at its limit.</Alert>}
+          <MailHero d={d} title={days === 1 ? "Last 24 hours" : `Last ${days} days`} />
           {d.reasons.length > 0 && (
             <Card flush className="md:col-span-6" title="Needs attention" actions={<Button size="sm" variant="ghost" onClick={() => onGo("activity", { status: PROBLEMS })}>See messages</Button>}>
               <Table rows={d.reasons} onRowClick={(r) => onOpenMessage(r.id)} columns={[

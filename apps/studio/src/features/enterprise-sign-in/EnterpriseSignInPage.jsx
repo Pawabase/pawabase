@@ -1,3 +1,4 @@
+import { inPlan, NotInPlan } from "@/app/core/plan";
 import { useState } from "react";
 import Layout, { envHref } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
@@ -38,7 +39,7 @@ export default function EnterpriseSignInPage({ env }) {
   const add = <Button variant="primary" onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>;
   return (
     <Layout title="Enterprise sign-in">
-      <PageHead title="Enterprise sign-in" description="Let an organization's people sign in with their company account." actions={add} />
+      <PageHead title="Enterprise sign-in" description="Let an organization's people sign in with their company account." actions={inPlan("sso") && add} />
             <Table
               framed
               state={connections}
@@ -48,7 +49,7 @@ export default function EnterpriseSignInPage({ env }) {
                 { any: "Any provider", of: (c) => c.type, options: [["saml", "SAML 2.0"], ["oidc", "OpenID Connect"]] },
                 { any: "Any status", of: (c) => c.state, options: Object.entries(STATES).map(([value, [label]]) => [value, label]) },
               ]}
-              empty={<EmptyState title="No connections yet" action={<Button onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>Connect Okta, Microsoft Entra ID, Google Workspace or any SAML or OpenID Connect provider.</EmptyState>}
+              empty={inPlan("sso") ? <EmptyState title="No connections yet" action={<Button onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>Connect Okta, Microsoft Entra ID, Google Workspace or any SAML or OpenID Connect provider.</EmptyState> : <NotInPlan title="Enterprise sign-in" />}
               onRowClick={(c) => setEditing({ name: c.name })}
               columns={[
                 { label: "Connection", render: (c) => <div className="flex items-center gap-3"><ProviderLogo name={c.settings?.provider_brand} /><div className="flex flex-col"><b>{c.name}</b><span className="text-ui-sm text-muted">{brandName(c)}</span></div></div> },

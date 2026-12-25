@@ -3,7 +3,8 @@ import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
 import { hasFlowrun, hasMail, sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
-import { WINDOWS } from "@/features/observability/Health";
+import { windows } from "@/features/observability/Health";
+import { inPlan, NotInPlan } from "@/app/core/plan";
 import Boards, { useReports } from "@/features/analytics/Boards";
 import NewDashboard from "@/features/analytics/NewDashboard";
 import Audience from "@/features/analytics/Audience";
@@ -25,6 +26,9 @@ import Engine from "@/features/analytics/Engine";
 const SERVICES = PARTS.filter(([key]) => !["control", "mail"].includes(key));
 const ENGINES = [["postgres", "Postgres"], ["pgbouncer", "PgBouncer"]];
 import { useMinutes } from "@/features/traffic/useMinutes";
+
+/** The parts a plan can leave out, by the section that shows them. */
+const PART = { audience: "audience", network: "network", queries: "queries", unusual: "unusual" };
 
 const GENERAL = [["overview", "Overview"]];
 const TRAFFIC = [["endpoints", "Routes"], ["audience", "Audience"], ["live", "Live"]];
@@ -63,6 +67,7 @@ export default function Analytics({ env }) {
   const engine = ENGINES.find(([k]) => section === `eng:${k}`);
   const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, project);
   const report = reports.reports.find((r) => section === `report:${r.id}`);
+  const missing = !inPlan(PART[section] || (engine && "engines") || (report && "dashboards") || "");
   const title = section === "mail" ? "Mail" : part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
   const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", mail: "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
   const item = ([key, label]) => ({ key, label, icon: ICONS[key] || "dashboards" });
@@ -75,8 +80,8 @@ export default function Analytics({ env }) {
       { title: "Health", items: HEALTH.map(item) },
       { title: "Resources", items: RESOURCES.map(item) },
       { title: "Services", items: [...SERVICES.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...(mail ? [item(["mail", "Mail"])] : []), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
-      { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
-    ],
+      inPlan("dashboards") && { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
+    ].filter(Boolean),
   };
   return (
     <Layout title="Analytics" subnav={subnav}>
@@ -84,23 +89,24 @@ export default function Analytics({ env }) {
         <PageHead variant="plain" title={title || "Analytics"} description={ABOUT[section] || (engine ? (engine[0] === "postgres" ? "The database engine: connections, transactions, memory use and size." : "The connection pooler between the services and the database: throughput and how long clients wait.") : "Your own dashboard: add panes and choose what each one shows.")} />
         <div className="flex shrink-0 items-center justify-between gap-3 pb-3">
           <select aria-label="Section" value={section} onChange={(e) => subnav.onSelect(e.target.value)} className="h-control rounded-control border border-line bg-surface px-2 text-ui navigation:hidden">{subnav.groups.flatMap((g) => g.items).map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}</select>
-          {!["live", "errors", "unusual"].includes(section) && !(engine && gap) && <span className="ml-auto"><Segmented options={WINDOWS} value={minutes} onChange={setMinutes} /></span>}
+          {!["live", "errors", "unusual"].includes(section) && !missing && !(engine && gap) && <span className="ml-auto"><Segmented options={windows()} value={minutes} onChange={setMinutes} /></span>}
         </div>
         <div className="flex min-w-0 flex-col">
           {section === "overview" && <Overview env={env} minutes={minutes} go={setSection} />}
           {section === "endpoints" && <Endpoints env={env} minutes={minutes} onFind={find} />}
-          {section === "audience" && <Audience env={env} minutes={minutes} onFind={find} />}
+          {missing && <NotInPlan title={title} />}
+          {section === "audience" && !missing && <Audience env={env} minutes={minutes} onFind={find} />}
           {section === "live" && <Live env={env} onFind={find} />}
           {section === "reliability" && <Reliability env={env} minutes={minutes} />}
           {section === "errors" && <Errors env={env} onFind={find} />}
-          {section === "unusual" && <Unusual env={env} />}
-          {section === "queries" && <Database env={env} minutes={minutes} onFind={find} />}
-          {section === "network" && <Network env={env} minutes={minutes} onFind={find} />}
-          {engine && gap && <EmptyState title={gap.title}>{gap.why}</EmptyState>}
-          {engine && !gap && <Engine key={engine[0]} env={env} minutes={minutes} source={engine[0]} onFind={find} />}
+          {section === "unusual" && !missing && <Unusual env={env} />}
+          {section === "queries" && !missing && <Database env={env} minutes={minutes} onFind={find} />}
+          {section === "network" && !missing && <Network env={env} minutes={minutes} onFind={find} />}
+          {engine && !missing && gap && <EmptyState title={gap.title}>{gap.why}</EmptyState>}
+          {engine && !missing && !gap && <Engine key={engine[0]} env={env} minutes={minutes} source={engine[0]} onFind={find} />}
           {section === "mail" && <Stack className="pt-2"><Mail env={env} minutes={minutes} /></Stack>}
           {part && <Service key={part[0]} env={env} minutes={minutes} part={part} onFind={find} />}
-          {report && <Boards key={report.id} env={env} minutes={minutes} report={report} update={reports.update} remove={(id) => { reports.remove(id); setSection("overview"); }} />}
+          {report && !missing && <Boards key={report.id} env={env} minutes={minutes} report={report} update={reports.update} remove={(id) => { reports.remove(id); setSection("overview"); }} />}
         </div>
       </div>
       {creating && <NewDashboard count={reports.reports.length} onClose={() => setCreating(false)} onCreate={(name, panes) => { setCreating(false); setSection(`report:${reports.add(name, panes)}`); }} />}
