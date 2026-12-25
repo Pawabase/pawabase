@@ -8,6 +8,7 @@ DB="db:24583"; REDIS="redis://:${REDIS_PASSWORD}@cache:22917/0"
 UV="--host 0.0.0.0 --loop uvloop --http httptools --backlog 4096 --timeout-keep-alive 65 --no-access-log"   # the gateway logs every request
 wait_for() { until (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; do sleep 1; done; }
 is_off() { case ",${PAWABASE_OFF:-}," in *",$1,"*) return 0 ;; esac; return 1; }
+url_of() { is_off "$1" || echo "http://$1:$2"; }   # nothing for a part that is left out
 on_sqlite() { [ "${PAWABASE_DB:-postgres}" = sqlite ]; }
 address() {   # $1: a role, $2: its password
   if on_sqlite; then echo "sqlite:///data/sqlite"; else echo "postgres://$1:$2@$DB/pawabase"; fi
@@ -24,7 +25,7 @@ run_py() { cd "/srv/apps/$1"; shift; exec "$@"; }
 env_idhub() {
   export IDHUB_DATABASE_URL="$(address idhub "${IDHUB_DB_PASSWORD}")" IDHUB_REDIS_URL="$REDIS" IDHUB_GENERATE_SCHEMAS=true \
     IDHUB_SECRET="$INSTANCE_SECRET" IDHUB_ADMIN_TOKEN="$ADMIN_TOKEN" IDHUB_PUBLIC_URL="$PUBLIC_URL" IDHUB_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" \
-    IDHUB_MAIL_URL=http://control:31748 IDHUB_MAIL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
+    IDHUB_CONTROL_URL=http://control:31748 IDHUB_CONTROL_KEY="$IDHUB_SERVICE_KEY" IDHUB_STORAGE_URL=http://storage_api:35219 IDHUB_STORAGE_KEY="$IDHUB_SERVICE_KEY" \
     IDHUB_PROJECT_REF="${PROJECT_REF:-local}" IDHUB_SIGNUP_ENABLED="${SIGNUP_ENABLED:-true}" \
     IDHUB_SMTP_HOST="${AUTH_SMTP_HOST:-}" IDHUB_SMTP_PORT="${AUTH_SMTP_PORT:-587}" IDHUB_SMTP_USERNAME="${AUTH_SMTP_USERNAME:-}" \
     IDHUB_SMTP_PASSWORD="${AUTH_SMTP_PASSWORD:-}" IDHUB_SENDLY_KEY="${AUTH_SENDLY_KEY:-}" IDHUB_MAIL_FROM="${AUTH_MAIL_FROM:-}" \
@@ -48,12 +49,16 @@ env_realtime() {
 }
 env_flowrun() {
   export FLOWRUN_DATABASE_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
-    FLOWRUN_DATA_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
+    FLOWRUN_DATA_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_MAIL_URL="$(url_of mail 33917)" FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
+}
+env_mail() {
+  export MAIL_DATABASE_URL="$(address mail "${MAIL_DB_PASSWORD:-}")" MAIL_GENERATE_SCHEMAS=true MAIL_REDIS_URL="$REDIS" MAIL_SECRET="$INSTANCE_SECRET" MAIL_SERVICE_KEY="${MAIL_SERVICE_KEY:-}" \
+    MAIL_IDHUB_URL=http://idhub:38471 MAIL_CONTROL_URL=http://control:31748 MAIL_FLOWRUN_URL="$(url_of flowrun 46093)"   # MAIL_SMTP_*, MAIL_SENDER and MAIL_SENDLY_* are the container's own
 }
 env_control() {
   export CONTROL_DATABASE_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
     CONTROL_SERVICE_KEY="$CONTROL_SERVICE_KEY" CONTROL_DATA_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_SECRET="$INSTANCE_SECRET" \
-    CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE="${EDGE_SEED:+self-hosted}" CONTROL_OFF="${PAWABASE_OFF:-}"
+    CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE="${EDGE_SEED:+self-hosted}" CONTROL_OFF="${PAWABASE_OFF:-}" CONTROL_MAIL_URL="$(url_of mail 33917)"
 }
 env_logs() {
   if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
@@ -92,6 +97,9 @@ case "$1" in
   flowrun)
     common "$FLOWRUN_WORKERS"; env_flowrun
     wait_for 38471; run_py flowrun .venv/bin/uvicorn flowrun.app:app $UV --port 46093 --proxy-headers ;;
+  mail)
+    common "$MAIL_WORKERS"; env_mail
+    run_py mail .venv/bin/uvicorn mail.app:app $UV --port 33917 --proxy-headers ;;
   control)
     common "$CONTROL_WORKERS"; env_control
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
@@ -99,7 +107,7 @@ case "$1" in
     on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
   services)   # all of them in the same processes (PAWABASE_SHARED, see profile.sh)
-    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
+    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun mail control logs; do "env_$part"; done
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
     run_py together .venv/bin/python -m together ;;
   gateway)
