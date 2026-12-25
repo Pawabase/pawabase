@@ -50,7 +50,7 @@ def rows(answer: tuple[int, object]) -> list[dict]:
 
 
 def make(suffix: str) -> None:
-    table, bucket = f"notes{suffix}", f"files{suffix}"
+    table, bucket = f"notes{suffix}", f"files{suffix}".replace("_", "-")
     fields = [{"name": "title", "type": "string"}]
     answer = call("POST", "/rest/v1/manage/resources", {"name": table, "fields": fields, "operations": {o: {"enabled": True, "policy": "authenticated"} for o in ("get", "list", "create")}})
     check("make a table", answer[0] < 300, answer)
@@ -94,7 +94,7 @@ def find(suffix: str, wanted: int) -> None:
             break
         time.sleep(1)
     check("read the rows", len(rows(answer)) == wanted, answer)
-    answer = call("GET", f"/storage/v1/object/files{suffix}/a.txt")
+    answer = call("GET", f"/storage/v1/object/files{suffix.replace('_', '-')}/a.txt")
     check("read the file", answer == (200, b"hello"), answer)
 
 
