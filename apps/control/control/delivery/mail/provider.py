@@ -8,7 +8,7 @@ from typing import Any
 from control.container import Control
 from control.delivery.mail.models import MailProvider
 from control.delivery.secrets.sealing import is_reference
-from control.delivery.state import State, box_of, forget, load
+from control.delivery.state import State, box_of, forget, fresh
 from control.platform.fields import upsert
 
 HIDDEN = ("password", "api_key", "webhook_secret")
@@ -28,7 +28,7 @@ def provider_view(state: State) -> dict[str, Any]:
 
 async def save_provider(n: Control, block: dict[str, Any]) -> None:
     """Replace the provider saved for *env*. An empty block removes it."""
-    saved = (await load(n)).mail
+    saved = (await fresh(n)).mail
     block = {key: saved.get(key, "") if value == MASK else value for key, value in block.items()}
     if not block:
         await remove_provider(n)

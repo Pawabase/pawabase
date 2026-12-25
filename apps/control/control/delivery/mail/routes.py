@@ -27,7 +27,7 @@ from control.delivery.mail.models import (
 )
 from control.delivery.mail.provider import provider_view, remove_provider, save_provider
 from control.delivery.mail.service import MailManager, _jinja
-from control.delivery.state import load
+from control.delivery.state import fresh, load
 
 logger = logging.getLogger("control.mail")
 
@@ -254,7 +254,7 @@ def register(r: Router) -> None:
     )
     async def mail_config(ctx: HttpContext):
         manage(ctx)
-        return mail_of(ctx).describe(await load(control_of(ctx)))
+        return mail_of(ctx).describe(await fresh(control_of(ctx)))
 
     @r.post(
         f"{base}/mail/connection",
@@ -266,13 +266,13 @@ def register(r: Router) -> None:
         manage(ctx)
         if payload.provider == "sendly":
             return await mail_of(ctx).test_sendly(
-                await load(control_of(ctx)), payload.model_dump(exclude_none=True)
+                await fresh(control_of(ctx)), payload.model_dump(exclude_none=True)
             )
         if not payload.host.strip():
             raise HTTPException(status_code=422, detail="a host is required")
         try:
             return await mail_of(ctx).test_connection(
-                await load(control_of(ctx)), payload.model_dump(exclude_none=True)
+                await fresh(control_of(ctx)), payload.model_dump(exclude_none=True)
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -280,7 +280,7 @@ def register(r: Router) -> None:
     @r.get(f"{base}/mail/provider", tags=["mail"], summary="The provider saved for this environment; secrets are masked")
     async def get_provider(ctx: HttpContext):
         manage(ctx)
-        return {"provider": provider_view(await load(control_of(ctx)))}
+        return {"provider": provider_view(await fresh(control_of(ctx)))}
 
     @r.put(
         f"{base}/mail/provider",
@@ -293,7 +293,7 @@ def register(r: Router) -> None:
         n = control_of(ctx)
         await save_provider(n, payload.model_dump(by_alias=True, exclude_none=True))
         await changed(ctx, "mail.provider.updated", "provider")
-        return {"provider": provider_view(await load(n))}
+        return {"provider": provider_view(await fresh(n))}
 
     @r.delete(f"{base}/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
     async def delete_provider(ctx: HttpContext):

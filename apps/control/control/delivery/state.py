@@ -65,5 +65,11 @@ async def load(n: Control) -> State:
     return state
 
 
+async def fresh(n: Control) -> State:
+    """What is saved now. For the pages that show or change it: another process may have changed it a moment ago."""
+    forget(n)
+    return await load(n)
+
+
 def forget(n: Control) -> None:
     n.__dict__.pop("_delivery_state", None)

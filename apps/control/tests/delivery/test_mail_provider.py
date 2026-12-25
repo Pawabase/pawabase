@@ -1,11 +1,13 @@
 """The provider saved from Mail → Setup: masked when read, kept when the mask comes back, and the sender used without one."""
 
+import json
 from types import SimpleNamespace
 
 from control.delivery.mail import service as mail_module
+from control.delivery.mail.models import MailProvider
 from control.delivery.mail.provider import MASK
 from control.delivery.mail.service import MailManager
-from control.delivery.state import State
+from control.delivery.state import State, box_of
 from control.settings import Settings
 
 ENV = "/platform/v1/envs/development"
@@ -40,3 +42,13 @@ async def test_a_sender_without_a_provider_names_pawabases_mail(monkeypatch):
     state = State(mail={"from": "Acme <>", "reply_to": "help@acme.test"})
     await mails._deliver(state, to=["a@b.test"], subject="Hi", html=None, text="Hi")
     assert sent["from_email"] == "Acme <no-reply@pawabase.test>" and sent["reply_to"] == "help@acme.test"
+
+
+async def test_a_change_made_by_another_process_is_seen_at_once(api):
+    first = {"host": "127.0.0.1", "port": 1, "password": "first"}
+    await api.studio.put(f"{ENV}/mail/provider", json=first)
+    await api.studio.get(f"{ENV}/mail/provider")
+    row = await MailProvider.first()
+    row.sealed = box_of(api.control).seal(json.dumps({**first, "from": "Elsewhere <e@acme.test>"}))
+    await row.save()
+    assert (await api.studio.get(f"{ENV}/mail/provider"))["provider"]["from"] == "Elsewhere <e@acme.test>"
