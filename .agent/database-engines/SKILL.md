@@ -27,6 +27,13 @@ The address names a **folder** with one file per schema: `public.db`, `meta.db`,
 - The logs service talks to Postgres with `asyncpg` directly. On SQLite `apps/logs/logs/store/lite.py` answers the same calls and holds the
   list of spellings it changes; a new kind of expression there needs a line in that list and a test, which runs on both engines.
 
+## Moving a project from SQLite to Postgres
+
+`tablo.database.move` (`check`, `copy`) with `packages/gatekit/gatekit/move/` reads the files, copies every schema and compares both sides. Each service
+makes its own tables first by starting once on the empty Postgres, so a new service table needs nothing here as long as both engines call its columns
+the same. The all-in-one image does it at start (`docker/aio/database.sh`, `PAWABASE_MOVE=yes`), a Cloud server with `docker/vm/move.sh`. A new schema
+belongs in `SERVICES` in `move.py`. CI runs it on a real server: `moved` in `stack.yml`.
+
 ## Testing
 
 `make test-sqlite`, or `PAWABASE_TEST_ENGINE=sqlite uv run pytest` in one app. Mark a test of something only Postgres has with

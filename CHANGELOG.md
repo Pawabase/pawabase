@@ -4,6 +4,10 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **A project on SQLite can move to Postgres.** Everything goes along: tables, users and passwords, files, flows, settings and logs. Both sides are compared, row by row, before Postgres is used, and if anything fails the project starts on SQLite as before. Addresses and keys stay the same. In the all-in-one image start the same volume with `PAWABASE_DB=postgres` and `PAWABASE_MOVE=yes`; a server run with `docker/vm` has `move.sh`. Views and triggers are not moved: they are SQL written for SQLite.
+- `python -m tablo.database.move check --from /data/sqlite` says beforehand what Postgres would refuse. It replaces `tablo.database.copy_cli`, which copied only the project's own tables.
+- **`docker/vm/backup.sh` makes a server's backup on the server** and sends it to a signed address, for projects on SQLite and on Postgres, and puts one back.
+
 ## 1.3.0: plans (2026-12-25)
 
 `pawabase`, `idhub` and `studio` 1.3.0; `control`, `flowrun`, `logs` and `storage_api` 1.2.0; `mail` 1.1.0. `tablo`, `realtime`, `gateway` and `deploy` did not change. An instance you run yourself has no plan, and nothing here limits it.
