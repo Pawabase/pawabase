@@ -4,6 +4,10 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Studio makes far fewer requests.** Opening the overview takes 5 instead of 21, analytics 4 instead of 18, and moving between pages usually 1. A page's reads travel together in one `POST /studio/api/batch`, answered one by one as each is known; what two parts of a page both need is asked for once; every service's chart comes from one `GET /logs/v1/overview?each=1`. Nothing refreshes in a hidden tab, and after five minutes without a key or pointer it refreshes four times less often.
+- **Studio asks whether tables still match their definitions only on the Database pages**, once, instead of every minute on every page. The notifications are refreshed every five minutes instead of every minute.
+- **An instance's own Studio no longer goes through the project's gateway.** Its calls go to Studio's own server, which hands them to `control` and `logs` inside the instance, so they cost the gateway nothing and need no CORS. Only the realtime console's socket still uses the gateway. `STUDIO_CONTROL_URL` and `STUDIO_LOGS_URL` say where the services are when they are somewhere else. Studio on Pawabase Cloud still calls the project's address, with the fewer requests above, and browsers now remember the gateway's CORS answer for two hours instead of ten minutes.
+- **Studio's overview lists your apps' recent requests**, not Studio's own.
 - **Mail is a service of its own**, `mail` on port 33917, with its own database schema, version and releases. It was part of `control`. It is optional and nothing needs it: with it off or down, the API, sign-in, files, realtime, flows, secrets, domains, integrations and Studio keep working. A flow step that sends an email then fails and says Mail is turned off.
 - **Leave Mail out** with `PAWABASE_OFF=mail` in the all-in-one image, or `PAWABASE_STACKS=without-mail` with separate containers. Studio then hides Mail, its analytics and its flow block.
 - Addresses did not change: `/mail/v1` goes to the new service, and `/mail/v1/manage/secrets`, `/domains` and `/integrations` still go to `control`.
