@@ -208,9 +208,10 @@ function shape(spec, i) {
   return <path key={i} d={spec} />;
 }
 
-export function Icon({ name, size, className = "", style }) {
+/** ``filled`` draws the solid two-shade form (Iconsax's Bulk) of an Iconsax icon. */
+export function Icon({ name, size, className = "", style, filled }) {
   const BulkIcon = BULK_ICONS[name];
-  if (BulkIcon) return <BulkIcon size={size || 18} color="currentColor" variant="TwoTone" data-icon={name} className={`icon [svg&]:w-[18px] [svg&]:h-[18px] [svg&]:shrink-0 ${className}`} style={style} aria-hidden />;
+  if (BulkIcon) return <BulkIcon size={size || 18} color="currentColor" variant={filled ? "Bulk" : "TwoTone"} data-icon={name} className={`icon [svg&]:w-[18px] [svg&]:h-[18px] [svg&]:shrink-0 ${className}`} style={style} aria-hidden />;
   return <LineIcon name={name} size={size} className={className} style={style} />;
 }
 
