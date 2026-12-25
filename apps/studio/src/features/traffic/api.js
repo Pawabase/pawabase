@@ -1,12 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext } from "react";
+import { ask } from "@/app/core/batch";
 import { logsFetch } from "@/app/core/host";
+import { changed, useRead } from "@/app/core/reads";
 
 /** One call to the log service (``path`` is ``/v1/…``). */
 export async function tw(env, path, { params, method = "GET", body } = {}) {
   const query = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== "" && v != null)).toString();
-  const response = await logsFetch(`${path}${query ? `?${query}` : ""}`, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : data.message || `Request failed (${response.status})`);
+  const address = `${path}${query ? `?${query}` : ""}`;
+  let status, data;
+  if (method === "GET") {
+    ({ status, data } = await ask(`/logs${address}`));
+  } else {
+    const response = await logsFetch(address, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    status = response.status;
+    data = await response.json().catch(() => ({}));
+    changed();
+  }
+  if (status >= 400) throw new Error(typeof data?.detail === "string" ? data.detail : data?.message || `Request failed (${status})`);
   return data;
 }
 
@@ -15,29 +25,9 @@ export const Refresh = createContext({ live: true });
 
 /** A read that refreshes itself. Same shape as Studio's other loaders: ``{ data, error, loading, reload }``. */
 export function useTW(env, path, params, { interval = 10000 } = {}) {
-  const [state, setState] = useState({ data: null, error: null, loading: true });
-  const key = JSON.stringify([env, path, params]);
-  const latest = useRef(0);
   const { live } = useContext(Refresh);
-  const load = useCallback(async () => {
-    if (!path) { setState({ data: null, error: null, loading: false }); return; }
-    const mine = ++latest.current;
-    try {
-      const data = await tw(env, path, { params });
-      if (mine === latest.current) setState({ data, error: null, loading: false });
-    } catch (error) {
-      if (mine === latest.current) setState((now) => ({ ...now, error, loading: false }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  useEffect(() => {
-    setState((now) => ({ ...now, loading: true }));
-    load();
-    if (!path || !interval || !live) return undefined;
-    const timer = setInterval(load, interval);
-    return () => clearInterval(timer);
-  }, [load, interval, live]);
-  return { ...state, reload: load };
+  const state = useRead(path ? `logs ${JSON.stringify([env, path, params])}` : null, () => tw(env, path, { params }), { interval: live ? interval : 0 });
+  return path ? state : { ...state, data: null, error: null, loading: false };
 }
 
 export const number = (n) => Number(n || 0).toLocaleString();
