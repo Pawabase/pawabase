@@ -67,8 +67,8 @@ case "$1" in
       -c max_connections="$PG_MAX_CONNECTIONS" -c shared_buffers="$PG_SHARED_BUFFERS" -c effective_cache_size="$PG_CACHE_SIZE" -c work_mem="$PG_WORK_MEM" \
       -c maintenance_work_mem="$PG_MAINTENANCE_MEM" -c max_wal_size="$PG_MAX_WAL" -c max_parallel_workers_per_gather="$PG_PARALLEL" \
       -c dynamic_shared_memory_type=mmap -c max_worker_processes="$(nproc)" -c max_parallel_workers="$(nproc)" -c max_logical_replication_workers=0 -c autovacuum_max_workers=2 -c jit=off -c random_page_cost=1.1 -c checkpoint_timeout=15min -c wal_compression=on \
-      -c logging_collector=on -c log_destination=jsonlog -c log_directory=/var/log/postgresql -c log_filename=postgres.log -c log_file_mode=0644 \
-      -c log_rotation_age=0 -c log_rotation_size=50MB -c log_truncate_on_rotation=on -c log_min_duration_statement=500 ;;
+      -c logging_collector=on -c log_destination=jsonlog -c log_directory=/var/log/postgresql -c log_filename=postgres-%H.log -c log_file_mode=0644 \
+      -c log_rotation_age=60 -c log_rotation_size=0 -c log_truncate_on_rotation=on -c log_min_duration_statement=500 -c log_parameter_max_length=0 ;;
   cache)
     exec runuser -u redis -- redis-server --port 22917 --bind 127.0.0.1 --appendonly yes --dir /data/redis --requirepass "$REDIS_PASSWORD" ;;
   idhub)
