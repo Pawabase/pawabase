@@ -81,7 +81,7 @@ export default function Mail({ env }) {
         <div className="pt-1 pb-6"><Overview env={env} setup={setup.data} onGo={go} onOpenMessage={(id) => { setMessage(id); setSection("activity"); }} /></div>
       </>}
       {section === "templates" && <>
-        <PageHead title="Templates" tab="Templates" description="Emails that flows and sign-in send by name. Edit visually, preview with sample values, publish when ready." actions={<><Button onClick={() => setBranding(true)}>Brand kit</Button>{create}</>} />
+        <PageHead title="Templates" tab="Templates" description="Emails that your flows and apps send by name. Edit visually, preview with sample values, publish when ready." actions={<><Button onClick={() => setBranding(true)}>Brand kit</Button>{create}</>} />
         <div className="pt-1 pb-6"><Library env={env} kit={kit} createSignal={createSignal} onOpen={setTemplate} /></div>
       </>}
       {section === "activity" && <>

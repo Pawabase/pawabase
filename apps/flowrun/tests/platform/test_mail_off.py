@@ -9,10 +9,10 @@ FLOW = {
     "status": "published",
     "definition": {
         "nodes": [
-            {"id": "start", "type": "trigger.manual", "config": {}},
-            {"id": "mail", "type": "mail.send", "config": {"to": "a@b.test", "subject": "Hi", "text": "Hi"}},
+            {"id": "start", "data": {"block": "trigger.manual", "config": {}}},
+            {"id": "mail", "data": {"block": "mail.send", "config": {"to": "a@b.test", "subject": "Hi", "text": "Hi"}}},
         ],
-        "edges": [{"source": "start", "target": "mail", "source_handle": "next"}],
+        "edges": [{"source": "start", "target": "mail"}],
     },
 }
 
@@ -21,6 +21,8 @@ async def test_the_step_says_mail_is_turned_off(api, flowrun, instance):
     await api.studio.post("/flows/v1/manage/flows", json=FLOW)
     working = await api.studio.post("/flows/v1/manage/flows/greet/run", json={"input": {}})
     assert working["status"] == "succeeded"
+    await api.drain()
+    assert [m["to"] for m in instance.others.mail] == [["a@b.test"]]
     flowrun.settings.mail_url = ""
     failed = await api.studio.post("/flows/v1/manage/flows/greet/run", json={"input": {}})
     assert failed["status"] == "failed" and "Mail is turned off in this project" in str(failed)
