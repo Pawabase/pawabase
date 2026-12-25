@@ -33,9 +33,18 @@ async def breakdown(ctx: HttpContext):
     core = who(ctx)
     q = ctx.query_params
     try:
-        return {"data": await stats.breakdown(core.pool, minutes(ctx), q.get("by") or "route", q.get("order") or "requests", integer(ctx, "limit", 25, 1, 300))}
+        return {"data": await stats.breakdown(core.pool, minutes(ctx), q.get("by") or "route", q.get("order") or "requests", integer(ctx, "limit", 25, 1, 300), q.get("service") or None)}
     except ValueError as exc:
         raise bad(str(exc)) from exc
+
+
+@router.get("/breakdown/routes")
+async def breakdown_routes(ctx: HttpContext):
+    core = who(ctx)
+    service = ctx.query_params.get("service")
+    if not service:
+        raise bad("say which service")
+    return await stats.routes_over_time(core.pool, minutes(ctx), service, integer(ctx, "limit", 200, 1, 300))
 
 
 @router.get("/breakdown/one")

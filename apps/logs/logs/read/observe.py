@@ -79,11 +79,11 @@ async def series(pool: asyncpg.Pool, name: str, source: str | None, minutes: int
     since, step = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes), step_for(minutes)
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            f"SELECT source, {slot("ts", step)} AS t, avg(value) AS avg, max(value) AS max FROM metrics WHERE name = $1 AND ts >= $2 "
+            f"SELECT source, {slot("ts", step)} AS t, avg(value) AS avg, max(value) AS max, sum(value) AS sum FROM metrics WHERE name = $1 AND ts >= $2 "
             "AND ($3::text IS NULL OR source = $3) GROUP BY 1, 2 ORDER BY 2", name, since, source)
     lines: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
-        lines.setdefault(r["source"], []).append({"t": said(r["t"]), "avg": r["avg"], "max": r["max"]})
+        lines.setdefault(r["source"], []).append({"t": said(r["t"]), "avg": r["avg"], "max": r["max"], "sum": r["sum"]})
     return {"name": name, "step_seconds": step, "lines": [{"source": k, "points": v, "mean": statistics.fmean(p["avg"] for p in v)} for k, v in sorted(lines.items())]}
 
 
