@@ -14,6 +14,9 @@ docker_login() {
   # A logged-in pull counts against our account, not against this server's shared address.
   if [ -n "$user" ] && [ -n "$token" ]; then printf '%s' "$token" | docker login --username "$user" --password-stdin >/dev/null; fi
 }
+database_roles() {   # what the roles may do, also on a database made by an older version
+  $COMPOSE exec -T db psql -q -v ON_ERROR_STOP=1 -p 24583 -U postgres < docker/db/roles.sql || echo "could not set the database roles; Studio's SQL editor may not work" >&2
+}
 
 # A project on SQLite (PAWABASE_DB=sqlite in .env) is one container, the all-in-one image, instead of one per service: it needs a fraction of the
 # memory. Its version is PAWABASE_VERSION, and everything it keeps is in the pawabase-data volume.
