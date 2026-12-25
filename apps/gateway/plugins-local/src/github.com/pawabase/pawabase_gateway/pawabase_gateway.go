@@ -37,7 +37,7 @@ func CreateConfig() *Config {
 		ManageSegment:  "/manage/",
 		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders: []string{"apikey", "authorization", "content-type", "x-client-info", "prefer", "range"},
-		MaxAge:         600,
+		MaxAge:         7200, // what browsers keep at most; an origin taken off the list is still refused on the request itself
 	}
 }
 
