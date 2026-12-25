@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/shared/components/icons";
 import { Badge } from "@/shared/components/ui";
+import { STATUS } from "@/features/mail/words";
 import { LEVEL_ORDER } from "@/features/mail/editor/checks";
 
 export const CHECK_TONES = { error: "red", warn: "yellow", info: "" };
@@ -39,14 +40,9 @@ export function CheckList({ checks }) {
   );
 }
 
-const STATUS = {
-  sent: ["Sent", "green"], suppressed: ["Suppressed", "yellow"], failed: ["Failed", "red"], scheduled: ["Scheduled", "blue"],
-  sending: ["Sending", "blue"], canceled: ["Canceled", ""],
-};
-
 export function MailStatus({ value }) {
-  const [label, tone] = STATUS[value] || [value, ""];
-  return <Badge tone={tone} dot={false}>{label}</Badge>;
+  const [label, tone, meaning] = STATUS[value] || [value, ""];
+  return <span title={meaning}><Badge tone={tone} dot={false}>{label}</Badge></span>;
 }
 
 /** A rendered email, scaled down to fit a card. Only drawn once it scrolls into view. */

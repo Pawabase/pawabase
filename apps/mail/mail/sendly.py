@@ -1,8 +1,8 @@
 """Sendly (https://sendlyai.com) as a mail and SMS transport.
 
-Pawabase's own mail goes out through one Sendly account (``CONTROL_SENDLY_KEY``); an environment can bring its own (a key saved in
+Pawabase's own mail goes out through one Sendly account (``MAIL_SENDLY_KEY``); a project can bring its own (a key saved in
 Studio). Either way the call is the same: ``POST /v1/messages`` with a bearer key. The answer is ``202``: Sendly has *accepted* the message,
-and what happened to it (delivered, bounced, complained) arrives later on the webhook (see :mod:`control.delivery.mail.sendly_events`).
+and what happened to it (delivered, bounced, complained) arrives later on the webhook (see :mod:`mail.sendly_events`).
 
 What this module relies on, from Sendly's published API:
 
@@ -29,7 +29,7 @@ from typing import Any
 import httpx
 from sillo.mail import EmailResult
 
-logger = logging.getLogger("control.sendly")
+logger = logging.getLogger("mail.sendly")
 
 DEFAULT_BASE_URL = "https://api.sendlyai.com"
 #: Statuses worth another try: Sendly says a 5xx is safe to retry, and a network failure never reached it.

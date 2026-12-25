@@ -266,8 +266,8 @@ def harness_settings(database_url, monkeypatch) -> Settings:
         admin_token=ADMIN,
         public_url=compat.PUBLIC_URL,
         hash_workers=2,
-        mail_url="http://control.test",
-        mail_key="control-key",
+        control_url="http://control.test",
+        control_key="control-key",
         run_workers=False,
     )
 

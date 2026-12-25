@@ -29,6 +29,8 @@ def readable(files: dict[str, str], variables: dict[str, str]) -> dict[str, Any]
 async def has_definitions(n: Control) -> bool:
     api = PlatformApi(n)
     for path in APP_KINDS:
+        if not api.has(path):
+            continue
         if rows_of(await api.call("GET", path)):
             return True
     return False

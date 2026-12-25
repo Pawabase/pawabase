@@ -32,6 +32,7 @@ services:
       FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
+      MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
       LOGS_DB_PASSWORD: ${LOGS_DB_PASSWORD:?}
       STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}   # the read-only role Studio browses with; empty = none
     ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_HOST_PORT:-24583}:24583"]  # the database is never opened to other machines: BIND_ADDRESS does not apply to it
@@ -40,6 +41,7 @@ services:
       - pglogs:/var/log/postgresql
       - ./docker/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
       - ./docker/db/roles.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro
+      - ./docker/db/mail.sh:/mail.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -p 24583 -U postgres"]
       interval: 5s
@@ -59,6 +61,7 @@ services:
       FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
+      MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
       LOGS_DB_PASSWORD: ${LOGS_DB_PASSWORD:?}
       STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:-}
       POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-80}
@@ -105,8 +108,8 @@ services:
       IDHUB_ADMIN_TOKEN: ${ADMIN_TOKEN:?}
       IDHUB_SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}   # what a new project starts with; after that it is a setting in Studio
       IDHUB_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
-      IDHUB_MAIL_URL: http://control:31748
-      IDHUB_MAIL_KEY: ${IDHUB_SERVICE_KEY:-}
+      IDHUB_CONTROL_URL: http://control:31748
+      IDHUB_CONTROL_KEY: ${IDHUB_SERVICE_KEY:-}
       # What sign-in email goes out with: an SMTP server, or a Sendly key. Can also be set in Studio (Users & auth, Email).
       IDHUB_SMTP_HOST: ${AUTH_SMTP_HOST:-}
       IDHUB_SMTP_PORT: ${AUTH_SMTP_PORT:-587}
@@ -212,8 +215,40 @@ services:
       FLOWRUN_IDHUB_URL: http://idhub:38471
       FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
       FLOWRUN_CONTROL_URL: http://control:31748
+      FLOWRUN_MAIL_URL: http://mail:33917
       FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
       FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
+
+  # Email your apps and flows send, templates, and what became of each message. Nothing depends on it: leave it out with docker/compose/without-mail.yml.
+  mail:
+    <<: *service
+    build: {context: ., dockerfile: apps/mail/Dockerfile}
+    image: ${PAWABASE_REGISTRY:-pawabase}/mail:${MAIL_VERSION:-latest}
+    ports: ["127.0.0.1:${MAIL_HOST_PORT:-33917}:33917"]
+    environment:
+      WEB_CONCURRENCY: ${MAIL_WORKERS:-1}   # processes of this service; any of them may send, and a message is only ever taken by one
+      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      MAIL_DATABASE_URL: postgres://mail:${MAIL_DB_PASSWORD:-}@pgbouncer:6432/pawabase
+      MAIL_GENERATE_SCHEMAS: "true"
+      MAIL_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
+      MAIL_SECRET: ${INSTANCE_SECRET:?}   # seals the provider's password or key
+      MAIL_SERVICE_KEY: ${MAIL_SERVICE_KEY:-}
+      MAIL_IDHUB_URL: http://idhub:38471
+      MAIL_CONTROL_URL: http://control:31748
+      MAIL_FLOWRUN_URL: http://flowrun:46093
+      # What mail goes out with until a provider is saved in Studio (Mail, Setup): an SMTP server, or a Sendly key.
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_USERNAME: ${MAIL_SMTP_USERNAME:-}
+      MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+      MAIL_SENDER: ${MAIL_SENDER:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+      MAIL_SENDLY_KEY: ${MAIL_SENDLY_KEY:-}
+      MAIL_SENDLY_FROM: ${MAIL_SENDLY_FROM:-}
+      MAIL_SENDLY_WEBHOOK_SECRET: ${MAIL_SENDLY_WEBHOOK_SECRET:-}
 
   control:
     <<: *service
@@ -235,6 +270,7 @@ services:
       CONTROL_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      CONTROL_MAIL_URL: http://mail:33917
       CONTROL_STUDIO_MODE: ${EDGE_SEED:+self-hosted}   # empty on a Cloud-run instance (Cloud keeps the seed)
 
   # This project's requests, errors, logs, traces and alerts, in its own `logs` schema. Reads the gateway's access log; Studio reaches it at /logs/v1.

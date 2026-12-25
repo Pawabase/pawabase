@@ -1,7 +1,7 @@
 """Mail for the project: which provider sends it, the queue it waits in, and what became of it.
 
 The project brings its own provider, saved in Studio (``PUT /mail/v1/manage/mail/provider``). Without one it falls back to
-``PAWABASE_MAIL_*`` variables, then to the instance's own sender (``CONTROL_SENDLY_KEY`` or ``CONTROL_MAIL_*``). Without a host, messages are
+``PAWABASE_MAIL_*`` variables, then to the instance's own sender (``MAIL_SENDLY_KEY`` or ``MAIL_SMTP_*``). Without a host, messages are
 suppressed (Sillo's ``suppress_send``) and still logged, so development works with no mail server and Studio shows what would have gone out.
 
 The mail log is the queue: a message is written down before anything is sent. ``enqueue`` leaves it for the delivery loop, which claims
@@ -30,14 +30,16 @@ from sillo.helpers.concurrency import run_in_threadpool
 from sillo.mail import EmailResult, MailClient, MailConfig
 from tortoise import connections
 
-from control.container import Control
-from control.delivery import envvars
-from control.delivery.mail.models import MailLog, MailTemplate
-from control.delivery.mail.sendly import SendlyClient, key_mode
-from control.delivery.mail.usage import QuotaExceeded, consume
-from control.delivery.state import State, load
+from mail.container import Mail
+from mail import envvars
+from mail.models import MailLog, MailTemplate
+from mail.provider import MASK
+from mail.sealing import is_reference, reference_name
+from mail.sendly import SendlyClient, key_mode
+from mail.usage import QuotaExceeded, consume
+from mail.state import State, load, secret as read_secret
 
-logger = logging.getLogger("control.mail")
+logger = logging.getLogger("mail")
 
 _jinja = SandboxedEnvironment(autoescape=True)
 
@@ -68,8 +70,8 @@ WHERE status = 'sending' AND claimed_until < $1 AND attempts >= max_attempts
 
 
 class MailManager:
-    def __init__(self, control: Control) -> None:
-        self.control = control
+    def __init__(self, mail: Mail) -> None:
+        self.mail = mail
         self._clients: dict[tuple[str, ...], Any] = {}
         #: An SMTP client holds one connection, so it carries one message at a time.
         self._locks: dict[int, asyncio.Lock] = {}
@@ -77,23 +79,23 @@ class MailManager:
         self.waiting = asyncio.Event()
 
     def _text(self, state: State, key: str, fallback: str) -> str:
-        """``<ENV>_<KEY>`` from the process environment (secret references resolved), else *fallback*."""
+        """``PAWABASE_<KEY>`` from the process variables (secret references resolved), else *fallback*."""
         return str(state.resolve(envvars.get(key)) or fallback or "")
 
     def _stored(self, state: State) -> dict[str, Any]:
-        """The provider saved on the environment in Studio, with secret references resolved; empty when none."""
+        """The provider saved on the project in Studio, with secret references resolved; empty when none."""
         raw = self._saved(state)
         return raw if raw.get("host") and raw.get("kind") != "sendly" else {}
 
     def _saved(self, state: State) -> dict[str, Any]:
-        """Everything saved on the environment's mail provider, with secret references resolved."""
+        """Everything saved on the project's mail provider, with secret references resolved."""
         return {
             key: state.resolve(value)
             for key, value in state.mail.items()
         }
 
     def sendly_account(self, state: State) -> dict[str, Any]:
-        """The environment's own Sendly account (saved in Studio as ``kind: sendly``, or ``<ENV>_SENDLY_KEY``); empty when it has none."""
+        """The project's own Sendly account (saved in Studio as ``kind: sendly``, or ``PAWABASE_SENDLY_KEY``); empty when it has none."""
         saved = self._saved(state)
         if saved.get("kind") == "sendly" and saved.get("api_key"):
             return {
@@ -117,9 +119,9 @@ class MailManager:
         return {}
 
     def provider(self, state: State) -> str:
-        """Who sends this environment's mail: ``sendly`` (the environment's own Sendly account), ``own`` (an SMTP service saved in Studio,
-        or ``<ENV>_MAIL_HOST``), ``pawabase`` (the server's own service for environments without one: Sendly when ``CONTROL_SENDLY_KEY``
-        is set, else the ``CONTROL_MAIL_*`` SMTP service; limited by ``max_pawabase_emails_per_month``), or ``none`` (nothing is sent;
+        """Who sends this project's mail: ``sendly`` (the project's own Sendly account), ``own`` (an SMTP service saved in Studio,
+        or ``PAWABASE_MAIL_HOST``), ``pawabase`` (the server's own service for projects without one: Sendly when ``MAIL_SENDLY_KEY``
+        is set, else the ``MAIL_SMTP_*`` SMTP service; limited by ``max_pawabase_emails_per_month``), or ``none`` (nothing is sent;
         messages are logged)."""
         saved = self._saved(state)
         if saved.get("kind") == "sendly":
@@ -128,13 +130,13 @@ class MailManager:
             return "own"
         if self.sendly_account(state):
             return "sendly"
-        settings = self.control.settings
-        return "pawabase" if (settings.sendly_key or settings.mail_host) else "none"
+        settings = self.mail.settings
+        return "pawabase" if (settings.sendly_key or settings.smtp_host) else "none"
 
     def transport(self, state: State) -> str:
-        """``sendly`` when this environment's mail goes out through Sendly's API, else ``smtp``."""
+        """``sendly`` when this project's mail goes out through Sendly's API, else ``smtp``."""
         provider = self.provider(state)
-        if provider == "sendly" or (provider == "pawabase" and self.control.settings.sendly_key):
+        if provider == "sendly" or (provider == "pawabase" and self.mail.settings.sendly_key):
             return "sendly"
         return "smtp"
 
@@ -143,16 +145,16 @@ class MailManager:
     ) -> tuple[str, str | None]:
         """Pawabase's mailbox sends as itself only: the sender's name is kept on Pawabase's address and its own address becomes
         the reply-to, so replies still reach the app's owner."""
-        settings = self.control.settings
-        own = settings.sendly_from if settings.sendly_key else settings.mail_from
-        own_name, address = parseaddr(own or settings.mail_from or "")
+        settings = self.mail.settings
+        own = settings.sendly_from if settings.sendly_key else settings.sender
+        own_name, address = parseaddr(own or settings.sender or "")
         name, wanted = parseaddr(from_email or "")
         return formataddr((name or own_name, address)), reply_to or wanted or None
 
     def _config(self, state: State) -> MailConfig:
-        """The environment's SMTP service: the provider saved in Studio, else variables.
+        """The project's SMTP service: the provider saved in Studio, else variables.
 
-        A host saved on the environment wins. Without one, ``<ENV>_MAIL_*`` beats ``CONTROL_MAIL_*``.
+        A host saved on the project wins. Without one, ``PAWABASE_MAIL_*`` beats ``MAIL_SMTP_*``.
         """
         stored = self._stored(state)
         if stored:
@@ -170,58 +172,59 @@ class MailManager:
                 suppress_send=bool(stored.get("suppress")),
                 template_directory=None,
             )
-        settings = self.control.settings
-        host = self._text(state, "MAIL_HOST", settings.mail_host)
-        port = envvars.integer("MAIL_PORT", settings.mail_port or 587)
-        ssl_default = settings.mail_use_ssl if settings.mail_use_ssl is not None else port == 465
+        settings = self.mail.settings
+        host = self._text(state, "MAIL_HOST", settings.smtp_host)
+        port = envvars.integer("MAIL_PORT", settings.smtp_port or 587)
+        ssl_default = settings.smtp_use_ssl if settings.smtp_use_ssl is not None else port == 465
         use_ssl = envvars.boolean("MAIL_USE_SSL", ssl_default)
         tls_default = (
-            settings.mail_use_tls
-            if settings.mail_use_tls is not None
+            settings.smtp_use_tls
+            if settings.smtp_use_tls is not None
             else not use_ssl and port == 587
         )
         return MailConfig(
             smtp_host=host or "localhost",
             smtp_port=port,
-            smtp_username=self._text(state, "MAIL_USERNAME", settings.mail_username) or None,
-            smtp_password=self._text(state, "MAIL_PASSWORD", settings.mail_password) or None,
+            smtp_username=self._text(state, "MAIL_USERNAME", settings.smtp_username) or None,
+            smtp_password=self._text(state, "MAIL_PASSWORD", settings.smtp_password) or None,
             use_ssl=use_ssl,
             use_tls=envvars.boolean("MAIL_USE_TLS", tls_default),
-            default_from=self._text(state, "MAIL_FROM", settings.mail_from)
+            default_from=self._text(state, "MAIL_FROM", settings.sender)
             or "no-reply@pawabase.local",
-            default_reply_to=self._text(state, "MAIL_REPLY_TO", settings.mail_reply_to) or None,
+            default_reply_to=self._text(state, "MAIL_REPLY_TO", settings.reply_to) or None,
             suppress_send=not host
-            or envvars.boolean("MAIL_SUPPRESS", settings.mail_suppress),
+            or envvars.boolean("MAIL_SUPPRESS", settings.suppress),
             template_directory=None,
         )
 
     #: Setting, its variable key, and the settings attribute that holds the deployment-wide value.
     FIELDS = (
-        ("host", "MAIL_HOST", "mail_host"),
-        ("port", "MAIL_PORT", "mail_port"),
-        ("username", "MAIL_USERNAME", "mail_username"),
-        ("password", "MAIL_PASSWORD", "mail_password"),
-        ("use_ssl", "MAIL_USE_SSL", "mail_use_ssl"),
-        ("use_tls", "MAIL_USE_TLS", "mail_use_tls"),
-        ("from", "MAIL_FROM", "mail_from"),
-        ("reply_to", "MAIL_REPLY_TO", "mail_reply_to"),
-        ("suppress", "MAIL_SUPPRESS", "mail_suppress"),
+        ("host", "MAIL_HOST", "smtp_host"),
+        ("port", "MAIL_PORT", "smtp_port"),
+        ("username", "MAIL_USERNAME", "smtp_username"),
+        ("password", "MAIL_PASSWORD", "smtp_password"),
+        ("use_ssl", "MAIL_USE_SSL", "smtp_use_ssl"),
+        ("use_tls", "MAIL_USE_TLS", "smtp_use_tls"),
+        ("from", "MAIL_FROM", "sender"),
+        ("reply_to", "MAIL_REPLY_TO", "reply_to"),
+        ("suppress", "MAIL_SUPPRESS", "suppress"),
     )
 
     def describe(self, state: State) -> dict[str, Any]:
-        """The mail setup an environment actually has, and which variable each part comes from.
+        """The mail setup a project actually has, and which variable each part comes from.
 
         Never contains the password: only whether one is set.
         """
         config = self._config(state)
-        settings = self.control.settings
+        settings = self.mail.settings
         prefix = envvars.PREFIX
         stored = self._stored(state)
-        host = stored.get("host") or self._text(state, "MAIL_HOST", settings.mail_host)
+        host = stored.get("host") or self._text(state, "MAIL_HOST", settings.smtp_host)
         effective = {
             "host": host,
             "port": config.smtp_port,
-            "username": config.smtp_username or "",
+            # Postmark's login is its token: never shown.
+            "username": "" if config.smtp_username == config.smtp_password else config.smtp_username or "",
             "password": bool(config.smtp_password),
             "use_ssl": config.use_ssl,
             "use_tls": config.use_tls,
@@ -229,7 +232,7 @@ class MailManager:
             "reply_to": config.default_reply_to or "",
             "suppress": config.suppress_send and bool(stored.get("suppress"))
             if stored
-            else envvars.boolean("MAIL_SUPPRESS", settings.mail_suppress),
+            else envvars.boolean("MAIL_SUPPRESS", settings.suppress),
         }
         rows = []
         for name, key, attribute in self.FIELDS:
@@ -248,12 +251,12 @@ class MailManager:
                     "value": effective[name],
                     "source": source,
                     "variable": f"{prefix}_{key}",
-                    "global_variable": f"CONTROL_{key}",
+                    "global_variable": f"MAIL_{attribute.upper()}",
                 }
             )
         provider = self.provider(state)
         if provider == "pawabase":
-            # The server's own service is Pawabase's: its host and login are not the environment's to see.
+            # The server's own service is Pawabase's: its host and login are not the project's to see.
             for row in rows:
                 if row.get("setting") in (
                     "host",
@@ -294,9 +297,9 @@ class MailManager:
         }
 
     def sendly_client(self, state: State) -> SendlyClient:
-        """The Sendly account this environment's mail goes through: its own, else Pawabase's."""
+        """The Sendly account this project's mail goes through: its own, else Pawabase's."""
         own = self.sendly_account(state)
-        settings = self.control.settings
+        settings = self.mail.settings
         key = own["key"] if own else settings.sendly_key
         digest = hashlib.sha256(key.encode()).hexdigest()[
             :16
@@ -364,6 +367,9 @@ class MailManager:
         if provider == "pawabase":
             # Pawabase's own service has its own, smaller allowance, and sends from Pawabase's address.
             await consume(state, "max_pawabase_emails_per_month")
+            saved = self._saved(state)
+            if not from_email:
+                from_email, reply_to = saved.get("from"), reply_to or saved.get("reply_to")
             from_email, reply_to = self._pawabase_sender(from_email, reply_to)
         files = [
             {
@@ -518,7 +524,7 @@ class MailManager:
         permanent = False
         outcome: dict[str, Any]
         try:
-            state = state or await load(self.control)
+            state = state or await load(self.mail)
             result = await self._deliver(
                 state,
                 to=list(row.to or []),
@@ -597,10 +603,13 @@ class MailManager:
         await asyncio.gather(*(sender() for _ in range(min(SENDERS, limit))))
         return tried
 
+    async def _secret(self, state: State, name: str) -> str:
+        return state.secret_values.get(name) or await read_secret(self.mail, name)
+
     async def test_connection(
         self, state: State, settings: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """Connect and sign in to an SMTP server without sending anything. A missing password uses the saved one."""
+        """Connect and sign in to an SMTP server without sending anything. A missing login or password uses the saved one, for the saved host only."""
         stored = self._stored(state)
         host = str(settings.get("host") or "").strip()
         if not host:
@@ -608,14 +617,17 @@ class MailManager:
         port = int(settings.get("port") or 587)
         use_ssl = bool(settings.get("use_ssl", port == 465))
         use_tls = bool(settings.get("use_tls", not use_ssl and port == 587))
+        same = stored.get("host") == host
         username = settings.get("username") or None
-        if isinstance(username, str) and username.startswith("secret://"):
-            username = state.resolve(username) or None  # a login that is itself a secret (Postmark's token)
+        if username is None or username == MASK:
+            username = (stored.get("username") if same else None) or None
+        if is_reference(username):
+            username = await self._secret(state, reference_name(username)) or None  # a login that is itself a secret (Postmark's token)
         secret = settings.get("password_secret")
         password = (
             settings.get("password")
-            or (state.secret_values.get(secret) if secret else None)
-            or (stored.get("password") if stored.get("host") == host else None)
+            or (await self._secret(state, secret) if secret else None)
+            or (stored.get("password") if same else None)
         )
 
         def probe() -> list[str]:
@@ -635,7 +647,7 @@ class MailManager:
                     steps.append("started TLS")
                 if username and password:
                     smtp.login(username, password)
-                    steps.append(f"signed in as {username}")
+                    steps.append("signed in" if username == password else f"signed in as {username}")
                 elif username:
                     steps.append("no password saved: sign-in not checked")
             finally:
@@ -655,18 +667,18 @@ class MailManager:
         self, state: State, settings: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Ask Sendly whether a key works, and which domains it can send from, without sending anything. A key left out uses the one
-        saved on the environment; ``api_key_secret`` names a secret holding it."""
+        saved on the project; ``api_key_secret`` names a secret holding it."""
         secret = settings.get("api_key_secret")
         key = (
             settings.get("api_key")
-            or (state.secret_values.get(secret) if secret else None)
+            or (await self._secret(state, secret) if secret else None)
             or self.sendly_account(state).get("key")
             or ""
         )
         client = SendlyClient(
             key,
-            base_url=self.control.settings.sendly_base_url,
-            timeout=self.control.settings.sendly_timeout,
+            base_url=self.mail.settings.sendly_base_url,
+            timeout=self.mail.settings.sendly_timeout,
         )
         try:
             return await client.check()

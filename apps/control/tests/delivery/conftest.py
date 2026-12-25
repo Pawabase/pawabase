@@ -176,7 +176,7 @@ class Platform:
 class Api:
     def __init__(self, control: Any, idhub: Any, http: Http, instance: FakeInstance) -> None:
         self.control, self.idhub, self.http, self.instance = control, idhub, http, instance
-        self.settings, self.mail = control.settings, control.mail
+        self.settings = control.settings
         self.platform = Platform(control, instance)
         self.studio = Studio(http, idhub.headers(secret=True))
         self.fake = None

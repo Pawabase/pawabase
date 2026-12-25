@@ -2,7 +2,7 @@
 
 The scheduler calls :func:`evaluate_all` every minute. A rule fires after ``breaches_needed`` checks in a row
 cross the line, and recovers on the first check that does not. Each change of state is recorded, published as
-an ``alarm.state_changed`` event (so flows can react) and mailed through the environment's own provider.
+an ``alarm.state_changed`` event (so flows can react) and mailed by the mail service, when the project has it.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.container import Control
+from control.observe import mail
 from control.observe.common import dump
 from control.observe.health import insights
 from control.observe.health.models import AlarmEvent, AlarmRule
@@ -57,7 +58,7 @@ async def notify(
         + "\nOpen Studio, Observability, Alarms to see its history or mute it."
     )
     try:
-        await n.observe.mail(recipients, headline, body)
+        await mail.send(n, recipients, headline, body)
     except Exception as exc:  # a mail failure must not stop the alarm from being recorded
         logger.warning("alarm %s could not be mailed: %s", rule.name, exc)
         return False, str(exc)[:300]

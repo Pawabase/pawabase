@@ -23,7 +23,7 @@ from control.settings import Settings
 
 VERSION = "1.0.0"
 DOMAINS = (observe, delivery, control)
-SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun")
+SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail")
 
 
 def create_app(settings: Settings | None = None, *, control: Control | None = None) -> SilloApp:
@@ -72,7 +72,7 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
         if time.monotonic() >= listed["until"]:
             found = set(open_routes(app)) | {"GET /healthz/{service}"}  # the front serves the health checks, one per service
             complete = True
-            for service in SERVICES:
+            for service in filter(n.has, SERVICES):
                 try:
                     reply = await n.call(service, "GET", "/internal/v1/open-routes")
                     reply.raise_for_status()
@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
             "project": settings.project_name,
             "features": {
                 "tables": True, "sql": True, "auth": True, "storage": True, "realtime": True, "flows": True,
-                "logs": True, "keys": True, "code": True, "mail": True, "api_docs": True, "history": True,
+                "logs": True, "keys": True, "code": True, "mail": n.has("mail"), "api_docs": True, "history": True,
                 "organizations": cloud, "billing": cloud, "backups": cloud, "support": cloud, "domains": cloud,
             },
         }

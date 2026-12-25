@@ -8,7 +8,7 @@ import { useProjectLabel } from "@/app/shell/TopBar";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, buttonClass, Card, cn, CountUp, DotGlyph, DotSpinner, EmptyState, Segmented, Skeleton, Sparkline, Table, when } from "@/shared/components/ui";
 import { envPath, get, useApi } from "@/app/core/api";
-import { hasFlowrun, pageGap, useEngine } from "@/app/core/engine";
+import { hasFlowrun, hasMail, pageGap, useEngine } from "@/app/core/engine";
 import { who } from "@/app/cloud/pawabase";
 import { byteLabel } from "@/features/observability/shared";
 import { PARTS } from "@/features/analytics/shared";
@@ -281,8 +281,8 @@ function Row({ href, children, ...props }) {
 /* ── the services board ────────────────────────────────────────────────────────────────────────────────────────────── */
 
 // What each service looks like on its tile.
-const SERVICE_COLOURS = { tablo: "#5b5bd6", idhub: "#0e9fbc", storage_api: "#c98a1b", realtime: "#9b5de5", flowrun: "#d6456f", control: "#6b7280" };
-const SERVICE_ICONS = { tablo: "database", idhub: "users", storage_api: "buckets", realtime: "realtime", flowrun: "flows", control: "mail" };
+const SERVICE_COLOURS = { tablo: "#5b5bd6", idhub: "#0e9fbc", storage_api: "#c98a1b", realtime: "#9b5de5", flowrun: "#d6456f", mail: "var(--color-series-5)", control: "#6b7280" };
+const SERVICE_ICONS = { tablo: "database", idhub: "users", storage_api: "buckets", realtime: "realtime", flowrun: "flows", mail: "mail", control: "settings" };
 const VIEWS = [["requests", "Requests"], ["latency", "Latency"], ["bandwidth", "Bandwidth"]];
 
 /** Every service's last 24 hours, whether each is running, and the whole project's own series for the graph. */
@@ -323,7 +323,7 @@ function ServiceTile({ row, up }) {
 
 /** The services as tiles, then one graph of the whole project (requests, latency or bandwidth), and the latest requests beside it. */
 function ServiceBoard({ env }) {
-  const flowrun = hasFlowrun(useEngine());
+  const engine = useEngine();
   const { rows, running, total } = useBoard(env);
   const [view, setView] = useState("requests");
   const series = (total?.series || []).map((p) => ({ ...p, ok: p.requests - p.client_errors - p.server_errors }));
@@ -331,8 +331,8 @@ function ServiceBoard({ env }) {
   const t = total?.totals || {};
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-surface">
-      <div className={cn("grid gap-px border-b border-line bg-line max-wide:grid-cols-3 max-tablet:grid-cols-2", flowrun ? "grid-cols-6" : "grid-cols-5")}>
-        {(rows || PARTS.map(([key, name]) => ({ key, name }))).filter((r) => flowrun || r.key !== "flowrun").map((r) => <ServiceTile key={r.key} row={r} up={running(r.key)} />)}
+      <div className={cn("grid gap-px border-b border-line bg-line max-wide:grid-cols-3 max-tablet:grid-cols-2", ["grid-cols-5", "grid-cols-6", "grid-cols-7"][hasFlowrun(engine) + hasMail(engine)])}>
+        {(rows || PARTS.map(([key, name]) => ({ key, name }))).filter((r) => !engine.off.includes(r.key)).map((r) => <ServiceTile key={r.key} row={r} up={running(r.key)} />)}
       </div>
       <section className="grid grid-cols-[minmax(0,1fr)_380px] max-layout:grid-cols-1">
         <div className="flex min-w-0 flex-col border-r border-line max-layout:border-r-0 max-layout:border-b">

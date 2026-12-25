@@ -44,9 +44,9 @@ class Idhub:
         InstanceSettings.starts_with = {} if settings.signup_enabled else {"signup_enabled": False}
         self.configs = ConfigCache(settings.public_url, settings.config_ttl)
         self.limiter = Limiter(self.redis)
-        #: control keeps instance secrets; mail_url is control's address.
-        self.secrets = Secrets(self.keys.box, settings.mail_url, settings.mail_key, transport=http_transport)
-        self.control = Control(settings.mail_url, settings.mail_key, transport=http_transport)
+        #: control keeps instance secrets.
+        self.secrets = Secrets(self.keys.box, settings.control_url, settings.control_key, transport=http_transport)
+        self.control = Control(settings.control_url, settings.control_key, transport=http_transport)
         #: Outbound calls to identity providers, breach checks and other services. Tests swap the transport.
         self.http_transport = http_transport
 

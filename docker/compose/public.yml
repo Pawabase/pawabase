@@ -17,6 +17,7 @@ services:
   storage_api: {ports: !reset []}
   realtime: {ports: !reset []}
   flowrun: {ports: !reset []}
+  mail: {ports: !reset []}
   control:
     ports: !reset []
     environment:

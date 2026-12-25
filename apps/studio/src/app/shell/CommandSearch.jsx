@@ -7,7 +7,7 @@ import { envHref, navFor } from "@/app/shell/Layout";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { DATA_PAGES } from "@/app/core/dataNavigation";
 import { FLOWRUN_PAGES } from "@/app/core/flowrunNavigation";
-import { hasFlowrun, useEngine } from "@/app/core/engine";
+import { hasMail, hasPage, useEngine } from "@/app/core/engine";
 import { sectionAddress, sectionDestinations } from "@/app/core/sidebarSections";
 
 // The sections inside pages, found by name once something is typed.
@@ -68,7 +68,7 @@ export default function CommandSearch({ variant } = {}) {
         setOpen(true);
       } else if (!open && !typingIn() && !e.metaKey && !e.ctrlKey && !e.altKey && env) {
         if (e.key === "g") chord.current = Date.now();
-        else if (Date.now() - chord.current < 900 && JUMPS[e.key] && (hasFlowrun(engine) || !FLOWRUN_PAGES.some(([page]) => page === JUMPS[e.key]))) {
+        else if (Date.now() - chord.current < 900 && JUMPS[e.key] && hasPage(JUMPS[e.key], engine)) {
           chord.current = 0;
           const href = envHref(env, JUMPS[e.key]);
           remember(href);
@@ -106,7 +106,7 @@ export default function CommandSearch({ variant } = {}) {
       }
     }
     const seen = new Set(pages.map((p) => p.href));
-    const sections = env ? SECTIONS.filter(([page]) => hasFlowrun(engine) || !FLOWRUN_PAGES.some(([key]) => key === page)).map(([page, key, label, icon, where]) => ({ group: "Sections", label, hint: where, icon, href: sectionAddress(page, key, (to) => envHref(env, to)) }))
+    const sections = env ? SECTIONS.filter(([page, key]) => hasPage(page, engine) && !(page === "analytics" && key === "mail" && !hasMail(engine))).map(([page, key, label, icon, where]) => ({ group: "Sections", label, hint: where, icon, href: sectionAddress(page, key, (to) => envHref(env, to)) }))
       .filter((item) => !seen.has(item.href) && (seen.add(item.href), true)) : [];
     const actions = [];
     if (env) {

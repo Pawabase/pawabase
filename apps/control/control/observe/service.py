@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from control.container import Control
-from control.delivery import state as delivery_state
 from control.observe.activity.events import EventReader
 from control.observe.requests.geo import CountryLocator
 from control.observe.requests.ingest import RequestIngest
@@ -30,13 +29,6 @@ class Observe:
         """Take in the requests and events still on the streams, before answering from the tables."""
         await self.requests.drain()
         await self.events.drain()
-
-    async def mail(self, to: list[str], subject: str, text: str) -> None:
-        """Send through the environment's mail provider. Raises when it is refused."""
-        mail = getattr(self.n, "mail", None)
-        if mail is None:
-            raise RuntimeError("mail is not set up")
-        await mail.send(await delivery_state.load(self.n), to, subject, text=text, source="alerts")
 
 
 def setup(n: Control) -> None:

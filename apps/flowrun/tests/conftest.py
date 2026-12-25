@@ -342,7 +342,7 @@ def outbound(instance):
 def settings(database_url, monkeypatch, tmp_path) -> Settings:
     monkeypatch.setenv("SILLO_ENV_FILE", "")
     return Settings(
-        database_url=database_url, generate_schemas=True, secret="test-secret", public_url="http://gateway.test",
+        database_url=database_url, generate_schemas=True, secret="test-secret", public_url="http://gateway.test", mail_url="http://mail",
         service_key=SECRET, worker_mode="inline", inline_worker=True, inline_scheduler=False, app_env="testing",
         code_path=str(tmp_path / "code"), remote_ttl=0, data_url="", run_record_delay=0,
     )

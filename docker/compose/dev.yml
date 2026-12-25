@@ -33,6 +33,12 @@ services:
     volumes:
       - ./apps/flowrun/flowrun:/srv/apps/flowrun/flowrun
     command: ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--port", "46093", "--reload", "--reload-dir", "/srv/apps/flowrun/flowrun"]
+  mail:
+    environment:
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./apps/mail/mail:/srv/apps/mail/mail
+    command: ["/srv/apps/mail/.venv/bin/uvicorn", "mail.app:app", "--host", "0.0.0.0", "--port", "33917", "--reload", "--reload-dir", "/srv/apps/mail/mail"]
   control:
     environment:
       WEB_CONCURRENCY: "1"

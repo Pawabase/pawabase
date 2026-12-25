@@ -19,8 +19,7 @@ from typing import Any
 from tortoise.functions import Count
 
 from control.container import Control
-from control.delivery.mail.models import MailLog
-from control.observe import feeds
+from control.observe import feeds, mail
 from control.observe.feeds import Row
 from control.observe.requests.models import RequestLog
 
@@ -215,7 +214,6 @@ SHAPE = {
 
 
 REQUEST_COLUMNS = ("id", "request_id", "method", "path", "route", "status", "error", "notes", "started_at", "duration_ms", "updated_at")
-MAIL_COLUMNS = ("id", "to", "subject", "template", "status", "error", "source", "attempts", "created_at", "updated_at")
 
 
 async def with_addresses(n: Control, deliveries: list[Row]) -> list[Row]:
@@ -264,14 +262,18 @@ async def failures(
     counts = dict.fromkeys(SERVICES, 0)
     down: set[str] = set()
     requests = RequestLog.filter(status__gte=500, started_at__gt=since.astimezone(UTC).isoformat())
-    mails = MailLog.filter(status="failed", created_at__gt=since)
-    counts["api"], counts["mail"] = await requests.count(), await mails.count()
+    counts["api"] = await requests.count()
+    try:
+        mails, counts["mail"] = await mail.messages(n, since=since, status="failed", q=query or "", limit=limit)
+    except feeds.SourceDown as exc:
+        down.add(exc.service)
+        mails = []
     if query:
-        requests, mails = requests.filter(error__icontains=query), mails.filter(error__icontains=query)
+        requests = requests.filter(error__icontains=query)
     if "api" in wanted:
         found += [_request_failure(r) for r in await requests.order_by("-started_at").limit(limit).values(*REQUEST_COLUMNS)]
     if "mail" in wanted:
-        found += [_mail_failure(r) for r in await mails.order_by("-created_at").limit(limit).values(*MAIL_COLUMNS)]
+        found += [_mail_failure(r) for r in mails]
     work = await failed_work(n, down, since=since)
     for service, rows in work.items():
         counts[service] += len(rows)
@@ -505,7 +507,7 @@ def _delivery_node(row: Row) -> dict[str, Any]:
     )
 
 
-def _mail_node(row: MailLog) -> dict[str, Any]:
+def _mail_node(row: Row) -> dict[str, Any]:
     return _node(
         id=f"mail:{row.id}",
         service="mail",
@@ -531,7 +533,7 @@ class _Story:
         self.n = n
         self.request_id: str | None = None
         self.requests: list[RequestLog] = []
-        self.mails: list[MailLog] = []
+        self.mails: list[Row] = []
         self.rows: dict[str, dict[str, Row]] = {"events": {}, "jobs": {}, "flow_runs": {}, "webhook_deliveries": {}}
         self.down: set[str] = set()
 
@@ -560,8 +562,13 @@ class _Story:
             self.request_id = row.request_id if row else None
             return row is not None
         if kind == "mail":
-            self.mails = await MailLog.filter(id=value)
-            return bool(self.mails)
+            try:
+                found = await mail.message(self.n, value)
+            except feeds.SourceDown as exc:
+                self.down.add(exc.service)
+                found = None
+            self.mails = [found] if found else []
+            return bool(found)
         if not kind and await RequestLog.filter(request_id=value).exists():
             self.request_id = value
             return True

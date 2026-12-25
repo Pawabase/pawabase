@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import copy
 import logging
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -15,20 +14,22 @@ from jinja2 import TemplateError, TemplateSyntaxError
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
+from tortoise import connections
 
-from control.container import Control, control_of
-from control.delivery.common import NAME_PATTERN, audit, changed, dump, page_params
-from control.delivery.mail.models import (
+from mail.container import Mail, service_of
+from mail.common import NAME_PATTERN, audit, changed, dump, page_params
+from mail import insights
+from mail.models import (
     MailKit,
     MailLog,
     MailTemplate,
     MailTemplateVersion,
 )
-from control.delivery.mail.provider import provider_view, remove_provider, save_provider
-from control.delivery.mail.service import MailManager, _jinja
-from control.delivery.state import load
+from mail.provider import provider_view, remove_provider, save_provider
+from mail.manager import MailManager, _jinja
+from mail.state import fresh, load
 
-logger = logging.getLogger("control.mail")
+logger = logging.getLogger("mail")
 
 #: The heavy columns a list of sent mail leaves out; one message's detail includes them.
 HEAVY = ("html", "text", "attachments", "data")
@@ -161,6 +162,24 @@ def _summary(row: MailLog) -> dict[str, Any]:
     return data
 
 
+def _minutes(ctx: HttpContext, default: int) -> int:
+    """``?minutes=``, between 5 minutes and 90 days; *default* when it is missing or not a number."""
+    try:
+        return max(5, min(int(ctx.query_params["minutes"]), 60 * 24 * 90))
+    except (KeyError, ValueError):
+        return default
+
+
+async def _matching(needle: str) -> list[str]:
+    """The newest messages whose subject or recipients contain *needle*. Recipients are a JSON list, so its text is searched."""
+    wanted = "%" + needle.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    _, rows = await connections.get("default").execute_query(
+        "SELECT id FROM pb_mail_log WHERE lower(subject) LIKE $1 ESCAPE '\\' OR lower(CAST(\"to\" AS TEXT)) LIKE $1 ESCAPE '\\' ORDER BY id DESC LIMIT 1000",
+        [wanted],
+    )
+    return [row["id"] for row in rows]
+
+
 def _mentions(value: Any, name: str) -> bool:
     """Whether a flow definition sends the template *name* (a node whose ``template`` is it)."""
     if isinstance(value, dict):
@@ -197,7 +216,7 @@ def _attachments(items: list[Attachment]) -> list[dict[str, Any]]:
 
 
 def mail_of(ctx: HttpContext) -> MailManager:
-    return control_of(ctx).mail
+    return service_of(ctx).manager
 
 
 def checked(body: MailTemplateBody) -> dict[str, Any]:
@@ -212,10 +231,12 @@ def checked(body: MailTemplateBody) -> dict[str, Any]:
     return body.model_dump()
 
 
-async def flows_of(n: Control) -> list[dict[str, Any]]:
-    """The environment's flows, from flowrun. Only to say which ones send a template, so flowrun being away is no failure."""
+async def flows_of(m: Mail) -> list[dict[str, Any]]:
+    """The project's flows, from flowrun. Only to say which ones send a template, so flowrun being away is no failure."""
+    if not m.settings.flowrun_url:
+        return []
     try:
-        response = await n.call("flowrun", "GET", "/platform/v1/flows")
+        response = await m.call("flowrun", "GET", "/flows/v1/manage/flows")
         response.raise_for_status()
         return response.json().get("data") or []
     except (httpx.HTTPError, ValueError) as exc:
@@ -224,21 +245,19 @@ async def flows_of(n: Control) -> list[dict[str, Any]]:
 
 
 def register(r: Router) -> None:
-    base = ""
-
     # ── setup ────────────────────────────────────────────────────────────
 
     @r.get(
-        f"{base}/mail/config",
+        "/mail/config",
         tags=["mail"],
-        summary="The mail setup this environment has, and which variable each part comes from",
+        summary="The mail setup this project has, and which variable each part comes from",
     )
     async def mail_config(ctx: HttpContext):
         manage(ctx)
-        return mail_of(ctx).describe(await load(control_of(ctx)))
+        return mail_of(ctx).describe(await fresh(service_of(ctx)))
 
     @r.post(
-        f"{base}/mail/connection",
+        "/mail/connection",
         tags=["mail"],
         request_model=ConnectionBody,
         summary="Connect and sign in to an SMTP server, or check a Sendly key, without sending",
@@ -247,75 +266,68 @@ def register(r: Router) -> None:
         manage(ctx)
         if payload.provider == "sendly":
             return await mail_of(ctx).test_sendly(
-                await load(control_of(ctx)), payload.model_dump(exclude_none=True)
+                await fresh(service_of(ctx)), payload.model_dump(exclude_none=True)
             )
         if not payload.host.strip():
             raise HTTPException(status_code=422, detail="a host is required")
         try:
             return await mail_of(ctx).test_connection(
-                await load(control_of(ctx)), payload.model_dump(exclude_none=True)
+                await fresh(service_of(ctx)), payload.model_dump(exclude_none=True)
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @r.get(f"{base}/mail/provider", tags=["mail"], summary="The provider saved for this environment; secrets are masked")
+    @r.get("/mail/provider", tags=["mail"], summary="The provider saved for this project; secrets are masked")
     async def get_provider(ctx: HttpContext):
         manage(ctx)
-        return {"provider": provider_view(await load(control_of(ctx)))}
+        return {"provider": provider_view(await fresh(service_of(ctx)))}
 
     @r.put(
-        f"{base}/mail/provider",
+        "/mail/provider",
         tags=["mail"],
         request_model=ProviderBody,
-        summary="Save the environment's own mail provider (SMTP or Sendly)",
+        summary="Save the project's own mail provider (SMTP or Sendly)",
     )
     async def put_provider(ctx: HttpContext, payload: ProviderBody):
         manage(ctx)
-        n = control_of(ctx)
-        await save_provider(n, payload.model_dump(by_alias=True, exclude_none=True))
-        await changed(ctx, "mail.provider.updated")
-        return {"provider": provider_view(await load(n))}
+        m = service_of(ctx)
+        await save_provider(m, payload.model_dump(by_alias=True, exclude_none=True))
+        await changed(ctx, "mail.provider.updated", "provider")
+        return {"provider": provider_view(await fresh(m))}
 
-    @r.delete(f"{base}/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
+    @r.delete("/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
     async def delete_provider(ctx: HttpContext):
         manage(ctx)
-        await remove_provider(control_of(ctx))
-        await changed(ctx, "mail.provider.removed")
+        await remove_provider(service_of(ctx))
+        await changed(ctx, "mail.provider.removed", "provider")
         return no_content()
 
     # ── sent mail ────────────────────────────────────────────────────────
 
     @r.get(
-        f"{base}/mail/log",
+        "/mail/log",
         tags=["mail"],
         summary="Messages sent, scheduled or suppressed",
     )
     async def mail_log(ctx: HttpContext):
         manage(ctx)
         limit, offset = page_params(ctx, default=100)
-        query = MailLog.all()
         params = ctx.query_params
-        if params.get("status") and params["status"] != "all":
-            query = query.filter(status=params["status"])
-        if params.get("template"):
-            query = query.filter(template=params["template"])
-        if params.get("q"):
-            needle = params["q"]
-            # Recipients are a JSON list: search its text form along with the subject.
-            rows = await query.order_by("-id").limit(2000)
-            needle_lower = needle.lower()
-            rows = [
-                row
-                for row in rows
-                if needle_lower in (row.subject or "").lower()
-                or any(needle_lower in str(addr).lower() for addr in row.to or [])
-            ]
-            return {"data": [_summary(row) for row in rows[offset : offset + limit]]}
-        rows = await query.order_by("-id").offset(offset).limit(limit)
-        return {"data": [_summary(row) for row in rows]}
+        query = MailLog.all()
+        if statuses := [value for value in (params.get("status") or "").split(",") if value and value != "all"]:
+            query = query.filter(status__in=statuses)
+        for field in ("template", "source"):
+            if params.get(field):
+                query = query.filter(**{field: params[field]})
+        if minutes := _minutes(ctx, 0):
+            query = query.filter(created_at__gte=datetime.now(UTC) - timedelta(minutes=minutes))
+        if needle := (params.get("q") or "").strip():
+            query = query.filter(id__in=await _matching(needle))
+        rows = await query.order_by("-id").offset(offset).limit(limit + 1)
+        return {"data": [_summary(row) for row in rows[:limit]], "more": len(rows) > limit}
 
     @r.get(
-        f"{base}/mail/log/{{id}}",
+        "/mail/log/{id}",
         tags=["mail"],
         summary="One message, with what it carried",
     )
@@ -334,7 +346,7 @@ def register(r: Router) -> None:
         return data
 
     @r.post(
-        f"{base}/mail/log/{{id}}/retry",
+        "/mail/log/{id}/retry",
         tags=["mail"],
         summary="Send a logged message again",
     )
@@ -349,12 +361,12 @@ def register(r: Router) -> None:
                 detail="this message was logged before Studio kept message content, so it cannot be resent",
             )
         try:
-            return await mail_of(ctx).retry(await load(control_of(ctx)), row)
+            return await mail_of(ctx).retry(await load(service_of(ctx)), row)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
 
     @r.post(
-        f"{base}/mail/log/{{id}}/cancel",
+        "/mail/log/{id}/cancel",
         tags=["mail"],
         summary="Cancel a scheduled message",
     )
@@ -367,65 +379,20 @@ def register(r: Router) -> None:
         return {"canceled": True}
 
     @r.get(
-        f"{base}/mail/stats",
+        "/mail/insights",
         tags=["mail"],
-        summary="Totals, a daily series and recent errors",
+        summary="Mail over a period",
     )
-    async def mail_stats(ctx: HttpContext):
+    async def mail_insights(ctx: HttpContext):
+        """What became of the mail of the last ``minutes``: over time, by template, by what sent it and by where it went, with why messages
+        did not arrive, which addresses keep failing, how long mail waited, and this month's sending against the plan."""
         manage(ctx)
-        try:
-            days = max(1, min(int(ctx.query_params.get("days", 30)), 365))
-        except ValueError:
-            days = 30
-        since = datetime.now(UTC) - timedelta(days=days)
-        rows = await MailLog.filter(created_at__gte=since).only(
-            "id", "status", "template", "created_at", "error", "subject", "to"
-        )
-        totals = Counter(row.status for row in rows)
-        series: dict[str, Counter] = {}
-        for offset in range(days - 1, -1, -1):
-            series[(datetime.now(UTC) - timedelta(days=offset)).date().isoformat()] = Counter()
-        for row in rows:
-            key = row.created_at.date().isoformat()
-            if key in series:
-                series[key][row.status] += 1
-        templates = Counter(row.template for row in rows if row.template)
-        errors = sorted(
-            (row for row in rows if row.status == "failed"), key=lambda row: row.id, reverse=True
-        )[:8]
-        return {
-            "days": days,
-            "total": len(rows),
-            "by_status": dict(totals),
-            "series": [
-                {
-                    "day": day,
-                    "sent": c["sent"],
-                    "failed": c["failed"],
-                    "suppressed": c["suppressed"],
-                }
-                for day, c in series.items()
-            ],
-            "top_templates": [
-                {"template": name, "count": count} for name, count in templates.most_common(6)
-            ],
-            "errors": [
-                {
-                    "id": row.id,
-                    "subject": row.subject,
-                    "to": row.to,
-                    "error": row.error,
-                    "created_at": row.created_at,
-                }
-                for row in errors
-            ],
-            "scheduled": await MailLog.filter(status="scheduled").count(),
-        }
+        return await insights.read(await load(service_of(ctx)), _minutes(ctx, 1440))
 
     # ── sending ──────────────────────────────────────────────────────────
 
     async def _send(ctx: HttpContext, body: SendBody | MailTestBody, source: str, **extra):
-        state = await load(control_of(ctx))
+        state = await load(service_of(ctx))
         try:
             return await mail_of(ctx).send(
                 state,
@@ -447,7 +414,7 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
 
     @r.post(
-        f"{base}/mail/test",
+        "/mail/test",
         tags=["mail"],
         request_model=MailTestBody,
         summary="Send a message now",
@@ -457,7 +424,7 @@ def register(r: Router) -> None:
         return await _send(ctx, payload, "studio")
 
     @r.post(
-        f"{base}/mail/send",
+        "/mail/send",
         tags=["mail"],
         request_model=SendBody,
         summary="Compose and send a message, now or at a set time",
@@ -479,7 +446,7 @@ def register(r: Router) -> None:
         )
 
     @r.post(
-        f"{base}/mail/render",
+        "/mail/render",
         tags=["mail"],
         request_model=RenderBody,
         summary="Render a subject and bodies with sample data, as sending would",
@@ -496,13 +463,13 @@ def register(r: Router) -> None:
 
     # ── templates ────────────────────────────────────────────────────────
 
-    @r.get(f"{base}/mail-templates", tags=["mail templates"], name="mail-templates.list", summary="List mail templates")
+    @r.get("/mail-templates", tags=["mail templates"], name="mail-templates.list", summary="List mail templates")
     async def list_templates(ctx: HttpContext):
         manage(ctx)
         return {"data": [dump(item) for item in await MailTemplate.all()]}
 
     @r.post(
-        f"{base}/mail-templates",
+        "/mail-templates",
         tags=["mail templates"],
         name="mail-templates.create",
         request_model=MailTemplateBody,
@@ -524,12 +491,12 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=404, detail=f"no mail-template {key!r}")
         return item
 
-    @r.get(f"{base}/mail-templates/{{key}}", tags=["mail templates"], name="mail-templates.get", summary="Get mail template")
+    @r.get("/mail-templates/{key}", tags=["mail templates"], name="mail-templates.get", summary="Get mail template")
     async def get_template(ctx: HttpContext, key: str):
         return dump(await _definition(ctx, key))
 
     @r.put(
-        f"{base}/mail-templates/{{key}}",
+        "/mail-templates/{key}",
         tags=["mail templates"],
         name="mail-templates.replace",
         request_model=MailTemplateBody,
@@ -543,7 +510,7 @@ def register(r: Router) -> None:
         await changed(ctx, "mail-templates.updated", key)
         return dump(item)
 
-    @r.delete(f"{base}/mail-templates/{{key}}", tags=["mail templates"], name="mail-templates.delete", summary="Delete mail template")
+    @r.delete("/mail-templates/{key}", tags=["mail templates"], name="mail-templates.delete", summary="Delete mail template")
     async def delete_template(ctx: HttpContext, key: str):
         item = await _definition(ctx, key)
         await item.delete()
@@ -560,7 +527,7 @@ def register(r: Router) -> None:
         return item
 
     @r.post(
-        f"{base}/mail-templates/{{name}}/publish",
+        "/mail-templates/{name}/publish",
         tags=["mail"],
         request_model=PublishBody,
         summary="Publish a template's draft as a new version",
@@ -600,7 +567,7 @@ def register(r: Router) -> None:
         return {**dump(item), "version": number}
 
     @r.get(
-        f"{base}/mail-templates/{{name}}/versions",
+        "/mail-templates/{name}/versions",
         tags=["mail"],
         summary="Published versions of a template, newest first",
     )
@@ -615,7 +582,7 @@ def register(r: Router) -> None:
         }
 
     @r.get(
-        f"{base}/mail-templates/{{name}}/versions/{{number}}",
+        "/mail-templates/{name}/versions/{number}",
         tags=["mail"],
         summary="One published version",
     )
@@ -627,7 +594,7 @@ def register(r: Router) -> None:
         return dump(row)
 
     @r.post(
-        f"{base}/mail-templates/{{name}}/versions/{{number}}/restore",
+        "/mail-templates/{name}/versions/{number}/restore",
         tags=["mail"],
         summary="Put an older version back as the draft",
     )
@@ -650,7 +617,7 @@ def register(r: Router) -> None:
         return dump(item)
 
     @r.post(
-        f"{base}/mail-templates/{{name}}/rename",
+        "/mail-templates/{name}/rename",
         tags=["mail"],
         request_model=RenameBody,
         summary="Rename a template, keeping its versions",
@@ -669,20 +636,20 @@ def register(r: Router) -> None:
         await changed(ctx, "mail-templates.renamed", payload.to, {"from": name})
         flows = [
             flow["name"]
-            for flow in await flows_of(control_of(ctx))
+            for flow in await flows_of(service_of(ctx))
             if _mentions(flow.get("definition"), name)
         ]
         return {**dump(item), "flows_to_update": flows}
 
     @r.get(
-        f"{base}/mail/templates/usage",
+        "/mail/templates/usage",
         tags=["mail"],
         summary="How often each template was sent, and which flows send it",
     )
     async def usage(ctx: HttpContext):
         manage(ctx)
         templates = await MailTemplate.all().only("id", "name")
-        flows = await flows_of(control_of(ctx))
+        flows = await flows_of(service_of(ctx))
         since = datetime.now(UTC) - timedelta(days=30)
         rows = (
             await MailLog.filter(template__not_isnull=True)
@@ -715,7 +682,7 @@ def register(r: Router) -> None:
     # ── brand kit ────────────────────────────────────────────────────────
 
     @r.get(
-        f"{base}/mail/kit",
+        "/mail/kit",
         tags=["mail"],
         summary="Brand styles, palettes, reusable blocks and folders",
     )
@@ -729,7 +696,7 @@ def register(r: Router) -> None:
         )
 
     @r.put(
-        f"{base}/mail/kit",
+        "/mail/kit",
         tags=["mail"],
         request_model=KitBody,
         summary="Save brand styles, palettes, reusable blocks and folders",

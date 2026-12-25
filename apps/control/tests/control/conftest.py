@@ -207,6 +207,7 @@ def control(database_url, idhub, outbound, monkeypatch):
         storage_api_url="http://storage_api.test",
         realtime_url="http://realtime.test",
         flowrun_url="http://flowrun.test",
+        mail_url="http://mail.test",
         ai_url="http://ai.test",
     )
     return Control(settings, kit=idhub.kit(redis=redis), redis=redis, transport=outbound)

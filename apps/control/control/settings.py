@@ -21,6 +21,8 @@ class Settings(Config):
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
     flowrun_url: str = "http://flowrun:46093"
+    #: Empty when the project has no Mail; nothing here needs it.
+    mail_url: str = ""
     #: Background loops (event readers, schedulers). Off in tests, which call them directly.
     run_workers: bool = True
     debug: bool = False
@@ -44,28 +46,9 @@ class Settings(Config):
     max_upload_bytes: int = 50 * 1024 * 1024
 
     # ── delivery ────────────────────────────────────────────────────────────
-    #: The free sender: the SMTP service environments without a provider of their own use. Without a host, mail is logged and not sent.
-    mail_host: str = ""
-    mail_port: int = 587
-    mail_username: str = ""
-    mail_password: str = ""
-    mail_from: str = ""
-    mail_reply_to: str = ""
-    mail_use_ssl: bool | None = None
-    mail_use_tls: bool | None = None
-    mail_suppress: bool = False
-    #: Pawabase's own Sendly account. With a key set it is the free sender and ``mail_*`` is only the fallback. ``sendly_from`` must be on a
-    #: domain verified there; ``sendly_webhook_secret`` signs what Sendly posts to ``/mail/v1/hooks/sendly``.
-    sendly_key: str = ""
-    sendly_from: str = ""
-    sendly_base_url: str = "https://api.sendlyai.com"
-    sendly_webhook_secret: str = ""
-    sendly_timeout: float = 15.0
-    #: Days the mail log is kept, unless the project's plan says otherwise. 0 keeps it.
-    mail_log_retention_days: int = 0
     #: Hosts integrations may call although they resolve to a private address, separated by commas.
     outbound_allow_hosts: str = ""
-    #: Seconds an environment's mail provider, secrets and integration tables are held in memory. A change made here shows at once.
+    #: Seconds the project's secrets and settings are held in memory. A change made here shows at once.
     delivery_cache_ttl: float = 5.0
 
     # ── control ─────────────────────────────────────────────────────────────

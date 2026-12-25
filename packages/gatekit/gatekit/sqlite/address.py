@@ -5,7 +5,7 @@ name in one folder::
 
     /data/sqlite/public.db   the tables the project's users make
     /data/sqlite/meta.db     policies and data definitions
-    /data/sqlite/idhub.db    sign-in, and so on for storage, flows, control, realtime and logs
+    /data/sqlite/idhub.db    sign-in, and so on for storage, flows, control, mail, realtime and logs
 
 The address names the folder, and the schema the way a Postgres address does: ``sqlite:///data/sqlite?schema=public``. A service opens the file
 of its own schema and attaches the ones it shares, so ``meta.pb_policies`` means the same thing in both engines. Each file has its own write
@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 #: Every schema a project can have. Nothing else may be opened by name.
-SCHEMAS = ("public", "meta", "idhub", "storage", "flows", "control", "realtime", "logs")
+SCHEMAS = ("public", "meta", "idhub", "storage", "flows", "control", "mail", "realtime", "logs")
 
 
 def is_sqlite(url: str | None) -> bool:

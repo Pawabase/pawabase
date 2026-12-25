@@ -1,6 +1,6 @@
 # control — Pawabase
 
-The dashboard's door. It holds what the other services leave behind: requests, mail, secrets, docs, and the shape of an environment as a whole.
+The dashboard's door. It holds what the other services leave behind: requests, secrets, docs, and the shape of an environment as a whole.
 
 Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, flows and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
 

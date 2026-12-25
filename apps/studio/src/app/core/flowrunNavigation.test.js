@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FLOWRUN_GROUPS, FLOWRUN_PAGES, FLOWRUN_SECTIONS, flowrunItemOpen } from "./flowrunNavigation";
-import { EVERYTHING, hasFlowrun, pageGap } from "./engine";
+import { EVERYTHING, hasFlowrun, hasMail, hasPage, pageGap } from "./engine";
 
 const items = FLOWRUN_GROUPS.flatMap((group) => group.items);
 const open = (section, search) => items.filter((item) => flowrunItemOpen(item, section, search)).map(([, name]) => name);
@@ -23,5 +23,20 @@ describe("Flowrun's second sidebar", () => {
     expect(hasFlowrun(undefined)).toBe(true);
     expect(hasFlowrun({ ...EVERYTHING, off: ["logs"] })).toBe(true);
     expect(hasFlowrun({ ...EVERYTHING, off: ["flowrun"] })).toBe(false);
+  });
+});
+
+describe("a project without Mail", () => {
+  const without = { ...EVERYTHING, off: ["mail"] };
+  it("does not show it, and keeps everything else", () => {
+    expect(hasMail(EVERYTHING) && hasMail(undefined)).toBe(true);
+    expect(hasMail(without)).toBe(false);
+    expect(hasPage("mail", without)).toBe(false);
+    for (const page of ["data", "users", "flowrun", "flows", "integrations", "secrets"]) expect(hasPage(page, without)).toBe(true);
+    expect(pageGap("mail", without).title).toBe("Mail is turned off");
+  });
+  it("still opens pages of parts that are off for another reason", () => {
+    expect(hasPage("logs", { ...EVERYTHING, off: ["logs"] })).toBe(true);
+    expect(hasPage("flows", { ...EVERYTHING, off: ["flowrun"] })).toBe(false);
   });
 });

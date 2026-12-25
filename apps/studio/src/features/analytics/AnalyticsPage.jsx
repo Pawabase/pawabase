@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
-import { hasFlowrun, sectionGap, useEngine } from "@/app/core/engine";
+import { hasFlowrun, hasMail, sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
 import { WINDOWS } from "@/features/observability/Health";
 import Boards, { useReports } from "@/features/analytics/Boards";
@@ -17,8 +17,12 @@ import Network from "@/features/analytics/Network";
 import Overview from "@/features/analytics/Overview";
 import Service from "@/features/analytics/Service";
 import { PARTS } from "@/features/analytics/shared";
+import Mail from "@/features/analytics/services/Mail";
+import { Stack } from "@/features/analytics/Pane";
 import Engine from "@/features/analytics/Engine";
 
+/** The services with a page. Mail's is its own, and Control has none: it is what Studio talks to. */
+const SERVICES = PARTS.filter(([key]) => !["control", "mail"].includes(key));
 const ENGINES = [["postgres", "Postgres"], ["pgbouncer", "PgBouncer"]];
 import { useMinutes } from "@/features/traffic/useMinutes";
 
@@ -33,7 +37,7 @@ const ABOUT = {
   "svc:storage_api": "What fills your space, and what goes in and out.",
   "svc:realtime": "Who is connected, and whether messages arrive.",
   "svc:flowrun": "What ran by itself, how long it took and what set it off.",
-  "svc:control": "Mail that left your project, and the tools beside it.",
+  mail: "Whether mail gets there, what sends it, and why some of it does not arrive.",
   overview: "How the project is running: traffic, the database, what the services cost and how each one is doing.",
   endpoints: "Every route ranked by requests, time spent, speed and failures. Pick one to see it over time.",
   audience: "Who is using the project: where from, with what client, under which key.",
@@ -48,18 +52,19 @@ const ABOUT = {
 /** Everything measured about the running project: a board for the whole thing, one for each service, and reports of your own. */
 export default function Analytics({ env }) {
   const reports = useReports(env);
-  const flowrun = hasFlowrun(useEngine());
-  const keys = [...ALL.map(([k]) => k), ...PARTS.map(([k]) => `svc:${k}`), ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
+  const project = useEngine();
+  const flowrun = hasFlowrun(project), mail = hasMail(project);
+  const keys = [...ALL.map(([k]) => k), ...SERVICES.map(([k]) => `svc:${k}`), ...(mail ? ["mail"] : []), ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
   const [section, setSection] = useSection((value) => keys.includes(value) || value.startsWith("report:"), "overview");
   const [minutes, setMinutes] = useMinutes();
   const [creating, setCreating] = useState(false);
   const find = (q) => router.visit(`${envHref(env, "logs")}?q=${encodeURIComponent(q)}`);
-  const part = PARTS.find(([k]) => section === `svc:${k}`);
+  const part = SERVICES.find(([k]) => section === `svc:${k}`);
   const engine = ENGINES.find(([k]) => section === `eng:${k}`);
-  const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, useEngine());
+  const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, project);
   const report = reports.reports.find((r) => section === `report:${r.id}`);
-  const title = part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
-  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", "svc:control": "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
+  const title = section === "mail" ? "Mail" : part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
+  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", mail: "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
   const item = ([key, label]) => ({ key, label, icon: ICONS[key] || "dashboards" });
   const subnav = {
     title: "Analytics", rail: true, active: section,
@@ -69,7 +74,7 @@ export default function Analytics({ env }) {
       { title: "Traffic", items: TRAFFIC.map(item) },
       { title: "Health", items: HEALTH.map(item) },
       { title: "Resources", items: RESOURCES.map(item) },
-      { title: "Services", items: [...PARTS.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
+      { title: "Services", items: [...SERVICES.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...(mail ? [item(["mail", "Mail"])] : []), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
       { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
     ],
   };
@@ -93,6 +98,7 @@ export default function Analytics({ env }) {
           {section === "network" && <Network env={env} minutes={minutes} onFind={find} />}
           {engine && gap && <EmptyState title={gap.title}>{gap.why}</EmptyState>}
           {engine && !gap && <Engine key={engine[0]} env={env} minutes={minutes} source={engine[0]} onFind={find} />}
+          {section === "mail" && <Stack className="pt-2"><Mail env={env} minutes={minutes} /></Stack>}
           {part && <Service key={part[0]} env={env} minutes={minutes} part={part} onFind={find} />}
           {report && <Boards key={report.id} env={env} minutes={minutes} report={report} update={reports.update} remove={(id) => { reports.remove(id); setSection("overview"); }} />}
         </div>

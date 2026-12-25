@@ -26,7 +26,7 @@ export const FLOW_SECTIONS = [["flows", "Flows", "flows"], ["runs", "Runs", "eve
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
 
 /** Analytics' views: how the running project is doing, service by service. */
-export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "FLOWRUN", "bolt"], ["svc:control", "Mail and tools", "mail"]];
+export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "FLOWRUN", "bolt"], ["mail", "Mail", "mail"]];
 
 /** Settings' sections. */
 /** The published API reference's settings (Develop → API docs). */

@@ -37,9 +37,15 @@ class Control:
     async def call(self, service: str, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """Call another service of the instance with control's own secret key. ``/platform/v1/<area>`` is a management area: the owner's own prefix is put in front of it."""
         path = manage.real_path(service, path)
+        if not self.has(service):
+            raise httpx.ConnectError(f"{service} is turned off in this project")
         url = getattr(self.settings, f"{service}_url").rstrip("/") + path
         headers = {"apikey": self.settings.service_key, **kwargs.pop("headers", {})}
         return await self.http.request(method, url, headers=headers, **kwargs)
+
+    def has(self, service: str) -> bool:
+        """Whether this project runs *service*. One left out (``PAWABASE_OFF``, or no address for it) is not one that is down."""
+        return bool(getattr(self.settings, f"{service}_url")) and service not in {part.strip() for part in self.settings.off.split(",")}
 
     @property
     def engine(self) -> str:
@@ -66,7 +72,7 @@ class Domain:
     Attributes:
         models: Dotted paths of its model modules.
         platform: ``register(router)`` functions for ``/platform/v1``.
-        mounts: ``mount(app)`` functions for routers with a prefix of their own (``/mail/v1``, ``/mcp/v1``). Never ``/platform/v1``.
+        mounts: ``mount(app)`` functions for routers with a prefix of their own (``/env/v1``, ``/ops/v1``). Never ``/platform/v1``.
         loops: Background coroutines ``loop(control)``, started with the app when ``run_workers`` is on and cancelled with it.
         setup: ``setup(control)`` functions, called once when the app is built.
     """

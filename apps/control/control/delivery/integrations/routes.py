@@ -13,8 +13,7 @@ from control.container import control_of
 from control.delivery.common import audit
 from control.delivery.integrations import bachs, service
 from control.delivery.integrations.service import IntegrationError
-from control.delivery.mail.sendly import key_mode
-from control.delivery.state import load
+from control.observe import mail
 
 CATALOG = [
     {
@@ -46,7 +45,7 @@ CATALOG = [
         ],
         "installs": {
             "tables": [],
-            "built_in": ["Mail > Delivery uses Sendly", "/hooks/v1/sendly/own"],
+            "built_in": ["Mail > Delivery uses Sendly", "/mail/v1/hooks/sendly/own"],
         },
     },
 ]
@@ -54,10 +53,9 @@ CATALOG = [
 
 async def sendly_status(n: Any) -> dict[str, Any]:
     """Sendly is the mail provider, so it is "installed" when this environment's mail goes through its own Sendly account."""
-    state = await load(n)
-    own = n.mail.sendly_account(state)
-    connected = n.mail.provider(state) == "sendly"
-    mode = key_mode(own.get("key")) if own else None
+    setup = await mail.setup(n)
+    connected = setup.get("provider") == "sendly"
+    mode = (setup.get("sendly") or {}).get("mode") if connected else None
     return {
         "installed": connected,
         "connected": connected,
@@ -226,6 +224,8 @@ def register(r: Router) -> None:
         n = control_of(ctx)
         rows = []
         for entry in CATALOG:
+            if entry["key"] == "sendly" and not n.has("mail"):
+                continue
             where = await STATUS[entry["key"]](n)
             rows.append(
                 {

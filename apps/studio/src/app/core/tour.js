@@ -38,7 +38,7 @@ export const STEPS = [
   { path: "auth", icon: "users", title: "Users and auth", body: "The people who sign in to your app: accounts, roles, organizations and invitations, plus how sign-in works (email and password, links, social providers, two-step verification).", target: "nav-users", section: "users", place: "right" },
   { path: "auth", icon: "policies", title: "Rules use the signed-in person", body: "Policies read who is calling. \"Only the owner\" or \"admins only\" are one line there, and every table or route that uses the policy follows it.", target: "nav-policies", section: "policies", place: "right" },
   { path: "auth", icon: "keys", title: "Who can reach your API", body: "Under Settings, choose which websites may call it from a browser, limit secret keys to your servers' addresses, or switch on maintenance mode.", target: "nav-settings", section: "settings", place: "right" },
-  { path: "auth", icon: "mail", title: "Sign-in emails", body: "Confirmation and password-reset emails are sent from your mail templates. Set up a delivery provider first, then check the wording of each template.", target: "nav-mail", section: "mail", place: "right" },
+  { path: "auth", icon: "mail", title: "Sign-in emails", body: "Confirmation and password-reset emails go out on their own. Under Email you can change their wording and send them from your own address.", target: "nav-users", section: "users", place: "right" },
   wrapUp("auth", "Sign-in is ready to configure", "Open Users and auth to choose how people sign in, then try it from your app.", { next: "automate", cta: { label: "Open Users and auth", section: "users" } }),
 
   // ── automate ────────────────────────────────────────────────────────────────────────────────────────────

@@ -46,8 +46,8 @@ export function Spark({ values, bad = [], height = 56 }) {
   );
 }
 
-/** What each part of the project is called, in the order the sidebar lists them. */
-export const PARTS = [["tablo", "Data API"], ["idhub", "Sign-in"], ["storage_api", "Storage"], ["realtime", "Realtime"], ["flowrun", "FLOWRUN"], ["control", "Mail and tools"]];
+/** What each service is called, in the order the sidebar lists them. Control is what Studio talks to. */
+export const PARTS = [["tablo", "Data API"], ["idhub", "Sign-in"], ["storage_api", "Storage"], ["realtime", "Realtime"], ["flowrun", "FLOWRUN"], ["mail", "Mail"], ["control", "Control"]];
 
 /** How a number moved against the period before: an arrow and a share. ``worse`` says which way is bad, so only a bad move is coloured. */
 export function Delta({ value, worse = "up" }) {

@@ -8,6 +8,7 @@ services:
     volumes: !reset
       - ./docker/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
       - ./docker/db/roles.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro
+      - ./docker/db/mail.sh:/mail.sh:ro
     environment:
       PG_LOG_MIN_DURATION: "-1"
   cache:

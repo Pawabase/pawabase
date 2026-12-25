@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Pawabase in one container: Postgres (pgvector), Redis, the eight services, the gateway and Studio, started by a small supervisor.
+# Pawabase in one container: Postgres (pgvector), Redis, the services, the gateway and Studio, started by a small supervisor.
 # For trying Pawabase, local development and demos. It is built FROM the published part images, so it contains exactly those releases; a real
 # instance runs them as separate containers (compose.yml), where each part updates on its own.
 #   docker run -p 80:80 -p 43519:43519 -v pawabase:/data pawabase/pawabase
@@ -10,6 +10,7 @@ ARG TABLO_VERSION=latest
 ARG STORAGE_API_VERSION=latest
 ARG REALTIME_VERSION=latest
 ARG FLOWRUN_VERSION=latest
+ARG MAIL_VERSION=latest
 ARG CONTROL_VERSION=latest
 ARG LOGS_VERSION=latest
 ARG GATEWAY_VERSION=latest
@@ -20,6 +21,7 @@ FROM ${REGISTRY}/tablo:${TABLO_VERSION} AS tablo
 FROM ${REGISTRY}/storage_api:${STORAGE_API_VERSION} AS storage_api
 FROM ${REGISTRY}/realtime:${REALTIME_VERSION} AS realtime
 FROM ${REGISTRY}/flowrun:${FLOWRUN_VERSION} AS flowrun
+FROM ${REGISTRY}/mail:${MAIL_VERSION} AS mail
 FROM ${REGISTRY}/control:${CONTROL_VERSION} AS control
 FROM ${REGISTRY}/logs:${LOGS_VERSION} AS logs
 FROM ${REGISTRY}/gateway:${GATEWAY_VERSION} AS gateway
@@ -43,6 +45,7 @@ COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
 COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
 COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
 COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
+COPY --from=mail /srv/apps/mail /srv/apps/mail
 COPY --from=control /srv/apps/control /srv/apps/control
 COPY --from=logs /srv/apps/logs /srv/apps/logs
 COPY --from=gateway /usr/local/bin/traefik /usr/local/bin/traefik
@@ -58,10 +61,11 @@ RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
 COPY apps/together/together /srv/apps/together/together
 
 # compiled ahead, so a small CPU does not spend its first start on it
-RUN for s in idhub tablo storage_api realtime flowrun control logs together; do python -m compileall -q /srv/apps/$s/$s; done
+RUN for s in idhub tablo storage_api realtime flowrun mail control logs together; do python -m compileall -q /srv/apps/$s/$s; done
 
 COPY docker/db/init.sh /aio/db-init.sh
 COPY docker/db/roles.sql /aio/db-roles.sql
+COPY docker/db/mail.sh /aio/db-mail.sh
 COPY bin/setup.py /aio/bin/setup.py
 COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/profile.sh docker/aio/supervisord.conf /aio/
 RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \

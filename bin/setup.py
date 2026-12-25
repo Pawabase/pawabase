@@ -1,6 +1,6 @@
 """Makes this instance's .env: fresh passwords, an Ed25519 signing pair, and the keys the services use to call each other.
 
-    python3 bin/setup.py                      writes .env (never overwrites one)
+    python3 bin/setup.py                      writes .env; one that exists only gets the values it lacks
     python3 bin/setup.py key service_role     a new API key, signed with the seed in .env, printed once
     python3 bin/setup.py key anon 3600        ... that expires in an hour (default: ten years)
 
@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime")
+SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime", "mail")
 ROLES = ("anon", "authenticated", "service_role")
 TEN_YEARS = 60 * 60 * 24 * 365 * 10
 
@@ -60,6 +60,16 @@ def make() -> dict[str, str]:
     return values
 
 
+def missing(env: dict[str, str]) -> dict[str, str]:
+    """What a service that is newer than this .env needs. Its key is signed with the seed, so an instance Cloud runs gets it from Cloud."""
+    if not env.get("EDGE_SEED"):
+        return {}
+    values = {f"{name.upper()}_DB_PASSWORD": secrets.token_urlsafe(24) for name in SERVICES}
+    kid = env["EDGE_PUBLIC_KEYS"].split(",")[0].split(":")[0]
+    values |= {f"{name.upper()}_SERVICE_KEY": sign(env["EDGE_SEED"], kid, "service_role", sub=f"service:{name}") for name in SERVICES}
+    return {name: value for name, value in values.items() if not env.get(name)}
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["key"]:
         env = dict(line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line and not line.startswith("#"))
@@ -70,7 +80,11 @@ def main(argv: list[str]) -> int:
         print(sign(env["EDGE_SEED"], env["EDGE_PUBLIC_KEYS"].split(":")[0], role, int(argv[2]) if len(argv) > 2 else TEN_YEARS))
         return 0
     if ENV.exists():
-        print(".env already exists; left as it is")
+        text = ENV.read_text()
+        added = missing(dict(line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#")))
+        if added:
+            ENV.write_text(text.rstrip("\n") + "\n" + "".join(f"{k}={v}\n" for k, v in added.items()))
+        print(f"added to .env: {', '.join(added)}" if added else ".env already has everything; left as it is")
         return 0
     ENV.write_text("".join(f"{k}={v}\n" for k, v in make().items()))
     ENV.chmod(0o600)

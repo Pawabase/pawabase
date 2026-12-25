@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from control.delivery.mail import routes as mail_routes
-from control.delivery.mail.models import MailLog
+from mail.routes import manage as mail_routes
+from mail.models import MailLog
 
 from .conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/mail/v1/manage"
 
 
 async def _template(api, name="welcome", **fields):
@@ -183,15 +183,15 @@ async def test_a_scheduled_message_can_be_canceled(api):
         await api.studio.post(f"{ENV}/mail/log/{scheduled['id']}/cancel")
 
 
-async def test_stats_and_usage_count_sends_per_template(api):
+async def test_insights_and_usage_count_sends_per_template(api):
     await _template(api)
     await api.studio.post(
         f"{ENV}/mail/test",
         json={"to": ["a@example.com"], "template": "welcome", "data": {"user": {"name": "Ada"}}},
     )
-    stats = await api.studio.get(f"{ENV}/mail/stats", params={"days": 7})
-    assert stats["total"] == 1 and stats["by_status"] == {"suppressed": 1}
-    assert len(stats["series"]) == 7
+    found = await api.studio.get(f"{ENV}/mail/insights", params={"minutes": 60})
+    assert found["totals"]["total"] == found["totals"]["held"] == 1
+    assert found["templates"][0]["name"] == "welcome" and found["sources"][0]["name"] == "studio"
     usage = (await api.studio.get(f"{ENV}/mail/templates/usage"))["data"]
     assert usage["welcome"]["sent"] == 1
 

@@ -1,6 +1,6 @@
 """Management paths. Each service keeps its management API under its own prefix; callers inside control name an *area* (``/platform/v1/<area>``) and the owner's prefix is put in front.
 
-Control's own areas (requests, mail, code…) are filled in when the app is built, from the routers its domains register.
+Control's own areas (requests, secrets, code…) are filled in when the app is built, from the routers its domains register.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ PREFIX = {
     "storage_api": "/storage/v1/manage",
     "realtime": "/realtime/v1/manage",
     "flowrun": "/flows/v1/manage",
+    "mail": "/mail/v1/manage",
     "idhub": "/auth/v1/manage",
 }
 _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings"}
@@ -25,6 +26,7 @@ AREAS = {
         "routes", "flows", "flow-runs", "flow-insights", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
         "events-graph", "jobs", "failed-jobs", "queues", "retry-policies", "blocks", "workers",
     ),
+    "mail": ("mail", "mail-templates"),
 }  # fmt: skip
 _OWNER = {segment: service for service, segments in AREAS.items() for segment in segments}
 
@@ -67,12 +69,13 @@ def real_path(service: str, path: str) -> str:
 
 #: Prefix -> service, for everything outside ``/platform``. The first that fits wins.
 PREFIXES: tuple[tuple[str, str], ...] = (
-    ("/hooks/v1/sendly", "control"),
     ("/auth/v1", "idhub"), ("/admin/v1", "idhub"), ("/access/v1", "idhub"), ("/internal/v1/keys", "idhub"), ("/internal/v1/tokens", "idhub"),
     ("/rest", "tablo"), ("/schemas/v1", "tablo"), ("/internal/v1/sql", "tablo"), ("/internal/v1/search", "tablo"), ("/internal/v1/schema", "tablo"),
     ("/storage/v1", "storage_api"), ("/files/v1", "storage_api"),
     ("/realtime/v1", "realtime"), ("/internal/v1/publish", "realtime"), ("/internal/v1/realtime", "realtime"), ("/push/v1", "realtime"),
     ("/flows/v1", "flowrun"), ("/hooks/v1", "flowrun"), ("/internal/v1/jobs", "flowrun"), ("/internal/v1/hook-secrets", "flowrun"),
+    ("/mail/v1/send", "mail"), ("/mail/v1/templates", "mail"), ("/mail/v1/hooks", "mail"), ("/mail/v1/manage/mail", "mail"), ("/mail/v1/manage/mail-templates", "mail"),
+    ("/internal/v1/mail", "mail"),
 )  # fmt: skip
 
 def owner(path: str) -> str:

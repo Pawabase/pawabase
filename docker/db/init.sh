@@ -6,7 +6,8 @@
 #   idhub      sign-in: users, sessions, keys, organisations
 #   storage    buckets and share links
 #   flows      flows, runs, schedules, webhooks, queues
-#   control    mail, domains, activity, dashboards, secrets
+#   control    domains, activity, dashboards, secrets
+#   mail       templates, messages and the provider they go out with (made by mail.sh, which also runs on existing databases)
 #   realtime   channels and messages
 #   logs       this project's requests, log lines, traces, errors and alerts (written by the logs service)
 #
@@ -53,7 +54,7 @@ CREATE SCHEMA control  AUTHORIZATION control;
 CREATE SCHEMA realtime AUTHORIZATION realtime;
 CREATE SCHEMA logs     AUTHORIZATION logs;
 
--- public holds the project's own tables: tablo makes them, the services that run flows, channels and mail may read them
+-- public holds the project's own tables: tablo makes them, the services that run flows and channels may read them
 ALTER SCHEMA public OWNER TO tablo;
 GRANT USAGE ON SCHEMA public TO idhub, storage_api, flowrun, control, realtime, logs;
 ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA public GRANT SELECT ON TABLES TO flowrun, realtime, control;
@@ -104,3 +105,5 @@ ALTER ROLE logs        IN DATABASE pawabase SET search_path = logs, public;
 ALTER ROLE logs        IN DATABASE pawabase SET log_min_duration_statement = -1;  -- the logs service's own writes are never logged, or the log would feed itself
 ALTER ROLE logs        IN DATABASE pawabase SET log_statement = 'none';
 SQL
+
+[ ! -f /mail.sh ] || sh /mail.sh | $PSQL -d pawabase

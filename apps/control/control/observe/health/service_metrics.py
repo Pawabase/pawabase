@@ -14,8 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.container import Control
-from control.delivery.mail.models import MailLog
-from control.observe import feeds
+from control.observe import feeds, mail
 
 #: Job queues reported as services, by the name people know them by.
 QUEUES = {
@@ -24,6 +23,9 @@ QUEUES = {
     "webhooks": "Webhook jobs",
     "mail": "Mail jobs",
 }
+
+#: What a message's status counts as.
+MAIL = {"sent": "succeeded", "delivered": "succeeded", "bounced": "failed", "complained": "succeeded"}
 
 
 def _shape(
@@ -81,10 +83,16 @@ async def service_health(n: Control, minutes: int = 60) -> list[dict[str, Any]]:
     unrouted = [row for row in events if not row.routed_at]
     out.append(_shape("events", "Events", {"succeeded": len(events) - len(unrouted), "pending": len(unrouted)}, len(unrouted), oldest(unrouted), now))
 
-    mail = await MailLog.filter(created_at__gte=since).only("id", "status")
-    queued_mail = await MailLog.filter(status__in=["queued", "sending"]).only("id", "created_at").order_by("created_at")
-    mail_counts = _counts(mail, {"sent": "succeeded", "delivered": "succeeded", "bounced": "failed", "complained": "succeeded"})
-    out.append(_shape("mail", "Mail", mail_counts, len(queued_mail), oldest(list(queued_mail)), now))
+    if n.has("mail"):
+        try:
+            sent = await mail.summary(n, since)
+        except feeds.SourceDown as exc:
+            down.add(exc.service)
+            sent = feeds.Row(mail.NOTHING)
+        counts: Counter[str] = Counter()
+        for status, number in sent.by_status.items():
+            counts[MAIL.get(status, status)] += number
+        out.append(_shape("mail", "Mail", counts, sent.waiting, sent.oldest_waiting and datetime.fromisoformat(sent.oldest_waiting), now))
     for item in out:
-        item["unavailable"] = "flowrun" in down and item["service"] != "mail"
+        item["unavailable"] = ("mail" if item["service"] == "mail" else "flowrun") in down
     return out

@@ -29,7 +29,8 @@ if single; then   # one container that owns its files, so there is never a secon
   echo "pawabase $PREVIOUS -> $VERSION"
   exit 0
 fi
-case "$SERVICE" in idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway) ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
+case "$SERVICE" in idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway) ;;
+  mail) has_mail || { echo "this project has no Mail" >&2; exit 2; } ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
 PREVIOUS="$(installed_version "$SERVICE")"
 [ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
 

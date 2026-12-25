@@ -4,8 +4,8 @@ Sending answers ``202`` and the message is logged as ``sent``. Sendly then pushe
 ``{timestamp}.{body}`` (headers ``sendly-signature`` and ``sendly-timestamp``). Deliveries are at-least-once and can arrive out of order,
 so each event is applied once (by its id) and a late ``delivered`` never undoes a ``bounced``.
 
-Pawabase's own account posts to ``/mail/v1/hooks/sendly`` (also ``/hooks/v1/sendly``) and finds the mail by Sendly's message id; an environment with its own Sendly account
-posts to ``/hooks/v1/{env}/sendly``, signed with that environment's own secret.
+Pawabase's own account posts to ``/mail/v1/hooks/sendly`` and finds the mail by Sendly's message id; a project with its own Sendly account
+posts to ``/mail/v1/hooks/sendly/own``, signed with that project's own secret.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from control.delivery.common import verify_timestamped_hmac
-from control.delivery.mail.models import MailLog
+from mail.common import verify_timestamped_hmac
+from mail.models import MailLog
 
-logger = logging.getLogger("control.sendly")
+logger = logging.getLogger("mail.sendly")
 
 #: Event type -> the status a mail log entry takes.
 STATUS = {

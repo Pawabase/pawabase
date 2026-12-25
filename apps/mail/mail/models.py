@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from tortoise import fields
 
-from control.platform.fields import AnyJSONField, Stamped
+from mail.fields import AnyJSONField, Stamped
 
 
 class MailTemplate(Stamped):
@@ -56,7 +56,7 @@ class MailTemplateVersion(Stamped):
 
 
 class MailKit(Stamped):
-    """An environment's shared email styling: brand, colour palettes, reusable blocks and template folders."""
+    """A project's shared email styling: brand, colour palettes, reusable blocks and template folders."""
 
     #: ``{font, text_color, link_color, background, content_background, accent, width, radius, logo}``.
     brand = AnyJSONField(default=dict)
@@ -109,7 +109,7 @@ class MailLog(Stamped):
 
 
 class MailProvider(Stamped):
-    """Where an environment's own mail goes (the old ``infra.mail`` block), sealed for the environment because it may hold a password."""
+    """Where a project's own mail goes (the old ``infra.mail`` block), sealed for the project because it may hold a password."""
 
     sealed = fields.TextField()
 

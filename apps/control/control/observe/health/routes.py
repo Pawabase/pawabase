@@ -18,7 +18,7 @@ from control.observe.health.advisor import advise
 from control.observe.health.capacity import report as capacity_report
 from control.observe.health.models import AlarmEvent, AlarmRule
 from control.observe.health.service_metrics import service_health
-from control.observe.health.system_health import mail_report, system_report
+from control.observe.health.system_health import system_report
 from control.observe.health.usage import usage_report
 
 
@@ -191,8 +191,6 @@ def register(r: Router) -> None:
             minutes = max(5, min(int(ctx.query_params.get("minutes", 60)), 43200))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="minutes must be an integer") from exc
-        if ctx.query_params.get("only") == "mail":  # its page needs nothing else, and the rest is slow after a busy day
-            return await mail_report(minutes)
         return await system_report(control_of(ctx), minutes)
 
     @r.get("/capacity", tags=["runtime"], summary="What this deployment is using: process memory, and per environment its database, storage and keys")

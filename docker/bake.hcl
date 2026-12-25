@@ -10,12 +10,13 @@ variable "TABLO_VERSION"       { default = "latest" }
 variable "STORAGE_API_VERSION" { default = "latest" }
 variable "REALTIME_VERSION"    { default = "latest" }
 variable "FLOWRUN_VERSION"     { default = "latest" }
+variable "MAIL_VERSION"        { default = "latest" }
 variable "CONTROL_VERSION"     { default = "latest" }
 variable "LOGS_VERSION"        { default = "latest" }
 variable "GATEWAY_VERSION"     { default = "latest" }
 variable "STUDIO_VERSION"      { default = "latest" }
 
-group "default" { targets = ["idhub", "tablo", "storage_api", "realtime", "flowrun", "control", "logs", "gateway", "studio"] }
+group "default" { targets = ["idhub", "tablo", "storage_api", "realtime", "flowrun", "mail", "control", "logs", "gateway", "studio"] }
 
 target "_base" {
   context = "."
@@ -57,6 +58,12 @@ target "flowrun" {
   tags       = ["${REGISTRY}/flowrun:${TAG}${SUFFIX}"]
 }
 
+target "mail" {
+  inherits   = ["_base"]
+  dockerfile = "apps/mail/Dockerfile"
+  tags       = ["${REGISTRY}/mail:${TAG}${SUFFIX}"]
+}
+
 target "control" {
   inherits   = ["_base"]
   dockerfile = "apps/control/Dockerfile"
@@ -89,6 +96,6 @@ target "pawabase" {
   args = {
     VERSION = TAG, REGISTRY = REGISTRY,
     IDHUB_VERSION = IDHUB_VERSION, TABLO_VERSION = TABLO_VERSION, STORAGE_API_VERSION = STORAGE_API_VERSION, REALTIME_VERSION = REALTIME_VERSION,
-    FLOWRUN_VERSION = FLOWRUN_VERSION, CONTROL_VERSION = CONTROL_VERSION, LOGS_VERSION = LOGS_VERSION, GATEWAY_VERSION = GATEWAY_VERSION, STUDIO_VERSION = STUDIO_VERSION,
+    FLOWRUN_VERSION = FLOWRUN_VERSION, MAIL_VERSION = MAIL_VERSION, CONTROL_VERSION = CONTROL_VERSION, LOGS_VERSION = LOGS_VERSION, GATEWAY_VERSION = GATEWAY_VERSION, STUDIO_VERSION = STUDIO_VERSION,
   }
 }

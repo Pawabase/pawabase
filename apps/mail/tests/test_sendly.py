@@ -10,17 +10,17 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from control.delivery.mail import service as mail_module
-from control.delivery.mail.models import MailLog
-from control.delivery.mail.provider import save_provider
-from control.delivery.mail.sendly import SendlyClient
-from control.delivery.mail.service import MailManager
-from control.delivery.state import State
-from control.settings import Settings
+from mail import manager as mail_module
+from mail.models import MailLog
+from mail.provider import save_provider
+from mail.sendly import SendlyClient
+from mail.manager import MailManager
+from mail.state import State
+from mail.settings import Settings
 
 from .conftest import ServiceError
 
-ENV = "/platform/v1/envs/development"
+ENV = "/mail/v1/manage"
 PLATFORM_KEY = "sk_test_pawabase-default-key"
 PLATFORM_SECRET = "whsec-platform"
 OWN_KEY = "sk_live_the-owners-own-key"
@@ -50,7 +50,7 @@ def test_an_environment_with_nothing_set_up_uses_pawabases_sendly_account():
 
 
 def test_without_a_sendly_key_pawabases_smtp_service_is_still_the_default():
-    mails = manager(mail_host="smtp.example.test")
+    mails = manager(smtp_host="smtp.example.test")
     assert mails.provider(environment()) == "pawabase"
     assert mails.transport(environment()) == "smtp"
 
@@ -108,7 +108,7 @@ def test_a_sendly_block_is_not_mistaken_for_an_smtp_provider():
 def settings(request):
     if "api" not in request.fixturenames:
         return None
-    settings = request.getfixturevalue("control").settings
+    settings = request.getfixturevalue("service").settings
     settings.sendly_key = PLATFORM_KEY
     settings.sendly_from = "Pawabase <no-reply@pawabase.test>"
     settings.sendly_webhook_secret = PLATFORM_SECRET
@@ -146,7 +146,7 @@ def sendly_calls(monkeypatch):
 
 
 async def test_default_mail_goes_through_pawabases_sendly_as_pawabase(api, sendly_calls):
-    state = await api.state("development")
+    state = await api.state()
     sent = await api.mail.send(
         state, ["ada@example.com"], "Welcome", text="Hi", from_email="Acme Support <help@acme.test>"
     )
@@ -166,7 +166,7 @@ async def test_mail_to_a_suppressed_address_is_logged_as_suppressed(api, monkeyp
     monkeypatch.setattr(
         mail_module, "SendlyClient", partial(SendlyClient, transport=httpx.MockTransport(handler))
     )
-    state = await api.state("development")
+    state = await api.state()
     sent = await api.mail.send(state, ["gone@example.com"], "Hi", text="x")
     assert sent["suppressed"] is True
     assert (await MailLog.get(id=sent["id"])).status == "suppressed"
@@ -179,7 +179,7 @@ async def test_a_refused_send_is_logged_as_failed_with_a_readable_reason(api, mo
     monkeypatch.setattr(
         mail_module, "SendlyClient", partial(SendlyClient, transport=httpx.MockTransport(handler))
     )
-    state = await api.state("development")
+    state = await api.state()
     with pytest.raises(RuntimeError, match="no credit left"):
         await api.mail.send(state, ["a@example.com"], "Hi", text="x")
     row = await MailLog.all().first()
@@ -242,7 +242,7 @@ async def logged(sendly_message_id="m-1", status="sent"):
     )
 
 
-async def post(api, body, headers, path="/hooks/v1/sendly"):
+async def post(api, body, headers, path="/mail/v1/hooks/sendly"):
     return await api.http.post(path, content=body, headers=headers)
 
 
@@ -308,10 +308,10 @@ async def test_a_forged_or_stale_delivery_is_refused_and_changes_nothing(api):
 async def test_an_environment_with_its_own_sendly_account_uses_its_own_webhook_secret(api):
     row = await logged("m-own")
     await save_provider(
-        api.control,
+        api.service,
         {"kind": "sendly", "api_key": OWN_KEY, "webhook_secret": "whsec-own"},
     )
-    path = "/hooks/v1/sendly/own"
+    path = "/mail/v1/hooks/sendly/own"
     body, headers = signed(event("message.delivered", "m-own", "evt-7"), secret="whsec-own")
     assert (await post(api, body, headers, path)).status_code == 200
     assert (await MailLog.get(id=row.id)).status == "delivered"
@@ -324,20 +324,3 @@ async def test_the_platform_endpoint_is_off_until_a_secret_is_set(api):
     api.settings.sendly_webhook_secret = ""
     body, headers = signed(event("message.delivered", "m-1", "evt-10"))
     assert (await post(api, body, headers)).status_code == 404
-
-
-# ── the Integrations tab ─────────────────────────────────────────────────
-
-
-async def test_sendly_is_listed_under_integrations_and_becomes_installed_with_the_environments_own_key(
-    api,
-):
-    def row(rows):
-        return next(item for item in rows["data"] if item["key"] == "sendly")
-
-    before = row(await api.studio.get(f"{ENV}/integrations"))
-    assert before["name"] == "Sendly"
-    assert (before["installed"], before["connected"], before["mode"]) == (False, False, None)
-    await save_provider(api.control, {"kind": "sendly", "api_key": OWN_KEY})
-    after = row(await api.studio.get(f"{ENV}/integrations"))
-    assert (after["installed"], after["connected"], after["mode"]) == (True, True, "live")

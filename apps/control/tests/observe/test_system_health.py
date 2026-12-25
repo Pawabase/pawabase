@@ -1,8 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from control.delivery.mail.models import MailLog
 from control.observe.health.system_health import Buckets, diagnose, percentile, step_for
-from tests.observe.conftest import JobRun
+from tests.observe.conftest import WORLD, JobRun
 
 ENV = "/platform/v1/envs/development"
 
@@ -87,7 +86,7 @@ async def test_report_endpoint(api):
         status="queued",
         available_at=now - timedelta(minutes=10),
     )
-    await MailLog.create(
+    WORLD.mail.add(
         to=["a@example.com"], subject="Hi", status="failed", error="refused"
     )
     report = await api.studio.get(f"{ENV}/observability/system", params={"minutes": 60})
@@ -110,9 +109,8 @@ async def test_report_endpoint(api):
     assert any(p["area"] == "mail" for p in report["problems"])
 
 
-async def test_the_mail_page_asks_for_mail_alone(api):
-    await MailLog.create(subject="Welcome", template="welcome", status="sent", to=["ada@example.com"])
-    await MailLog.create(subject="Welcome", template="welcome", status="failed", error="No such mailbox", to=["bob@example.com"])
-    found = await api.studio.get("/ops/v1/manage/observability/system", params={"minutes": 60, "only": "mail"})
-    assert set(found) == {"window", "mail"}
-    assert found["mail"]["totals"] == {"total": 2, "sent": 1, "suppressed": 0, "failed": 1}
+async def test_mail_that_bounced_did_not_arrive_and_mail_that_waits_is_not_counted(api):
+    for status in ("sent", "delivered", "bounced", "failed", "suppressed", "queued", "canceled"):
+        WORLD.mail.add(subject="Hi", status=status, to=["ada@example.com"])
+    found = await api.studio.get(f"{ENV}/observability/system", params={"minutes": 60})
+    assert found["mail"]["totals"] == {"total": 5, "sent": 2, "suppressed": 1, "failed": 2}

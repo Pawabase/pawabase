@@ -45,12 +45,12 @@ export default function TokenProfiles({ env, base }) {
   const [run, busy] = useAction();
   const save = async (profile, original) => {
     const next = original ? profiles.map((p) => p.name === original ? profile : p) : [...profiles, profile];
-    if (await run(() => patch(envPath(env), { auth: { token_profiles: next } }), "Token profile saved")) {
+    if (await run(() => patch(envPath(env, "/settings"), { auth: { token_profiles: next } }), "Token profile saved")) {
       config.state.reload(); setEditor(null);
     }
   };
   const remove = async () => {
-    if (await run(() => patch(envPath(env), { auth: { token_profiles: profiles.filter((p) => p.name !== removing.name) } }), "Token profile removed")) {
+    if (await run(() => patch(envPath(env, "/settings"), { auth: { token_profiles: profiles.filter((p) => p.name !== removing.name) } }), "Token profile removed")) {
       config.state.reload(); setRemoving(null);
     }
   };

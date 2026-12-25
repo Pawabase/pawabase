@@ -15,8 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.container import Control
-from control.observe import feeds, registry
-from control.delivery.mail.models import MailLog
+from control.observe import feeds, mail, registry
 from control.observe.requests.models import RequestLog
 
 
@@ -153,9 +152,13 @@ async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]
                 )
             )
     since = datetime.now(UTC) - timedelta(minutes=minutes)
-    mail_failed = await MailLog.filter(created_at__gte=since, status="failed").count()
+    try:
+        sent = (await mail.summary(n, since)).by_status
+    except feeds.SourceDown:
+        sent = {}
+    mail_failed = sent.get("failed", 0) + sent.get("bounced", 0)
     if mail_failed:
-        found.append(_finding("warning", "mail", "Email is not being sent", f"{mail_failed:,} emails failed to send in {window}.", "mail"))
+        found.append(_finding("warning", "mail", "Email is not arriving", f"{mail_failed:,} emails failed or bounced in {window}.", "mail"))
     return found
 
 

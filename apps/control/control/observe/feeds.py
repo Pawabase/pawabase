@@ -48,7 +48,7 @@ class Row(dict):
         return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in self.items()}
 
 
-def _row(data: dict[str, Any]) -> Row:
+def as_row(data: dict[str, Any]) -> Row:
     row = Row(data)
     if row.get("status") == "completed":
         row["status"] = "succeeded"
@@ -93,7 +93,7 @@ async def rows(
     offset = 0
     while len(found) < cap and offset < ROW_CAP:
         answer = await ask(n, "flowrun", f"/platform/v1/{PATHS[kind]}", params={**params, "limit": str(PAGE), "offset": str(offset)})
-        page = [_row(item) for item in answer.get("data") or []]
+        page = [as_row(item) for item in answer.get("data") or []]
         found += [row for row in page if _wanted(row, since, updated_since, fields)]
         offset += len(page)
         if len(page) < PAGE or (floor and page[-1].created_at and page[-1].created_at < floor):
@@ -112,7 +112,7 @@ async def count(n: Control, kind: str, *, since: datetime | None = None, **field
 async def one(n: Control, kind: str, key: str) -> Row | None:
     """One row in full (a run with its steps and logs), or ``None``."""
     answer = await ask(n, "flowrun", f"/platform/v1/{PATHS[kind]}/{key}", missing=False)
-    return _row(answer) if answer else None
+    return as_row(answer) if answer else None
 
 
 async def in_full(n: Control, runs: list[Row]) -> list[Row]:
@@ -134,7 +134,7 @@ async def in_full(n: Control, runs: list[Row]) -> list[Row]:
 async def workers(n: Control) -> list[Row]:
     """Queue workers and schedulers, as flowrun last saw them, each with ``alive``."""
     answer = await ask(n, "flowrun", "/platform/v1/workers")
-    return [_row(item) for item in answer.get("data") or []]
+    return [as_row(item) for item in answer.get("data") or []]
 
 
 async def queue_depths(n: Control) -> dict[str, int]:

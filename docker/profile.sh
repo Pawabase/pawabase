@@ -53,16 +53,16 @@ fi
 # 40% of the memory at roughly 100 MB each; the rest is for Postgres and the work itself.
 SHARE=$CORES
 if [ "$PAWABASE_PROFILE" = standard ]; then
-  fits=$(( MEM_MB * 40 / 100 / 100 * 8 / 15 ))   # the shares below add up to 15/8 of a process per CPU
+  fits=$(( MEM_MB * 40 / 100 / 100 * 8 / 16 ))   # the shares below add up to two processes per CPU
   SHARE=$(atmost "$CORES" "$(atleast "$fits" 1)")
 fi
 workers() { [ "$PAWABASE_PROFILE" = standard ] && atleast $(( SHARE * $1 / 8 )) 1 || echo 1; }   # $1: eighths of a process per CPU
 least=1; [ "$PAWABASE_PROFILE" = standard ] && least=2
 default TABLO_WORKERS "${AIO_WORKERS:-$(atleast "$(workers 4)" $least)}"
 for part in IDHUB REALTIME FLOWRUN; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
-for part in CONTROL STORAGE_API LOGS; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
+for part in CONTROL STORAGE_API MAIL LOGS; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
 default FLOWRUN_WORKER_PROCESSES "$(workers 2)"
-PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + LOGS_WORKERS ))
+PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS ))
 [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES + FLOWRUN_WORKER_PROCESSES ))   # tiny runs jobs inside flowrun
 
 # PAWABASE_SHARED: how many processes run all the services together, or 0 to give each service its own. One uses about 220 MB; together they may take
@@ -72,7 +72,7 @@ elif [ "$CORES" -le 4 ]; then default PAWABASE_SHARED "$(atmost "$CORES" "$(atle
 else default PAWABASE_SHARED 0; fi
 case "$PAWABASE_SHARED" in *[!0-9]*) echo "pawabase: PAWABASE_SHARED is a number of processes, not '$PAWABASE_SHARED'"; exit 1 ;; esac
 if [ "${PAWABASE_DB:-postgres}" = sqlite ] && [ "$PAWABASE_SHARED" -gt 1 ]; then PAWABASE_SHARED=1; fi
-if [ "$PAWABASE_SHARED" -gt 0 ]; then   # each process holds the connections of all seven services, and takes jobs too
+if [ "$PAWABASE_SHARED" -gt 0 ]; then   # each process holds the connections of every service, and takes jobs too
   default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true
   default DB_POOL_SIZE 1; default DB_MAX_OVERFLOW 5
   default PG_MAX_CONNECTIONS $(( PAWABASE_SHARED * 100 ))
@@ -106,7 +106,7 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}" PAWABASE_PROFILE   # glibc othe
 # PAWABASE_OFF leaves optional parts out: -e PAWABASE_OFF=studio,realtime
 PAWABASE_OFF="${PAWABASE_OFF:-}"; export PAWABASE_OFF
 for part in ${PAWABASE_OFF//,/ }; do
-  case "$part" in studio|realtime|logs|flowrun) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs and flowrun, not '$part'"; exit 1 ;; esac
+  case "$part" in studio|realtime|logs|flowrun|mail) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs, flowrun and mail, not '$part'"; exit 1 ;; esac
 done
 
 # PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
@@ -118,6 +118,7 @@ esac
 for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
   case "$part" in
     realtime) PROCESSES=$(( PROCESSES - REALTIME_WORKERS )) ;;
+    mail) PROCESSES=$(( PROCESSES - MAIL_WORKERS )) ;;
     logs) PROCESSES=$(( PROCESSES - LOGS_WORKERS )) ;;
     flowrun) PROCESSES=$(( PROCESSES - FLOWRUN_WORKERS )); [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES - FLOWRUN_WORKER_PROCESSES )) ;;
   esac

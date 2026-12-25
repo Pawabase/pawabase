@@ -5,8 +5,8 @@ import json
 import httpx
 import pytest
 
-from control.delivery.mail import sendly
-from control.delivery.mail.sendly import SendlyClient, key_mode
+from mail import sendly
+from mail.sendly import SendlyClient, key_mode
 
 KEY = "sk_live_unit-test-key-0123456789"
 

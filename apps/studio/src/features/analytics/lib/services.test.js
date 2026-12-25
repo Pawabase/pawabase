@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byHour, fileCall, gather, pointsOf, tableCall, tablesOf, toolCall } from "./services";
+import { byHour, fileCall, gather, pointsOf, tableCall, tablesOf } from "./services";
 
 const row = (name, n, more = {}) => ({ name, n, errors: 0, client_errors: 0, avg_ms: 10, p95_ms: 20, bytes_out: 100, ...more });
 
@@ -35,8 +35,7 @@ describe("a service's routes, in its own words", () => {
     expect(pointsOf(["x", "y"], groups)).toEqual([{ t: "x", a: 4 }, { t: "y", a: 6 }]);
   });
 
-  it("names the tools and counts by hour of the day", () => {
-    expect(toolCall("control POST /mcp").tool).toBe("Agents");
+  it("counts by hour of the day", () => {
     const at = new Date(2026, 0, 5, 9, 30).toISOString(), next = new Date(2026, 0, 6, 9, 0).toISOString();
     expect(byHour([{ t: at, n: 2 }, { t: next, n: 3 }])[9]).toBe(5);
   });

@@ -12,12 +12,12 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, created
 from sillo.exceptions import HTTPException
 
-from control.container import control_of
-from control.delivery.common import signed_body
-from control.delivery.mail import sendly_events
-from control.delivery.mail.models import MailTemplate
-from control.delivery.mail.routes import Attachment, _attachments
-from control.delivery.state import load
+from mail.container import service_of
+from mail.common import signed_body
+from mail import sendly_events
+from mail.models import MailTemplate
+from mail.routes.manage import Attachment, _attachments
+from mail.state import load
 
 
 class ServiceSend(BaseModel):
@@ -54,13 +54,13 @@ async def delivered(ctx: HttpContext, secret: str) -> dict[str, Any]:
 
 
 async def platform_hook(ctx: HttpContext) -> dict[str, Any]:
-    return await delivered(ctx, control_of(ctx).settings.sendly_webhook_secret)
+    return await delivered(ctx, service_of(ctx).settings.sendly_webhook_secret)
 
 
 async def environment_hook(ctx: HttpContext) -> dict[str, Any]:
-    """The environment's own Sendly account, signed with that environment's secret."""
-    n = control_of(ctx)
-    return await delivered(ctx, n.mail.sendly_account(await load(n)).get("webhook_secret", ""))
+    """The project's own Sendly account, signed with that project's secret."""
+    m = service_of(ctx)
+    return await delivered(ctx, m.manager.sendly_account(await load(m)).get("webhook_secret", ""))
 
 
 def mount(app: SilloApp) -> None:
@@ -69,11 +69,11 @@ def mount(app: SilloApp) -> None:
     @r.post("/send", request_model=ServiceSend, summary="Queue a message (secret key)")
     async def send(ctx: HttpContext, payload: ServiceSend):
         require_service(ctx)
-        n = control_of(ctx)
+        m = service_of(ctx)
         at = payload.scheduled_at
         try:
-            row = await n.mail.enqueue(
-                await load(n),
+            row = await m.manager.enqueue(
+                await load(m),
                 [payload.to] if isinstance(payload.to, str) else payload.to,
                 payload.subject or "",
                 text=payload.text,
@@ -98,6 +98,7 @@ def mount(app: SilloApp) -> None:
 
     @r.get("/templates/{name}", summary="A template's published version (secret key)")
     async def template(ctx: HttpContext, name: str):
+        require_service(ctx)
         row = await MailTemplate.get_or_none(name=name)
         if row is None:
             raise HTTPException(status_code=404, detail=f"no mail template {name!r}")

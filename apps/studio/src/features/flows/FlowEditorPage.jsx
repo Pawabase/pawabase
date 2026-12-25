@@ -8,6 +8,7 @@ import Layout, { envHref } from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, Button, Field, Json, Segmented, Select, cn, useAction } from "@/shared/components/ui";
 import { envPath, post, put } from "@/app/core/api";
+import { hasMail, useEngine } from "@/app/core/engine";
 import { arrange } from "@/features/flows/lib/flowLayout";
 import TagInput from "@/features/flows/TagInput";
 import FlowHistory from "@/features/flows/components/FlowHistory";
@@ -28,6 +29,7 @@ export default function FlowEditor(props) {
 }
 
 function Editor({ env, flow, blocks }) {
+  const mail = hasMail(useEngine());
   const byKey = useMemo(() => Object.fromEntries(blocks.map((b) => [b.key, b])), [blocks]);
   const sources = useSources(env);
   const isNew = !flow;
@@ -138,7 +140,7 @@ function Editor({ env, flow, blocks }) {
     <Layout title={meta.name || "New flow"} crumbs={[<a key="f" href={envHref(env, "flows")}>flows</a>, meta.name || "new"]} full flowPage>
       <BlocksContext.Provider value={{ byKey, trace }}>
         <div className="h-full min-h-0 w-full min-w-0 overflow-hidden grid grid-cols-[248px_minmax(0,_1fr)_352px] h-full min-h-0 w-full p-0! max-navigation:grid-cols-1">
-          <Palette blocks={blocks} onAdd={addBlock} />
+          <Palette blocks={mail ? blocks : blocks.filter((b) => b.category !== "mail")} onAdd={addBlock} />
           <div className="relative min-h-0 min-w-0 overflow-hidden bg-canvas [&>.react-flow]:absolute [&>.react-flow]:inset-[44px_0_0_0]" ref={wrapper} onDrop={onDrop} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}>
             <div className="flow-toolbar absolute z-[4] top-0 left-0 right-0 flex items-center justify-between gap-3 pointer-events-auto h-[44px] p-[0_10px_0_14px] bg-canvas border-b border-b-line">
               <div className="flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5 flow-toolbar-title pointer-events-auto min-w-0 p-0 bg-none border-0 rounded-none [&_b]:max-w-[220px] [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap">

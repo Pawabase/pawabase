@@ -1,4 +1,4 @@
-"""The plan's monthly email limits. One instance is one project, so the month's count covers every environment."""
+"""The plan's monthly email limits."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from gatekit import PawabaseError
 from tortoise import connections
 
-from control.delivery.mail.models import MailUsage
-from control.delivery.state import State
-from control.platform.ids import new_ulid
+from mail.models import MailUsage
+from mail.state import State
+from gatekit.data.ids import new_ulid
 
 METERED = {"max_emails_per_month": "emails", "max_pawabase_emails_per_month": "pawabase_emails"}
 NOUNS = {"max_emails_per_month": "emails this month", "max_pawabase_emails_per_month": "emails this month through Pawabase mail"}

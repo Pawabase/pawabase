@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from email.utils import parseaddr
 
-from control.delivery.mail.models import MailLog
+from mail.models import MailLog
 
 #: Messages that have not gone out yet.
 WAITING = ("queued", "scheduled")
@@ -13,7 +13,7 @@ WAITING = ("queued", "scheduled")
 async def erase_address(email: str) -> int:
     """Drop *email* and what was said from every message sent to it, keeping the record that a message went out. Returns how many changed.
 
-    A message still waiting to go to nobody else is canceled. Call it with the database context (in a request, or ``control.in_db``).
+    A message still waiting to go to nobody else is canceled. Call it with the database context (in a request, or ``Mail.in_db``).
     """
     address = (email or "").strip().lower()
     if not address:

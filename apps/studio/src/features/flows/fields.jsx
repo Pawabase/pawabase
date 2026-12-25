@@ -9,6 +9,7 @@ import { PolicyPicker } from "@/features/definitions/PolicyPicker";
 import { Icon } from "@/shared/components/icons";
 import { IconButton, JsonInput, Popover, Select, Switch, TagInput } from "@/shared/components/ui";
 import { envPath, useApi } from "@/app/core/api";
+import { hasMail, useEngine } from "@/app/core/engine";
 
 // ── what the environment has ─────────────────────────────────────────────
 
@@ -24,7 +25,7 @@ export function useSources(env) {
   const resources = useApi(envPath(env, "/resources"), { params: { limit: 500 } });
   const flows = useApi(envPath(env, "/flows"));
   const buckets = useApi(envPath(env, "/buckets"));
-  const templates = useApi(envPath(env, "/mail-templates"));
+  const templates = useApi(hasMail(useEngine()) ? envPath(env, "/mail-templates") : null);
   const policies = useApi(envPath(env, "/policies"));
   const secrets = useApi(envPath(env, "/secrets"));
   const hooks = useApi(envPath(env, "/inbound-hooks"));

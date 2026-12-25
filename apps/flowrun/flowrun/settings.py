@@ -22,6 +22,8 @@ class Settings(Config):
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
     control_url: str = "http://control:31748"
+    #: The mail service. Empty when the project has no Mail; a step that sends an email then fails and says so.
+    mail_url: str = ""
     #: ``local`` and ``testing`` let webhooks reach private addresses.
     app_env: str = "production"
     debug: bool = False
