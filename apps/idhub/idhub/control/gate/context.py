@@ -21,11 +21,13 @@ class PlatformContext:
         role: ``anon`` (publishable key) or ``service`` (secret key, the admin token, or Studio): service bypasses policies.
         key_id: The API key presented, if any.
         scopes: The key's scopes; empty is unrestricted within the role.
+        platform: The instance's admin token was presented. Only whoever runs the server has it; a project's owner does not.
     """
 
     role: str = "anon"
     key_id: str | None = None
     scopes: tuple[str, ...] = field(default_factory=tuple)
+    platform: bool = False
 
     @property
     def is_service(self) -> bool:
@@ -54,4 +56,12 @@ def require_service(ctx: Any) -> PlatformContext:
     context = require_context(ctx)
     if not context.is_service:
         raise HTTPException(status_code=401, detail="a secret key is required")
+    return context
+
+
+def require_platform(ctx: Any) -> PlatformContext:
+    """The admin token: what the platform sets on a project and its owner may not change."""
+    context = require_context(ctx)
+    if not context.platform:
+        raise PawabaseError("Only the platform can change this.", status=403, code="platform_only")
     return context

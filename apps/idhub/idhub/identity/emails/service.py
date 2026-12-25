@@ -4,19 +4,14 @@ Overrides live in the environment's auth settings::
 
     "emails": {"verify": {"subject": "Confirm your {project} account", "text": "... {link} ..."}}
 
-or hand a message to one of the environment's published mail templates, which then reads
-``project``, ``email``, ``link`` (and the kind's other values) and ``brand``
-(``name``, ``logo_url``, ``primary``)::
-
-    "emails": {"verify": {"template": "welcome"}}
-
 Placeholders are ``{project}``, ``{link}``, ``{email}`` and, for invitations,
-``{organization}`` and ``{role}``. Delivery goes through control, so it uses the environment's own mail provider.
+``{organization}`` and ``{role}``. :mod:`idhub.identity.emails.mailer` sends them.
 """
 
 from __future__ import annotations
 
 import html as html_lib
+import re
 from typing import Any
 
 from idhub.container import Idhub
@@ -236,6 +231,42 @@ class _Safe(dict):
         return "{" + key + "}"
 
 
+#: What a message cannot do without: the link or the code it exists to carry.
+NEEDS = {
+    "verify": "link", "recovery": "link", "magic": "link", "email_code": "code", "invite": "link", "mfa_code": "code", "email_change": "link",
+}  # fmt: skip
+WORDS = {"subject": 200, "text": 5000}
+_PLACEHOLDER = re.compile(r"\{([a-z_]*)\}")
+
+
+def clean(emails: Any, *, strict: bool = True) -> dict[str, dict[str, str]]:
+    """The project's own wording, checked so that no message can fail to be written or arrive without its link. Raises ``ValueError``."""
+    if not isinstance(emails, dict):
+        raise ValueError("emails is an object of messages")
+    out: dict[str, dict[str, str]] = {}
+    for kind, words in emails.items():
+        if kind not in DEFAULTS:
+            raise ValueError(f"{kind!r} is not a sign-in email")
+        if not isinstance(words, dict):
+            raise ValueError(f"emails.{kind} is an object with subject and text")
+        kept = {}
+        for name, most in WORDS.items():
+            value = words.get(name)
+            if not value:
+                continue
+            if not isinstance(value, str) or len(value) > most:
+                raise ValueError(f"emails.{kind}.{name} is text of at most {most:,} characters")
+            if re.search(r"[{}]", _PLACEHOLDER.sub("", value)):
+                raise ValueError(f"emails.{kind}.{name} has a brace that is not part of a placeholder like {{project}}")
+            kept[name] = value
+        needed = NEEDS.get(kind)
+        if needed and "text" in kept and f"{{{needed}}}" not in kept["text"]:
+            raise ValueError(f"emails.{kind}.text must contain {{{needed}}}")
+        if kept:
+            out[kind] = kept
+    return out
+
+
 def _brand(config: AuthConfig) -> dict[str, str]:
     """The fixed Pawabase identity plus the two colour tokens exposed in Studio."""
     branding = config.branding or {}
@@ -247,22 +278,7 @@ def _brand(config: AuthConfig) -> dict[str, str]:
     }
 
 
-async def _stored_template(k: Idhub, config: AuthConfig, kind: str) -> str | None:
-    """The name of the published mail template chosen for this message, or nothing when it should use the default. control keeps
-    templates, so it is asked whether this one is ready."""
-    name = (config.emails.get(kind) or {}).get("template")
-    if not name or not await k.control.template_ready(name):
-        return None
-    return name
-
-
 async def send(k: Idhub, config: AuthConfig, kind: str, to: str, **values: Any) -> None:
-    chosen = await _stored_template(k, config, kind)
-    if chosen:
-        data = {"project": config.project_name or "Pawabase", "email": to, "brand": _brand(config)}
-        data.update(values)
-        await k.mail.send(to=to, subject="", text="", html=None, template=chosen, data=data)
-        return
     override = config.emails.get(kind) or {}
     template = {**DEFAULTS[kind], **override}
     if kind == "recovery" and "minutes" not in values:
@@ -271,4 +287,4 @@ async def send(k: Idhub, config: AuthConfig, kind: str, to: str, **values: Any) 
     subject = template["subject"].format_map(values)
     text = template["text"].format_map(values)
     html = render_html(kind, dict(values), _brand(config), override.get("text"))
-    await k.mail.send(to=to, subject=subject, text=text, html=html)
+    await k.mail.send(to=to, subject=subject, text=text, html=html, kind=kind, name=config.project_name or "Pawabase")

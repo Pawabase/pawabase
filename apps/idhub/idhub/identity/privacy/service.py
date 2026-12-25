@@ -21,6 +21,7 @@ from idhub.credentials.user_keys.models import UserApiKey
 from idhub.identity.accounts.models import Identity, LoginEvent, PasswordHistory, User
 from idhub.identity.accounts.service import user_view
 from idhub.identity.devices.models import Device
+from idhub.identity.emails.models import AuthMail
 from idhub.identity.privacy.models import PrivacyRequest
 from idhub.identity.sessions.models import SessionInfo
 from idhub.identity.sessions.service import revoke_all
@@ -150,6 +151,7 @@ async def erase_user(k: Idhub, user: User) -> dict[str, int]:
     )
     # The request log and the mail log are control's: it clears who made each request and the address of each message.
     removed.update(await k.control.erase(uid, user.email))
+    removed["emails"] = removed.get("emails", 0) + await AuthMail.filter(to__iexact=user.email).delete()
     org_ids = await Organization.all().values_list("id", flat=True)
     removed["organization_activity"] = await OrgAuditEvent.filter(
         organization_id__in=list(org_ids), actor=uid

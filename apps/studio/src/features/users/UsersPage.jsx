@@ -12,7 +12,7 @@ import Flow from "@/features/users/auth/Flow";
 import Invitations from "@/features/users/auth/Invitations";
 import Orgs from "@/features/users/auth/Organizations";
 import Mfa from "@/features/users/auth/Mfa";
-import EmailTemplates from "@/features/users/auth/EmailTemplates";
+import Email from "@/features/users/auth/Email";
 import ApiKeys from "@/features/users/directory/ApiKeys";
 import Machines from "@/features/users/directory/Machines";
 import Attributes from "@/features/users/directory/Attributes";
@@ -60,7 +60,7 @@ const AUTH_ABOUT = {
   events: "Every sign-in, refresh and failure, newest first.",
   privacy: "Exports and erasures of a person's data. Open a person, then Security, to make one. Each is kept as a record with no personal data in it.",
   transfer: "Move people, roles and organizations between environments.",
-  emails: "Choose Pawabase's default wording or one of your mail templates for each message.",
+  emails: "Who sends sign-in email, what it says, and what went out.",
 };
 
 export default function Users({ env }) {
@@ -95,7 +95,7 @@ export default function Users({ env }) {
       {tab === "events" && <Events base={base} />}
       {tab === "privacy" && <PrivacyRequests base={base} />}
       {tab === "transfer" && <Transfer env={env} base={base} />}
-      {tab === "emails" && <EmailTemplates env={env} />}
+      {tab === "emails" && <Email env={env} base={base} />}
     </Layout>
   );
 }
