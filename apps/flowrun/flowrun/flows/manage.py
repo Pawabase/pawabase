@@ -19,7 +19,7 @@ from flowrun.container import Flowrun
 from flowrun.events.envelope import PlatformEvent
 from flowrun.events.models import EventLog
 from flowrun.events.processor import flow_event_entries
-from flowrun.flows import FlowError, default_registry, validate_flow
+from flowrun.flows import FlowError, default_registry, insights, validate_flow
 from flowrun.flows.execution import NotFound, run_flow
 from flowrun.flows.models import FlowRun
 from flowrun.hooks import inbound
@@ -150,6 +150,15 @@ def register(r: Router, platform: Flowrun) -> None:
             "top_flows": [{"name": row["flow"], "count": row["total"]} for row in flows],
             "failures": [{"id": f["id"], "flow": f["flow"], "error": (f["error"] or "")[:200], "at": f["created_at"].isoformat()} for f in failures],
         }
+
+    @r.get(f"{base}/flow-insights", auth=MANAGE, tags=["flows"], summary="Runs, events and webhooks over a period")
+    async def flow_insights(ctx: HttpContext):
+        """What Analytics shows, over ``minutes``: every run is counted, however many there were."""
+        try:
+            minutes = max(5, min(int(ctx.query_params.get("minutes", 1440)), 60 * 24 * 90))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="minutes must be a number") from exc
+        return await insights.read(minutes)
 
     @r.get(f"{base}/flow-runs/{{run_id}}", auth=MANAGE, tags=["flows"], summary="One flow run with its trace")
     async def flow_run(ctx: HttpContext, run_id: str):
