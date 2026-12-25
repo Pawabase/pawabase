@@ -38,6 +38,12 @@ jobs:
           [ "$declared" = "$version" ] || { echo "::error::tag says $version but $file says $declared"; exit 1; }
           echo "part=$part" >> "$GITHUB_OUTPUT"; echo "version=$version" >> "$GITHUB_OUTPUT"; echo "service=$service" >> "$GITHUB_OUTPUT"
 
+  # The compose files and server scripts reach every server, so a whole one is run on them first, new and updated.
+  stack:
+    needs: check
+    if: needs.check.outputs.part == 'deploy'
+    uses: ./.github/workflows/stack.yml
+
   image:
     needs: check
     if: needs.check.outputs.service == 'yes'
@@ -86,8 +92,8 @@ jobs:
           docker buildx imagetools create $tags "$REGISTRY/$part:$version-amd64" "$REGISTRY/$part:$version-arm64"
 
   release:
-    needs: [check, join]
-    if: always() && needs.check.result == 'success' && (needs.join.result == 'success' || needs.join.result == 'skipped')
+    needs: [check, join, stack]
+    if: always() && needs.check.result == 'success' && (needs.stack.result == 'success' || needs.stack.result == 'skipped') && (needs.join.result == 'success' || needs.join.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

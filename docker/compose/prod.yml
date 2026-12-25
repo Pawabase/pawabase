@@ -78,6 +78,7 @@ services:
     read_only: true
     tmpfs: ["/tmp"]
   mail:
+    profiles: ["mail"]   # asked for by lib.sh and bin/pawabase when .env has its key. A server updated by an older deploy.sh never asks, and has no key
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_MAIL:-512m}
     cpus: ${PAWABASE_CPU_MAIL:-1.0}

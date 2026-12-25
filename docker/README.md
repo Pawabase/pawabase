@@ -18,7 +18,7 @@ docker/
 ## Layering
 
 ```bash
-docker compose -f compose.yml -f docker/compose/prod.yml -f docker/compose/backup.yml --profile studio up -d --build
+docker compose -f compose.yml -f docker/compose/prod.yml -f docker/compose/backup.yml --profile mail --profile studio up -d --build
 # the same, shorter:
 PAWABASE_STACKS=prod,backup bin/pawabase up
 ```
@@ -28,7 +28,7 @@ Later files win. Overlays are independent unless noted, so combine freely. Relat
 | Overlay | Use it for | Settings (in `.env` or the shell) |
 | --- | --- | --- |
 | `dev.yml` | Working on the code: source is bind-mounted, uvicorn reloads on change, PgBouncer is published on 6432. | |
-| `prod.yml` | A server that stays up: json-file log rotation, memory and CPU limits, `no-new-privileges`, all capabilities dropped, read-only root filesystem with a tmpfs `/tmp`. | `PAWABASE_MEM_<SERVICE>` (for example `PAWABASE_MEM_TABLO=1g`) |
+| `prod.yml` | A server that stays up (Mail runs with `--profile mail`): json-file log rotation, memory and CPU limits, `no-new-privileges`, all capabilities dropped, read-only root filesystem with a tmpfs `/tmp`. | `PAWABASE_MEM_<SERVICE>` (for example `PAWABASE_MEM_TABLO=1g`) |
 | `scale.yml` | More than one copy of idhub, tablo, storage_api and control. Their host ports are released and the gateway balances across the replicas. | `docker compose ... up -d --scale tablo=3` |
 | `s3.yml` | Files in your own S3-compatible store instead of the local volume. | `OBJECTS_ENDPOINT` and `OBJECTS_BUCKET` (both required), `OBJECTS_REGION`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY` |
 | `public.yml` | The gateway reachable from the internet on 80 and 443. Put your certificate in `docker/certs`. | `BIND_ADDRESS`, `GATEWAY_HOST_PORT` |

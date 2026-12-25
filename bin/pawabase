@@ -50,7 +50,8 @@ compose_args() {
     args+=(-f "docker/compose/$s.yml")
   done
   # an instance Cloud runs, from before Mail was a service of its own, has no key for it
-  [ -f "$ENV_FILE" ] && [ -z "$(envval MAIL_SERVICE_KEY)" ] && args+=(-f docker/compose/without-mail.yml)
+  if [ -f "$ENV_FILE" ] && [ -z "$(envval MAIL_SERVICE_KEY)" ]; then args+=(-f docker/compose/without-mail.yml)
+  else case ",$STACKS," in *,without-mail,*) ;; *) args+=(--profile mail) ;; esac; fi   # prod.yml only runs Mail when asked
   [ "$STUDIO" = "1" ] && args+=(--profile studio)
   printf '%s\0' "${args[@]}"
 }
