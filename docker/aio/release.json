@@ -1,11 +1,11 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "min_from": "1.0.0",
   "requires": {},
   "security": false,
   "schema": "compatible",
   "parts": {
-    "idhub": "1.3.0",
+    "idhub": "1.4.0",
     "tablo": "1.2.0",
     "storage_api": "1.2.0",
     "realtime": "1.1.0",
