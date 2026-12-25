@@ -47,6 +47,8 @@ def register(r: Router) -> None:
                 query = query.filter(status=int(status))
         if ctx.query_params.get("search"):
             query = query.filter(path__icontains=ctx.query_params["search"])
+        if ctx.query_params.get("app") == "1":  # what the project's own apps asked for: not Studio at work
+            query = query.exclude(Q(path__startswith="/studio/") | Q(path__startswith="/internal/") | Q(path__startswith="/platform/") | Q(path__contains="/manage/"))
         if ctx.query_params.get("country"):
             query = query.filter(country=ctx.query_params["country"].upper()[:2])
         area = ctx.query_params.get("area") or ctx.query_params.get("service")
