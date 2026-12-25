@@ -257,7 +257,7 @@ async def test_searching_a_name_column(api):
 
 async def test_list_is_paginated_unless_asked_not_to(blog):
     anon = blog.context_headers()
-    paged = (await blog.http.get("/rest/v1/posts?per_page=2", headers=anon)).json()
+    paged = (await blog.http.get("/rest/v1/posts?per_page=2&count=true", headers=anon)).json()
     assert (
         len(paged["data"]) == 2
         and paged["page"] == 1
@@ -271,3 +271,14 @@ async def test_list_is_paginated_unless_asked_not_to(blog):
 
     narrowed = (await blog.http.get("/rest/v1/posts?paginate=false&q=search", headers=anon)).json()
     assert [p["title"] for p in narrowed["data"]] == ["Search deep dive"]
+
+
+async def test_the_total_is_counted_when_asked_and_free_on_the_last_page(blog):
+    anon = blog.context_headers()
+
+    async def total(query: str):
+        return (await blog.http.get(f"/rest/v1/posts?{query}", headers=anon)).json()["total"]
+
+    assert await total("per_page=2") is None and await total("per_page=2&count=true") == 3
+    assert await total("per_page=2&page=2") == 3  # one record on it: the end
+    assert await total("per_page=2&page=9") is None and await total("per_page=2&page=9&count=true") == 3

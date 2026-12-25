@@ -272,6 +272,11 @@ def register_resource(app: SilloApp, state: DataState, resource: Any) -> list[st
                 type=str,
                 description="Full-text search over the resource's configured search fields",
             ),
+            count=Query(
+                False,
+                type=bool,
+                description="Set true to get `total`, the number of matches, on every page. It takes a second query; without it `total` is null until the last page",
+            ),
         ):
             plan = ctx.scope[PLAN_SCOPE_KEY]
             store = await state.store(resource.name)
@@ -305,6 +310,7 @@ def register_resource(app: SilloApp, state: DataState, resource: Any) -> list[st
                 select=None,
                 search=q,
                 search_fields=search_fields,
+                count=count and plan.residual is None,
             )
             if page is None and len(rows) > MAX_UNPAGINATED:
                 raise HTTPException(
