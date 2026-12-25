@@ -153,9 +153,9 @@ async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]
                 )
             )
     since = datetime.now(UTC) - timedelta(minutes=minutes)
-    mail_failed = await MailLog.filter(created_at__gte=since, status="failed").count()
+    mail_failed = await MailLog.filter(created_at__gte=since, status__in=("failed", "bounced")).count()
     if mail_failed:
-        found.append(_finding("warning", "mail", "Email is not being sent", f"{mail_failed:,} emails failed to send in {window}.", "mail"))
+        found.append(_finding("warning", "mail", "Email is not arriving", f"{mail_failed:,} emails failed or bounced in {window}.", "mail"))
     return found
 
 

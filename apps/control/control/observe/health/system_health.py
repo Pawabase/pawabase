@@ -109,11 +109,6 @@ def window_of(minutes: int, now: datetime) -> tuple[datetime, datetime, timedelt
     return start, end, step, window
 
 
-async def mail_report(minutes: int) -> dict[str, Any]:
-    start, end, step, window = window_of(minutes, datetime.now(UTC))
-    return {"window": window, "mail": await _mail(start, end, step)}
-
-
 async def system_report(n: Control, minutes: int) -> dict[str, Any]:
     now = datetime.now(UTC)
     start, end, step, window = window_of(minutes, now)
@@ -457,6 +452,10 @@ async def _webhooks(n: Control, start: datetime, end: datetime, step: timedelta,
     }
 
 
+#: The log's settled statuses as what the report counts. A bounce was accepted by the mail server, but it did not arrive.
+MAIL_OUTCOME = {"sent": "sent", "delivered": "sent", "suppressed": "suppressed", "failed": "failed", "bounced": "failed", "complained": "failed"}
+
+
 async def _mail(start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
     rows = (
         await MailLog.filter(created_at__gte=start)
@@ -469,7 +468,9 @@ async def _mail(start: datetime, end: datetime, step: timedelta) -> dict[str, An
     failures = Grouped()
     counts = {"sent": 0, "suppressed": 0, "failed": 0}
     for row in rows:
-        status = row["status"] if row["status"] in counts else "sent"
+        status = MAIL_OUTCOME.get(row["status"])
+        if status is None:  # still waiting, or canceled: nothing became of it
+            continue
         counts[status] += 1
         series.add(row["created_at"], status)
         entry = by_template[row["template"] or row["subject"] or "(untitled)"]
@@ -488,7 +489,7 @@ async def _mail(start: datetime, end: datetime, step: timedelta) -> dict[str, An
             )
     return {
         "series": series.rows,
-        "totals": {"total": len(rows), **counts},
+        "totals": {"total": sum(counts.values()), **counts},
         "by_template": sorted(
             ({"template": n, **e} for n, e in by_template.items()), key=lambda r: -r["total"]
         )[:10],

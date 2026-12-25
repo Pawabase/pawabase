@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import copy
 import logging
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -15,9 +14,11 @@ from jinja2 import TemplateError, TemplateSyntaxError
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
+from tortoise import connections
 
 from control.container import Control, control_of
 from control.delivery.common import NAME_PATTERN, audit, changed, dump, page_params
+from control.delivery.mail import insights
 from control.delivery.mail.models import (
     MailKit,
     MailLog,
@@ -161,6 +162,24 @@ def _summary(row: MailLog) -> dict[str, Any]:
     return data
 
 
+def _minutes(ctx: HttpContext, default: int) -> int:
+    """``?minutes=``, between 5 minutes and 90 days; *default* when it is missing or not a number."""
+    try:
+        return max(5, min(int(ctx.query_params["minutes"]), 60 * 24 * 90))
+    except (KeyError, ValueError):
+        return default
+
+
+async def _matching(needle: str) -> list[str]:
+    """The newest messages whose subject or recipients contain *needle*. Recipients are a JSON list, so its text is searched."""
+    wanted = "%" + needle.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    _, rows = await connections.get("default").execute_query(
+        "SELECT id FROM pb_mail_log WHERE lower(subject) LIKE $1 ESCAPE '\\' OR lower(CAST(\"to\" AS TEXT)) LIKE $1 ESCAPE '\\' ORDER BY id DESC LIMIT 1000",
+        [wanted],
+    )
+    return [row["id"] for row in rows]
+
+
 def _mentions(value: Any, name: str) -> bool:
     """Whether a flow definition sends the template *name* (a node whose ``template`` is it)."""
     if isinstance(value, dict):
@@ -293,26 +312,19 @@ def register(r: Router) -> None:
     async def mail_log(ctx: HttpContext):
         manage(ctx)
         limit, offset = page_params(ctx, default=100)
-        query = MailLog.all()
         params = ctx.query_params
-        if params.get("status") and params["status"] != "all":
-            query = query.filter(status=params["status"])
-        if params.get("template"):
-            query = query.filter(template=params["template"])
-        if params.get("q"):
-            needle = params["q"]
-            # Recipients are a JSON list: search its text form along with the subject.
-            rows = await query.order_by("-id").limit(2000)
-            needle_lower = needle.lower()
-            rows = [
-                row
-                for row in rows
-                if needle_lower in (row.subject or "").lower()
-                or any(needle_lower in str(addr).lower() for addr in row.to or [])
-            ]
-            return {"data": [_summary(row) for row in rows[offset : offset + limit]]}
-        rows = await query.order_by("-id").offset(offset).limit(limit)
-        return {"data": [_summary(row) for row in rows]}
+        query = MailLog.all()
+        if statuses := [value for value in (params.get("status") or "").split(",") if value and value != "all"]:
+            query = query.filter(status__in=statuses)
+        for field in ("template", "source"):
+            if params.get(field):
+                query = query.filter(**{field: params[field]})
+        if minutes := _minutes(ctx, 0):
+            query = query.filter(created_at__gte=datetime.now(UTC) - timedelta(minutes=minutes))
+        if needle := (params.get("q") or "").strip():
+            query = query.filter(id__in=await _matching(needle))
+        rows = await query.order_by("-id").offset(offset).limit(limit + 1)
+        return {"data": [_summary(row) for row in rows[:limit]], "more": len(rows) > limit}
 
     @r.get(
         f"{base}/mail/log/{{id}}",
@@ -367,60 +379,15 @@ def register(r: Router) -> None:
         return {"canceled": True}
 
     @r.get(
-        f"{base}/mail/stats",
+        f"{base}/mail/insights",
         tags=["mail"],
-        summary="Totals, a daily series and recent errors",
+        summary="Mail over a period",
     )
-    async def mail_stats(ctx: HttpContext):
+    async def mail_insights(ctx: HttpContext):
+        """What became of the mail of the last ``minutes``: over time, by template, by what sent it and by where it went, with why messages
+        did not arrive, which addresses keep failing, how long mail waited, and this month's sending against the plan."""
         manage(ctx)
-        try:
-            days = max(1, min(int(ctx.query_params.get("days", 30)), 365))
-        except ValueError:
-            days = 30
-        since = datetime.now(UTC) - timedelta(days=days)
-        rows = await MailLog.filter(created_at__gte=since).only(
-            "id", "status", "template", "created_at", "error", "subject", "to"
-        )
-        totals = Counter(row.status for row in rows)
-        series: dict[str, Counter] = {}
-        for offset in range(days - 1, -1, -1):
-            series[(datetime.now(UTC) - timedelta(days=offset)).date().isoformat()] = Counter()
-        for row in rows:
-            key = row.created_at.date().isoformat()
-            if key in series:
-                series[key][row.status] += 1
-        templates = Counter(row.template for row in rows if row.template)
-        errors = sorted(
-            (row for row in rows if row.status == "failed"), key=lambda row: row.id, reverse=True
-        )[:8]
-        return {
-            "days": days,
-            "total": len(rows),
-            "by_status": dict(totals),
-            "series": [
-                {
-                    "day": day,
-                    "sent": c["sent"],
-                    "failed": c["failed"],
-                    "suppressed": c["suppressed"],
-                }
-                for day, c in series.items()
-            ],
-            "top_templates": [
-                {"template": name, "count": count} for name, count in templates.most_common(6)
-            ],
-            "errors": [
-                {
-                    "id": row.id,
-                    "subject": row.subject,
-                    "to": row.to,
-                    "error": row.error,
-                    "created_at": row.created_at,
-                }
-                for row in errors
-            ],
-            "scheduled": await MailLog.filter(status="scheduled").count(),
-        }
+        return await insights.read(await load(control_of(ctx)), _minutes(ctx, 1440))
 
     # ── sending ──────────────────────────────────────────────────────────
 
