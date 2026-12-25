@@ -1,0 +1,66 @@
+name: stack
+# A whole server, run by the scripts Pawabase Cloud uses (docker/vm), on the published images docker/aio/release.json names:
+#   fresh    a new server on this version
+#   updated  a server on 1.1.0 with data in it, brought to this version one part at a time, as Cloud does it
+# The images must be on Docker Hub already, so tag the parts first. A "deploy" release runs this and is not published when it fails.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request: {paths: [".github/workflows/stack.yml", "docker/check/**"]}
+
+permissions: {contents: read}
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {from: [fresh, updated]}
+    env: {OLD_DEPLOY: "1.1.0", OLD_PARTS: pawabase-v1.1.1}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: The project's own values
+        run: |
+          pip install -q cryptography
+          python3 bin/setup.py >/dev/null
+          { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env
+            echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
+          versions() { python3 -c 'import json,sys; [print(f"{k.upper()}_VERSION={v}") for k, v in json.load(sys.stdin)["parts"].items() if k != "studio"]'; }
+          cp .env /tmp/seed.env
+          sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
+          version="$(jq -r .version docker/vm/release.json)"
+          echo "$version" > RELEASE && tar -czf /tmp/bundle.tgz RELEASE compose.yml docker
+          if [ "${{ matrix.from }}" = fresh ]; then
+            grep -v '^EDGE_SEED=' .env > /opt/pawabase/.env; versions < docker/aio/release.json >> /opt/pawabase/.env
+            tar -xzf /tmp/bundle.tgz -C /opt/pawabase
+          else
+            # before Mail had a key of its own
+            grep -v -e '^EDGE_SEED=' -e '^MAIL_' .env > /opt/pawabase/.env; git show "$OLD_PARTS:docker/aio/release.json" | versions >> /opt/pawabase/.env
+            curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/deploy-v$OLD_DEPLOY/bundle.tgz" | tar -xz -C /opt/pawabase
+          fi
+          echo "DEPLOY=$version" >> "$GITHUB_ENV"
+      - name: Start it
+        run: bash /opt/pawabase/docker/vm/start.sh
+      - if: matrix.from == 'updated'
+        name: Use it, then update it
+        run: |
+          python3 docker/check/smoke.py make
+          # the server's own (old) script installs the new bundle; it is not published yet, so its download is answered from here
+          mkdir -p /tmp/bin
+          printf '#!/bin/sh\ncase "$*" in *deploy-v%s/bundle.tgz*) exec cat /tmp/bundle.tgz;; esac\nexec /usr/bin/curl "$@"\n' "$DEPLOY" > /tmp/bin/curl; chmod +x /tmp/bin/curl
+          PATH="/tmp/bin:$PATH" bash /opt/pawabase/docker/vm/deploy.sh "$DEPLOY"
+          for part in $(jq -r '.parts | keys[] | select(. != "studio" and . != "mail")' docker/aio/release.json); do
+            bash /opt/pawabase/docker/vm/rollout.sh "$part" "$(jq -r ".parts.$part" docker/aio/release.json)"
+          done
+      - name: Use it
+        run: |
+          export STUDIO_KEY="$(python3 bin/setup.py key service_role 600)"
+          if [ "${{ matrix.from }}" = fresh ]; then python3 docker/check/smoke.py make studio mail; else python3 docker/check/smoke.py find studio; fi
+      - if: always()
+        name: What ran
+        run: |
+          cd /opt/pawabase && cat versions.env RELEASE
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+          for c in $(docker ps -a --format '{{.Names}} {{.Status}}' | grep -v '(healthy)' | cut -d' ' -f1); do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done
