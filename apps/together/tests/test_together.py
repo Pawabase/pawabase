@@ -79,7 +79,8 @@ async def test_a_request_and_its_tasks_know_their_service():
 
 
 @pytest.mark.skipif(not REDIS, reason="no Redis to start the services with")
-def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path):
+@pytest.mark.parametrize("count", [1, 2])
+def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path, count):
     spec = importlib.util.spec_from_file_location("instance_setup", HERE.parents[1] / "bin" / "setup.py")
     setup = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(setup)
@@ -89,7 +90,7 @@ def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path):
         prefix = service.name.upper()
         env |= {f"{prefix}_DATABASE_URL": f"sqlite://{tmp_path}/db", f"{prefix}_GENERATE_SCHEMAS": "true", f"{prefix}_REDIS_URL": str(REDIS), f"{prefix}_SECRET": "s" * 40,
                 **{f"{prefix}_{other.name.upper()}_URL": f"http://127.0.0.1:{other.port}" for other in SERVICES}, f"{prefix}_DATA_URL": f"sqlite://{tmp_path}/db", f"{prefix}_ISSUER": "http://localhost", f"{prefix}_PUBLIC_URL": "http://localhost"}  # fmt: skip
-    env |= {"FLOWRUN_INLINE_WORKER": "true", "FLOWRUN_INLINE_SCHEDULER": "true", "IDHUB_ADMIN_TOKEN": "a" * 24, "IDHUB_EDGE_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
+    env |= {"PAWABASE_SHARED": str(count), "FLOWRUN_INLINE_WORKER": "true", "FLOWRUN_INLINE_SCHEDULER": "true", "IDHUB_ADMIN_TOKEN": "a" * 24, "IDHUB_EDGE_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
     said = tmp_path / "out.txt"
     with said.open("w") as out:
         process = subprocess.Popen([sys.executable, "-m", "together"], cwd=tmp_path, env=env, stdout=out, stderr=subprocess.STDOUT)

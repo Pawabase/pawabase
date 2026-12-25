@@ -6,6 +6,7 @@ Claims jobs from Postgres with ``SKIP LOCKED``, runs them, and reports a heartbe
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import socket
@@ -55,9 +56,13 @@ class QueueWorker:
 
     async def run(self) -> None:
         running: set[asyncio.Task[None]] = set()
+        idle = False
         while not self._stop.is_set():
             running = {task for task in running if not task.done()}
             claimed_any = False
+            if idle and not await self.platform.queue.due(self.queues):  # one read, instead of trying to claim from each queue in turn
+                await self._rest()
+                continue
             while len(running) < self.concurrency and not self._stop.is_set():
                 claimed = None
                 for name in self.queues:
@@ -71,13 +76,16 @@ class QueueWorker:
             if running:
                 await asyncio.wait(running, timeout=self.sleep, return_when=asyncio.FIRST_COMPLETED)
             elif not claimed_any:
-                try:
-                    await asyncio.wait_for(self.platform.queue.pushed.wait(), timeout=self.sleep)
-                except TimeoutError:
-                    pass
-                self.platform.queue.pushed.clear()
+                await self._rest()
+            idle = not running and not claimed_any
         if running:
             await asyncio.gather(*running, return_exceptions=True)
+
+    async def _rest(self) -> None:
+        """Until this process queues something, or the next look."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self.platform.queue.pushed.wait(), timeout=self.sleep)
+        self.platform.queue.pushed.clear()
 
     async def _run_one(self, claimed: Any) -> None:
         from flowrun.jobs.registry import JOBS
