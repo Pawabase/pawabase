@@ -30,7 +30,11 @@ class EventBus:
         self.memory: list[dict[str, Any]] = []
 
     async def emit(self, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str = "", id: str | None = None) -> dict[str, Any]:
-        event = {
+        return await self.send(self.make(type_, data, actor=actor, subject=subject, id=id))
+
+    def make(self, type_: str, data: dict[str, Any], *, actor: str | None = None, subject: str = "", id: str | None = None) -> dict[str, Any]:
+        """The event, not published yet."""
+        return {
             "specversion": "1.0",
             "id": id or secrets.token_hex(13),
             "source": self.source,
@@ -41,6 +45,9 @@ class EventBus:
             "actor": actor,
             "data": data,
         }
+
+    async def send(self, event: dict[str, Any]) -> dict[str, Any]:
+        type_, data, actor, subject = event["type"], event["data"], event["actor"], event["subject"]
         self.memory.append(event)
         # what happened is also a line in the project's logs, with who did it (an audit entry is named by what was done)
         done = data.get("action") if type_ == "audit.recorded" and isinstance(data, dict) else None

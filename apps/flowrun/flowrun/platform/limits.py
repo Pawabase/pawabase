@@ -26,16 +26,19 @@ async def used(state: Any, limit: str) -> int:
     return row.value if row else 0
 
 
-async def consume(state: Any, limit: str) -> None:
-    """Count one against a monthly *limit*; refuse once the allowance is used up."""
-    metric = MONTHLY[limit]
+async def refuse_if_used_up(state: Any, limit: str, *, waiting: int = 0) -> None:
+    """Refuse one more once a monthly *limit* is used up. *waiting* are counted but not written yet."""
     allowed = state.limit(limit)
-    if allowed and await used(state, limit) >= allowed:
-        raise QuotaExceeded(limit, allowed, await used(state, limit))
-    updated = await UsageCounter.filter(project_id=state.project_id, metric=metric, period=period()).update(value=F("value") + 1)
-    if not updated:
-        await UsageCounter.get_or_create(project_id=state.project_id, metric=metric, period=period(), defaults={"value": 0})
-        await UsageCounter.filter(project_id=state.project_id, metric=metric, period=period()).update(value=F("value") + 1)
+    if allowed and (count := await used(state, limit) + waiting) >= allowed:
+        raise QuotaExceeded(limit, allowed, count)
+
+
+async def add(project_id: str, metric: str, month: str, amount: int) -> None:
+    """Add *amount* to a monthly count."""
+    row = UsageCounter.filter(project_id=project_id, metric=metric, period=month)
+    if not await row.update(value=F("value") + amount):
+        await UsageCounter.get_or_create(project_id=project_id, metric=metric, period=month, defaults={"value": 0})
+        await row.update(value=F("value") + amount)
 
 
 async def exhausted(state: Any, limit: str) -> tuple[int, int] | None:

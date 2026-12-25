@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from flowrun.container import ROUTED
 from flowrun.events.envelope import PlatformEvent
 from flowrun.events.models import EventLog
 from flowrun.events.processor import EventProcessor, EventRoutingFailed
@@ -283,3 +284,20 @@ async def test_an_event_taken_in_twice_at_the_same_moment_is_queued_once(api, mo
     await asyncio.gather(*(api.platform.intake(from_emitter) for _ in range(5)))
     assert len(pushed) == 1
     assert await JobRun.filter(target="order.placed").count() == 1
+
+
+async def test_an_emitted_event_is_routed_before_it_is_published_and_the_stream_brings_it_back_only_if_that_failed(api, monkeypatch):
+    platform, taken = api.platform, []
+
+    async def intake(event):
+        assert event not in platform.events.memory
+        taken.append(event["id"])
+        if event["type"] == "refused":
+            raise RuntimeError("the database is away")
+
+    monkeypatch.setattr(platform, "intake", intake)
+    good, bad = await platform.emit_event("order.placed", {"id": "o1"}, request_id="r1"), await platform.emit_event("refused", {})
+    published = {event["id"]: event for event in platform.events.memory}
+    assert taken == [good, bad]
+    assert published[good][ROUTED] is True and published[good]["request_id"] == "r1"
+    assert ROUTED not in published[bad]

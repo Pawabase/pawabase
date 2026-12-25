@@ -46,32 +46,20 @@ logger = logging.getLogger("pawabase.events")
 def flow_event_entries(state: State, event: PlatformEvent) -> list[tuple[str, str]]:
     """``(flow, trigger node)`` pairs whose event or resource trigger matches."""
     matches = []
-    for flow in state.flows.values():
-        if not flow.enabled:
-            continue
-        for node in flow.definition.get("nodes", []):
-            data = node.get("data") or {}
-            block = data.get("block")
-            config = data.get("config") or {}
-            if (
-                block == "trigger.event"
-                and config.get("event")
-                and fnmatch.fnmatchcase(event.name, config["event"])
-            ):
-                matches.append((flow.name, node["id"]))
-            elif (
-                block == "trigger.realtime"
-                and config.get("channel")
-                and event.name == "realtime.message"
-            ):
+    for flow, node, block, config in state.event_triggers:
+        if block == "trigger.event":
+            if config.get("event") and fnmatch.fnmatchcase(event.name, config["event"]):
+                matches.append((flow, node))
+        elif block == "trigger.realtime":
+            if config.get("channel") and event.name == "realtime.message":
                 channel = str((event.payload or {}).get("channel", ""))
                 if fnmatch.fnmatchcase(channel, config["channel"]):
-                    matches.append((flow.name, node["id"]))
-            elif block == "trigger.resource" and config.get("resource"):
-                resource, _, change = event.name.rpartition(".")
-                operations = config.get("operations") or ["created", "updated", "deleted"]
-                if resource == config["resource"] and change in operations:
-                    matches.append((flow.name, node["id"]))
+                    matches.append((flow, node))
+        elif config.get("resource"):
+            resource, _, change = event.name.rpartition(".")
+            operations = config.get("operations") or ["created", "updated", "deleted"]
+            if resource == config["resource"] and change in operations:
+                matches.append((flow, node))
     return matches
 
 

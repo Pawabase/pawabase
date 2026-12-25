@@ -26,6 +26,7 @@ from flowrun.endpoints.mounted_code import load_mounted_code
 from flowrun.events.envelope import PlatformEvent
 from flowrun.events.models import EventLog, EventSubscription
 from flowrun.events.processor import UNLOGGED_EVENTS, has_consumers
+from flowrun.flows.ledger import RunLedger
 from flowrun.flows.models import Flow
 from flowrun.hooks.models import InboundHook, WebhookEndpoint
 from flowrun.jobs.models import JobRun
@@ -66,6 +67,20 @@ class State:
     #: When the definitions' version was last compared with the database; it is asked about once a second, not on every use.
     checked_at: float = field(default_factory=time.monotonic)
     _app: Any = None
+    _triggers: list[tuple[str, str, str, dict[str, Any]]] | None = None
+
+    @property
+    def event_triggers(self) -> list[tuple[str, str, str, dict[str, Any]]]:
+        """``(flow, node, block, configuration)`` of every trigger an event can start: found once, then only matched for each event."""
+        if self._triggers is None:
+            self._triggers = [
+                (flow.name, node["id"], data.get("block"), data.get("config") or {})
+                for flow in self.flows.values()
+                if flow.enabled
+                for node in flow.definition.get("nodes", [])
+                if (data := node.get("data") or {}).get("block") in ("trigger.event", "trigger.realtime", "trigger.resource")
+            ]
+        return self._triggers
 
     @property
     def project_id(self) -> str:
@@ -96,6 +111,10 @@ class State:
         return self._app
 
 
+#: On an event flowrun published itself: its flows and webhooks already have it.
+ROUTED = "routed"
+
+
 class Flowrun:
     def __init__(self, settings: Settings, *, kit: Kit | None = None, redis: Redis | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
@@ -107,6 +126,7 @@ class Flowrun:
         #: Outbound calls flows and webhooks make to the world. Tests swap the transport.
         self.outbound = httpx.AsyncClient(timeout=30, follow_redirects=False)
         self.queue = JobQueue()
+        self.ledger = RunLedger(self, settings.run_record_delay)
         self.db: Any = None
         self.app: Any = None
         self.code = load_mounted_code(settings.code_path)
@@ -141,7 +161,7 @@ class Flowrun:
                 ProcessEventJob,  # cycle: the job runs the processor, which uses this module
             )
 
-            # An event flowrun emits arrives here twice, from the emitter and from the stream, perhaps in different processes.
+            # The stream delivers at least once, perhaps to two processes: the key makes it one job.
             await self.dispatch(ProcessEventJob, target=envelope.name, source="event", dedupe_key=f"event:{envelope.id}", event=event)
             return
         if envelope.name in UNLOGGED_EVENTS:
@@ -178,6 +198,7 @@ class Flowrun:
 
     async def close(self) -> None:
         await self.flush_unconsumed()
+        await self.ledger.flush()
         await self.services.close()
         await self.outbound.aclose()
         await self.kit.close()
@@ -288,12 +309,22 @@ class Flowrun:
         return await self.emit_event(name, payload, actor=actor, request_id=request_id)
 
     async def emit_event(self, name: str, payload: Any, *, actor: str | None = None, request_id: str | None = None) -> str:
-        """Publish an event on the instance's stream. Flowrun's own reader routes it (``events/processor.py``) like anyone's."""
+        """Route an event to the flows and webhooks that want it, then publish it on the instance's stream for the other services.
+
+        Flowrun reads that stream too, so what is routed here says so (:data:`ROUTED`) and is not routed again. One that could not be is
+        published without the mark, and the reader tries it."""
         data = payload if isinstance(payload, dict) else {"value": payload}
-        event = await self.events.emit(name, data, actor=actor)
+        event = self.events.make(name, data, actor=actor)
         if request_id:
             event["request_id"] = request_id
-        await self.intake(event)
+        try:
+            await self.intake(event)
+            event[ROUTED] = True
+        except Exception as exc:  # noqa: BLE001
+            if self.redis is None:
+                raise
+            logger.warning("%s could not be routed yet: %s", name, exc)
+        await self.events.send(event)
         return event["id"]
 
     async def publish(self, state: State, channel: str, event: str, payload: Any) -> dict[str, Any]:

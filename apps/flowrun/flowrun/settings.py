@@ -43,6 +43,8 @@ class Settings(Config):
     worker_queues: str = ""
     drain_grace: float = 5.0
     query_timeout: float = 15.0
+    #: Seconds a finished run waits for others, to be written to the history together. 0 writes each one before its caller is answered.
+    run_record_delay: float = 0.25
     #: Hosts flows may call although they resolve to a private address, comma-separated.
     outbound_allow_hosts: str = ""
     #: A directory with ``routes.py``, ``policies.py`` and ``transformers.py`` of the operator's own code.
