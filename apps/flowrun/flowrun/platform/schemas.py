@@ -130,6 +130,9 @@ def validate_fields(fields: Sequence[Mapping[str, Any]], *, path: str = "fields"
                     or not all(isinstance(f, str) for f in sources)
                 ):
                     raise SchemaError(f"{where}: embed.from lists the fields to embed")
+        for wrong, right in (("min", "minimum"), ("max", "maximum")):
+            if wrong in spec:
+                raise SchemaError(f"{where}: {wrong} is not a rule; use {right} for a number, or {wrong}_length for text")
         if "pattern" in spec:
             try:
                 re.compile(spec["pattern"])

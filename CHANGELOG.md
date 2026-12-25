@@ -4,6 +4,9 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Fixed: flows writing on Postgres at the same moment.** About 20 flow writes at once could wait on each other until they timed out, and `resource.increment` could lose changes, so a stock counter could be oversold. An increment is now one statement in the database.
+- **Fixed: an event could run its flows twice.** An event emitted by a flow reached the queue twice, and with more than one process both copies could run. Each event is now queued once.
+- A route's or schema's field with `min` or `max` is refused with the right names (`minimum`, `maximum`). They were ignored before.
 - **Fixed: Studio's SQL editor on Postgres.** It answered "SQL cannot be confined to this environment", because the data service was not allowed to make the role the editor runs as, and PgBouncer would not have let that role in. Existing projects are repaired when the all-in-one image starts, and on compose servers by the `deploy` release, `start.sh` or `bin/pawabase up`. A compose server needs both `tablo` and `deploy`.
 - **Postgres no longer logs every query.** With separate containers it wrote each one to a file, and the logs service stored them in the same database: most of a project's disk after a few days. It now logs queries slower than 500 ms (`PG_LOG_MIN_DURATION`), without the values sent, and no longer logs each connection.
 - **Postgres's log files are limited to a day.** The one file it wrote was never emptied. Existing servers get both changes when the `db` container is created again, which an update does not do; the old `postgres.json` can be deleted after that.

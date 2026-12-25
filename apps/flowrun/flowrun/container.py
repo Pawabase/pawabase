@@ -17,6 +17,7 @@ from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
 from sillo import HttpContext
 from tortoise.exceptions import IntegrityError
+from tortoise.transactions import in_transaction
 from gatekit.policy.engine import PolicyEngine
 
 from flowrun.definitions.models import DefinitionVersion
@@ -140,7 +141,8 @@ class Flowrun:
                 ProcessEventJob,  # cycle: the job runs the processor, which uses this module
             )
 
-            await self.dispatch(ProcessEventJob, target=envelope.name, source="event", event=event)
+            # An event flowrun emits arrives here twice, from the emitter and from the stream, perhaps in different processes.
+            await self.dispatch(ProcessEventJob, target=envelope.name, source="event", dedupe_key=f"event:{envelope.id}", event=event)
             return
         if envelope.name in UNLOGGED_EVENTS:
             return
@@ -251,21 +253,33 @@ class Flowrun:
             held = await JobRun.get_or_none(dedupe_key=dedupe_key)
             if held is not None:
                 return held.id
-        pushed = await self.queue.push(name, job=job.__name__, params=params, delay=delay, id=job_id)
-        if record is not None:
-            return pushed
         describe = {
             "target": str(target or "")[:255], "source": source, "request_id": request_id,
             "max_attempts": int(params.get("max_attempts") or job.tries), "payload": truncate(params), "dedupe_key": dedupe_key,
             "available_at": datetime.now(UTC) + timedelta(seconds=float(delay or 0)) if delay else None,
         }
+        new = {"queue": name, "job": job.__name__, "status": "delayed" if delay else "queued"}
+        if dedupe_key and record is None:
+            # The run's unique key decides who queues the work, so it is written first and both are kept or neither: two processes
+            # asking at the same moment would otherwise each have queued a job before either noticed the other.
+            try:
+                async with in_transaction() as db:
+                    await JobRun.create(id=job_id, using_db=db, **new, **describe)
+                    await self.queue.push(name, job=job.__name__, params=params, delay=delay, id=job_id, using=db)
+            except IntegrityError:
+                held = await JobRun.get_or_none(dedupe_key=dedupe_key)
+                if held is None:
+                    raise
+                return held.id
+            if not delay:
+                self.queue.pushed.set()  # again: a worker woken inside the transaction could not see the job yet
+            return job_id
+        pushed = await self.queue.push(name, job=job.__name__, params=params, delay=delay, id=job_id)
+        if record is not None:
+            return pushed
         try:
-            await JobRun.create(id=pushed, queue=name, job=job.__name__, status="delayed" if delay else "queued", **describe)
+            await JobRun.create(id=pushed, **new, **describe)
         except IntegrityError:
-            if dedupe_key:
-                found = await JobRun.get_or_none(dedupe_key=dedupe_key)
-                if found is not None:
-                    return found.id
             # A worker picked the job up and recorded it first; keep its status and add what only the dispatcher knows.
             await JobRun.filter(id=pushed).update(**describe)
         return pushed

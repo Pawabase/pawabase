@@ -1,5 +1,6 @@
 """Durable delivery: events through the job queue, retries scheduled in the queue, webhooks on a long schedule."""
 
+import asyncio
 import time
 
 import pytest
@@ -266,3 +267,19 @@ async def test_a_job_held_by_a_worker_that_died_is_taken_again(api):
     await queue.ack(again.id)
     time.sleep(0.3)
     assert await queue.claim("events", worker="other") is None
+
+
+async def test_an_event_taken_in_twice_at_the_same_moment_is_queued_once(api, monkeypatch):
+    from_emitter = PlatformEvent(name="order.placed", payload={"id": "o1"}).to_dict()
+    monkeypatch.setattr("flowrun.container.has_consumers", lambda *_: True)
+    pushed = []
+    push = JobQueue.push
+
+    async def counting(self, *args, **kwargs):
+        pushed.append(await push(self, *args, **kwargs))
+        return pushed[-1]
+
+    monkeypatch.setattr(JobQueue, "push", counting)
+    await asyncio.gather(*(api.platform.intake(from_emitter) for _ in range(5)))
+    assert len(pushed) == 1
+    assert await JobRun.filter(target="order.placed").count() == 1
