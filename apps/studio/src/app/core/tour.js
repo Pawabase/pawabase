@@ -42,7 +42,7 @@ export const STEPS = [
   wrapUp("auth", "Sign-in is ready to configure", "Open Users and auth to choose how people sign in, then try it from your app.", { next: "automate", cta: { label: "Open Users and auth", section: "users" } }),
 
   // ── automate ────────────────────────────────────────────────────────────────────────────────────────────
-  { path: "automate", icon: "flows", title: "Flows", body: "Flows, schedules, events and webhooks are all under Flowrun. Build logic from blocks: query data, branch, send mail, call another service. A flow runs from an event, a schedule or an API call.", target: "nav-flows", section: "flows", place: "right" },
+  { path: "automate", icon: "flows", title: "Flows", body: "Flows, schedules, events and webhooks are all under FLOWRUN. Build logic from blocks: query data, branch, send mail, call another service. A flow runs from an event, a schedule or an API call.", target: "nav-flows", section: "flows", place: "right" },
   { path: "automate", icon: "subscriptions", title: "Events", body: "React to things that happen, such as a record being created. Connect an event to a flow and it runs on its own.", target: "nav-subscriptions", section: "subscriptions", place: "right" },
   { path: "automate", icon: "schedules", title: "Schedules", body: "Run something every night, every five minutes or on a cron expression. Schedules keep running whether or not anyone has Studio open.", target: "nav-schedules", section: "schedules", place: "right" },
   { path: "automate", icon: "webhooks", title: "Webhooks", body: "Tell other systems when something happens, or let them tell you with a signed inbound hook. Failed deliveries are retried.", target: "nav-webhooks", section: "webhooks", place: "right" },

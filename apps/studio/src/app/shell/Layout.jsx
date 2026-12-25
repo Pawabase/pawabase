@@ -100,7 +100,7 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
  */
 export const ENV_NAV = [
   { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
-  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "Flowrun", "flows", "bolt"]] },
+  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "FLOWRUN", "flows", "bolt"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["mcp", "MCP server", null, "mcp"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
@@ -178,6 +178,10 @@ const navItem = cn(
   "navigation:group-data-[sidebar=collapsed]/shell:justify-center navigation:group-data-[sidebar=collapsed]/shell:px-0",
 );
 const navTile = "relative grid size-[18px] shrink-0 place-items-center text-faint transition-colors duration-150 [&_svg]:size-[18px] group-hover/item:text-muted group-aria-[current=page]/item:text-fg";
+// FLOWRUN is a service of its own inside the project, so its link reads as a name: set in the code face, on a hairline plate, with the mark
+// of a menu that opens beside it. No colour: it is told apart, not advertised.
+const flowrunItem = "mt-1.5 border border-line bg-surface text-fg hover:border-line-hover navigation:group-data-[sidebar=collapsed]/shell:mt-1";
+const flowrunName = "font-mono text-ui-sm font-semibold tracking-[0.12em]";
 const navLabel = "min-w-0 flex-1 truncate whitespace-nowrap navigation:group-data-[sidebar=collapsed]/shell:hidden";
 // A section's own pages: each hangs off the line that drops from the parent's icon, on a rounded elbow; the chosen one is a pill.
 // In the second sidebar a page's sections are plain rows, with no line hanging from a parent.
@@ -401,7 +405,7 @@ function FlowrunLinks({ env, section }) {
   useAddressSection("flowrun", true); // the address can change which entry is open without changing the page
   const search = typeof window === "undefined" ? "" : window.location.search;
   return FLOWRUN_GROUPS.map((group, index) => (
-    <div key={group.title || "pages"} role="group" aria-label={group.title || "Flowrun"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
+    <div key={group.title || "pages"} role="group" aria-label={group.title || "FLOWRUN"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
       {group.title && <div className={groupTitle}>{group.title}</div>}
       {group.items.map((item) => {
         const [page, name, icon, part] = item;
@@ -419,7 +423,7 @@ function FlowrunLinks({ env, section }) {
 function FlowrunSidebar({ env, section, label }) {
   return (
     <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-canvas navigation:flex" aria-label={`${label} pages`}>
-      <h2 className="m-0 shrink-0 border-b border-line px-5 pt-[18px] pb-3 text-heading font-semibold tracking-[-0.01em]">{label}</h2>
+      <h2 className="m-0 flex shrink-0 items-center gap-2 border-b border-line px-5 pt-[18px] pb-3 text-heading leading-none font-semibold"><Icon name="bolt" size={16} /><span className="font-mono text-base leading-[1.5] tracking-[0.12em]">{label}</span></h2>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-6"><FlowrunLinks env={env} section={section} /></div>
     </aside>
   );
@@ -600,7 +604,8 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
   const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
-  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
+  const named = navKey === "flowrun";
+  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, named && flowrunItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={cn(navTile, named && "text-fg")}>{navIcon(navKey, icon)}</span><span className={cn(navLabel, named && flowrunName)}>{label}</span>{named && <Icon name="chevronRight" size={14} className="shrink-0 text-faint transition-transform duration-150 group-hover/item:translate-x-0.5 navigation:group-data-[sidebar=collapsed]/shell:hidden" />}{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
   return <div>
     <div className="relative">
       <Link data-tour={`nav-${navKey}`} href={href} className={cn(navItem, "pr-9", active && "text-fg")} aria-label={label} data-label={label} onClick={() => onExpand()}>

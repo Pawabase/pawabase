@@ -48,7 +48,7 @@ export function sectionDestinations({ authGroups = [], authPages = [], dataPages
     ...authGroups.flatMap((group) => of("users", "Users & sign-in", group.items)),
     ...authPages.map((item) => [item.page, null, item.label, "users", "Users & sign-in"]),
     ...dataPages.map(([key, label, icon]) => [key, null, label, icon, "Database"]),
-    ...flowrunPages.map(([key, label]) => [key, null, label, key, "Flowrun"]),
+    ...flowrunPages.map(([key, label]) => [key, null, label, key, "FLOWRUN"]),
     ...of("traffic", "Traffic", TRAFFIC_SECTIONS),
     ...of("analytics", "Analytics", ANALYTICS_SECTIONS),
     ...of("mail", "Mail", MAIL_SECTIONS),
