@@ -13,6 +13,7 @@ connections=$(( 100 + cores * 25 )); [ "$connections" -le 1000 ] || connections=
 export PG_MAX_CONNECTIONS="${PG_MAX_CONNECTIONS:-$connections}"
 export PGBOUNCER_MAX_DB_CONNECTIONS="${PGBOUNCER_MAX_DB_CONNECTIONS:-$(( PG_MAX_CONNECTIONS - 40 ))}"   # the rest: LISTEN, the leader locks, a person with psql
 export PGBOUNCER_POOL_SIZE="${PGBOUNCER_POOL_SIZE:-$(( PGBOUNCER_MAX_DB_CONNECTIONS / 3 ))}"
+PAWABASE_SHARED=0   # each service is a container of its own
 . docker/profile.sh >/dev/null
 
 # Ceilings: they stop one runaway part from taking the server down; they are not reserved. About 300 MB a process, never under what each part had before.

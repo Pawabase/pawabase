@@ -1,9 +1,12 @@
 # Sourced by docker/aio/entrypoint.sh (the all-in-one image) and docker/vm/sizes.sh (a server running compose): sizes everything to what may be used.
 # Reads the CPU and memory limits of the container it runs in (the whole machine when there are none), picks a profile, and exports the settings.
 #
-#   tiny      up to 1.5 GB of memory, or less than one CPU   all services in one process, jobs run inside flowrun, small Postgres
-#   small     up to 3.5 GB                                   one process per service, jobs in a process of their own
+#   tiny      up to 1.5 GB of memory, or less than one CPU   jobs run inside flowrun, small Postgres
+#   small     up to 3.5 GB                                   a larger Postgres
 #   standard  more                                           grows with the machine: processes with its CPUs, Postgres with its memory
+#
+# In the all-in-one image, up to 4 CPUs, the processes are all the same and each runs every service: one per CPU (PAWABASE_SHARED). Above that, and on a
+# server running compose, each service has processes of its own.
 #
 # Limits are read when the container starts: after resizing it, restart it. Where a platform hides them, say them: PAWABASE_MEM_MB, PAWABASE_CPUS.
 #
@@ -62,6 +65,19 @@ default FLOWRUN_WORKER_PROCESSES "$(workers 2)"
 PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + LOGS_WORKERS ))
 [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES + FLOWRUN_WORKER_PROCESSES ))   # tiny runs jobs inside flowrun
 
+# PAWABASE_SHARED: how many processes run all the services together, or 0 to give each service its own. One uses about 220 MB; together they may take
+# about 40% of the memory. SQLite lets one process write at a time, so there it is always one.
+if [ "$PAWABASE_PROFILE" = tiny ]; then default PAWABASE_SHARED 1
+elif [ "$CORES" -le 4 ]; then default PAWABASE_SHARED "$(atmost "$CORES" "$(atleast $(( MEM_MB * 40 / 100 / 220 )) 1)")"
+else default PAWABASE_SHARED 0; fi
+case "$PAWABASE_SHARED" in *[!0-9]*) echo "pawabase: PAWABASE_SHARED is a number of processes, not '$PAWABASE_SHARED'"; exit 1 ;; esac
+if [ "${PAWABASE_DB:-postgres}" = sqlite ] && [ "$PAWABASE_SHARED" -gt 1 ]; then PAWABASE_SHARED=1; fi
+if [ "$PAWABASE_SHARED" -gt 0 ]; then   # each process holds the connections of all seven services, and takes jobs too
+  default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true
+  default DB_POOL_SIZE 1; default DB_MAX_OVERFLOW 5
+  default PG_MAX_CONNECTIONS $(( PAWABASE_SHARED * 100 ))
+fi
+
 case "$PAWABASE_PROFILE" in
   tiny)
     default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true   # two Python processes fewer
@@ -107,8 +123,6 @@ for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
   esac
 done
 
-# At the tiny size the services share one process, which saves most of what they use. PAWABASE_ONE_PROCESS=0 or 1 decides otherwise.
-[ "$PAWABASE_PROFILE" = tiny ] && default PAWABASE_ONE_PROCESS 1 || default PAWABASE_ONE_PROCESS 0
-[ "$PAWABASE_ONE_PROCESS" = 1 ] && { PROCESSES=1; default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true; }
+[ "$PAWABASE_SHARED" = 0 ] || PROCESSES=$PAWABASE_SHARED
 if [ "$PAWABASE_DB" = sqlite ]; then HOLDS="SQLite files"; else HOLDS="Postgres cache $PG_SHARED_BUFFERS"; fi
-echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES service process$([ "$PROCESSES" = 1 ] || echo es), $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"
+echo "pawabase: $MEM_MB MB and $((CPU / 100)).$(printf %02d $((CPU % 100))) CPU: profile $PAWABASE_PROFILE, $PROCESSES $([ "$PAWABASE_SHARED" = 0 ] && echo service || echo shared) process$([ "$PROCESSES" = 1 ] || echo es), $HOLDS${PAWABASE_OFF:+, without $PAWABASE_OFF}"

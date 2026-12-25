@@ -95,8 +95,8 @@ case "$1" in
   logs)
     on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
-  services)   # all of them in one process (PAWABASE_ONE_PROCESS, see profile.sh)
-    common 1; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
+  services)   # all of them in the same processes (PAWABASE_SHARED, see profile.sh)
+    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun control logs; do "env_$part"; done
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
     run_py together .venv/bin/python -m together ;;
   gateway)
