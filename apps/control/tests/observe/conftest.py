@@ -269,8 +269,6 @@ def handle(request: httpx.Request) -> httpx.Response:
                 WORLD.policies[env] = [row for row in rows if row.get("name") != name]
                 return _json(204, {})
             return _json(200, {"data": rows, "total": len(rows)})
-        if kind == "schema" and rest[1:] == ["drift"]:
-            return _json(200, {"pending": [], "missing": [], "external": [], "review": []})
         if kind in ("schemas", "routes", "flows", "subscriptions", "schedules", "inbound-hooks", "openapi"):
             if kind == "openapi":
                 return _json(200, {"openapi": "3.0.0", "paths": {}})

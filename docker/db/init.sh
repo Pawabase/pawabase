@@ -76,23 +76,10 @@ DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN
   ALTER ROLE studio IN DATABASE pawabase SET search_path = public, meta;
 END IF; END $$;
 
--- schema changes announce themselves: after any CREATE, ALTER or DROP the database sends "pb_schema" with what changed (tablo listens; nothing polls)
-CREATE OR REPLACE FUNCTION public.pb_ddl_notify() RETURNS event_trigger LANGUAGE plpgsql AS $fn$
-DECLARE r record; objects jsonb := '[]'::jsonb;
-BEGIN
-  IF tg_event = 'sql_drop' THEN
-    FOR r IN SELECT object_type AS kind, object_identity AS identity FROM pg_event_trigger_dropped_objects() WHERE NOT is_temporary LOOP objects := objects || jsonb_build_array(jsonb_build_array(r.kind, r.identity)); END LOOP;
-  ELSE
-    FOR r IN SELECT object_type AS kind, object_identity AS identity FROM pg_event_trigger_ddl_commands() LOOP objects := objects || jsonb_build_array(jsonb_build_array(r.kind, r.identity)); END LOOP;
-  END IF;
-  IF jsonb_array_length(objects) > 0 THEN
-    PERFORM pg_notify('pb_schema', CASE WHEN length(objects::text) < 7000 THEN jsonb_build_object('tag', tg_tag, 'objects', objects)::text ELSE jsonb_build_object('tag', tg_tag, 'objects', jsonb_build_array(jsonb_build_array('many', 'many')))::text END);
-  END IF;
-END $fn$;
+-- an older version announced every schema change; nothing listens any more
 DROP EVENT TRIGGER IF EXISTS pb_ddl_end;
-CREATE EVENT TRIGGER pb_ddl_end ON ddl_command_end EXECUTE FUNCTION public.pb_ddl_notify();
 DROP EVENT TRIGGER IF EXISTS pb_ddl_drop;
-CREATE EVENT TRIGGER pb_ddl_drop ON sql_drop EXECUTE FUNCTION public.pb_ddl_notify();
+DROP FUNCTION IF EXISTS public.pb_ddl_notify();
 
 -- where each role looks first
 ALTER ROLE tablo       IN DATABASE pawabase SET search_path = public, meta;
