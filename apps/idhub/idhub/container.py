@@ -13,10 +13,10 @@ from sillo import HttpContext
 
 from idhub.control.settings.config import AuthConfig, ConfigCache
 from idhub.control.settings.models import InstanceSettings
+from idhub.identity.emails.mailer import Mailer
 from idhub.platform.crypto.box import Keys
 from idhub.platform.crypto.passwords import Hasher
 from idhub.platform.events import Events
-from idhub.platform.mail import Mailer
 from idhub.platform.control import Control
 from idhub.platform.ratelimit import Limiter, limited
 from idhub.platform.secrets import Secrets
@@ -39,7 +39,7 @@ class Idhub:
         self.keys = Keys(settings.secret)
         self.signer = Signer(self.keys.signing_box, ISSUER)
         self.events = Events(self.redis)
-        self.mail = Mailer(settings.mail_url, settings.mail_key, transport=mail_transport)
+        self.mail = Mailer(settings, self.keys.box, http=mail_transport)
         self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds, settings.hash_rounds)
         InstanceSettings.starts_with = {} if settings.signup_enabled else {"signup_enabled": False}
         self.configs = ConfigCache(settings.public_url, settings.config_ttl)

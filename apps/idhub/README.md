@@ -7,6 +7,7 @@ Port **38471**.
 ## What it does
 
 - Sign-up, sign-in, guests, password reset, email verification, magic links and emailed codes
+- Sending those emails itself (SMTP or Sendly), with a queue, a log and limits (`idhub/identity/emails`)
 - Sessions: refresh, sign out, list devices, sign-in history
 - Second factors: authenticator apps, emailed codes, recovery codes, passkeys
 - Social sign-in (Google, GitHub, Discord, Microsoft, Apple) and company login (OIDC or SAML)

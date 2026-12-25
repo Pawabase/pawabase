@@ -14,8 +14,8 @@ export const AUTH_GROUPS = [
   { section: "Sign-in", title: "Enterprise sign-in", items: [
     ["sso", "Enterprise sign-in", "enter", "sso"],
   ] },
-  { section: "Sign-in", title: "Email templates", items: [
-    ["emails", "Email templates", "mail-templates"],
+  { section: "Sign-in", title: "Email", items: [
+    ["emails", "Email", "mail"],
   ] },
   { section: "Sign-in", title: "Attributes", items: [
     ["attributes", "Attributes", "braces"],

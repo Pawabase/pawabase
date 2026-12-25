@@ -38,9 +38,24 @@ class Settings(Config):
     hash_rounds: int = 10
     #: Guests nobody used for this many days are removed; 0 keeps them.
     guest_retention_days: int = 30
-    #: control, which sends the instance's mail, and the secret key idhub calls it with. Empty keeps mail in the outbox only.
+    #: control, which keeps the project's secrets and the request log, and the secret key idhub calls it with. (Named for the mail it once sent.)
     mail_url: str = ""
     mail_key: str = ""
+    #: What sign-in mail goes out with on a server you run yourself: an SMTP server, or a Sendly key (which wins). Credentials set by Cloud
+    #: or saved in Studio come before these.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    sendly_key: str = ""
+    #: ``Acme <hello@acme.com>``. Without a name, the project's is used.
+    mail_from: str = ""
+    mail_reply_to: str = ""
+    #: The most sign-in emails these may send in an hour and in a month; 0 is no limit.
+    mail_per_hour: int = 0
+    mail_per_month: int = 0
+    #: Whether this process sends what is queued. Tests send by hand.
+    run_workers: bool = True
     #: storage_api, which stores profile pictures, and the secret key idhub calls it with.
     storage_url: str = ""
     storage_key: str = ""

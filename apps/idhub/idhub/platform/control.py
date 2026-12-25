@@ -3,7 +3,6 @@
 Contract (secret key)::
 
     GET  /ops/v1/requests?user=<id>&limit=&since=&before=   -> {"total": n, "data": [request rows]}
-    GET  /mail/v1/templates/{name}                          -> {"status", "html", "text", ...} or 404
     POST /ops/v1/privacy/erase  {"user_id", "email"}        -> {"requests": n, "emails": n}
 
 Without control (tests, a lone idhub) the request history is empty and erasure clears only idhub's own rows.
@@ -40,20 +39,6 @@ class Control:
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("could not read the request log for %s: %s", user_id, exc)
             return {"total": 0, "data": []}
-
-    async def template_ready(self, name: str) -> bool:
-        """Whether mail template *name* exists and is published (or a draft that has content), so a message may use it."""
-        if not self.base_url:
-            return False
-        try:
-            async with self._client() as client:
-                reply = await client.get(f"/mail/v1/templates/{name}", headers={"apikey": self.key})
-            if reply.status_code != 200:
-                return False
-            found = reply.json()
-        except (httpx.HTTPError, ValueError):
-            return False
-        return not (found.get("status", "published") == "draft" and not (found.get("html") or found.get("text")))
 
     async def erase(self, user_id: str, email: str | None) -> dict[str, int]:
         if not self.base_url:
