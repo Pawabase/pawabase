@@ -16,10 +16,11 @@ curl -fsSL --retry 5 --retry-all-errors "https://github.com/$REPO/releases/downl
 SAVE="$(mktemp -d)"; cp -a compose.yml docker "$SAVE/"; [ -f RELEASE ] && cp RELEASE "$SAVE/" || true
 put() { rm -rf compose.yml docker; cp -a "$WORK/compose.yml" "$WORK/docker" .; [ -f "$WORK/RELEASE" ] && cp "$WORK/RELEASE" RELEASE || echo "$VERSION" > RELEASE; }
 put
-if ! $COMPOSE config --quiet || ! $COMPOSE up -d --no-build --wait --wait-timeout 300; then
+if single; then . docker/vm/lib.sh; run_single && { echo "deploy $OLD -> $VERSION"; exit 0; }; fi   # started again with the new scripts
+if single || ! $COMPOSE config --quiet || ! $COMPOSE up -d --no-build --wait --wait-timeout 300; then
   echo "deploy-v$VERSION did not come up; putting $OLD back" >&2
   rm -rf compose.yml docker; cp -a "$SAVE/compose.yml" "$SAVE/docker" .; [ -f "$SAVE/RELEASE" ] && cp "$SAVE/RELEASE" RELEASE
-  $COMPOSE up -d --no-build --wait --wait-timeout 300 || true
+  if single; then . docker/vm/lib.sh; run_single || true; else $COMPOSE up -d --no-build --wait --wait-timeout 300 || true; fi
   exit 1
 fi
 cp versions.env .versions.good

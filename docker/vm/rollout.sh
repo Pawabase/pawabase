@@ -11,6 +11,24 @@ set -euo pipefail
 cd /opt/pawabase
 . docker/vm/lib.sh
 SERVICE="$1"; VERSION="$2"
+
+if single; then   # one container that owns its files, so there is never a second copy: it stops and the new one starts, a few seconds apart
+  [ "$SERVICE" = pawabase ] || { echo "this project runs in one container; only pawabase updates, not $SERVICE" >&2; exit 2; }
+  PREVIOUS="$(installed_version pawabase)"
+  [ "$PREVIOUS" = "$VERSION" ] && { echo "pawabase is already $VERSION"; exit 0; }
+  docker_login
+  set_version pawabase "$VERSION"
+  if ! docker pull --quiet "$(single_image)"; then
+    set_version pawabase "$PREVIOUS"; echo "could not pull pawabase $VERSION; nothing was changed" >&2; exit 1
+  fi
+  if ! run_single; then
+    set_version pawabase "$PREVIOUS"; run_single || true
+    echo "pawabase $VERSION did not become healthy; pawabase $PREVIOUS was put back" >&2; exit 1
+  fi
+  cp versions.env .versions.good; docker image prune -af >/dev/null 2>&1 || true
+  echo "pawabase $PREVIOUS -> $VERSION"
+  exit 0
+fi
 case "$SERVICE" in idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway) ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
 PREVIOUS="$(installed_version "$SERVICE")"
 [ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
