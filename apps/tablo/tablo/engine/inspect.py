@@ -7,11 +7,12 @@ import re
 from typing import Any
 
 from gatekit.sqlite import SCHEMAS
-from sqlglot import exp, parse
-from sqlglot.errors import SqlglotError
+from gatekit.lazy import lazy
 
 from tablo.engine.source import DataSource
 from tablo.engine.sql import check_identifier
+
+sqlglot, exp = lazy("sqlglot"), lazy("sqlglot.expressions")
 
 # sqlglot logs a warning each time it keeps a statement it cannot model (``EXPLAIN``, ``SHOW``) as a command; that is expected here.
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
@@ -311,8 +312,8 @@ def parse_one_statement(sql: str, dialect: str | None = None) -> exp.Expression 
     """
     text = sql.replace("%s", "?") if dialect == "mysql" else sql
     try:
-        statements = [node for node in parse(text, read=dialect) if node is not None]
-    except SqlglotError:
+        statements = [node for node in sqlglot.parse(text, read=dialect) if node is not None]
+    except sqlglot.errors.SqlglotError:
         return None
     return statements[0] if len(statements) == 1 else None
 

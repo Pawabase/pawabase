@@ -13,25 +13,8 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from gatekit.lazy import lazy
 from sillo.exceptions import HTTPException
-from webauthn import (
-    generate_authentication_options,
-    generate_registration_options,
-    options_to_json,
-    verify_authentication_response,
-    verify_registration_response,
-)
-from webauthn.helpers.exceptions import (
-    InvalidAuthenticationResponse,
-    InvalidJSONStructure,
-    InvalidRegistrationResponse,
-)
-from webauthn.helpers.structs import (
-    AuthenticatorSelectionCriteria,
-    PublicKeyCredentialDescriptor,
-    ResidentKeyRequirement,
-    UserVerificationRequirement,
-)
 
 from idhub.container import Idhub
 from idhub.control.settings.config import AuthConfig
@@ -39,6 +22,8 @@ from idhub.identity.accounts.models import User
 from idhub.identity.links import service as links
 from idhub.identity.sessions.service import log_event
 from idhub.security.passkeys.models import Passkey
+
+webauthn, refusals, structs = lazy("webauthn"), lazy("webauthn.helpers.exceptions"), lazy("webauthn.helpers.structs")
 
 #: webauthn is a dependency of idhub, so passkeys are always available (the old server built some images without it).
 AVAILABLE = True
@@ -97,8 +82,8 @@ def relying_party(config: AuthConfig) -> tuple[str, list[str]]:
     return rp_id, origins
 
 
-def _descriptor(row: Passkey) -> PublicKeyCredentialDescriptor:
-    return PublicKeyCredentialDescriptor(id=unb64u(row.credential_id))
+def _descriptor(row: Passkey) -> structs.PublicKeyCredentialDescriptor:
+    return structs.PublicKeyCredentialDescriptor(id=unb64u(row.credential_id))
 
 
 def registration_options(
@@ -107,32 +92,32 @@ def registration_options(
     """What the browser needs to make a passkey for *user*, and the challenge to remember."""
     require()
     rp_id, _ = relying_party(config)
-    options = generate_registration_options(
+    options = webauthn.generate_registration_options(
         rp_id=rp_id,
         rp_name=config.project_name or "Pawabase",
         user_id=str(user.id).encode(),
         user_name=user.email,
         user_display_name=user.name or user.email,
-        authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.REQUIRED,
-            user_verification=UserVerificationRequirement.REQUIRED),
+        authenticator_selection=structs.AuthenticatorSelectionCriteria(
+            resident_key=structs.ResidentKeyRequirement.REQUIRED,
+            user_verification=structs.UserVerificationRequirement.REQUIRED),
         exclude_credentials=[_descriptor(row) for row in existing])
-    return json.loads(options_to_json(options)), b64u(options.challenge)
+    return json.loads(webauthn.options_to_json(options)), b64u(options.challenge)
 
 
 def verify_registration(config: AuthConfig, credential: dict[str, Any], challenge: str):
     require()
     rp_id, origins = relying_party(config)
     try:
-        return verify_registration_response(
+        return webauthn.verify_registration_response(
             credential=credential,
             expected_challenge=unb64u(challenge),
             expected_rp_id=rp_id,
             expected_origin=origins,
             require_user_verification=True)
     except (
-        InvalidRegistrationResponse,
-        InvalidJSONStructure,
+        refusals.InvalidRegistrationResponse,
+        refusals.InvalidJSONStructure,
         ValueError,
         KeyError,
         TypeError) as exc:
@@ -145,11 +130,11 @@ def authentication_options(
     """What the browser needs to sign in. With no *allow* list the device offers whichever passkey it holds for this domain."""
     require()
     rp_id, _ = relying_party(config)
-    options = generate_authentication_options(
+    options = webauthn.generate_authentication_options(
         rp_id=rp_id,
         allow_credentials=[_descriptor(row) for row in allow] if allow else None,
-        user_verification=UserVerificationRequirement.REQUIRED)
-    return json.loads(options_to_json(options)), b64u(options.challenge)
+        user_verification=structs.UserVerificationRequirement.REQUIRED)
+    return json.loads(webauthn.options_to_json(options)), b64u(options.challenge)
 
 
 def verify_authentication(
@@ -158,7 +143,7 @@ def verify_authentication(
     require()
     rp_id, origins = relying_party(config)
     try:
-        return verify_authentication_response(
+        return webauthn.verify_authentication_response(
             credential=credential,
             expected_challenge=unb64u(challenge),
             expected_rp_id=rp_id,
@@ -167,8 +152,8 @@ def verify_authentication(
             credential_current_sign_count=int(row.sign_count or 0),
             require_user_verification=True)
     except (
-        InvalidAuthenticationResponse,
-        InvalidJSONStructure,
+        refusals.InvalidAuthenticationResponse,
+        refusals.InvalidJSONStructure,
         ValueError,
         KeyError,
         TypeError) as exc:
