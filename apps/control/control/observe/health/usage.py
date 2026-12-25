@@ -6,8 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from control.container import Control
-from control.delivery.mail.models import MailLog
-from control.observe import feeds, registry
+from control.observe import feeds, mail, registry
 from control.observe.health.advisor import count_rows, month
 from control.observe.requests.ingest import BANDWIDTH_METRIC, REQUESTS_METRIC
 from control.observe.requests.models import MetricCounter
@@ -63,7 +62,10 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
     limits = await registry.limits(n)
     period, start = month()
     requests, bandwidth = await _month_traffic(start)
-    emails = await MailLog.filter(created_at__gte=start).count()
+    try:
+        emails = (await mail.summary(n, start)).total
+    except feeds.SourceDown:
+        emails = None
     measures: dict[str, Any] = {
         "monthly_request_limit": requests,
         "monthly_bandwidth_bytes": bandwidth,

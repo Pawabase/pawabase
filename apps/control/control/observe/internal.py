@@ -15,8 +15,7 @@ from sillo import HttpContext, Router
 from tortoise.functions import Avg, Count
 
 from control.container import control_of
-from control.delivery.mail.models import MailLog
-from control.observe import feeds
+from control.observe import feeds, mail
 from control.observe.common import minutes_param
 from control.observe.health.advisor import month
 from control.observe.health.usage import _month_traffic
@@ -70,7 +69,10 @@ async def usage_metrics(n) -> dict[str, Any]:
         flow_runs = len(await feeds.rows(n, "flow_runs", since=start))
     except feeds.SourceDown:
         flow_runs = 0
-    emails = await MailLog.filter(created_at__gte=start).count()
+    try:
+        emails = (await mail.summary(n, start)).total
+    except feeds.SourceDown:
+        emails = 0
     try:
         answer = await feeds.ask(n, "realtime", "/internal/v1/realtime/usage", missing={})
         realtime_messages = int((answer or {}).get("realtime_messages") or (answer or {}).get("messages") or 0)

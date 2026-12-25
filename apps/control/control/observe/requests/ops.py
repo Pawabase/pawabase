@@ -15,7 +15,7 @@ from sillo import HttpContext, Router, SilloApp
 from sillo.exceptions import HTTPException
 
 from control.container import control_of
-from control.delivery.mail.privacy import erase_address
+from control.observe import feeds, mail
 from control.observe.common import aware, page_params
 from control.observe.requests.models import RequestLog
 from control.observe.traces import routes as trace_routes
@@ -62,10 +62,12 @@ def mount(app: SilloApp) -> None:
     async def erase(ctx: HttpContext, payload: EraseBody):
         require_service(ctx)
         await control_of(ctx).observe.requests.drain()
-        return {
-            "requests": await erase_requests(payload.user_id) if payload.user_id else 0,
-            "emails": await erase_address(payload.email) if payload.email else 0,
-        }
+        requests = await erase_requests(payload.user_id) if payload.user_id else 0
+        try:
+            emails = await mail.erase(control_of(ctx), payload.email) if payload.email else 0
+        except feeds.SourceDown as exc:
+            raise HTTPException(status_code=503, detail=f"The mail log was not cleared: {exc}. Try again.") from exc
+        return {"requests": requests, "emails": emails}
 
     trace_routes.register(r)
     app.mount_router(r)

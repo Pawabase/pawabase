@@ -13,10 +13,8 @@ from sillo.responses import PlainTextResponse
 
 from control.container import control_of
 from control.delivery import envvars
-from control.delivery import state as delivery_state
-from control.delivery.mail.models import MailLog
 from control.delivery.secrets.models import Secret
-from control.observe import feeds
+from control.observe import feeds, mail
 from control.observe.activity import audit_log as audit_log_store
 from control.observe.activity.analytics import DEFAULT_RANGE, environment_analytics
 from control.observe.activity.models import ActivityEvent, AuditEntry
@@ -60,14 +58,6 @@ def _custom_window(start: str | None, end: str | None) -> tuple[datetime, dateti
 
 def _export(body: str, content_type: str, name: str) -> PlainTextResponse:
     return PlainTextResponse(body, headers={"content-disposition": f'attachment; filename="{name}"'}, content_type=content_type)
-
-
-async def mail_setup(ctx: HttpContext) -> dict[str, Any]:
-    n = control_of(ctx)
-    try:
-        return n.mail.describe(await delivery_state.load(n))
-    except Exception:  # noqa: BLE001 - the overview answers without it
-        return {"configured": False, "suppressed": True}
 
 
 def register(r: Router) -> None:
@@ -138,7 +128,7 @@ def register(r: Router) -> None:
     async def configuration(ctx: HttpContext):
         manage(ctx)
         prefix = envvars.PREFIX
-        mail = await mail_setup(ctx)
+        setup = await mail.setup(control_of(ctx))
         limits = []
         for key, _ in LIMITS:
             own = envvars.get(key)
@@ -149,7 +139,7 @@ def register(r: Router) -> None:
         return {
             "database": {"source": "environment" if envvars.get("DATA_URL") else "default", "variable": f"{prefix}_DATA_URL"},
             "storage": {"driver": envvars.get("STORAGE_DRIVER") or "local", "source": "environment" if envvars.get("STORAGE_DRIVER") else "default", "variable": f"{prefix}_STORAGE_*"},
-            "mail": {"configured": bool(mail.get("configured")), "suppressed": bool(mail.get("suppressed")), "variable": f"{prefix}_MAIL_*"},
+            "mail": {"configured": bool(setup.get("configured")), "suppressed": bool(setup.get("suppressed")), "variable": f"{prefix}_MAIL_*"},
             "limits": limits,
             "pool": {"min": None, "max": None},
             "variables": {"environment_prefix": f"{prefix}_", "global_prefix": "PAWABASE_"},
@@ -175,7 +165,12 @@ def register(r: Router) -> None:
         jobs = await feeds.or_zero(feeds.count(n, "jobs", since=day), down)
         job_failures = await feeds.or_zero(feeds.count(n, "jobs", since=day, status="failed"), down)
         telemetry = ctx.base_app.state.get("pawabase.telemetry")
-        mail = await mail_setup(ctx)
+        setup = await mail.setup(n)
+        try:
+            emails = (await mail.summary(n, day)).total
+        except feeds.SourceDown as exc:
+            down.add(exc.service)
+            emails = None
         return {
             "version": None,
             "counts": {**{name: counts[name] for name, _, _ in COUNTED[:-1]}, "secrets": counts["secrets"], "keys": counts["keys"]},
@@ -185,7 +180,7 @@ def register(r: Router) -> None:
                 "flow_failures": run_failures,
                 "jobs": jobs,
                 "job_failures": job_failures,
-                "mail": await MailLog.filter(created_at__gte=day).count(),
+                "mail": emails,
             },
             "requests": telemetry.summary() if telemetry else None,
             "analytics": await environment_analytics(n, ctx.query_params.get("range", DEFAULT_RANGE)),
@@ -193,7 +188,7 @@ def register(r: Router) -> None:
             "infrastructure": {
                 "database": "configured" if envvars.get("DATA_URL") else "platform default",
                 "storage": envvars.get("STORAGE_DRIVER") or "local",
-                "mail": "configured" if mail.get("configured") else "suppressed (not configured)",
+                "mail": "configured" if setup.get("configured") else "suppressed (not configured)",
                 "cache": "redis" if n.redis is not None else "none",
                 "queue": "flowrun",
                 "events": "redis" if n.redis is not None else "memory",

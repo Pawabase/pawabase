@@ -74,7 +74,7 @@ def outbound():
 def control(database_url, idhub, outbound, monkeypatch) -> Control:
     monkeypatch.setenv("SILLO_ENV_FILE", "")
     redis = fakeredis.FakeRedis(decode_responses=True)
-    settings = Settings(database_url=database_url, generate_schemas=True, secret="test-secret", public_url="http://control.test", run_workers=False)
+    settings = Settings(database_url=database_url, generate_schemas=True, secret="test-secret", public_url="http://control.test", run_workers=False, mail_url="http://mail")
     return Control(settings, kit=idhub.kit(redis=redis), redis=redis, transport=outbound)
 
 

@@ -2,10 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 
-from control.delivery.mail.models import MailLog
 from control.observe.requests.models import RequestLog
 from control.observe.traces.service import split_error
 from tests.observe.conftest import (
+    WORLD,
     EventLog,
     FlowRun,
     JobRun,
@@ -137,7 +137,7 @@ async def a_failing_checkout(api):
         created_at=now,
         updated_at=now,
     )
-    await MailLog.create(
+    WORLD.mail.add(
         to=["ada@acme.test"],
         subject="Your receipt",
         status="failed",
@@ -246,8 +246,8 @@ async def test_a_job_or_mail_with_no_request_is_its_own_trace_and_unknown_refs_a
     await a_failing_checkout(api)
     alone = (await api.http.get("/ops/v1/traces/job:job-2", headers=headers(api))).json()
     assert alone["request_id"] is None and [n["id"] for n in alone["nodes"]] == ["job:job-2"]
-    mail = await MailLog.get(subject="Your receipt")
-    assert (await api.http.get(f"/ops/v1/traces/mail:{mail.id}", headers=headers(api))).json()["nodes"][
+    mail = WORLD.mail.rows[0]
+    assert (await api.http.get(f"/ops/v1/traces/mail:{mail['id']}", headers=headers(api))).json()["nodes"][
         0
     ]["error"]["kind"] == "SMTPRecipientsRefused"
     missing = await api.http.get("/ops/v1/traces/nothing-like-this", headers=headers(api))

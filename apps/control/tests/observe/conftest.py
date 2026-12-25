@@ -24,6 +24,7 @@ class ServiceError(Exception):
     def __init__(self, status, body, *, service=''):
         super().__init__(f'{service or "service"} answered {status}')
         self.status, self.body, self.service = status, body, service
+from tests.fake_mail import FakeMail
 from tests.paths import for_control
 
 env = "development"
@@ -45,6 +46,7 @@ class World:
         self.buckets: dict[str, list[dict[str, Any]]] = {}
         self.policies: dict[str, list[dict[str, Any]]] = {}
         self.workers: list[dict[str, Any]] = []
+        self.mail = FakeMail()
         self.project: dict[str, Any] = {"project_name": "Pawabase", "settings": {}, "auth": {}}
         self.down: set[str] = set()
         self.broken: set[str] = set()
@@ -130,9 +132,11 @@ def handle(request: httpx.Request) -> httpx.Response:
     path = _legacy(request.url.path)
     env = request.headers.get("x-environment") or "development"
     host = (request.url.host or "").split(":")[0]
-    service = {"idhub": "idhub", "tablo": "tablo", "storage_api": "storage_api", "realtime": "realtime", "flowrun": "flowrun", "ai": "ai", "backups": "backups"}.get(host, owner(path))
+    service = {"idhub": "idhub", "tablo": "tablo", "storage_api": "storage_api", "realtime": "realtime", "flowrun": "flowrun", "ai": "ai", "mail": "mail", "backups": "backups"}.get(host, owner(path))
     if service in WORLD.down:
         return httpx.Response(503, json={"detail": f"{service} is down"})
+    if service == "mail":
+        return WORLD.mail.handle(request)
     method = request.method
     body = json.loads(request.content) if request.content else {}
     query = _params(request)

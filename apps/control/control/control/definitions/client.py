@@ -8,6 +8,7 @@ from typing import Any
 from control.container import Control
 from control.control.environments import env_settings
 from control.control.services import ServiceError, Services, services_of
+from control.manage import owner
 
 
 class PlatformApi:
@@ -22,6 +23,11 @@ class PlatformApi:
 
     async def __aexit__(self, *_: Any) -> None:
         return None
+
+    def has(self, path: str) -> bool:
+        """Whether the project runs the service that keeps *path*."""
+        service = owner(f"/platform/v1/{path}")
+        return service == "control" or self.n.has(service)
 
     async def call(self, method: str, path: str = "", body: Any = None, **kwargs: Any) -> Any:
         if method == "PATCH" and not path and isinstance(body, dict) and isinstance(body.get("settings"), dict):

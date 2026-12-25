@@ -15,8 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.container import Control
-from control.delivery.mail.models import MailLog
-from control.observe import feeds
+from control.observe import feeds, mail
 from control.observe.activity.models import ActivityEvent
 from control.observe.requests.ingest import REQUESTS_METRIC
 from control.observe.requests.models import MetricCounter
@@ -120,7 +119,7 @@ async def system_report(n: Control, minutes: int) -> dict[str, Any]:
     flows = await _flows(n, start, end, step, down)
     events = await _events(start, end, step)
     webhooks = await _webhooks(n, start, end, step, down)
-    mail = await _mail(start, end, step)
+    sent = await _mail(n, start, end, step, down)
     report = {
         "window": window,
         "traffic": traffic,
@@ -130,7 +129,7 @@ async def system_report(n: Control, minutes: int) -> dict[str, Any]:
         "flows": flows,
         "events": events,
         "webhooks": webhooks,
-        "mail": mail,
+        "mail": sent,
         "unavailable": sorted(down),
     }
     report["problems"] = diagnose(report)
@@ -456,13 +455,12 @@ async def _webhooks(n: Control, start: datetime, end: datetime, step: timedelta,
 MAIL_OUTCOME = {"sent": "sent", "delivered": "sent", "suppressed": "suppressed", "failed": "failed", "bounced": "failed", "complained": "failed"}
 
 
-async def _mail(start: datetime, end: datetime, step: timedelta) -> dict[str, Any]:
-    rows = (
-        await MailLog.filter(created_at__gte=start)
-        .order_by("-created_at")
-        .limit(ROW_CAP)
-        .values("id", "subject", "template", "status", "error", "source", "created_at")
-    )
+async def _mail(n: Control, start: datetime, end: datetime, step: timedelta, down: set[str]) -> dict[str, Any]:
+    try:
+        rows, _ = await mail.messages(n, since=start)
+    except feeds.SourceDown as exc:
+        down.add(exc.service)
+        rows = []
     series = Buckets(start, end, step, ("sent", "suppressed", "failed"))
     by_template: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "failed": 0})
     failures = Grouped()
@@ -570,8 +568,8 @@ def diagnose(report: dict[str, Any]) -> list[dict[str, str]]:
                 "webhooks",
                 f"Webhook {endpoint['endpoint']} failed {endpoint['failed']} of {endpoint['total']} deliveries.",
             )
-    mail = report["mail"]["totals"]
-    if mail["failed"]:
-        add("warning", "mail", f"{mail['failed']} emails failed to send.")
+    sent = report["mail"]["totals"]
+    if sent["failed"]:
+        add("warning", "mail", f"{sent['failed']} emails failed to send.")
     order = {"critical": 0, "warning": 1}
     return sorted(found, key=lambda f: order[f["severity"]])

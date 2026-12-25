@@ -27,7 +27,7 @@ async def assembled(n: Control) -> dict[str, Any]:
     paths: dict[str, Any] = {}
     schemas: dict[str, Any] = {}
     info = {"title": n.settings.project_name, "version": "1"}
-    for service in (*DOCUMENTED, "control"):
+    for service in (*filter(n.has, DOCUMENTED), "control"):
         document = await service_document(n, service)
         paths.update(document.get("paths") or {})
         schemas.update((document.get("components") or {}).get("schemas") or {})

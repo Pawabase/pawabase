@@ -14,9 +14,8 @@ from typing import Any
 from tortoise.expressions import Q
 
 from control.container import Control
-from control.delivery.mail.models import MailLog
 from control.delivery.secrets.models import Secret
-from control.observe import feeds
+from control.observe import feeds, mail
 from control.observe.activity.models import ActivityEvent
 from control.observe.health.system_health import aware, percentile
 from control.observe.requests import areas
@@ -142,11 +141,7 @@ async def _points(
         return [(r["created_at"], 1, 0) for r in rows]
     if metric in ("mail_sent", "mail_failed"):
         want = "sent" if metric == "mail_sent" else "failed"
-        rows = (
-            await MailLog.filter(created_at__gte=start, status=want)
-            .limit(ROW_CAP)
-            .values("created_at")
-        )
+        rows, _ = await mail.messages(n, since=start, status=want)
         return [(r["created_at"], 1, 0) for r in rows]
     if metric == "webhook_failures":
         rows = await feeds.rows(n, "webhook_deliveries", since=start, cap=ROW_CAP, status="failed")

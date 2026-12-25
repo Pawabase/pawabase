@@ -1,6 +1,6 @@
 """Calling the rest of the instance: which service answers a path, and a client that raises when one refuses.
 
-The table follows ``CONTRACTS.md``. control's own routes (mail, secrets, dashboards…) are called in-process, so one client reaches them all.
+The table follows ``CONTRACTS.md``. control's own routes (secrets, dashboards…) are called in-process, so one client reaches them all.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from control.container import Control
 from control.manage import owner
 
 #: Every service with a document of its own, in the order their paths are listed.
-DOCUMENTED = ("idhub", "tablo", "storage_api", "realtime", "flowrun")
+DOCUMENTED = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail")
 
 
 class ServiceError(Exception):
@@ -52,6 +52,8 @@ class Services:
     ) -> httpx.Response:
         """The service's answer as it is. *key* calls with another key than control's own."""
         service = service or owner(path)
+        if service != "control" and not self.n.has(service):
+            raise ServiceError(503, {"detail": f"{service} is turned off in this project"}, service=service)
         extra = {**(headers or {}), **({"apikey": key} if key else {})}
         kwargs.setdefault("timeout", 120)
         try:
