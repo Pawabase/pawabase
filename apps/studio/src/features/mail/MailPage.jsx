@@ -65,6 +65,10 @@ export default function Mail({ env }) {
   const go = (next, opts = {}) => {
     if (opts.create) setCreateSignal((n) => n + 1);
     setFilter(opts.status ? { status: opts.status } : null);
+    // A filter or a message in the address belonged to the link that opened the page, not to the section chosen now.
+    const url = new URL(window.location.href);
+    for (const key of ["status", "source", "message", "minutes"]) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, "", url);
     setSection(next);
   };
   const write = <Button onClick={() => setComposing(true)}><Icon name="send" />Write email</Button>;

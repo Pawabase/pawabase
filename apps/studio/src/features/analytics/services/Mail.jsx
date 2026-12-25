@@ -7,7 +7,7 @@ import { Pane } from "@/features/analytics/Pane";
 import { ago, Gauge, number, percent } from "@/features/analytics/shared";
 import { byHour } from "@/features/analytics/lib/services";
 import { Clock, Fact, Hero, moved, Ranked, Split } from "@/features/analytics/services/visuals";
-import { PROBLEMS, reasonFix, reasonName, sourceName, verdict } from "@/features/mail/words";
+import { PROBLEMS, reasonName, sourceName, verdict } from "@/features/mail/words";
 
 export const MAIL_SERIES = [{ key: "arrived", label: "Sent", color: "var(--color-brand)", type: "bar" }, { key: "problems", label: "Did not arrive", color: "var(--color-danger)", type: "bar" }, { key: "held", label: "Not sent", color: "var(--color-faint)", type: "bar" }];
 const DOT = { ok: "bg-ok", bad: "bg-danger", warn: "bg-warn", none: "bg-line-hover" };
@@ -88,7 +88,7 @@ export default function Mail({ env, minutes }) {
             </Pane>
             <Pane className="md:col-span-3" title="Why it did not arrive" actions={d.reasons.length > 0 && <Button size="sm" variant="ghost" onClick={() => sentMail(env, { status: PROBLEMS })}>See messages</Button>}>
               <Ranked tone="danger" empty="Everything arrived." onPick={(r) => sentMail(env, { message: r.id })}
-                items={d.reasons.map((r) => ({ key: r.reason, label: reasonName(r.reason), value: r.n, note: reasonFix(r.reason), id: r.id }))} />
+                items={d.reasons.map((r) => ({ key: r.reason, label: reasonName(r.reason), value: r.n, id: r.id }))} />
             </Pane>
             <Pane className="md:col-span-3" title="What sent it">
               <Ranked empty="No mail in this period." onPick={(s) => sentMail(env, { source: s.key })} items={d.sources.map((s) => ({ key: s.name, label: sourceName(s.name), value: s.total, bad: lost(s) }))} />
@@ -121,7 +121,7 @@ export default function Mail({ env, minutes }) {
               </Pane>
             )}
             <Pane className="md:col-span-6" title="Addresses that did not get their mail" flush>
-              <Table rows={d.addresses} search="addresses" text={(a) => a.address} empty="Everyone got their mail." onRowClick={(a) => sentMail(env, { message: a.id })}
+              <Table rows={d.addresses} pageSize={10} search="addresses" text={(a) => a.address} empty="Everyone got their mail." onRowClick={(a) => sentMail(env, { message: a.id })}
                 filters={[{ any: "Any reason", options: [...new Set(d.addresses.map((a) => a.reason))].map((r) => [r, reasonName(r)]), of: (a) => a.reason }]}
                 columns={[
                   { label: "Address", sort: (a) => a.address, render: (a) => a.address },

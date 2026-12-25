@@ -41,8 +41,8 @@ export function Activity({ env, openId, onOpened, filter }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 [&>[data-popover]]:w-auto [&>[data-popover]]:min-w-[140px]">
-        <SearchInput value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} placeholder="Search recipients and subjects" aria-label="Search sent mail" className="max-w-80 flex-[1_1_220px]" />
+      <div className="flex flex-wrap items-center gap-2 [&>[data-popover]]:w-auto [&>[data-popover]]:min-w-[124px]">
+        <SearchInput value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} placeholder="Search recipients and subjects" aria-label="Search sent mail" className="max-w-80 flex-[1_1_180px]" />
         {menus.map(([key, label, options]) => (
           <Select key={key} value={picked[key]} onChange={pick(key)} aria-label={label}>
             {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -58,15 +58,14 @@ export function Activity({ env, openId, onOpened, filter }) {
         empty={Object.keys(chosen).length ? "No messages match." : "Nothing sent yet."}
         onRowClick={(r) => setOpen(r.id)}
         columns={[
-          { label: "Subject", render: (r) => <span className="block max-w-[340px] truncate font-medium-plus" title={r.error || r.subject}>{r.subject || <span className="font-normal text-faint">(no subject)</span>}</span> },
-          { label: "To", render: (r) => <span className="block max-w-[220px] truncate" title={(r.to || []).join(", ")}>{recipient(r)}</span> },
-          { label: "Template", render: (r) => (r.template ? r.template : <span className="text-faint">—</span>) },
-          { label: "Sent by", render: (r) => <span className="text-muted">{sourceName(r.source)}</span> },
+          { label: "Subject", render: (r) => <span className="block max-w-[260px] truncate font-medium-plus" title={r.error || r.subject}>{r.subject || <span className="font-normal text-faint">(no subject)</span>}</span> },
+          { label: "To", render: (r) => <span className="block max-w-[190px] truncate" title={(r.to || []).join(", ")}>{recipient(r)}</span> },
+          { label: "Sent by", render: (r) => <span className="block max-w-[180px] truncate text-muted" title={r.template || undefined}>{r.template ? `${sourceName(r.source)} · ${r.template}` : sourceName(r.source)}</span> },
           { label: "Status", render: (r) => <MailStatus value={r.status} /> },
           { label: "When", render: (r) => <span className="whitespace-nowrap text-muted">{when(r.scheduled_at && r.status === "scheduled" ? r.scheduled_at : r.created_at)}</span> },
         ]}
       />
-      {log.data?.more && limit < 1000 && <Button className="self-center" onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
+      {log.data?.more && limit < 500 && <Button className="self-center" onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
       {open && <MessageSheet base={base} id={open} onClose={() => setOpen(null)} onChanged={() => log.reload()} onOpen={setOpen} />}
     </div>
   );

@@ -24,7 +24,7 @@ export const STATUS_CHOICES = [
 const SOURCES = { idhub: "Sign-in", auth: "Sign-in", flow: "Flows", api: "API", composer: "Written in Studio", studio: "Studio test", control: "Pawabase alerts", alarm: "Pawabase alerts" };
 const plain = (value) => { const text = String(value || "unknown").replace(/[_-]/g, " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 export const sourceName = (source) => SOURCES[source] || plain(source);
-export const SOURCE_CHOICES = [["", "Sent by anything"], ["idhub", "Sign-in"], ["flow", "Flows"], ["api", "API"], ["composer", "Written in Studio"], ["studio", "Studio test"]];
+export const SOURCE_CHOICES = [["", "Any sender"], ["idhub", "Sign-in"], ["flow", "Flows"], ["api", "API"], ["composer", "Written in Studio"], ["studio", "Studio test"]];
 
 /** Why messages did not arrive (the server sorts the answers of mail servers into these): the reason, and what to do about it. */
 export const REASONS = {
