@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Layout, { webhooksSubnav } from "@/app/shell/Layout";
+import Layout from "@/app/shell/Layout";
 import { Select, Button, Details, Loading, Modal, PageHead, Segmented, Status, Table, useAction, when } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
 
@@ -53,7 +53,7 @@ export default function InboundCalls({ env }) {
   const replay = async (id) => { if (await run(() => post(`${base}/inbound-calls/${id}/replay`), "Sent through again")) calls.reload(); };
 
   return (
-    <Layout title="Received calls" subnav={webhooksSubnav(env, "inbound-calls")}>
+    <Layout title="Received calls">
       <PageHead
         title="Received"
         description="Every call to your inbound hooks. A refused call says why, so a wrong secret or a missing signature is easy to spot. A call that was let in can be sent through to its event or flow again."

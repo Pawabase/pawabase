@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
-import { sectionGap, useEngine } from "@/app/core/engine";
+import { hasFlowrun, sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
 import { WINDOWS } from "@/features/observability/Health";
 import Boards, { useReports } from "@/features/analytics/Boards";
@@ -42,6 +42,7 @@ const ABOUT = {
 /** Everything measured about the running project: a board for the whole thing, one for each service, and reports of your own. */
 export default function Analytics({ env }) {
   const reports = useReports(env);
+  const flowrun = hasFlowrun(useEngine());
   const keys = [...ALL.map(([k]) => k), ...PARTS.map(([k]) => `svc:${k}`), ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
   const [section, setSection] = useSection((value) => keys.includes(value) || value.startsWith("report:"), "overview");
   const [minutes, setMinutes] = useMinutes();
@@ -62,7 +63,7 @@ export default function Analytics({ env }) {
       { title: "Traffic", items: TRAFFIC.map(item) },
       { title: "Health", items: HEALTH.map(item) },
       { title: "Resources", items: RESOURCES.map(item) },
-      { title: "Services", items: [...PARTS.map(([k, l]) => item([`svc:${k}`, l])), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
+      { title: "Services", items: [...PARTS.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
       { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
     ],
   };

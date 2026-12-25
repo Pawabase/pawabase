@@ -43,5 +43,8 @@ export function pageGap(section, engine) {
 /** The same for a section inside a page that only a Postgres project has. */
 export const sectionGap = (feature, title, engine) => (needsPostgres(feature, engine) ? { title, why: "This project runs on SQLite, so there is nothing to show here." } : null);
 
+/** Whether this project has Flowrun. One without it does not show it anywhere: its link, search results and guide are left out. */
+export const hasFlowrun = (engine) => !engine?.off?.includes("flowrun");
+
 /** This project's engine, for a page. */
 export const useEngine = () => usePage().props.engine || EVERYTHING;

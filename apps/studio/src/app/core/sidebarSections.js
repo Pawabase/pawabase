@@ -42,13 +42,13 @@ export const REALTIME_SECTIONS = [["playground", "Workbench", "terminal"], ["ove
  * Every section that lives inside a page, for ⌘K: ``[page, key, label, icon, where]``. The sidebar keeps one row per page, so this
  * is how a deep section (Multi-factor, SQL editor, Audit log) is found by name. *where* is the page's name, shown beside the result.
  */
-export function sectionDestinations({ authGroups = [], authPages = [], dataPages = [], webhookPages = [] } = {}) {
+export function sectionDestinations({ authGroups = [], authPages = [], dataPages = [], flowrunPages = [] } = {}) {
   const of = (page, where, list) => list.map(([key, label, icon]) => [page, key, label, icon, where]);
   return [
     ...authGroups.flatMap((group) => of("users", "Users & sign-in", group.items)),
     ...authPages.map((item) => [item.page, null, item.label, "users", "Users & sign-in"]),
     ...dataPages.map(([key, label, icon]) => [key, null, label, icon, "Database"]),
-    ...webhookPages.map(([key, label]) => [key, null, label, "webhooks", "Webhooks"]),
+    ...flowrunPages.map(([key, label]) => [key, null, label, key, "Flowrun"]),
     ...of("traffic", "Traffic", TRAFFIC_SECTIONS),
     ...of("analytics", "Analytics", ANALYTICS_SECTIONS),
     ...of("mail", "Mail", MAIL_SECTIONS),

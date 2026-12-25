@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import Layout, { useSection, webhooksSubnav } from "@/app/shell/Layout";
-import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
+import Layout, { useSection } from "@/app/shell/Layout";
 import { useDataSubnav } from "@/app/shell/DataNav";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, Button, CopyText, EmptyState, formatCell, Modal, PageHead, SectionTabs, Table } from "@/shared/components/ui";
@@ -13,7 +12,7 @@ import { EventInsights } from "@/features/observability/Health";
 import { del, envPath, get, post, put, useApi } from "@/app/core/api";
 
 // Only these Definitions kinds belong to the Data area (they're two of DataNav's own Tools); everything else here
-// (policies, routes, subscriptions, schedules, inbound-hooks) gets no secondary sidebar at all.
+// (policies, and Flowrun's routes, subscriptions, schedules and hooks) brings no sidebar of its own.
 const DATA_KINDS = ["schemas"];
 
 const RENDER = {
@@ -84,15 +83,15 @@ export default function Definitions({ env, kind }) {
     window.history.replaceState({}, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`);
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Layout title={kind === "subscriptions" ? "Events" : meta.title} subnav={WEBHOOK_PAGES.some(([page]) => page === kind) ? webhooksSubnav(env, kind) : DATA_KINDS.includes(kind) ? subnav : undefined}>
-      {kind === "subscriptions" && <SectionTabs groups={[{ title: "Events", items: EVENT_SECTIONS }]} value={view.value} onChange={view.set} />}
+    <Layout title={kind === "subscriptions" ? "Events" : meta.title} subnav={DATA_KINDS.includes(kind) ? subnav : undefined}>
+      {kind === "subscriptions" && <SectionTabs groups={[{ title: "Events", items: EVENT_SECTIONS }]} value={view.value} onChange={view.set} onPage />}
       <PageHead
         title={kind === "subscriptions" ? EVENT_HEAD[view.value][0] : meta.title}
         description={kind === "subscriptions" ? EVENT_HEAD[view.value][1] : meta.description}
         tab={kind === "subscriptions" ? EVENT_SECTIONS.find(([key]) => key === view.value)?.[1] : undefined}
         actions={view.value === "subscriptions"
           ? <Button variant="primary" onClick={create}><Icon name="plus" />New {kind === "subscriptions" ? "subscription" : singular(kind).toLowerCase()}</Button>
-          : view.value === "events" ? <Button onClick={() => setEmitting(true)}>Send test event</Button> : null}
+          : view.value === "events" ? <><Button onClick={() => setEmitting(true)}>Send test event</Button><Button variant="primary" onClick={create}><Icon name="plus" />New subscription</Button></> : null}
       />
       {view.value === "events" && <div className="pb-6"><EventLog env={env} /></div>}
       {view.value === "insights" && <div className="pb-6"><EventInsights env={env} /></div>}
@@ -122,6 +121,7 @@ export default function Definitions({ env, kind }) {
           onClose={(result) => {
             setEditing(null);
             if (result === undefined) return;
+            if (kind === "subscriptions") view.set("subscriptions"); // made from the event log: show it in its list
             list.reload();
             if (result && (result.secret || result.key)) setReveal(result);
           }}
