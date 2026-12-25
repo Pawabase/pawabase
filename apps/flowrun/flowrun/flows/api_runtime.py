@@ -198,6 +198,7 @@ class ApiRuntime(BaseRuntime):
         return await self.services.delete_object(bucket, key)
 
     async def send_mail(self, to, subject, *, text=None, html=None, template=None, data=None):
+        self.services.need_mail()
         job_id = await self.platform.dispatch(
             SendMailJob, target=",".join(to), to=list(to), subject=subject, text=text, html=html, template=template,
             data=dict(data or {}),

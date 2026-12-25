@@ -200,9 +200,13 @@ class Services:
     async def publish(self, channel: str, event: str, payload: Any) -> dict[str, Any]:
         return await self.ask("realtime", "POST", "/internal/v1/publish", json={"channel": channel, "event": event, "payload": payload})
 
-    async def send_mail(self, message: dict[str, Any]) -> dict[str, Any]:
+    def need_mail(self) -> None:
+        """Raise when the project has no Mail, so a step says so at once and not a job later."""
         if not self.settings.mail_url:
             raise ServiceError("mail", "Mail is turned off in this project", status=503, code="service_off")
+
+    async def send_mail(self, message: dict[str, Any]) -> dict[str, Any]:
+        self.need_mail()
         return await self.ask("mail", "POST", "/mail/v1/send", json={k: v for k, v in message.items() if v is not None})
 
     async def secret(self, name: str) -> str | None:
