@@ -256,7 +256,7 @@ export default function SqlEditor({ env, base, tables, dialect, actions }) {
   const execute = async (text = statement(), explain = false) => {
     if (!text) return;
     const started = performance.now();
-    const prefix = !explain ? "" : dialect === "sqlite" ? "EXPLAIN QUERY PLAN " : analyze ? "EXPLAIN ANALYZE " : "EXPLAIN ";
+    const prefix = !explain ? "" : analyze ? "EXPLAIN ANALYZE " : "EXPLAIN ";
     const ran = tabId;
     patchTab(ran, { busy: true, error: null });
     try {
@@ -511,9 +511,7 @@ export default function SqlEditor({ env, base, tables, dialect, actions }) {
           <span>Ln {line}, Col {column}</span>
           {dialect && <span>{dialect}</span>}
           <span className="min-w-0 flex-1 truncate max-search:hidden">⌘↵ runs the query, or just the selection · ⌘S saves</span>
-          {dialect !== "sqlite" && (
-            <label className="cursor-pointer [&_input]:size-3.5 [&_input]:accent-brand"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />Explain with timings</label>
-          )}
+          <label className="cursor-pointer [&_input]:size-3.5 [&_input]:accent-brand"><input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} />Explain with timings</label>
         </div>
 
         <div className="group/split relative z-3 -mt-[3px] -mb-1 h-[7px] flex-none cursor-row-resize touch-none focus-visible:outline-none [&_span]:absolute [&_span]:inset-x-0 [&_span]:top-[3px] [&_span]:h-px [&_span]:bg-line [&_span]:transition-all hover:[&_span]:top-0.5 hover:[&_span]:h-0.5 hover:[&_span]:bg-brand focus-visible:[&_span]:top-0.5 focus-visible:[&_span]:h-0.5 focus-visible:[&_span]:bg-brand" role="separator" aria-orientation="horizontal" aria-label="Resize the editor" tabIndex={0} onPointerDown={startDrag}

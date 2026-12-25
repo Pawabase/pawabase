@@ -14,7 +14,7 @@ import Tour from "@/app/shell/Tour";
 import { StudioMfaReminder } from "@/app/shell/MfaReminder";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
-import { pageGap, useEngine } from "@/app/core/engine";
+import { pageGap, useOff } from "@/app/core/parts";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
 import { WEBHOOK_PAGES } from "@/app/core/webhookNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
@@ -324,7 +324,7 @@ function SecondaryNav({ env, section, subnav }) {
   const here = useAddressSection(navKey, true);
   const drift = useApi(navKey === "data" && env ? envPath(env, "/schema/drift") : null, { interval: 60000 });
   const drifted = navKey === "data" && (drift.data?.drifted || 0) > 0;
-  const gap = pageGap(section, useEngine());
+  const gap = pageGap(section, useOff());
   if (!env || !entry || gap) return null;
   if (navKey === "data") return <DataSidebar env={env} section={section} drifted={drifted} />;
   if (navKey === "users") return <AuthSidebar env={env} section={section} label={label} />;
@@ -584,7 +584,7 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   const [open, setOpen] = useState(active);
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
-  const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
+  const gap = pageGap(navKey, useOff()); // a page this project leaves out stays in the list, fainter; opening it says why
   if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{drifted && <i className="size-2 flex-none rounded-full bg-warn" title="Tables need a migration" />}{BETA_PAGES.has(navKey) && <span title={`${label} is in beta`} className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">Beta</span>}</Link>;
   return <div>
     <div className="relative">

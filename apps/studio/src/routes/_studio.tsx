@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { type ErrorComponentProps, Outlet, createFileRoute, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { PageProvider } from "@/app/core/nav";
-import { pageGap } from "@/app/core/engine";
+import { pageGap } from "@/app/core/parts";
 import { ErrorBoundary } from "@/app/routing/boundaries";
 import { FrameSlot, StudioFrame } from "@/app/shell/Layout";
 import PageLoader from "@/app/shell/PageLoader";
@@ -64,7 +64,7 @@ function StudioLayout() {
     const kind = leaf?.staticData?.kind ?? null;
     return { url, key: leaf?.id ?? url, props: { ...session, studioProject: project, envs, env: project, section, kind, ...data } };
   }, [session, project, envs, leaf, url]);
-  const gap = pageGap(page.props.section, page.props.engine);
+  const gap = pageGap(page.props.section, page.props.off);
   return (
     <PageProvider value={page}>
       <StudioFrame />

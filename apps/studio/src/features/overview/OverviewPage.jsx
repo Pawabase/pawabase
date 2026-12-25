@@ -8,7 +8,7 @@ import { useProjectLabel } from "@/app/shell/TopBar";
 import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, buttonClass, Card, cn, CountUp, DotGlyph, DotSpinner, EmptyState, Segmented, Skeleton, Sparkline, Table, when } from "@/shared/components/ui";
 import { envPath, get, useApi } from "@/app/core/api";
-import { pageGap, useEngine } from "@/app/core/engine";
+import { pageGap, useOff } from "@/app/core/parts";
 import { who } from "@/app/cloud/pawabase";
 import { byteLabel } from "@/features/observability/shared";
 import { PARTS } from "@/features/analytics/shared";
@@ -383,7 +383,7 @@ export default function Overview({ runtime, envs, env, overview }) {
   const [loading, setLoading] = useState(false);
   const first = useRef(true);
   const keys = useApi(envPath(env, "/keys"));
-  const gap = pageGap("traffic", useEngine()); // the board is made of the log service's figures
+  const gap = pageGap("traffic", useOff()); // the board is made of the log service's figures
 
   useEffect(() => {
     let alive = true;
