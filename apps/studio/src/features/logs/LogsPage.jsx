@@ -19,7 +19,7 @@ const MENUS = [
   ["method", "All methods", ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => [m, m])],
 ];
 // each service is shown by an icon (its name is in the tooltip and the filter menu)
-const SERVICE_ICON = { tablo: "database", idhub: "users", storage_api: "storage", flowrun: "flows", realtime: "realtime", ai: "sparkle", control: "mail", postgres: "database", pgbouncer: "layers", other: "networking" };
+const SERVICE_ICON = { tablo: "database", idhub: "users", storage_api: "storage", flowrun: "flows", realtime: "realtime", ai: "sparkle", mail: "mail", control: "settings", postgres: "database", pgbouncer: "layers", other: "networking" };
 const SHOW_KEY = "pawabase.logs.show";
 const loadShow = () => { try { const saved = JSON.parse(localStorage.getItem(SHOW_KEY)); return Array.isArray(saved) ? saved : ["request"]; } catch { return ["request"]; } };
 const SHOW_OPTIONS = [["request", "Requests", "networking"], ...SERVICES.map(([key, label]) => [key, label, SERVICE_ICON[key] || "networking"])];

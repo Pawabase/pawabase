@@ -19,6 +19,7 @@ const PAGES = {
   logs: ["logs", "traffic", "analytics", "observability", "alerts", "activity", "dashboards"],
   flowrun: ["flows", "routes", "events", "subscriptions", "schedules", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "jobs"],
   realtime: ["realtime"],
+  mail: ["mail"],
 };
 const PART_OF = Object.fromEntries(Object.entries(PAGES).flatMap(([part, pages]) => pages.map((page) => [page, part])));
 
@@ -26,6 +27,7 @@ const SAYS = {
   logs: "Logs, traffic and analytics",
   flowrun: "Flows, events, schedules and webhooks",
   realtime: "Realtime",
+  mail: "Mail",
 };
 
 /** Whether *feature* needs a database this project does not have. */
@@ -35,7 +37,7 @@ export const needsPostgres = (feature, engine) => Boolean(engine?.needs_postgres
 export function pageGap(section, engine) {
   const part = PART_OF[section];
   if (!part || !engine) return null;
-  const one = part === "realtime";
+  const one = part === "realtime" || part === "mail";
   if (engine.off?.includes(part)) return { title: `${SAYS[part]} ${one ? "is" : "are"} turned off`, why: `This project was set up without ${one ? "it" : "them"}, to keep it small.` };
   return null;
 }
@@ -43,8 +45,11 @@ export function pageGap(section, engine) {
 /** The same for a section inside a page that only a Postgres project has. */
 export const sectionGap = (feature, title, engine) => (needsPostgres(feature, engine) ? { title, why: "This project runs on SQLite, so there is nothing to show here." } : null);
 
-/** Whether this project has Flowrun. One without it does not show it anywhere: its link, search results and guide are left out. */
+/** Whether this project has Flowrun, or Mail. One without it does not show it anywhere: its link, search results, analytics and guide are left out. */
 export const hasFlowrun = (engine) => !engine?.off?.includes("flowrun");
+export const hasMail = (engine) => !engine?.off?.includes("mail");
+/** Whether *page* belongs in this project's links and search. */
+export const hasPage = (page, engine) => page === "flowrun" ? hasFlowrun(engine) : !["flowrun", "mail"].includes(PART_OF[page]) || !engine?.off?.includes(PART_OF[page]);
 
 /** This project's engine, for a page. */
 export const useEngine = () => usePage().props.engine || EVERYTHING;

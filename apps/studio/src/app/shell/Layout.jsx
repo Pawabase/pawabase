@@ -14,7 +14,7 @@ import Tour from "@/app/shell/Tour";
 import { StudioMfaReminder } from "@/app/shell/MfaReminder";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
-import { hasFlowrun, pageGap, useEngine } from "@/app/core/engine";
+import { hasPage, pageGap, useEngine } from "@/app/core/engine";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
 import { FLOWRUN_GROUPS, FLOWRUN_PAGES, FLOWRUN_SECTIONS, flowrunItemOpen } from "@/app/core/flowrunNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
@@ -106,8 +106,8 @@ export const ENV_NAV = [
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
 ];
 
-/** The sidebar of this project: Flowrun is only there when the project has it. */
-export const navFor = (engine) => (hasFlowrun(engine) ? ENV_NAV : ENV_NAV.map((group) => ({ ...group, items: group.items.filter(([key]) => key !== "flowrun") })));
+/** The sidebar of this project: Flowrun and Mail are only there when the project has them. */
+export const navFor = (engine) => ENV_NAV.map((group) => ({ ...group, items: group.items.filter(([key]) => hasPage(key, engine)) }));
 
 // The pastel each section wears on its sheet headers and empty states.
 export const SECTION_TONES = {

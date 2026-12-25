@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
-import { hasFlowrun, sectionGap, useEngine } from "@/app/core/engine";
+import { hasFlowrun, hasMail, sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
 import { WINDOWS } from "@/features/observability/Health";
 import Boards, { useReports } from "@/features/analytics/Boards";
@@ -21,8 +21,8 @@ import Mail from "@/features/analytics/services/Mail";
 import { Stack } from "@/features/analytics/Pane";
 import Engine from "@/features/analytics/Engine";
 
-/** The services with a page. Control has none: what people look for in it is Mail. */
-const SERVICES = PARTS.filter(([key]) => key !== "control");
+/** The services with a page. Mail's is its own, and Control has none: it is what Studio talks to. */
+const SERVICES = PARTS.filter(([key]) => !["control", "mail"].includes(key));
 const ENGINES = [["postgres", "Postgres"], ["pgbouncer", "PgBouncer"]];
 import { useMinutes } from "@/features/traffic/useMinutes";
 
@@ -52,15 +52,16 @@ const ABOUT = {
 /** Everything measured about the running project: a board for the whole thing, one for each service, and reports of your own. */
 export default function Analytics({ env }) {
   const reports = useReports(env);
-  const flowrun = hasFlowrun(useEngine());
-  const keys = [...ALL.map(([k]) => k), ...SERVICES.map(([k]) => `svc:${k}`), "mail", ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
+  const project = useEngine();
+  const flowrun = hasFlowrun(project), mail = hasMail(project);
+  const keys = [...ALL.map(([k]) => k), ...SERVICES.map(([k]) => `svc:${k}`), ...(mail ? ["mail"] : []), ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
   const [section, setSection] = useSection((value) => keys.includes(value) || value.startsWith("report:"), "overview");
   const [minutes, setMinutes] = useMinutes();
   const [creating, setCreating] = useState(false);
   const find = (q) => router.visit(`${envHref(env, "logs")}?q=${encodeURIComponent(q)}`);
   const part = SERVICES.find(([k]) => section === `svc:${k}`);
   const engine = ENGINES.find(([k]) => section === `eng:${k}`);
-  const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, useEngine());
+  const gap = sectionGap("engine_metrics", engine?.[0] === "postgres" ? "These figures come from Postgres" : `${engine?.[1]} needs Postgres`, project);
   const report = reports.reports.find((r) => section === `report:${r.id}`);
   const title = section === "mail" ? "Mail" : part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
   const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", mail: "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
@@ -73,7 +74,7 @@ export default function Analytics({ env }) {
       { title: "Traffic", items: TRAFFIC.map(item) },
       { title: "Health", items: HEALTH.map(item) },
       { title: "Resources", items: RESOURCES.map(item) },
-      { title: "Services", items: [...SERVICES.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), item(["mail", "Mail"]), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
+      { title: "Services", items: [...SERVICES.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...(mail ? [item(["mail", "Mail"])] : []), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
       { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
     ],
   };

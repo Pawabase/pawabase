@@ -71,7 +71,7 @@ export function Notifications({ notifications, close }) {
       {loading ? <MenuNote>Checking…</MenuNote> : findings.length === 0 ? (
         <div className="flex items-start gap-2.5 px-3.5 pt-1 pb-3 text-ok">
           <Icon name="check" size={16} className="mt-0.5 shrink-0" />
-          <span><b className="block text-ui font-semibold text-fg">All clear</b><small className="block text-xs text-muted">Requests, jobs, flows and mail are healthy.</small></span>
+          <span><b className="block text-ui font-semibold text-fg">All clear</b><small className="block text-xs text-muted">Everything in this project is healthy.</small></span>
         </div>
       ) : (
         <MenuList className="overflow-visible">
