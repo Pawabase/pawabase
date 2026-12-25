@@ -38,6 +38,9 @@ CREATE DATABASE pawabase;
 REVOKE ALL ON DATABASE pawabase FROM PUBLIC;
 GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime, logs;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN GRANT CONNECT ON DATABASE pawabase TO studio; END IF; END $$;
+-- SQL a person writes in Studio runs as a role of its own, which tablo makes the first time (tablo/engine/isolation.py)
+ALTER ROLE tablo CREATEROLE;
+GRANT CONNECT ON DATABASE pawabase TO tablo WITH GRANT OPTION;
 GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
 SQL
 
