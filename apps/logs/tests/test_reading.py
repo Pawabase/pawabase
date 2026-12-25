@@ -50,7 +50,10 @@ async def test_totals_charts_and_top_lists(core):
         assert sum(p["requests"] for p in found["series"]) == 10
         assert 2 <= found["totals"]["p50_ms"] <= 5 and found["totals"]["p99_ms"] > 500
     assert found["by_status"] == {"2xx": 8, "4xx": 1, "5xx": 1} and found["by_service"][0]["service"] == "tablo"
-    assert (await stats.overview(core.pool, 60, "idhub"))["totals"]["requests"] == 1
+    alone = await stats.overview(core.pool, 60, "idhub")
+    assert alone["totals"]["requests"] == 1
+    together = {s["service"]: s for s in (await stats.overview(core.pool, 60, each=True))["by_service"]}
+    assert [p["requests"] for p in together["idhub"]["series"]] == [p["requests"] for p in alone["series"]]
     for order in stats.ORDERS:
         assert sum(r["n"] for r in await stats.breakdown(core.pool, 60, "route", order)) == 10
     assert (await stats.breakdown(core.pool, 60, "route", "slowest"))[0]["name"].startswith("idhub POST")

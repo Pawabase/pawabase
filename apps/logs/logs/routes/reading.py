@@ -25,7 +25,7 @@ def who(ctx: HttpContext):
 @router.get("/overview")
 async def overview(ctx: HttpContext):
     core = who(ctx)
-    return await stats.overview(core.pool, minutes(ctx), ctx.query_params.get("service") or None)
+    return await stats.overview(core.pool, minutes(ctx), ctx.query_params.get("service") or None, ctx.query_params.get("each") == "1")
 
 
 @router.get("/breakdown")
