@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import Console from "@/app/shell/Console";
 import CommandSearch from "@/app/shell/CommandSearch";
 import PageHeader from "@/app/shell/TopBar";
-import { SidebarAccount } from "@/app/shell/Bar";
+import { SidebarAccount, useWho } from "@/app/shell/Bar";
 import { BrandMark } from "@/shared/ui/brandMark";
 import { projectAddress } from "@/app/core/address.js";
 import Tour from "@/app/shell/Tour";
@@ -753,6 +753,7 @@ function RailTip({ tip }) {
 export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar, navRef, setNavOpen, confined, runtime, studioProject, onCreateEnv }) {
   const [tip, setTip] = useState(null);
   const engine = useEngine();
+  const account = useWho();
   const collapsed = sidebar === "collapsed";
   const flip = () => setSidebar(sidebar === "expanded" ? "collapsed" : "expanded");
   useEffect(() => { if (!collapsed) setTip(null); }, [collapsed]);
@@ -804,13 +805,13 @@ export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar,
             </>
           )}
         </nav>
-        <footer className="flex shrink-0 flex-col gap-0.5 border-t border-line px-3 py-2.5 navigation:group-data-[sidebar=collapsed]/shell:px-[9px]">
-          {/* who is signed in, then the two switches: light or dark, and the sidebar itself (a rail of icons when closed) */}
+        <footer className="shrink-0 border-t border-line px-3 py-2 navigation:group-data-[sidebar=collapsed]/shell:px-[9px]">
+          {/* who is signed in, then the sidebar's own switch (a rail of icons when closed). Light or dark is in the account menu; with no account, it is here */}
           <div className="flex items-center gap-1 navigation:group-data-[sidebar=collapsed]/shell:flex-col">
             <div className="min-w-0 flex-1 navigation:group-data-[sidebar=collapsed]/shell:w-full">
               <SidebarAccount org={typeof window === "undefined" ? undefined : projectAddress(window.location.pathname)?.org} go={(path, search) => window.location.assign(search ? `${path}?${new URLSearchParams(search)}` : path)} />
             </div>
-            <ThemeToggle size="icon-sm" />
+            {!account && <ThemeToggle size="icon-sm" />}
             <Button variant="ghost" size="icon-sm" className="max-navigation:hidden" onClick={flip} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={`${collapsed ? "Expand" : "Collapse"} sidebar (${MOD}B)`} aria-keyshortcuts="Control+B Meta+B">
               <Icon name="panelLeft" size={16} />
             </Button>
