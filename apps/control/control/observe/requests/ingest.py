@@ -20,7 +20,6 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from gatekit.database import SQLITE, engine_of
 from redis.exceptions import ResponseError
 from tortoise.transactions import in_transaction
 
@@ -45,27 +44,18 @@ _LIMITS = {"request_id": 64, "service": 32, "method": 16, "route": 512, "started
 _INSERT = """
 INSERT INTO pb_request_logs (id, created_at, updated_at, request_id, service, method, path, route, status, duration_ms, started_at,
     "role", "user", ip, country, user_agent, error, notes, bytes_in, bytes_out)
-SELECT id, $2::timestamptz, $2::timestamptz, request_id, service, method, path, route, status, duration_ms, started_at,
+SELECT id, now(), now(), request_id, service, method, path, route, status, duration_ms, started_at,
     "role", "user", ip, country, user_agent, error, notes, bytes_in, bytes_out
 FROM jsonb_to_recordset($1::jsonb) AS r(id text, request_id text, service text, method text, path text, route text, status int,
     duration_ms float8, started_at text, "role" text, "user" text, ip text, country text, user_agent text, error text, notes jsonb,
     bytes_in int8, bytes_out int8)
 ON CONFLICT (id) DO NOTHING RETURNING id
 """
-_COLUMNS = (
-    "id", "request_id", "service", "method", "path", "route", "status", "duration_ms", "started_at", "role", "user", "ip", "country", "user_agent",
-    "error", "notes", "bytes_in", "bytes_out",
-)  # fmt: skip
-_INSERT_SQLITE = f"""
-INSERT INTO pb_request_logs (created_at, updated_at, {", ".join(f'"{name}"' for name in _COLUMNS)})
-SELECT $2, $2, {", ".join(f"value ->> '$.{name}'" for name in _COLUMNS)} FROM json_each($1) WHERE true
-ON CONFLICT (id) DO NOTHING RETURNING id
-"""
 _COUNT = """
 INSERT INTO pb_metrics (id, created_at, updated_at, name, tags, "window", value, count)
-VALUES ($1, $7, $7, $2, $3, $4, $5, $6)
+VALUES ($1, now(), now(), $2, $3, $4, $5, $6)
 ON CONFLICT (name, tags, "window") DO UPDATE SET value = pb_metrics.value + excluded.value, count = pb_metrics.count + excluded.count,
-    updated_at = $7
+    updated_at = now()
 """
 
 
@@ -126,9 +116,8 @@ class RequestIngest:
         if not rows:
             return 0
         text = json.dumps(rows, default=str).replace("\\u0000", "")  # Postgres keeps no NUL in text
-        now = datetime.now(UTC)
         async with in_transaction() as connection:
-            written = {row["id"] for row in await connection.execute_query_dict(_INSERT_SQLITE if engine_of(connection) == SQLITE else _INSERT, [text, now])}
+            written = {row["id"] for row in await connection.execute_query_dict(_INSERT, [text])}
             counters: dict[tuple[str, str, datetime], list[float]] = defaultdict(lambda: [0.0, 0])
             for row in rows:
                 if row["id"] not in written:
@@ -141,7 +130,7 @@ class RequestIngest:
                     counter[0] += float(value)
                     counter[1] += 1
             for (name, tags, window), (value, count) in sorted(counters.items()):  # in one order, so two processes never wait on each other
-                await connection.execute_query(_COUNT, [new_ulid(), name, tags, window, value, int(count), now])
+                await connection.execute_query(_COUNT, [new_ulid(), name, tags, window, value, int(count)])
         return len(written)
 
     async def _prepare(self) -> None:

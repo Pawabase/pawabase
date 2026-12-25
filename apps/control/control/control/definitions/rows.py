@@ -1,6 +1,6 @@
 """Putting rows straight into an environment's tables, through tablo's SQL route: no events, webhooks or flows fire.
 
-Seeds and imported history go in this way. A batch is one JSON parameter that the database itself turns into the columns' types.
+Seeds and imported history go in this way. A batch is one JSON parameter that Postgres itself turns into the columns' types.
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from gatekit.data import DataUnavailable
-from gatekit.data.sqlite import JSON_TYPES
-from gatekit.database import SQLITE
 
 from control.container import Control
 from control.control.definitions.client import problem_text
@@ -36,13 +34,6 @@ def columns_of(resource: dict[str, Any]) -> list[str]:
     if resource.get("timestamps", True):
         found += ["created_at", "updated_at"]
     return list(dict.fromkeys(found))
-
-
-def _from_json(resource: dict[str, Any], column: str) -> str:
-    """A column's value out of one row of ``json_each``. A document stays JSON text, the way the data API stores one."""
-    kind = next((f.get("type") for f in resource.get("fields") or [] if f["name"] == column), None)
-    path = "'$." + json.dumps(column).replace("'", "''") + "'"
-    return f"NULLIF(value -> {path}, 'null')" if kind in JSON_TYPES else f"json_extract(value, {path})"
 
 
 class Rows:
@@ -97,21 +88,15 @@ class Rows:
         table = quote(resource.get("table") or resource["name"])
         names = ", ".join(quote(c) for c in columns)
         conflict = " ON CONFLICT DO NOTHING" if skip_existing else ""
-        if self.n.engine == SQLITE:
-            given = f"SELECT {', '.join(_from_json(resource, c) for c in columns)} FROM json_each($1) WHERE true"
-        else:
-            given = f"SELECT {names} FROM jsonb_populate_recordset(NULL::{table}, $1::jsonb)"
         answer = await self.sql(
-            f"INSERT INTO {table} ({names}) {given}{conflict} RETURNING {names.split(', ')[0]}",
+            f"INSERT INTO {table} ({names}) SELECT {names} FROM jsonb_populate_recordset(NULL::{table}, $1::jsonb){conflict} RETURNING {names.split(', ')[0]}",
             [json.dumps([{c: row.get(c) for c in columns} for row in rows], default=str)],
             write=True,
         )
         return len(answer.get("rows") or []) or int(answer.get("row_count") or 0)
 
     async def restart_serial(self, resource: dict[str, Any]) -> None:
-        """After rows went in with their own integer keys: the next generated key comes after them (SQLite sees to that itself)."""
-        if self.n.engine == SQLITE:
-            return
+        """After rows went in with their own integer keys: the next generated key comes after them."""
         table, key = resource.get("table") or resource["name"], resource.get("primary_key") or "id"
         literal = quote(table).replace("'", "''")
         await self.sql(

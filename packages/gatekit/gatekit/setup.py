@@ -25,7 +25,7 @@ logger = logging.getLogger("gatekit")
 
 def close_last(app: SilloApp, database: Any) -> Any:
     """Close *database* after everything else the app stops. It is installed first, so it would close first, and a task that writes something as it
-    ends (a lease it gives back) would open it again with nothing left to close it: on SQLite that connection's thread keeps the process alive."""
+    ends (a lease it gives back) would open it again with nothing left to close it."""
 
     async def reorder() -> None:
         app.shutdown_handlers.remove(database.shutdown)

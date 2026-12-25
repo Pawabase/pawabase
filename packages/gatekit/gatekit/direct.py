@@ -13,9 +13,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
 
-from gatekit.sqlite.address import is_sqlite
-from gatekit.sqlite.directory import SqliteDirectory
-
 
 def _dsn(url: str) -> str:
     """The URL without the query: asyncpg does not know ``?schema=``. The role's own search_path says where it looks."""
@@ -59,8 +56,3 @@ class Directory:
             return None
         rules = await pool.fetchrow("SELECT cors_origins, ip_allowlist, maintenance FROM meta.access_settings")
         return {"key": dict(row), "rules": {k: as_json(v) for k, v in dict(rules).items()} if rules else {}}
-
-
-def directory_for(database_url: str) -> Directory | SqliteDirectory:
-    """The reader for whichever engine the project is on."""
-    return SqliteDirectory(database_url) if is_sqlite(database_url) else Directory(database_url)

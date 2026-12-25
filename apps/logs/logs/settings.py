@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = ""  # postgres://… or, for a project on SQLite, sqlite:///<folder>
+    database_url: str = ""
     project: str = "local"  # the project's name, as alert messages say it
     token: str = ""  # what this instance's services send with (they are on the instance's own network)
     public_keys: str = ""  # the project's public signing keys (``kid:key,...``): a Studio token is valid when one of them signed it
@@ -22,7 +22,6 @@ class Settings:
     logs_days: int = 7
     minute_days: int = 30
     hour_days: int = 400
-    max_mb: int = 0  # on SQLite, the most the logs' file may hold; the oldest rows go first (0 = no limit)
     alert_interval: int = 15
     detect_interval: int = 60
     retention_interval: int = 3600

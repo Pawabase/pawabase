@@ -80,7 +80,7 @@ async def write(conn: asyncpg.Connection, rows: list[Row], cap: int = 0) -> None
     await conn.copy_records_to_table("requests", records=thin(rows, cap), columns=Row._fields)
     await rollups.add(conn, rows)
     # a service may have told us who these were before the edge did
-    await conn.execute("UPDATE requests AS r SET user_id = t.data->>'user' FROM traces t WHERE r.request_id = t.request_id AND r.user_id IS NULL AND t.data->>'user' IS NOT NULL AND r.request_id = ANY($1::text[])", [row.request_id for row in rows if row.request_id])
+    await conn.execute("UPDATE requests r SET user_id = t.data->>'user' FROM traces t WHERE r.request_id = t.request_id AND r.user_id IS NULL AND t.data->>'user' IS NOT NULL AND r.request_id = ANY($1::text[])", [row.request_id for row in rows if row.request_id])
     await errors.record(conn, [f for f in map(errors.from_request, rows) if f])
 
 

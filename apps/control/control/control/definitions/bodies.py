@@ -55,7 +55,7 @@ class ResourceBody(BaseModel):
     rate_limit: dict[str, int] = Field(default_factory=dict)
     events: bool = True
     realtime: bool = False
-    #: Announce changes made outside the API too (needs PostgreSQL or SQLite).
+    #: Announce changes made outside the API too (database triggers).
     capture: bool = False
     timestamps: bool = True
     owner_field: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")

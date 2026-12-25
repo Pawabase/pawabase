@@ -104,11 +104,11 @@ async def settle(conn: asyncpg.Connection, found: list[Finding], now: dt.datetim
     opened = closed = 0
     for f in found:
         row = await conn.fetchrow("""INSERT INTO detections AS d (kind, subject, severity, title, detail, opened_at, last_seen) VALUES ($1, $2, $3, $4, $5, $6, $6)
-            ON CONFLICT (kind, subject) WHERE closed_at IS NULL DO UPDATE SET last_seen = $6, title = EXCLUDED.title, detail = EXCLUDED.detail, severity = EXCLUDED.severity RETURNING id, (opened_at = last_seen) AS new, muted_until""",
+            ON CONFLICT (kind, subject) WHERE closed_at IS NULL DO UPDATE SET last_seen = $6, title = EXCLUDED.title, detail = EXCLUDED.detail, severity = EXCLUDED.severity RETURNING id, (xmax = 0) AS new, muted_until""",
             f.kind, f.subject, f.severity, f.title, json.dumps(f.detail), now)  # fmt: skip
         if row["new"]:
             opened += 1
-            again = await conn.fetchval("SELECT max(muted_until) AS muted_until FROM detections WHERE kind = $1 AND subject = $2", f.kind, f.subject)
+            again = await conn.fetchval("SELECT max(muted_until) FROM detections WHERE kind = $1 AND subject = $2", f.kind, f.subject)
             if not (again and again > now):
                 await alerts.notice(conn, f.kind, f.title, "firing")
     for r in await conn.fetch("UPDATE detections SET closed_at = $1 WHERE closed_at IS NULL AND last_seen < $2 RETURNING kind, title, muted_until", now, now - QUIET):

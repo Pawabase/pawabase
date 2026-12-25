@@ -123,25 +123,6 @@ class PostgresData:
                 return row
         return None
 
-    # ── what an engine says differently ──────────────────────────────────
-
-    def _out(self, _definition: dict[str, Any], record: Any) -> dict[str, Any]:
-        return _row(record)
-
-    def _bind(self, definition: dict[str, Any], name: str, value: Any) -> Any:
-        return _bind(definition, name, value)
-
-    def _placeholder(self, definition: dict[str, Any], name: str, index: int) -> str:
-        return _placeholder(definition, name, index)
-
-    async def _plain(self, rows: list[Any]) -> list[dict[str, Any]]:
-        """Rows of a statement no single definition describes."""
-        return [_row(row) for row in rows]
-
-    async def size_bytes(self) -> int | None:
-        found = await self.sql("SELECT pg_database_size(current_database()) AS size")
-        return int(found["rows"][0]["size"]) if found["rows"] else None
-
     def _table(self, resource: dict[str, Any]) -> str:
         return quote(resource.get("table") or resource["name"])
 
@@ -200,7 +181,7 @@ class PostgresData:
         async def work(conn):
             total = await conn.fetchval(f"SELECT count(*) FROM {table}{where}", *params)
             rows = await conn.fetch(f"SELECT {columns} FROM {table}{where}{order} LIMIT {limit} OFFSET {offset}", *params)
-            return {"data": [self._out(definition, row) for row in rows], "total": int(total or 0)}
+            return {"data": [_row(row) for row in rows], "total": int(total or 0)}
 
         return await self._with_schema(work)
 
@@ -212,7 +193,7 @@ class PostgresData:
 
         async def work(conn):
             row = await conn.fetchrow(f"SELECT * FROM {self._table(definition)} WHERE {quote(key)} = $1", record_id)
-            return self._out(definition, row) if row else None
+            return _row(row) if row else None
 
         return await self._with_schema(work)
 
@@ -236,12 +217,12 @@ class PostgresData:
             raise KeyError(resource)
         row = self._fresh(definition, data)
         columns = list(row)
-        values = [self._bind(definition, name, row[name]) for name in columns]
-        placeholders = ", ".join(self._placeholder(definition, name, i) for i, name in enumerate(columns, start=1))
+        values = [_bind(definition, name, row[name]) for name in columns]
+        placeholders = ", ".join(_placeholder(definition, name, i) for i, name in enumerate(columns, start=1))
         sql = f"INSERT INTO {self._table(definition)} ({', '.join(quote(c) for c in columns)}) VALUES ({placeholders}) RETURNING *"
 
         async def work(conn):
-            return self._out(definition, await conn.fetchrow(sql, *values))
+            return _row(await conn.fetchrow(sql, *values))
 
         return await self._with_schema(work)
 
@@ -254,14 +235,14 @@ class PostgresData:
             payload["updated_at"] = datetime.now(UTC)
         if not payload:
             return await self.get(resource, record_id)
-        sets = ", ".join(f"{quote(name)} = {self._placeholder(definition, name, i)}" for i, name in enumerate(payload, start=1))
-        values = [self._bind(definition, name, payload[name]) for name in payload]
+        sets = ", ".join(f"{quote(name)} = {_placeholder(definition, name, i)}" for i, name in enumerate(payload, start=1))
+        values = [_bind(definition, name, payload[name]) for name in payload]
         values.append(record_id)
         sql = f"UPDATE {self._table(definition)} SET {sets} WHERE {quote(self._key(definition))} = ${len(values)} RETURNING *"
 
         async def work(conn):
             row = await conn.fetchrow(sql, *values)
-            return self._out(definition, row) if row else None
+            return _row(row) if row else None
 
         return await self._with_schema(work)
 
@@ -275,7 +256,7 @@ class PostgresData:
                 f"DELETE FROM {self._table(definition)} WHERE {quote(self._key(definition))} = $1 RETURNING *",
                 record_id,
             )
-            return self._out(definition, row) if row else None
+            return _row(row) if row else None
 
         return await self._with_schema(work)
 
@@ -291,7 +272,7 @@ class PostgresData:
                 count = int(status.split()[-1]) if status and status.split()[-1].isdigit() else 0
                 return {"columns": [], "rows": [], "row_count": count}
             rows = await conn.fetch(statement, *params)
-            decoded = await self._plain(rows)
+            decoded = [_row(row) for row in rows]
             return {"columns": list(decoded[0]) if decoded else [], "rows": decoded, "row_count": len(decoded)}
 
         return await self._with_schema(work)
@@ -327,7 +308,7 @@ class PostgresData:
             )
 
             async def work(conn):
-                rows = [self._out(definition, row) for row in await conn.fetch(sql, *params)]
+                rows = [_row(row) for row in await conn.fetch(sql, *params)]
                 out = []
                 for row in rows:
                     distance = float(row.pop("distance", 0) or 0)
@@ -356,25 +337,25 @@ class PostgresData:
                     if kind == "create":
                         row = self._fresh(definition, data)
                         columns = list(row)
-                        values = [self._bind(definition, column, row[column]) for column in columns]
-                        placeholders = ", ".join(self._placeholder(definition, column, i) for i, column in enumerate(columns, start=1))
+                        values = [_bind(definition, column, row[column]) for column in columns]
+                        placeholders = ", ".join(_placeholder(definition, column, i) for i, column in enumerate(columns, start=1))
                         found = await conn.fetchrow(
                             f"INSERT INTO {table} ({', '.join(quote(c) for c in columns)}) VALUES ({placeholders}) RETURNING *",
                             *values,
                         )
-                        results.append(self._out(definition, found))
+                        results.append(_row(found))
                     elif kind == "update":
                         payload = dict(data)
                         if definition.get("timestamps", True):
                             payload["updated_at"] = datetime.now(UTC)
-                        sets = ", ".join(f"{quote(column)} = {self._placeholder(definition, column, i)}" for i, column in enumerate(payload, start=1))
-                        values = [self._bind(definition, column, payload[column]) for column in payload]
+                        sets = ", ".join(f"{quote(column)} = {_placeholder(definition, column, i)}" for i, column in enumerate(payload, start=1))
+                        values = [_bind(definition, column, payload[column]) for column in payload]
                         values.append(record_id)
                         found = await conn.fetchrow(f"UPDATE {table} SET {sets} WHERE {key} = ${len(values)} RETURNING *", *values)
-                        results.append(self._out(definition, found) if found else None)
+                        results.append(_row(found) if found else None)
                     elif kind == "delete":
                         found = await conn.fetchrow(f"DELETE FROM {table} WHERE {key} = $1 RETURNING *", record_id)
-                        results.append(self._out(definition, found) if found else None)
+                        results.append(_row(found) if found else None)
                     elif kind == "increment":
                         current = await conn.fetchrow(f"SELECT * FROM {table} WHERE {key} = $1", record_id)
                         if current is None:
@@ -386,7 +367,7 @@ class PostgresData:
                         sets = ", ".join(f"{quote(column)} = ${i}" for i, column in enumerate(patch, start=1))
                         values = list(patch.values()) + [record_id]
                         found = await conn.fetchrow(f"UPDATE {table} SET {sets} WHERE {key} = ${len(values)} RETURNING *", *values)
-                        results.append(self._out(definition, found) if found else None)
+                        results.append(_row(found) if found else None)
                     else:
                         results.append(None)
             return results

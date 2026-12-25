@@ -7,13 +7,12 @@ Four routers carry every route: ``/auth/v1`` for people (with a publishable or s
 from __future__ import annotations
 
 from gatekit import open_routes, require_service
-from gatekit.database import database
 from gatekit.leader import boot
 from gatekit.setup import close_last
 from gatekit.ship import install as ship
 from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import Record
+from sillo.record import DatabaseConfig, Record
 from tortoise import connections
 
 from idhub.access.orgs import admin_routes as org_admin_routes
@@ -93,7 +92,7 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     app.state[STATE_KEY] = k
     # The last middleware registered is the outermost: the gate is registered first so the database context wraps it.
     app.use(gate)
-    config = database(settings.database_url, generate_schemas=settings.generate_schemas, schema="idhub", shares=("meta",))
+    config = DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas)
     app.state["idhub.db"] = close_last(app, app.install(Record(config, model_modules=MODEL_MODULES)))
     errors.install(app)
     if (shipper := ship(app, "idhub")) is not None:

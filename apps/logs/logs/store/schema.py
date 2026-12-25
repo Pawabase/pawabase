@@ -5,16 +5,11 @@
 
 from __future__ import annotations
 
-import re
-
 import asyncpg
-
-from logs.store import lite
 
 #: Upper bounds of the latency buckets, in microseconds. One more bucket catches everything slower.
 BOUNDS_US = (1_000, 2_000, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000)
 BUCKETS = len(BOUNDS_US) + 1
-LAT = tuple(f"lat{i}" for i in range(1, BUCKETS + 1))  # the histogram's columns on SQLite, which has no arrays
 #: What traffic is broken down by, each with exact counts and latencies.
 DIMENSIONS = ("route", "ip", "key", "country", "status", "agent")
 
@@ -100,22 +95,7 @@ CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (next_at) WHERE sent_at 
 """
 
 
-
-def for_sqlite(schema: str) -> str:
-    """The same tables in SQLite's types: a moment is text that sorts by time, and searching inside messages has no index."""
-    for found, said in (
-        (r"id bigserial PRIMARY KEY", "id INTEGER PRIMARY KEY"), (r"CREATE INDEX [^;]* USING gin [^;]*;", ""), (r"lat int\[\] NOT NULL", ", ".join(f"{c} int NOT NULL DEFAULT 0" for c in LAT)),
-        (r"\b(timestamptz|jsonb)\b", "text"), (r"\bdouble precision\b", "real"), (r"DEFAULT now\(\)", "DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now'))"),
-    ):  # fmt: skip
-        schema = re.sub(found, said, schema)
-    return schema
-
-
-async def migrate(pool: asyncpg.Pool | lite.Pool) -> None:
-    if isinstance(pool, lite.Pool):
-        async with pool.acquire() as conn:
-            await conn.raw.executescript(for_sqlite(SCHEMA))
-        return
+async def migrate(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(8700)")
         await conn.execute(SCHEMA)

@@ -75,7 +75,7 @@ class Settings(Config):
     edge_public_keys: str = ""  # who signs this project's keys (kid:key, comma separated): Studio's token is one of them
     #: "self-hosted" when the instance's own Studio signs the operator in (compose sets it when EDGE_SEED is in .env); empty means Pawabase Cloud runs this project.
     studio_mode: str = ""
-    #: The parts of the instance left out (``PAWABASE_OFF``), so the status page does not call them down: ``flowrun,logs``.
+    #: The parts of the instance left out (``PAWABASE_OFF``), so the status page does not call them down and Studio says so: ``flowrun,logs``.
     off: str = ""
     #: Where Studio is served from, separated by commas.
     studio_origins: str = ""

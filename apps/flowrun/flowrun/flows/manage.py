@@ -8,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from gatekit import policy_auth
-from gatekit.database import epoch
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
@@ -135,7 +134,7 @@ def register(r: Router, platform: Flowrun) -> None:
             raise HTTPException(status_code=400, detail="since, start and step_seconds are required") from exc
         db = connections.get("default")
         _, buckets = await db.execute_query(
-            f"SELECT floor({epoch(db, 'created_at')} / $1) * $1 AS t, count(*) AS runs, count(*) FILTER (WHERE status = 'failed') AS failed "
+            "SELECT floor(extract(epoch FROM created_at) / $1) * $1 AS t, count(*) AS runs, count(*) FILTER (WHERE status = 'failed') AS failed "
             "FROM pb_flow_runs WHERE created_at >= $2 GROUP BY 1 ORDER BY 1",
             [step, since],
         )

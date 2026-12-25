@@ -1,6 +1,6 @@
 """Durable channels: a persisted ``RealtimeChannelConfig`` row changes how realtime behaves (not just the
 hand-edited JSON blob), a publish is stored and deduplicated by ``client_msg_id``, history reads survive a
-cache-store round trip (the thing that matters: a real row in Postgres/SQLite, not just the in-memory backlog),
+cache-store round trip (the thing that matters: a real row in Postgres, not just the in-memory backlog),
 and retention actually removes what's expired.
 """
 

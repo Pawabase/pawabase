@@ -34,6 +34,7 @@ def mount(app: SilloApp) -> None:
                 "confined": True,
                 "runtime_name": n.settings.project_name,
                 "gateway_url": n.settings.public_url,
+                "off": sorted({part.strip() for part in n.settings.off.split(",") if part.strip()}),
             },
             headers={"Cache-Control": "no-store"},
         )

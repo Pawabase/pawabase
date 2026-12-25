@@ -9,11 +9,9 @@ import logging
 import asyncpg
 
 from logs.settings import Settings
-from logs.store import lite
 
 logger = logging.getLogger("logs.retention")
 BATCH = 20_000
-BULKY = ("requests", "logs", "traces", "metrics")  # the row-by-row tables; the totals are small and stay
 
 
 def rules(settings: Settings) -> tuple[tuple[str, str, int], ...]:
@@ -23,21 +21,7 @@ def rules(settings: Settings) -> tuple[tuple[str, str, int], ...]:
             ("error_groups", "last_seen", settings.minute_days), ("detections", "closed_at", settings.minute_days), ("alert_events", "at", settings.minute_days), ("deliveries", "created_at", 14))  # fmt: skip
 
 
-async def shrink(conn: lite.Connection, most_mb: int) -> int:
-    """Delete the oldest rows until the file holds no more than *most_mb*."""
-    removed = 0
-    while await lite.used_mb(conn) > most_mb:
-        gone = 0
-        for table in BULKY:
-            tenth = await conn.fetchval(f"SELECT count(*) / 10 + 1 FROM {table}")
-            gone += int((await conn.execute(f"DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM {table} ORDER BY ts LIMIT {tenth})")).split()[-1])
-        if not gone:
-            break
-        removed += gone
-    return removed
-
-
-async def sweep(pool: asyncpg.Pool | lite.Pool, settings: Settings) -> int:
+async def sweep(pool: asyncpg.Pool, settings: Settings) -> int:
     removed = 0
     now = dt.datetime.now(dt.UTC)
     async with pool.acquire() as conn:
@@ -49,8 +33,6 @@ async def sweep(pool: asyncpg.Pool | lite.Pool, settings: Settings) -> int:
                 removed += count
                 if count < BATCH:
                     break
-        if settings.max_mb and isinstance(conn, lite.Connection):
-            removed += await shrink(conn, settings.max_mb)
     return removed
 
 

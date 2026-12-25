@@ -1,4 +1,4 @@
-"""What Studio's Logs, Traffic and Analytics pages read, from traffic whose numbers are known. The same on both engines."""
+"""What Studio's Logs, Traffic and Analytics pages read, from traffic whose numbers are known."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from logs.collect.live import Hub
 from logs.core import Core
 from logs.read import observe, search, stats
 from logs.settings import Settings
-from logs.store import lite, retention, schema
+from logs.store import retention
 from logs.watch import alerts, detect, outbox
 
 NOW = dt.datetime.now(dt.UTC)
@@ -149,19 +149,11 @@ async def test_alerts_fire_and_what_is_unusual_is_noticed(core, monkeypatch):
     assert sent[0]["alert"] == "many" and await core.pool.fetchval("SELECT count(*) FROM alert_events WHERE delivered AND name = 'many'") == 1
 
 
-async def test_old_rows_go_and_the_file_stays_small(core):
+async def test_old_rows_go(core):
     await traffic(core)
     old = NOW - dt.timedelta(days=9)
     await core.pool.execute("INSERT INTO logs (ts, source, message) VALUES ($1, 'x', 'old')", old)
     assert await retention.sweep(core.pool, core.settings) == 1
-    if isinstance(core.pool, lite.Pool):
-        await ingest.logs(core.pool, core.hub, "x", [{"message": f"{i} " + "x" * 2000, "ts": (NOW - dt.timedelta(seconds=i)).isoformat()} for i in range(3000)])
-        await retention.sweep(core.pool, Settings(max_mb=3))
-        async with core.pool.acquire() as conn:
-            assert await lite.used_mb(conn) <= 3
-        left = await core.pool.fetchrow("SELECT count(*) AS n, max(ts) AS last FROM logs")
-        assert 0 < left["n"] < 3000 and left["last"] == NOW  # the newest are the ones kept
-        assert (await stats.overview(core.pool, 60))["totals"]["requests"] == 10  # the totals do not shrink
 
 
 async def test_a_failed_write_leaves_nothing_and_the_next_one_works(core):
@@ -172,4 +164,3 @@ async def test_a_failed_write_leaves_nothing_and_the_next_one_works(core):
     assert await core.pool.fetchval("SELECT count(*) FROM metrics") == 0
     await asyncio.gather(*(ingest.metrics(core.pool, "a", [{"name": "b", "value": i}]) for i in range(20)))
     assert await core.pool.fetchval("SELECT count(*) FROM metrics") == 20
-    assert schema.LAT[0] == "lat1"

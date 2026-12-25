@@ -1,4 +1,5 @@
-"""The services in one process: what they must not share, and all of them really started (with ``TOGETHER_TEST_REDIS``)."""
+"""The services in one process: what they must not share, and all of them really started (with ``TOGETHER_TEST_REDIS`` and
+``TOGETHER_TEST_POSTGRES``: the superuser's address of a new, empty Postgres on port 24583, which ``docker/db/init.sh`` sets up as it does a project's)."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import sys
 import time
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -24,6 +26,7 @@ from together.services import COMMON, SERVICES, Server, chosen
 
 HERE = Path(__file__).resolve().parents[1]
 REDIS = os.environ.get("TOGETHER_TEST_REDIS")
+POSTGRES = os.environ.get("TOGETHER_TEST_POSTGRES")
 
 
 def needs(app: str) -> list[str]:
@@ -78,17 +81,21 @@ async def test_a_request_and_its_tasks_know_their_service():
     assert current_service() == ""
 
 
-@pytest.mark.skipif(not REDIS, reason="no Redis to start the services with")
+@pytest.mark.skipif(not (REDIS and POSTGRES), reason="no Redis and Postgres to start the services with")
 def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path):
     spec = importlib.util.spec_from_file_location("instance_setup", HERE.parents[1] / "bin" / "setup.py")
     setup = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(setup)
     made = setup.make()
     env = {**os.environ, **made, "PYTHONPATH": str(HERE), "LOGS_URL": "http://127.0.0.1:44219", "LOGS_PROJECT": "test", "LOGS_ACCESS_LOG": "", "LOGS_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
+    server = urlsplit(POSTGRES)
+    subprocess.run(["sh", str(HERE.parents[1] / "docker" / "db" / "init.sh")], check=True, stdout=subprocess.DEVNULL,
+                   env={**os.environ, **made, "PGHOST": server.hostname, "PGPASSWORD": server.password, "POSTGRES_USER": server.username, "STUDIO_DB_PASSWORD": "studio"})  # fmt: skip
     for service in SERVICES:
+        database = f"postgres://{service.name}:{made[f'{service.name.upper()}_DB_PASSWORD']}@{server.hostname}:24583/pawabase"
         prefix = service.name.upper()
-        env |= {f"{prefix}_DATABASE_URL": f"sqlite://{tmp_path}/db", f"{prefix}_GENERATE_SCHEMAS": "true", f"{prefix}_REDIS_URL": str(REDIS), f"{prefix}_SECRET": "s" * 40,
-                **{f"{prefix}_{other.name.upper()}_URL": f"http://127.0.0.1:{other.port}" for other in SERVICES}, f"{prefix}_DATA_URL": f"sqlite://{tmp_path}/db", f"{prefix}_ISSUER": "http://localhost", f"{prefix}_PUBLIC_URL": "http://localhost"}  # fmt: skip
+        env |= {f"{prefix}_DATABASE_URL": database, f"{prefix}_GENERATE_SCHEMAS": "true", f"{prefix}_REDIS_URL": str(REDIS), f"{prefix}_SECRET": "s" * 40,
+                **{f"{prefix}_{other.name.upper()}_URL": f"http://127.0.0.1:{other.port}" for other in SERVICES}, f"{prefix}_DATA_URL": database, f"{prefix}_ISSUER": "http://localhost", f"{prefix}_PUBLIC_URL": "http://localhost"}  # fmt: skip
     env |= {"FLOWRUN_INLINE_WORKER": "true", "FLOWRUN_INLINE_SCHEDULER": "true", "IDHUB_ADMIN_TOKEN": "a" * 24, "IDHUB_EDGE_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
     said = tmp_path / "out.txt"
     with said.open("w") as out:

@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 from gatekit import EventBus, GateSettings, Kit, consume
 from redis.asyncio import Redis
-from gatekit.data import data_for
+from gatekit.data import PostgresData
 
 from realtime.hub import Realtime
 from realtime.platform.cluster import Cluster
@@ -32,7 +32,7 @@ class RealtimeService:
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True, max_connections=settings.redis_max_connections) if settings.redis_url else None)
         self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key, database_url=settings.database_url), redis=self.redis)
         self.events = EventBus("realtime", self.redis)
-        self.tablo = Tablo(data if data is not None else data_for(settings.data_url) if settings.data_url else None)
+        self.tablo = Tablo(data if data is not None else PostgresData(settings.data_url) if settings.data_url else None)
         self.usage = UsageMeter(self.in_db)
         self.instance = Instance(
             settings, kit=self.kit, tablo=self.tablo, events=self.events, usage=self.usage, in_db=self.in_db

@@ -7,7 +7,6 @@ the private key, which no other role may see, and the views run with idhub's own
 
 from __future__ import annotations
 
-from gatekit.database import SQLITE, engine_of
 from tortoise import connections
 
 VIEWS = (
@@ -22,10 +21,7 @@ VIEWS = (
 
 
 async def publish() -> None:
-    """Make the views (safe to repeat). Run after the tables exist. On SQLite a view cannot look into another file, so a gate reads idhub's own
-    file instead, naming these same columns (:mod:`gatekit.sqlite.directory`)."""
+    """Make the views (safe to repeat). Run after the tables exist."""
     connection = connections.get("default")
-    if engine_of(connection) == SQLITE:
-        return
     for statement in VIEWS:
         await connection.execute_script(statement)

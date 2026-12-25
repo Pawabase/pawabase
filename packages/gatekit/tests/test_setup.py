@@ -1,26 +1,27 @@
 """What an app does last when it stops."""
 
-import threading
-
 from sillo import SilloApp
-from sillo.record import Record
 from sillo.testclient import TestClient
-from tortoise import connections
 
-from gatekit.database import database
 from gatekit.setup import close_last
 
 
-def test_a_task_that_writes_as_it_ends_does_not_leave_the_database_open(tmp_path):
-    app = SilloApp()
-    close_last(app, app.install(Record(database(f"sqlite://{tmp_path}", generate_schemas=False, schema="public"), model_modules=[])))
-    wrote = []
+def test_the_database_closes_after_a_task_that_writes_as_it_ends():
+    app, order = SilloApp(), []
+
+    class Database:
+        async def shutdown(self):
+            order.append("database")
+
+    database = Database()
+    database.shutdown = database.shutdown  # one bound method, the one the app registers
+    app.on_shutdown(database.shutdown)
+    close_last(app, database)
 
     @app.on_shutdown
     async def give_back():
-        wrote.append(await connections.get("default").execute_query("SELECT 1"))
+        order.append("lease")
 
     with TestClient(app):
         pass
-    assert wrote
-    assert not [t for t in threading.enumerate() if "_connection_worker_thread" in t.name]  # one per open connection
+    assert order == ["lease", "database"]

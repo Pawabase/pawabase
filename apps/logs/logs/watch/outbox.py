@@ -6,7 +6,6 @@ connection goes to the address that was checked (not to whatever the name says a
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import hashlib
 import hmac
 import ipaddress
@@ -64,9 +63,8 @@ async def send(http: httpx.AsyncClient, url: str, body: str, secret: str | None,
 async def flush(pool: asyncpg.Pool, private: bool = False) -> int:
     """Send what is due. Rows are leased first, so two senders never send the same one at once."""
     async with pool.acquire() as conn:
-        now = dt.datetime.now(dt.UTC)
-        due = await conn.fetch("""UPDATE deliveries SET next_at = $2, attempts = attempts + 1 WHERE id IN
-            (SELECT id FROM deliveries WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= $1 ORDER BY next_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING *""", now, now + dt.timedelta(seconds=LEASE))
+        due = await conn.fetch(f"""UPDATE deliveries SET next_at = now() + interval '{LEASE} seconds', attempts = attempts + 1 WHERE id IN
+            (SELECT id FROM deliveries WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= now() ORDER BY next_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING *""")
     if not due:
         return 0
 
@@ -74,13 +72,10 @@ async def flush(pool: asyncpg.Pool, private: bool = False) -> int:
         try:
             await send(http, row["url"], row["body"], row["secret"], private)
         except (httpx.HTTPError, Refused, OSError) as exc:
-            now = dt.datetime.now(dt.UTC)
             wait = WAITS[row["attempts"] - 1] if row["attempts"] <= len(WAITS) and not isinstance(exc, Refused) else None
-            await pool.execute("UPDATE deliveries SET error = $2, next_at = $3, failed_at = $4 WHERE id = $1", row["id"], (str(exc) or type(exc).__name__)[:300], now + dt.timedelta(seconds=wait or 0), now if wait is None else None)
+            await pool.execute("UPDATE deliveries SET error = $2, next_at = now() + make_interval(secs => $3), failed_at = CASE WHEN $4 THEN now() END WHERE id = $1", row["id"], (str(exc) or type(exc).__name__)[:300], float(wait or 0), wait is None)
             return
-        async with pool.acquire() as conn, conn.transaction():
-            await conn.execute("UPDATE deliveries SET sent_at = now(), error = NULL WHERE id = $1", row["id"])
-            await conn.execute("UPDATE alert_events SET delivered = true WHERE id = $1", row["event_id"])
+        await pool.execute("WITH d AS (UPDATE deliveries SET sent_at = now(), error = NULL WHERE id = $1 RETURNING event_id) UPDATE alert_events SET delivered = true WHERE id = (SELECT event_id FROM d)", row["id"])
 
     async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as http:
         await asyncio.gather(*(one(http, row) for row in due))

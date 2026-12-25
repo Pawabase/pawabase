@@ -13,15 +13,6 @@ from logs.store.schema import BOUNDS_US, BUCKETS, DIMENSIONS
 SUMS = "sum(n)::bigint AS n, sum(dur_us)::bigint AS dur_us, sum(bytes_in)::bigint AS bytes_in, sum(bytes_out)::bigint AS bytes_out, ARRAY[" + ", ".join(f"sum(lat[{i}])::bigint" for i in range(1, BUCKETS + 1)) + "] AS lat"
 
 
-def slot(column: str, seconds: int) -> str:
-    """SQL for the start of the stretch *column* falls in, in seconds since 1970."""
-    return f"(floor(extract(epoch FROM {column}) / {seconds}) * {seconds})::bigint"
-
-
-def said(seconds: int) -> str:
-    return dt.datetime.fromtimestamp(seconds, dt.UTC).isoformat()
-
-
 def percentile(hist: list[int], q: float) -> float:
     """The *q* quantile (0..1) of a latency histogram, in milliseconds, interpolated inside its bucket."""
     total = sum(hist)
@@ -80,10 +71,10 @@ async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None)
     if unit == "hour":
         since, before = (t.replace(minute=0, second=0, microsecond=0) for t in (since, before))
     async with pool.acquire() as conn:
-        rows = await conn.fetch(f"SELECT {slot("bucket", step)} AS t, service, cls, {SUMS} FROM rollup_{unit} WHERE bucket >= $1 AND ($2::text IS NULL OR service = $2) GROUP BY 1, 2, 3", since, service)
+        rows = await conn.fetch(f"SELECT to_timestamp(floor(extract(epoch FROM bucket) / {step}) * {step}) AS t, service, cls, {SUMS} FROM rollup_{unit} WHERE bucket >= $1 AND ($2::text IS NULL OR service = $2) GROUP BY 1, 2, 3", since, service)
         previous = await conn.fetch(f"SELECT cls, {SUMS} FROM rollup_{unit} WHERE bucket >= $1 AND bucket < $2 AND ($3::text IS NULL OR service = $3) GROUP BY 1", before, since, service)
         noticed = await conn.fetch("SELECT id, kind, title, severity, opened_at, closed_at FROM detections WHERE (closed_at IS NULL OR closed_at >= $1) ORDER BY opened_at DESC LIMIT 20", since)
-    points: dict[int, list[asyncpg.Record]] = {}
+    points: dict[dt.datetime, list[asyncpg.Record]] = {}
     services: dict[str, list[asyncpg.Record]] = {}
     classes: dict[int, int] = {}
     for r in rows:
@@ -92,14 +83,14 @@ async def overview(pool: asyncpg.Pool, minutes: int, service: str | None = None)
         classes[r["cls"]] = classes.get(r["cls"], 0) + r["n"]
     totals, was = summary(rows), summary(previous)
     start = int(since.timestamp()) // step * step
-    stamps = range(start, int(now.timestamp()) + 1, step)
+    stamps = (dt.datetime.fromtimestamp(t, dt.UTC) for t in range(start, int(now.timestamp()) + 1, step))
     return {"window_minutes": minutes, "step_seconds": step, "totals": totals, "previous": was, "change": change(totals, was),
-            "series": [{"t": said(t), **summary(points.get(t, []))} for t in stamps],  # a quiet stretch is a zero, not a gap closed up
+            "series": [{"t": t.isoformat(), **summary(points.get(t, []))} for t in stamps],  # a quiet stretch is a zero, not a gap closed up
             "by_service": [{"service": k, **summary(v)} for k, v in sorted(services.items(), key=lambda kv: -sum(r["n"] for r in kv[1]))],
             "by_status": {f"{k}xx": v for k, v in sorted(classes.items())}, "detections": [dict(r) for r in noticed]}  # fmt: skip
 
 
-ORDERS = {"requests": "n", "errors": "e5", "client_errors": "e4", "bandwidth": "bytes_out", "slowest": "1.0 * dur_us / greatest(n, 1)", "time": "dur_us"}
+ORDERS = {"requests": "n", "errors": "e5", "client_errors": "e4", "bandwidth": "bytes_out", "slowest": "dur_us::float / greatest(n, 1)", "time": "dur_us"}
 
 
 async def breakdown(pool: asyncpg.Pool, minutes: int, by: str, order: str = "requests", limit: int = 25) -> list[dict[str, Any]]:
@@ -126,12 +117,12 @@ async def one(pool: asyncpg.Pool, minutes: int, by: str, name: str) -> dict[str,
     step = 300 if minutes <= 1440 else 3600 if minutes <= 10080 else 6 * 3600
     since = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes + 5)
     async with pool.acquire() as conn:
-        rows = await conn.fetch(f"SELECT {slot("bucket", step)} AS t, sum(e4)::bigint AS e4, sum(e5)::bigint AS e5, {SUMS} FROM rollup_dim WHERE dim = $1 AND name = $2 AND bucket >= $3 GROUP BY 1 ORDER BY 1", by, name, since)
-    return {"name": name, "totals": summary(rows), "series": [{"t": said(r["t"]), **summary([r])} for r in rows]}
+        rows = await conn.fetch(f"SELECT to_timestamp(floor(extract(epoch FROM bucket) / {step}) * {step}) AS t, sum(e4)::bigint AS e4, sum(e5)::bigint AS e5, {SUMS} FROM rollup_dim WHERE dim = $1 AND name = $2 AND bucket >= $3 GROUP BY 1 ORDER BY 1", by, name, since)
+    return {"name": name, "totals": summary(rows), "series": [{"t": r["t"].isoformat(), **summary([r])} for r in rows]}
 
 
 async def usage(pool: asyncpg.Pool, days: int) -> list[dict[str, Any]]:
     since = (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
     async with pool.acquire() as conn:
-        rows = await conn.fetch(f"SELECT {slot("bucket", 86400)} AS t, sum(n)::bigint AS requests, coalesce(sum(n) FILTER (WHERE cls = 5), 0)::bigint AS errors, sum(bytes_in)::bigint AS bytes_in, sum(bytes_out)::bigint AS bytes_out FROM rollup_hour WHERE bucket >= $1 GROUP BY 1 ORDER BY 1", since)
-    return [{"day": said(r["t"])[:10], **{k: r[k] for k in ("requests", "errors", "bytes_in", "bytes_out")}} for r in rows]
+        rows = await conn.fetch("SELECT (bucket AT TIME ZONE 'UTC')::date AS day, sum(n)::bigint AS requests, coalesce(sum(n) FILTER (WHERE cls = 5), 0)::bigint AS errors, sum(bytes_in)::bigint AS bytes_in, sum(bytes_out)::bigint AS bytes_out FROM rollup_hour WHERE bucket >= $1 GROUP BY 1 ORDER BY 1", since)
+    return [{**dict(r), "day": r["day"].isoformat()} for r in rows]

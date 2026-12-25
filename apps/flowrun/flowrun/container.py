@@ -28,7 +28,7 @@ from flowrun.events.processor import UNLOGGED_EVENTS, has_consumers
 from flowrun.flows.models import Flow
 from flowrun.hooks.models import InboundHook, WebhookEndpoint
 from flowrun.jobs.models import JobRun
-from flowrun.jobs.queue import JobQueue
+from flowrun.jobs.queue import PostgresQueue
 from flowrun.platform.clients import Services
 from flowrun.platform.crypto.box import SecretBox
 from flowrun.platform.http import truncate
@@ -105,7 +105,7 @@ class Flowrun:
         self.services = Services(settings, transport=transport, data=getattr(settings, "_data", None))
         #: Outbound calls flows and webhooks make to the world. Tests swap the transport.
         self.outbound = httpx.AsyncClient(timeout=30, follow_redirects=False)
-        self.queue = JobQueue()
+        self.queue = PostgresQueue()
         self.db: Any = None
         self.app: Any = None
         self.code = load_mounted_code(settings.code_path)

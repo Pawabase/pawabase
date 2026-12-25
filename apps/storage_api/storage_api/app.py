@@ -9,10 +9,9 @@ import asyncio
 import logging
 
 from gatekit import require_service, wire
-from gatekit.database import database
 from gatekit.leader import boot
 from sillo import HttpContext, Router, SilloApp, json
-from sillo.record import Record
+from sillo.record import DatabaseConfig, Record
 from tortoise import connections
 
 from storage_api.buckets import routes as buckets
@@ -35,8 +34,8 @@ def create_app(settings: Settings | None = None, *, storage_api: StorageApi | No
     b = storage_api or StorageApi(settings)
     app = SilloApp(title="StorageApi", version=VERSION, description="Files with rules, for a Pawabase instance.", debug=settings.debug, trailing_slash="ignore")
     app.state[STATE_KEY] = b
-    store = database(settings.database_url, generate_schemas=settings.generate_schemas, schema="storage")
-    b.db = wire(app, service="storage_api", kit=b.kit, redis=b.redis, record=Record(store, model_modules=MODEL_MODULES))
+    database = DatabaseConfig(url=settings.database_url, generate_schemas=settings.generate_schemas)
+    b.db = wire(app, service="storage_api", kit=b.kit, redis=b.redis, record=Record(database, model_modules=MODEL_MODULES))
 
     storage = Router(prefix="/storage/v1", tags=["storage"])
     for feature in (buckets, delivery, objects, links):  # delivery first: /object/public/… before /object/{bucket}/…

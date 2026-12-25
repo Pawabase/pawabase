@@ -49,10 +49,7 @@ async def _run(sql: str) -> None:
 
 
 @pytest.fixture
-def database_url(tmp_path):
-    if os.environ.get("PAWABASE_TEST_ENGINE") == "sqlite":
-        yield f"sqlite://{tmp_path / 'sqlite'}"
-        return
+def database_url():
     if not ADMIN_URL:
         pytest.skip("no Postgres for storage_api's tests")
     name = "storage_api_test_" + uuid.uuid4().hex[:10]

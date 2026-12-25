@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from gatekit.data import DataUnavailable, MemoryData, data_for
+from gatekit.data import DataUnavailable, MemoryData, PostgresData
 
 from flowrun.platform.errors import ServiceError
 from flowrun.settings import Settings
@@ -48,7 +48,7 @@ class Services:
     def __init__(self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None, data: Any = None) -> None:
         self.settings = settings
         self.http = httpx.AsyncClient(timeout=30, transport=transport)
-        self.data = data if data is not None else (data_for(settings.data_url) if settings.data_url else MemoryData())
+        self.data = data if data is not None else (PostgresData(settings.data_url) if settings.data_url else MemoryData())
 
     async def close(self) -> None:
         await self.http.aclose()

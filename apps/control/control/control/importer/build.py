@@ -17,8 +17,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from gatekit.database import SQLITE
-
 from control.control.code import kinds, syntax
 from control.control.code import project as pwa_project
 from control.control.importer.model import Bucket, Rule, Snapshot, Table
@@ -386,10 +384,7 @@ def generate(
 
 async def list_tables(n: Any) -> list[str]:
     """The tables in the environment's database, as tablo sees them."""
-    if n.engine == SQLITE:
-        sql = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    else:
-        sql = "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
+    sql = "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
     if getattr(n, "data", None) is not None:
         answer = await n.data.sql(sql, [], write=False)
     else:

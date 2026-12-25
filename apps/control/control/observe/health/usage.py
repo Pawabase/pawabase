@@ -85,7 +85,7 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
         measures["max_flow_runs_per_month"] = None
     try:
         if n.data is not None:
-            sized = {"rows": [[await n.data.size_bytes()]]}
+            sized = await n.data.sql("SELECT pg_database_size(current_database())", [], write=False)
         else:
             sized = await feeds.ask(n, "tablo", "/internal/v1/sql", method="POST", json={"sql": "SELECT pg_database_size(current_database())", "params": [], "write": False})
         rows = sized.get("rows") or [[None]]

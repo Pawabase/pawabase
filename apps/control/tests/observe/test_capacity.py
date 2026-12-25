@@ -1,5 +1,3 @@
-import os
-
 from control.observe.health.capacity import directory_bytes, process_memory_bytes
 
 ENV = "/platform/v1/envs/development"
@@ -29,7 +27,7 @@ async def test_capacity_reports_the_process_and_each_environment(api):
     development = report["project"]
     assert development["resources"] == 1
     assert development["api_keys"] >= 1
-    assert development["database"]["dialect"] == os.environ.get("PAWABASE_TEST_ENGINE", "postgres")
+    assert development["database"]["dialect"] == "postgres"
     assert development["database"]["bytes"] > 0
     assert development["storage"]["driver"] == "s3"
 

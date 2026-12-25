@@ -11,7 +11,7 @@ from flowrun.hooks import outbound as webhooks
 from flowrun.hooks.models import WebhookDelivery, WebhookEndpoint
 from flowrun.jobs.base import ATTEMPT_KEY, RECORD_KEY, PawabaseJob
 from flowrun.jobs.models import JobRun
-from flowrun.jobs.queue import JobQueue
+from flowrun.jobs.queue import PostgresQueue
 from flowrun.jobs.webhooks import RETRY_SCHEDULE, DeliverWebhookJob
 
 ENV = "/flows/v1/manage"
@@ -255,7 +255,7 @@ async def test_a_job_held_by_a_worker_that_died_is_taken_again(api):
         inline.stop()
         if inline.task is not None:
             await inline.task
-    queue = JobQueue()
+    queue = PostgresQueue()
     await queue.push("events", job="x", params={"job": "x"})
     first = await queue.claim("events", worker="dead", visibility=0.2)
     assert first is not None

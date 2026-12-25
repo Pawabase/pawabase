@@ -16,8 +16,8 @@ NOUNS = {"max_emails_per_month": "emails this month", "max_pawabase_emails_per_m
 
 #: One statement, so two senders at the last unit cannot both have it. No row comes back when the limit is reached.
 COUNT = """
-INSERT INTO pb_mail_usage (id, metric, period, value, created_at, updated_at) VALUES ($1, $2, $3, 1, $5, $5)
-ON CONFLICT (metric, period) DO UPDATE SET value = pb_mail_usage.value + 1, updated_at = $5
+INSERT INTO pb_mail_usage (id, metric, period, value, created_at, updated_at) VALUES ($1, $2, $3, 1, now(), now())
+ON CONFLICT (metric, period) DO UPDATE SET value = pb_mail_usage.value + 1, updated_at = now()
 WHERE $4::bigint = 0 OR pb_mail_usage.value < $4::bigint
 RETURNING value
 """
@@ -56,5 +56,5 @@ def allowance(state: State, limit: str) -> int:
 async def consume(state: State, limit: str) -> None:
     """Count one use, or raise :class:`QuotaExceeded` when the month's are used up."""
     allowed, metric = allowance(state, limit), METERED[limit]
-    if not await connections.get("default").execute_query_dict(COUNT, [new_ulid(), metric, period(), allowed, datetime.now(UTC)]):
+    if not await connections.get("default").execute_query_dict(COUNT, [new_ulid(), metric, period(), allowed]):
         raise QuotaExceeded(limit, allowed, await used(metric))

@@ -9,9 +9,7 @@ from typing import Any
 import httpx
 from gatekit import EventBus, GateSettings, Kit
 from redis.asyncio import Redis
-from gatekit.data import data_for
-from gatekit.database import POSTGRES, SQLITE
-from gatekit.sqlite import is_sqlite
+from gatekit.data import PostgresData
 from sillo import HttpContext, Router, SilloApp
 
 from control import manage
@@ -30,7 +28,7 @@ class Control:
         self.events = EventBus("control", self.redis)
         #: Outbound calls, to the other services and to the world. Tests swap the transport.
         self.http = httpx.AsyncClient(timeout=15, transport=transport)
-        self.data = data_for(settings.data_url) if settings.data_url else None
+        self.data = PostgresData(settings.data_url) if settings.data_url else None
         #: The database manager, set when the app is built. Work outside a request runs in ``in_db``.
         self.db: Any = None
 
@@ -40,11 +38,6 @@ class Control:
         url = getattr(self.settings, f"{service}_url").rstrip("/") + path
         headers = {"apikey": self.settings.service_key, **kwargs.pop("headers", {})}
         return await self.http.request(method, url, headers=headers, **kwargs)
-
-    @property
-    def engine(self) -> str:
-        """What the project's data is on: ``postgres`` or ``sqlite``."""
-        return SQLITE if is_sqlite(self.settings.data_url or self.settings.database_url) else POSTGRES
 
     async def in_db(self, work: Callable[[], Awaitable[Any]]) -> Any:
         """Run *work* with the database context a background task lacks."""
