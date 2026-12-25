@@ -32,7 +32,6 @@ OPERATORS = {"=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
 NULL_OPERATORS = {"is_null": "IS NULL", "not_null": "IS NOT NULL"}
 #: What each database can build. MySQL has no partial indexes; Hash and BRIN are PostgreSQL's.
 CAPABILITIES: dict[str, dict[str, Any]] = {
-    "sqlite": {"partial": True, "methods": ["btree"], "descending": True, "concurrent": False},
     "postgres": {
         "partial": True,
         "methods": ["btree", "hash", "brin", "hnsw", "ivfflat"],

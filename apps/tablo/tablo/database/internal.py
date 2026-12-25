@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from gatekit import PawabaseError
@@ -11,7 +12,7 @@ from sillo.exceptions import HTTPException
 
 from tablo.capture import cdc
 from tablo.container import Tablo
-from tablo.database.console import fetch_read_only, run_within, validate_statement
+from tablo.database.console import fetch_read_only, validate_statement
 from tablo.engine import embedding
 from tablo.engine.inspect import is_read_only, removes_data
 from tablo.engine.isolation import developer_source
@@ -67,9 +68,8 @@ def register(r: Router, tablo: Tablo) -> None:
         state = await tablo.state()
         source = await state.source()
         validate_statement(payload.sql, source.dialect)
-        reads = is_read_only(payload.sql, source.dialect)
-        confined = await developer_source(tablo, state, read_only=reads)
-        if reads:
+        confined = await developer_source(tablo, state)
+        if is_read_only(payload.sql, source.dialect):
             work = fetch_read_only(confined, payload.sql, payload.params)
         elif not payload.write:
             raise HTTPException(status_code=400, detail="this statement writes; send write: true to run it")
@@ -78,7 +78,7 @@ def register(r: Router, tablo: Tablo) -> None:
                 await quotas.check_database(state)
             work = _write(confined, payload.sql, payload.params)
         try:
-            found = await run_within(confined, work, tablo.settings.query_timeout)
+            found = await asyncio.wait_for(work, timeout=tablo.settings.query_timeout)
         except TimeoutError as exc:
             raise HTTPException(status_code=504, detail="the query timed out") from exc
         except Exception as exc:  # noqa: BLE001 - the database's own words are the answer
@@ -157,7 +157,7 @@ def register(r: Router, tablo: Tablo) -> None:
                         announced.append((name, "updated", record))
                         results.append(record)
                     else:
-                        gone = await store.get(item.get("id"), client=client)
+                        gone = await store.get(item.get("id"))
                         if gone is None or not await store.delete(item.get("id"), client=client):
                             raise HTTPException(status_code=404, detail="no such record")
                         announced.append((name, "deleted", gone))

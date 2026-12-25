@@ -10,7 +10,7 @@ policies.
 PostgreSQL gets real full-text search: the fields are concatenated into one
 ``to_tsvector`` document and matched with ``websearch_to_tsquery`` (phrases,
 ``AND``/``OR``, negation), ranked by ``ts_rank`` when the caller does not sort
-explicitly. SQLite and MySQL get case-insensitive substring matching: every
+explicitly. MySQL gets case-insensitive substring matching: every
 term (whitespace-separated, double quotes keep a phrase together) must appear
 in at least one of the searchable fields. Everything is parameterised; LIKE
 wildcards in the caller's query are escaped with ``!``, which needs no

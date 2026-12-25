@@ -15,7 +15,6 @@ from gatekit.policy.engine import PolicyEngine, PolicyError
 
 from tablo.capture import cdc
 from tablo.container import Tablo
-from tablo.database.engine import refuse_vectors
 from tablo.definitions.bodies import ResourceBody, SchemaBody, TransformerBody
 from tablo.definitions.fields import SchemaError, validate_fields
 from tablo.definitions.models import Resource, SchemaDef, TransformerDef
@@ -110,7 +109,6 @@ async def validate_resource(platform, body: ResourceBody) -> dict[str, Any]:
         dialect = (await (await platform.state()).source()).dialect
     except Exception:  # a database that cannot be reached still accepts a definition
         dialect = None
-    refuse_vectors(dialect, body.fields)
     if body.capture and dialect is not None and not cdc.supported(dialect):
         raise _invalid(
             f"capture: changes cannot be captured on {dialect} (PostgreSQL only)"

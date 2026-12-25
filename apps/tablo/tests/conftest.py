@@ -23,11 +23,6 @@ from tablo.settings import Settings
 os.environ.setdefault("SILLO_ENV_FILE", "")
 
 
-ON_SQLITE = os.environ.get("PAWABASE_TEST_ENGINE") == "sqlite"
-#: For a test of something only Postgres has. What SQLite does instead is in tests/sqlite.
-postgres_only = pytest.mark.skipif(ON_SQLITE, reason="only Postgres has this")
-
-
 def _admin_url() -> str | None:
     if url := os.environ.get("TABLO_TEST_POSTGRES"):
         return url
@@ -81,10 +76,7 @@ class Idhub(FakeIdhub):
 
 
 @pytest.fixture
-def database_url(tmp_path):
-    if ON_SQLITE:
-        yield f"sqlite://{tmp_path / 'sqlite'}"
-        return
+def database_url():
     if not ADMIN_URL:
         pytest.skip("no Postgres for tablo's tests")
     name = "tablo_test_" + uuid.uuid4().hex[:10]

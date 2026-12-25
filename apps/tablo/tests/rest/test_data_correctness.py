@@ -5,7 +5,7 @@ from gatekit import PawabaseError
 from tablo.database.console import validate_statement
 from tablo.engine.inspect import is_read_only
 
-from tests.conftest import ServiceError, postgres_only
+from tests.conftest import ServiceError
 
 ENV = "/rest/v1/manage"
 
@@ -139,7 +139,6 @@ async def test_console_reads_cannot_write(accounts):
     assert rows["rows"] == [{"n": 1}]
 
 
-@postgres_only
 async def test_console_describing_statements_take_the_read_path(accounts):
     api = accounts
 

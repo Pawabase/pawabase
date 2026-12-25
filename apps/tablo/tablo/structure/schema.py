@@ -24,7 +24,6 @@ from tablo.engine.sql import (
     add_column_sql,
     alter_column_type_sql,
     backfill_sql,
-    cast_type,
     check_identifier,
     column_type,
     create_index_sql,
@@ -476,72 +475,18 @@ def plan(
         want = column_type(dialect, column)
         if name in ignored or family(have) == family(want):
             continue
-        # PostgreSQL and MySQL can change a column in place. Prefer that over
-        # the portable SQLite fallback below: it leaves no parked duplicate
-        # column behind, while the migration still has an inverse statement.
-        if dialect in ("postgres", "mysql"):
-            previous = {"name": name, "type": field_type_for(have, dialect)}
-            changes.append(
-                Change(
-                    "retype_column",
-                    name,
-                    f"Change {name} from {have.lower()} to {want.lower()}",
-                    [
-                        (
-                            alter_column_type_sql(dialect, table, name, column),
-                            alter_column_type_sql(dialect, table, name, previous),
-                        )
-                    ],
-                )
-            )
-            continue
-        parked = parked_name(migration_id, name)
-        steps = []
-        indexed = index_name(table, name)
-        if indexed in seen.index_names:
-            steps.append(
-                (
-                    drop_index_sql(dialect, table, indexed),
-                    create_index_sql(dialect, table, name, unique=seen.index_names[indexed]),
-                )
-            )
-        stepped_aside = [(i, recreate_sql(dialect, table, i)) for i in riding(name)]
-        for index, rebuild in stepped_aside:
-            steps.append((drop_index_sql(dialect, table, index["name"]), rebuild))
-        steps += [
-            (
-                rename_column_sql(dialect, table, name, parked),
-                rename_column_sql(dialect, table, parked, name),
-            ),
-            (
-                add_column_sql(dialect, table, column),
-                rename_column_sql(
-                    dialect, table, name, parked_name(migration_id, name, given_up=True)
-                ),
-            ),
-            (
-                f"UPDATE {quote(dialect, table)} SET {quote(dialect, name)} = "
-                f"CAST({quote(dialect, parked)} AS {cast_type(dialect, column)})",
-                None,
-            ),
-        ]
-        if name in wanted_index:
-            steps.append(
-                (
-                    create_index_sql(dialect, table, name, unique=wanted_index[name]),
-                    drop_index_sql(dialect, table, indexed),
-                )
-            )
-        for index, rebuild in stepped_aside:
-            if rebuild:
-                steps.append((rebuild, drop_index_sql(dialect, table, index["name"])))
+        previous = {"name": name, "type": field_type_for(have, dialect)}
         changes.append(
             Change(
                 "retype_column",
                 name,
-                f"Change {name} from {have.lower()} to {want.lower()}; the old values are kept until purged",
-                steps,
-                [parked],
+                f"Change {name} from {have.lower()} to {want.lower()}",
+                [
+                    (
+                        alter_column_type_sql(dialect, table, name, column),
+                        alter_column_type_sql(dialect, table, name, previous),
+                    )
+                ],
             )
         )
     for name in actual:
@@ -605,16 +550,16 @@ _FIELD_TYPES = {
 }
 
 #: Tables Pawabase or its framework own; they are never offered as resources.
-INTERNAL_TABLE_PREFIXES = ("pb_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise")
+INTERNAL_TABLE_PREFIXES = ("pb_", "perm_", "_pbm_", "aerich", "tortoise")
 
 
-def field_type_for(declared: str, dialect: str = "sqlite", existing: str | None = None) -> str:
+def field_type_for(declared: str, dialect: str = "postgres", existing: str | None = None) -> str:
     """The definition's field type for a database column type. Keeps ``existing`` when it already fits."""
     kind = family(declared)
     if existing and family(column_type(dialect, {"type": existing})) == kind:
         return existing
     if kind == "text":
-        return "text" if "text" in str(declared).lower() and dialect != "sqlite" else "string"
+        return "text" if "text" in str(declared).lower() else "string"
     return _FIELD_TYPES.get(kind, "string")
 
 

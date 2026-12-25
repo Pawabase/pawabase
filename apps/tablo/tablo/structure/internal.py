@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from gatekit.data import NeedsPostgres
 from pydantic import BaseModel, Field, ValidationError
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
 
 from tablo.capture import cdc
 from tablo.container import Tablo
-from tablo.database.engine import refuse_vectors
 from tablo.definitions.bodies import ResourceBody
 from tablo.definitions.fields import SchemaError as FieldError
 from tablo.definitions.fields import validate_fields
@@ -58,10 +56,9 @@ def register(r: Router, tablo: Tablo) -> None:
         for row in payload.resources:
             try:
                 spec = spec_of(row)
-                refuse_vectors(source.dialect, spec.fields)
                 seen = await schema.observe(source, spec)
                 changes = schema.plan(source.dialect, spec, seen, new_ulid(), detect_renames=False)
-            except (ValueError, schema.SchemaError, NeedsPostgres) as exc:
+            except (ValueError, schema.SchemaError) as exc:
                 problems.append(str(exc))
                 continue
             data.append({"resource": spec.name, "changes": [change.view() for change in changes]})
@@ -72,7 +69,6 @@ def register(r: Router, tablo: Tablo) -> None:
         source = await (await tablo.state()).source()
         try:
             spec = spec_of(payload.resource)
-            refuse_vectors(source.dialect, spec.fields)
             migration = await schema.apply(
                 source, spec, select=payload.changes, allow_destructive=payload.changes is not None,
                 actor=payload.actor, origin=payload.origin,

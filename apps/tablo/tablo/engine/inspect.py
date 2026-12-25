@@ -6,7 +6,6 @@ import logging
 import re
 from typing import Any
 
-from gatekit.sqlite import SCHEMAS
 from sqlglot import exp, parse
 from sqlglot.errors import SqlglotError
 
@@ -39,6 +38,8 @@ def writable_schemas(source: DataSource) -> set[str]:
 
 
 def schema_is_locked(name: str, source: DataSource) -> bool:
+    if source.dialect != "postgres":
+        return False
     return name not in writable_schemas(source)
 
 
@@ -52,10 +53,9 @@ def mask_secrets(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def list_schema_names(source: DataSource) -> list[str]:
-    """Every schema a person can open, ``public`` first. SQLite and MySQL have the one schema they already use."""
-    if source.dialect == "sqlite":
-        address = source.client.address
-        return [name for name in SCHEMAS if address.file_of(name).exists()]
+    """Every schema a person can open, ``public`` first. MySQL has the one schema it already uses."""
+    if source.dialect != "postgres":
+        return ["public"]
     hidden = ", ".join(f"'{name}'" for name in _HIDDEN_SCHEMAS)
     rows = await source.fetch(
         "SELECT nspname AS name FROM pg_namespace "
@@ -68,11 +68,7 @@ async def list_schema_names(source: DataSource) -> list[str]:
 
 
 async def list_tables(source: DataSource, schema: str | None = None) -> list[str]:
-    if source.dialect == "sqlite":
-        rows = await source.fetch(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-    elif source.dialect == "postgres":
+    if source.dialect == "postgres":
         rows = await source.fetch(
             "SELECT table_name AS name FROM information_schema.tables "
             f"WHERE table_schema = {_schema_expr(schema)} AND table_type = 'BASE TABLE' ORDER BY table_name"
@@ -84,22 +80,19 @@ async def list_tables(source: DataSource, schema: str | None = None) -> list[str
     return [row["name"] for row in rows]
 
 
-async def files_catalog(source: DataSource, opened: dict[str, DataSource]) -> dict[str, Any]:
-    """:func:`catalog` for a project on SQLite: *opened* is each schema's file, the project's own first."""
-    return {
-        "schema": source.schema,
-        "schemas": [{"name": name, "locked": schema_is_locked(name, source)} for name in opened],
-        "tables": [
-            {"name": table, "schema": name, "locked": schema_is_locked(name, source)} for name, file in opened.items() for table in await list_tables(file)
-        ],
-    }
-
-
 async def catalog(source: DataSource, reader: DataSource | None = None) -> dict[str, Any]:
     """Schemas and every base table in them that this connection can read. ``schema`` is the one Pawabase manages; the others are locked.
 
     Anything the connection has no right to (the platform's own auth, storage and flows schemas) is left out, so every table offered can be opened.
     """
+    if source.dialect != "postgres":
+        name = "public"
+        tables = await list_tables(source)
+        return {
+            "schema": name,
+            "schemas": [{"name": name, "locked": False}],
+            "tables": [{"name": table, "schema": name, "locked": False} for table in tables],
+        }
     own = source.schema or "public"
     looking = reader or source  # a read-only login that can enter every schema sees more than the one tablo works as
     schemas = await list_schema_names(looking)
@@ -130,18 +123,6 @@ async def catalog(source: DataSource, reader: DataSource | None = None) -> dict[
 
 async def list_columns(source: DataSource, table: str, schema: str | None = None) -> list[dict[str, Any]]:
     check_identifier(table)
-    if source.dialect == "sqlite":
-        rows = await source.fetch(f'PRAGMA table_info("{table}")')
-        return [
-            {
-                "name": r["name"],
-                "type": r["type"],
-                "nullable": not r["notnull"],
-                "default": r["dflt_value"],
-                "primary_key": bool(r["pk"]),
-            }
-            for r in rows
-        ]
     schema_sql = _schema_expr(schema) if source.dialect == "postgres" else "DATABASE()"
     placeholder = "$1" if source.dialect == "postgres" else "%s"
     rows = await source.fetch(
@@ -188,31 +169,6 @@ async def list_indexes(source: DataSource, table: str, schema: str | None = None
     ``auto`` marks what the database made for a primary key or a UNIQUE constraint: not something to drop as an index.
     """
     check_identifier(table)
-    if source.dialect == "sqlite":
-        rows = await source.fetch(f'PRAGMA index_list("{table}")')
-        sql = {
-            r["name"]: r["sql"]
-            for r in await source.fetch(
-                "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?", [table]
-            )
-        }
-        indexes = []
-        for row in rows:
-            columns = await source.fetch(f'PRAGMA index_xinfo("{row["name"]}")')
-            keyed = [c for c in columns if c.get("key")]
-            indexes.append(
-                {
-                    "name": row["name"],
-                    "unique": bool(row["unique"]),
-                    "columns": [c["name"] for c in keyed if c["name"] is not None],
-                    "desc": [c["name"] for c in keyed if c.get("desc") and c["name"] is not None],
-                    "partial": bool(row.get("partial")),
-                    "method": "btree",
-                    "definition": sql.get(row["name"]),
-                    "auto": row.get("origin") in ("pk", "u"),
-                }
-            )
-        return indexes
     if source.dialect == "postgres":
         rows = await source.fetch(
             "SELECT i.relname AS name, ix.indisunique AS is_unique, ix.indisprimary AS is_primary, am.amname AS method, "
@@ -268,12 +224,6 @@ async def list_indexes(source: DataSource, table: str, schema: str | None = None
 
 async def list_foreign_keys(source: DataSource, table: str, schema: str | None = None) -> list[dict[str, Any]]:
     check_identifier(table)
-    if source.dialect == "sqlite":
-        rows = await source.fetch(f'PRAGMA foreign_key_list("{table}")')
-        return [
-            {"column": r["from"], "references_table": r["table"], "references_column": r["to"]}
-            for r in rows
-        ]
     placeholder = "$1" if source.dialect == "postgres" else "%s"
     rows = await source.fetch(
         "SELECT kcu.column_name AS col, ccu.table_name AS ref_table, ccu.column_name AS ref_col "

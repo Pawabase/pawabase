@@ -1,4 +1,4 @@
-"""SQL for Resource tables across SQLite, PostgreSQL and MySQL.
+"""SQL for Resource tables across PostgreSQL and MySQL.
 
 Queries are built with PyPika (the query builder Tortoise, and so Sillo Record,
 already uses) in the dialect of the environment's connection, and always
@@ -33,35 +33,14 @@ def check_identifier(name: str) -> str:
 
 
 def dialect_of(client: Any) -> str:
-    """``sqlite``, ``postgres`` or ``mysql`` for a Tortoise client."""
+    """``postgres`` or ``mysql`` for a Tortoise client."""
     module = type(client).__module__
-    if "sqlite" in module:
-        return "sqlite"
-    if "asyncpg" in module or "psycopg" in module or "postgres" in module:
-        return "postgres"
-    if "mysql" in module:
-        return "mysql"
-    return "sqlite"
+    return "mysql" if "mysql" in module else "postgres"
 
 
 # ── DDL ──────────────────────────────────────────────────────────────────────
 
 _TYPES: dict[str, dict[str, str]] = {
-    "sqlite": {
-        "string": "TEXT",
-        "text": "TEXT",
-        "email": "TEXT",
-        "url": "TEXT",
-        "integer": "INTEGER",
-        "number": "REAL",
-        "boolean": "INTEGER",
-        "datetime": "TEXT",
-        "date": "TEXT",
-        "uuid": "TEXT",
-        "ulid": "TEXT",
-        "json": "TEXT",
-        "vector": "TEXT",
-    },
     "postgres": {
         "string": "VARCHAR({n})",
         "text": "TEXT",
@@ -118,13 +97,12 @@ def qualified(dialect: str, table: str, schema: str | None = None) -> str:
 def primary_key_column(dialect: str, name: str, id_type: str) -> str:
     column = quote(dialect, name)
     if id_type == "uuid":
-        kind = {"sqlite": "TEXT", "postgres": "UUID", "mysql": "CHAR(36)"}[dialect]
+        kind = {"postgres": "UUID", "mysql": "CHAR(36)"}[dialect]
         return f"{column} {kind} PRIMARY KEY"
     if id_type == "ulid":
-        kind = {"sqlite": "TEXT", "postgres": "CHAR(26)", "mysql": "CHAR(26)"}[dialect]
+        kind = {"postgres": "CHAR(26)", "mysql": "CHAR(26)"}[dialect]
         return f"{column} {kind} PRIMARY KEY"
     return {
-        "sqlite": f"{column} INTEGER PRIMARY KEY AUTOINCREMENT",
         "postgres": f"{column} BIGSERIAL PRIMARY KEY",
         "mysql": f"{column} BIGINT AUTO_INCREMENT PRIMARY KEY",
     }[dialect]
@@ -179,18 +157,12 @@ def backfill_sql(dialect: str, table: str, column: str, value: Any) -> str:
 
 
 def alter_column_type_sql(dialect: str, table: str, column: str, spec: Mapping[str, Any]) -> str:
-    """Change a column's type without creating a replacement column.
-
-    SQLite intentionally has no branch: its ALTER TABLE support cannot change
-    a column type. Callers use the reversible rebuild strategy there instead.
-    """
+    """Change a column's type without creating a replacement column."""
     target = column_type(dialect, spec)
     table_name, column_name = quote(dialect, table), quote(dialect, column)
     if dialect == "postgres":
         return f"ALTER TABLE {table_name} ALTER COLUMN {column_name} TYPE {target} USING {column_name}::{target}"
-    if dialect == "mysql":
-        return f"ALTER TABLE {table_name} MODIFY COLUMN {column_name} {target}"
-    raise SqlError(f"{dialect} cannot alter a column type in place")
+    return f"ALTER TABLE {table_name} MODIFY COLUMN {column_name} {target}"
 
 
 def index_name(table: str, column: str) -> str:
@@ -235,24 +207,6 @@ def is_parked(name: str) -> bool:
     return name.startswith("_pbm_")
 
 
-_CAST_MYSQL = {
-    "integer": "SIGNED",
-    "boolean": "SIGNED",
-    "number": "DOUBLE",
-    "datetime": "DATETIME(6)",
-    "date": "DATE",
-    "json": "JSON",
-}
-
-
-def cast_type(dialect: str, spec: Mapping[str, Any]) -> str:
-    """The type to ``CAST`` to when copying values into a retyped column."""
-    if dialect != "mysql":
-        return column_type(dialect, spec)
-    kind = "json" if spec.get("type") in JSON_TYPES else spec.get("type", "string")
-    return _CAST_MYSQL.get(kind, "CHAR")
-
-
 # ── value codecs ─────────────────────────────────────────────────────────────
 
 
@@ -273,7 +227,7 @@ def encode_value(dialect: str, spec: Mapping[str, Any] | None, value: Any) -> An
             value = normalized in ("true", "1")
         elif not isinstance(value, (bool, int)) or value not in (0, 1):
             raise ValueError("expected a boolean")
-        return int(bool(value)) if dialect == "sqlite" else bool(value)
+        return bool(value)
     if kind == "datetime":
         moment = (
             value
@@ -282,14 +236,11 @@ def encode_value(dialect: str, spec: Mapping[str, Any] | None, value: Any) -> An
         )
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=dt.UTC)
-        if dialect == "sqlite":
-            return moment.astimezone(dt.UTC).isoformat()  # text: only one zone sorts by time
         if dialect == "mysql":
             return moment.astimezone(dt.UTC).replace(tzinfo=None)
         return moment
     if kind == "date":
-        day = value if isinstance(value, dt.date) else dt.date.fromisoformat(str(value))
-        return day.isoformat() if dialect == "sqlite" else day
+        return value if isinstance(value, dt.date) else dt.date.fromisoformat(str(value))
     if kind == "uuid":
         return str(value) if dialect != "postgres" else uuid.UUID(str(value))
     if kind == "ulid":

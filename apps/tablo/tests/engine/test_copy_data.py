@@ -7,7 +7,7 @@ from tablo.engine.store import ResourceSpec
 ENV = "/rest/v1/manage"
 
 
-async def test_rows_are_copied_with_their_types_and_a_second_run_changes_nothing(api, tmp_path):
+async def test_rows_are_copied_with_their_types_and_a_second_run_changes_nothing(api, database_url):
     definition = {
         "name": "orders",
         "fields": [
@@ -35,7 +35,7 @@ async def test_rows_are_copied_with_their_types_and_a_second_run_changes_nothing
     source = await state.source()
     spec = state.specs["orders"]
 
-    target = await DataSource(f"sqlite://{tmp_path}/copy.db", "copy-to").connect()
+    target = await DataSource(f"{database_url}?schema=copied", "copy-to").connect()
     report = await copy_resource(source, target, spec)
     assert report["status"] == "copied" and report["rows"] == 3 and report["copied"] == 3
 

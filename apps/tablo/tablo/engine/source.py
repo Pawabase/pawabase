@@ -12,14 +12,11 @@ import asyncio
 import base64
 import binascii
 import importlib
-import os
 import ssl
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from gatekit import span
-from gatekit.sqlite import client as _sqlite  # noqa: F401 - what ``sqlite:`` addresses open with
-from gatekit.sqlite import is_sqlite
 from tortoise.backends.base.config_generator import expand_db_url
 
 from tablo.engine.sql import dialect_of
@@ -91,7 +88,7 @@ class DataSource:
 
     Attributes:
         url: The connection URL (credentials included, never logged).
-        dialect: ``sqlite``, ``postgres`` or ``mysql``.
+        dialect: ``postgres`` or ``mysql``.
         query_class: The PyPika query class for this dialect.
     """
 
@@ -99,10 +96,9 @@ class DataSource:
         self.url = url
         self.alias = alias
         self.client: Any = None
-        #: What the URL said about where the data sits: a Postgres schema, or a SQLite file.
+        #: What the URL said about which Postgres schema the data sits in.
         self.schema: str | None = None
-        self.file_path: str | None = None
-        self.dialect = "sqlite"
+        self.dialect = "postgres"
         self.query_class: Any = None
         self._lock = asyncio.Lock()
 
@@ -126,7 +122,7 @@ class DataSource:
                 else module.client_class
             )
             client = client_class(connection_name=self.alias, **credentials)
-            if not is_sqlite(url) and getattr(client, "schema", None) and credentials.get("schema"):
+            if getattr(client, "schema", None) and credentials.get("schema"):
                 # The environment's own schema first, then ``public``: where an extension such as pgvector keeps its types and operators.
                 # Tortoise uses ``schema`` for nothing but the connection's search_path.
                 client.schema = f"{str(credentials['schema']).replace(chr(34), '')}, public"
@@ -137,7 +133,7 @@ class DataSource:
                     f"could not connect to the environment database: {type(exc).__name__}: {exc}"
                 ) from exc
             schema = credentials.get("schema")
-            if schema and not is_sqlite(url):
+            if schema:
                 # The environment's own schema on a shared Postgres database: made before anything asks for a table in it. Only when
                 # missing: ``IF NOT EXISTS`` still needs CREATE on the database, which an environment's SQL role (data.isolation) lacks.
                 exists = await client.execute_query_dict(
@@ -159,7 +155,6 @@ class DataSource:
                         pass
             self.client = client
             self.schema = str(schema) if schema else None
-            self.file_path = str(client.address.file) if is_sqlite(url) else None
             self.dialect = dialect_of(client)
             self.query_class = client.query_class
             return self
@@ -174,19 +169,17 @@ class DataSource:
         return count
 
     async def insert(self, sql: str, params: list[Any]) -> Any:
-        """Run an INSERT; returns the new row id on SQLite and MySQL."""
+        """Run an INSERT; returns the new row id on MySQL."""
         await self.connect()
         return await timed(self.client, "execute_insert", sql, params)
 
     async def size_bytes(self) -> int | None:
-        """How much space the data takes: the schema (Postgres), the file (SQLite) or the database (MySQL).
+        """How much space the data takes: the schema (Postgres) or the database (MySQL).
 
         ``None`` when it cannot be told, which is not the same as empty.
         """
         await self.connect()
         try:
-            if self.dialect == "sqlite":
-                return os.path.getsize(self.file_path) if self.file_path else None
             if self.dialect == "postgres":
                 if self.schema:
                     rows = await self.fetch(
@@ -207,11 +200,6 @@ class DataSource:
         except Exception:  # a size is a courtesy, never a failure
             return None
         return None
-
-    def interrupt(self) -> None:
-        """Stop a statement whose caller gave up on it. Postgres stops one itself when the wait is cancelled."""
-        if self.dialect == "sqlite" and self.client is not None:
-            self.client.interrupt()
 
     async def script(self, sql: str) -> None:
         await self.connect()

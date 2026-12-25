@@ -1,4 +1,4 @@
-"""Moving an environment's resource data from one database to another, for example from SQLite files to Postgres.
+"""Moving an environment's resource data from one database to another.
 
 The target's tables are made from the resource definitions (so they have the target's own column types), then rows are copied across in
 batches. Nothing is changed in the source. Running it again is safe: rows already in the target are left as they are.
@@ -53,13 +53,13 @@ async def copy_resource(
         return {**report, "status": "would copy"}
 
     await ResourceStore(target, spec).migrate()
-    if target.dialect not in ("postgres", "sqlite"):
+    if target.dialect != "postgres":
         raise ValueError(f"copying into {target.dialect} is not supported")
     names = ", ".join(quote(target.dialect, name) for name in columns)
     marks = ", ".join(_placeholder(target.dialect, i + 1) for i in range(len(columns)))
     insert = (
         f"INSERT INTO {quote(target.dialect, spec.table)} ({names}) VALUES ({marks}) "
-        f"ON CONFLICT ({quote(target.dialect, spec.primary_key)}) DO NOTHING"
+        f"ON CONFLICT ({quote(target.dialect, spec.primary_key)}) DO NOTHING RETURNING {quote(target.dialect, spec.primary_key)}"
     )
     select = ", ".join(quote(source.dialect, name) for name in columns)
     order = quote(source.dialect, spec.primary_key)
@@ -79,7 +79,7 @@ async def copy_resource(
                 )
                 for name in columns
             ]
-            report["copied"] += await target.execute(insert, values) or 0
+            report["copied"] += len(await target.fetch(insert, values))  # nothing comes back for a row that was there
         offset += BATCH
         log(f"  {spec.name}: {min(offset, report['rows'])} of {report['rows']}")
     if target.dialect == "postgres" and spec.id_type == "integer":

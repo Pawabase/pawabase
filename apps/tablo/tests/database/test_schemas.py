@@ -1,11 +1,10 @@
 """The table editor lists every schema. Only public, and the schema Pawabase manages, can be changed."""
 
-from tests.conftest import ServiceError, postgres_only
+from tests.conftest import ServiceError
 
 ENV = "/rest/v1/manage"
 
 
-@postgres_only
 async def test_other_schemas_are_listed_locked_and_readable(api):
     source = await (await api.platform.state()).source()
     await source.execute("CREATE SCHEMA IF NOT EXISTS archive")
@@ -48,7 +47,6 @@ async def test_secret_columns_are_masked_in_locked_schemas(api):
     assert masked["password_hash"] == db_inspect.MASK and masked["api_token"] == db_inspect.MASK
 
 
-@postgres_only
 async def test_the_studio_login_sees_every_schema_and_only_reads(api):
     """With a read-only login that can enter every schema, tables the connection tablo works as cannot read are offered, and opening one works."""
     source = await (await api.platform.state()).source()

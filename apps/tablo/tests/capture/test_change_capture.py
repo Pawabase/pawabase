@@ -5,9 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from tablo.capture import cdc
 
-from tests.conftest import ServiceError, postgres_only
-
-pytestmark = postgres_only
+from tests.conftest import ServiceError
 
 ENV = "/rest/v1/manage"
 

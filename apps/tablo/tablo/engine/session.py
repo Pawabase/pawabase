@@ -72,8 +72,6 @@ class DbSession:
 
     def sql(self, statement: str) -> str:
         """``?`` placeholders for the dialect (``$1`` on PostgreSQL, ``%s`` on MySQL)."""
-        if self.dialect == "sqlite":
-            return statement
         counter = iter(range(1, 10_000))
         marker = (
             (lambda _m: f"${next(counter)}") if self.dialect == "postgres" else (lambda _m: "%s")
@@ -82,7 +80,7 @@ class DbSession:
 
     def _param(self, value: Any) -> Any:
         if isinstance(value, bool):
-            return int(value) if self.dialect == "sqlite" else value
+            return value
         if isinstance(value, (dict, list)):
             return json.dumps(value, default=str)
         if isinstance(value, dt.datetime):

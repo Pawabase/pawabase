@@ -1,7 +1,7 @@
 """Full-text search on generated list routes, and the SQL it compiles to."""
 
 import pytest
-from pypika_tortoise import MySQLQuery, PostgreSQLQuery, SQLLiteQuery
+from pypika_tortoise import MySQLQuery, PostgreSQLQuery
 from tablo.engine.store import ResourceSpec, ResourceStore
 
 from tests.conftest import ServiceError
@@ -136,7 +136,6 @@ class FakeSource:
         self.dialect = dialect
         self.query_class = {
             "postgres": PostgreSQLQuery,
-            "sqlite": SQLLiteQuery,
             "mysql": MySQLQuery,
         }[dialect]
         self.calls: list[tuple[str, list]] = []
@@ -178,9 +177,8 @@ async def test_postgres_explicit_sort_overrides_relevance():
     assert "ts_rank" not in sql and 'ORDER BY "title" ASC' in sql
 
 
-@pytest.mark.parametrize("dialect", ["sqlite", "mysql"])
-async def test_other_dialects_get_escaped_substring_matching(dialect):
-    store = store_for(dialect)
+async def test_mysql_gets_escaped_substring_matching():
+    store = store_for("mysql")
     await store.list(search='100% "deep dive"', search_fields=["title", "body"], limit=1)
     sql, params = store.source.calls[0]
     assert "LOWER(" in sql and " LIKE " in sql and "ESCAPE '!'" in sql
@@ -194,7 +192,7 @@ async def test_other_dialects_get_escaped_substring_matching(dialect):
 async def test_search_field_validation_at_the_store():
     from tablo.engine.sql import SqlError
 
-    store = store_for("sqlite")
+    store = store_for("postgres")
     with pytest.raises(SqlError):
         await store.list(search="x", search_fields=[])
     with pytest.raises(SqlError):

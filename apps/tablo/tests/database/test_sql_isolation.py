@@ -11,9 +11,9 @@ from tablo.engine.isolation import developer_source, role_name, role_url
 from tablo.engine.source import DataSourcePool
 from tortoise.context import TortoiseContext
 
-from tests.conftest import ADMIN_URL, postgres_only
+from tests.conftest import ADMIN_URL
 
-pytestmark = [pytest.mark.skipif(not ADMIN_URL, reason="no Postgres for tablo's tests"), postgres_only]
+pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="no Postgres for tablo's tests")
 
 
 def schema_url(url, schema):
