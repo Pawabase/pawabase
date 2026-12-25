@@ -191,6 +191,8 @@ def register(r: Router) -> None:
             minutes = max(5, min(int(ctx.query_params.get("minutes", 60)), 43200))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="minutes must be an integer") from exc
+        if ctx.query_params.get("only") == "mail":  # its page needs nothing else, and the rest is slow after a busy day
+            return await mail_report(minutes)
         return await system_report(control_of(ctx), minutes)
 
     @r.get("/capacity", tags=["runtime"], summary="What this deployment is using: process memory, and per environment its database, storage and keys")
