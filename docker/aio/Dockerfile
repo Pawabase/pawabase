@@ -67,7 +67,7 @@ COPY docker/db/init.sh /aio/db-init.sh
 COPY docker/db/roles.sql /aio/db-roles.sql
 COPY docker/db/mail.sh /aio/db-mail.sh
 COPY bin/setup.py /aio/bin/setup.py
-COPY docker/aio/entrypoint.sh docker/aio/service.sh docker/profile.sh docker/aio/supervisord.conf /aio/
+COPY docker/aio/entrypoint.sh docker/aio/database.sh docker/aio/service.sh docker/aio/release.json docker/profile.sh docker/aio/supervisord.conf /aio/
 RUN chmod +x /aio/entrypoint.sh /aio/service.sh /aio/db-init.sh \
     && mkdir -p /data && ln -sf /data/.env /aio/.env
 

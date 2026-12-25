@@ -2,11 +2,13 @@ name: stack
 # A whole server, run by the scripts Pawabase Cloud uses (docker/vm), on the published images docker/aio/release.json names:
 #   fresh    a new server on this version
 #   updated  a server on 1.1.0 with data in it, brought to this version one part at a time, as Cloud does it
+#   moved    a server on SQLite with data in it, moved to Postgres (docker/vm/move.sh): first a move that fails and leaves it as it was, then a real one.
+#            The all-in-one image is the published one with this checkout's move in it
 # The images must be on Docker Hub already, so tag the parts first. A "deploy" release runs this and is not published when it fails.
 on:
   workflow_call:
   workflow_dispatch:
-  pull_request: {paths: [".github/workflows/stack.yml", "docker/check/**", "docker/vm/**", "docker/compose/**", "docker/db/**"]}
+  pull_request: {paths: [".github/workflows/stack.yml", "docker/check/**", "docker/vm/**", "docker/compose/**", "docker/db/**", "docker/aio/**", "packages/gatekit/gatekit/move/**", "apps/tablo/tablo/database/move.py"]}
 
 permissions: {contents: read}
 
@@ -16,7 +18,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: {from: [fresh, updated]}
+      matrix: {from: [fresh, updated, moved]}
     env: {OLD_DEPLOY: "1.1.0", OLD_PARTS: pawabase-v1.1.1}
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +36,9 @@ jobs:
           echo "$version" > RELEASE && tar -czf /tmp/bundle.tgz RELEASE compose.yml docker
           if [ "${{ matrix.from }}" = fresh ]; then
             grep -v '^EDGE_SEED=' .env > /opt/pawabase/.env; versions < docker/aio/release.json >> /opt/pawabase/.env
+            tar -xzf /tmp/bundle.tgz -C /opt/pawabase
+          elif [ "${{ matrix.from }}" = moved ]; then
+            { grep -v '^EDGE_SEED=' .env; echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"; } > /opt/pawabase/.env
             tar -xzf /tmp/bundle.tgz -C /opt/pawabase
           else
             # before Mail had a key of its own
@@ -54,13 +59,45 @@ jobs:
           for part in $(jq -r '.parts | keys[] | select(. != "studio" and . != "mail")' docker/aio/release.json); do
             bash /opt/pawabase/docker/vm/rollout.sh "$part" "$(jq -r ".parts.$part" docker/aio/release.json)"
           done
+      - if: matrix.from == 'moved'
+        name: Use it, then move it to Postgres
+        run: |
+          python3 docker/check/smoke.py make
+          image="pawabase/pawabase:$(jq -r .version docker/aio/release.json)"
+          { echo "FROM $image"; echo "COPY apps/tablo/tablo /srv/apps/tablo/tablo"; echo "COPY packages/gatekit/gatekit /srv/packages/gatekit/gatekit"
+            for app in idhub tablo storage_api realtime flowrun mail control logs together; do echo "COPY packages/gatekit/gatekit /srv/apps/$app/.venv/lib/python3.12/site-packages/gatekit"; done
+            echo "COPY docker/aio/entrypoint.sh docker/aio/database.sh docker/aio/release.json /aio/"; } > /tmp/Dockerfile
+          docker build -q -f /tmp/Dockerfile -t "$image" .
+          cd /opt/pawabase && bash -c '. docker/vm/lib.sh && run_single'
+          echo "Back it up, change it, put it back"
+          titles() { docker exec pawabase /srv/apps/tablo/.venv/bin/python -c 'import sqlite3; print(sorted(sqlite3.connect("/data/sqlite/public.db").execute("SELECT title FROM notes")))'; }
+          was="$(titles)"; made="$(bash docker/vm/backup.sh save file:///tmp/backup)"; echo "$made"
+          sql() { docker exec -i pawabase /srv/apps/tablo/.venv/bin/python -c 'import sqlite3, sys; c = sqlite3.connect("/data/sqlite/public.db"); c.execute(sys.stdin.read()); c.commit()'; }
+          echo "DELETE FROM notes" | sql; [ "$(titles)" != "$was" ]
+          bash docker/vm/backup.sh restore file:///tmp/backup "$(echo "$made" | jq -r .sha256)" sqlite; [ "$(titles)" = "$was" ]
+          move() { bash docker/vm/move.sh check; bash docker/vm/move.sh start; for _ in $(seq 300); do bash docker/vm/move.sh status | grep -q '"running"' || break; sleep 2; done; bash docker/vm/move.sh status; }
+          echo 'CREATE TABLE wrong (id INTEGER PRIMARY KEY, at TEXT)' | sql
+          echo "UPDATE notes SET created_at = 'not a time' WHERE title = 'first'" | sql
+          move | tee /tmp/failed; tail -1 /tmp/failed | grep -q '"failed"'
+          curl -fsS -o /dev/null http://localhost/status; bash -c '. docker/vm/lib.sh && single'
+          echo "UPDATE notes SET created_at = updated_at WHERE title = 'first'" | sql
+          move | tee /tmp/done; cat move.log | tail -30; tail -1 /tmp/done | grep -q '"done"'
+          bash docker/vm/move.sh forget; bash docker/vm/start.sh   # and it starts again as the server does at boot
       - name: Use it
         run: |
           export STUDIO_KEY="$(python3 bin/setup.py key service_role 600)"
-          if [ "${{ matrix.from }}" = fresh ]; then python3 docker/check/smoke.py make studio mail; else python3 docker/check/smoke.py find studio; fi
+          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail ;; moved) python3 docker/check/smoke.py find studio mail ;; *) python3 docker/check/smoke.py find studio ;; esac
+      - name: Back it up and put it back
+        run: |
+          cd /opt/pawabase
+          count() { docker exec "$(docker ps -qf name=pawabase-instance-db)" psql -p 24583 -U postgres -d pawabase -Atc "SELECT count(*) FROM notes"; }
+          was="$(count)"; made="$(bash docker/vm/backup.sh save file:///tmp/backup-pg)"; echo "$made"
+          docker exec "$(docker ps -qf name=pawabase-instance-db)" psql -p 24583 -U postgres -d pawabase -c "DELETE FROM notes"
+          bash docker/vm/backup.sh restore file:///tmp/backup-pg "$(echo "$made" | jq -r .sha256)" postgres; [ "$(count)" = "$was" ]
+          curl -fsS -o /dev/null http://localhost/status
       - if: always()
         name: What ran
         run: |
-          cd /opt/pawabase && cat versions.env RELEASE
+          cd /opt/pawabase && cat versions.env RELEASE; tail -60 move.log 2>/dev/null || true
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
           for c in $(docker ps -a --format '{{.Names}} {{.Status}}' | grep -v '(healthy)' | cut -d' ' -f1); do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done

@@ -56,7 +56,7 @@ It reads the container's own CPU and memory limits when it starts and sizes itse
 docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWABASE_DB=sqlite pawabase/pawabase
 ```
 
-`PAWABASE_DB=sqlite` keeps the whole project in SQLite files under `/data/sqlite`, one per schema (`public.db` holds your tables, `idhub.db` your users, and so on), and starts no Postgres. Choose it when the volume is new: a volume made on one engine does not start on the other.
+`PAWABASE_DB=sqlite` keeps the whole project in SQLite files under `/data/sqlite`, one per schema (`public.db` holds your tables, `idhub.db` your users, and so on), and starts no Postgres. A volume made on SQLite starts on Postgres only by moving it: see Moving to Postgres. The other way is not possible.
 
 It suits a small project. Tables, the REST API, policies, sign-in, files, realtime, flows, logs and analytics work as they do on Postgres. Single requests and log lines are kept for a day and up to 200 MB, totals by the hour for a month; `LOGS_DAYS`, `LOGS_MAX_MB` and `LOGS_HOUR_DAYS` change that. What needs Postgres, and is marked so in Studio:
 
@@ -67,6 +67,23 @@ It suits a small project. Tables, the REST API, policies, sign-in, files, realti
 - connecting to the database from outside with a connection string
 
 Only one write happens at a time in each file, so a project with many writes at once belongs on Postgres. To back it up, stop the container and copy `/data`.
+
+### Moving to Postgres
+
+Give the container 2 GB of memory or more and free disk space of about three times `/data/sqlite`. First see whether anything is in the way, with the project running:
+
+```sh
+docker exec -w /srv/apps/tablo pawabase .venv/bin/python -m tablo.database.move check --from /data/sqlite
+```
+
+It names any value Postgres would refuse (SQLite takes text in a number column) and what does not come along: views and triggers, which are SQL written for SQLite. Then make the container again on the same volume with two variables:
+
+```sh
+docker rm -f pawabase
+docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWABASE_DB=postgres -e PAWABASE_MOVE=yes pawabase/pawabase
+```
+
+It copies everything (tables, users and passwords, files, flows, logs), compares both sides, and starts on Postgres. Addresses and keys stay the same. A small project takes about 20 seconds. If anything fails it starts on SQLite as before and says why in its log and in `/data/move.json`. The SQLite files are kept as `/data/sqlite.before-<date>`; delete them when you are sure.
 
 ## Tags
 

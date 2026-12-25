@@ -18,6 +18,9 @@ docker_login
 if single; then
   [ -n "$(installed_version pawabase)" ] || set_version pawabase latest
   small_swap
+  if grep -q '"state": "running"' move.json 2>/dev/null; then   # the server restarted in the middle of a move to Postgres: the project goes on as it was
+    move_clear; echo '{"state": "failed", "step": "The server restarted", "report": null}' > move.json
+  fi
   docker pull --quiet "$(single_image)"
   run_single 300
   cp versions.env .versions.good
