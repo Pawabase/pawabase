@@ -9,7 +9,7 @@ from __future__ import annotations
 from gatekit import open_routes, require_service
 from gatekit.database import database
 from gatekit.leader import boot
-from gatekit.setup import close_last
+from gatekit.setup import close_last, settle_when_started
 from gatekit.ship import install as ship
 from gatekit.telemetry import Telemetry
 from sillo import HttpContext, Router, SilloApp, json
@@ -98,6 +98,7 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
     errors.install(app)
     if (shipper := ship(app, "idhub")) is not None:
         Telemetry("idhub").install(app).add_sink(shipper.trace)
+    settle_when_started(app)
 
     public = Router(prefix="/auth/v1", tags=["auth"])
     for add in PUBLIC:
