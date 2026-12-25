@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
-from gatekit import manage
+from gatekit import manage, plan
 from jinja2 import TemplateError, TemplateSyntaxError
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
@@ -387,7 +387,8 @@ def register(r: Router) -> None:
         """What became of the mail of the last ``minutes``: over time, by template, by what sent it and by where it went, with why messages
         did not arrive, which addresses keep failing, how long mail waited, and this month's sending against the plan."""
         manage(ctx)
-        return await insights.read(await load(service_of(ctx)), _minutes(ctx, 1440))
+        state = await load(service_of(ctx))
+        return await insights.read(state, plan.reach(state.project_limits, _minutes(ctx, 1440)))
 
     # ── sending ──────────────────────────────────────────────────────────
 

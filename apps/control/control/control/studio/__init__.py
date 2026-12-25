@@ -15,6 +15,7 @@ from control.control.studio.core import core_of
 from control.control.studio.gate import SESSION, StudioTokenGate
 from control.control.studio.scope import ProjectScope, narrow_runtime
 from control.control.studio.support import error_response
+from control.observe import registry
 
 
 def mount(app: SilloApp) -> None:
@@ -34,6 +35,7 @@ def mount(app: SilloApp) -> None:
         return {
             "runtime": narrow_runtime(runtime, project),
             "engine": None if isinstance(engine, BaseException) else engine,  # Studio still opens when the data service is down
+            "plan": await registry.limits(n) or None,
             "confined": True,
             "runtime_name": n.settings.project_name,
             "gateway_url": n.settings.public_url,

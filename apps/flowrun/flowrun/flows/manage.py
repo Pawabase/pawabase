@@ -8,7 +8,7 @@ import secrets as token_source
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from gatekit import policy_auth
+from gatekit import plan, policy_auth
 from gatekit.database import epoch
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
@@ -158,7 +158,7 @@ def register(r: Router, platform: Flowrun) -> None:
             minutes = max(5, min(int(ctx.query_params.get("minutes", 1440)), 60 * 24 * 90))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="minutes must be a number") from exc
-        return await insights.read(minutes)
+        return await insights.read(plan.reach((await platform.state()).settings.get("project_limits"), minutes))
 
     @r.get(f"{base}/flow-runs/{{run_id}}", auth=MANAGE, tags=["flows"], summary="One flow run with its trace")
     async def flow_run(ctx: HttpContext, run_id: str):

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from gatekit import manage
+from gatekit import manage, plan
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
+from control.container import control_of
 from control.delivery.common import audit
 from control.delivery.domains import service
 from control.delivery.domains.models import Domain
+from control.observe import registry
 
 
 class DomainBody(BaseModel):
@@ -33,6 +35,7 @@ def register(r: Router) -> None:
     @r.post(base, tags=["networking"], request_model=DomainBody, summary="Add a domain; prove it with a DNS record")
     async def add_domain(ctx: HttpContext, payload: DomainBody):
         manage(ctx)
+        plan.require(await registry.limits(control_of(ctx)), "domains")
         try:
             hostname = service.check_hostname(payload.hostname)
         except service.DomainError as exc:
