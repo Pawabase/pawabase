@@ -6,7 +6,7 @@ Everything around `compose.yml`: variants you layer on top, tuning presets, and 
 docker/
   compose/     overlays, layered with -f on top of ../compose.yml
   env/         tuning presets (worker counts, pool sizes)
-  db/          init.sh: creates each service's schema and role on first start
+  db/          init.sh: creates each service's schema and role on first start; roles.sql: what the roles may do, also run on databases that exist
   pgbouncer/   entrypoint.sh: writes pgbouncer.ini and userlist from the same passwords
   backup/      backup.sh: used by the backup overlay
   monitoring/  Prometheus and Grafana config for the monitoring overlay

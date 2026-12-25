@@ -39,6 +39,7 @@ services:
       - db:/var/lib/postgresql/data
       - pglogs:/var/log/postgresql
       - ./docker/db/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+      - ./docker/db/roles.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -p 24583 -U postgres"]
       interval: 5s
