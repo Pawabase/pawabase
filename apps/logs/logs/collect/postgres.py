@@ -17,6 +17,7 @@ from typing import Any
 import asyncpg
 
 from logs.collect import ingest
+from logs.collect.tail import grown
 from logs.collect.live import Hub
 from logs.settings import Settings
 
@@ -85,10 +86,14 @@ async def step(pool: asyncpg.Pool, hub: Hub, settings: Settings, *, name: str = 
 async def run(pool: asyncpg.Pool, hub: Hub, settings: Settings) -> None:
     if not settings.postgres_log:
         return
+    seen = None
     while True:
         try:
-            while await step(pool, hub, settings):
-                pass
+            now = grown(settings.postgres_log)
+            if now != seen:
+                while await step(pool, hub, settings):
+                    pass
+                seen = now
         except Exception:  # noqa: BLE001 - try again next round
             logger.exception("reading the database log failed")
         await asyncio.sleep(PAUSE)

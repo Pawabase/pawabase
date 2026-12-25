@@ -94,4 +94,4 @@ async def run(pool: asyncpg.Pool, private: bool = False) -> None:
                 continue
         except Exception:  # noqa: BLE001
             logger.exception("sending alerts failed")
-        await asyncio.sleep(2)
+        await asyncio.sleep(5)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -82,10 +83,14 @@ async def consume(redis: Redis, group: str, consumer: str, handle: Callable[[dic
     except ResponseError as exc:
         if "BUSYGROUP" not in str(exc):
             raise
+    look = 0.0  # when to look for abandoned events again: often enough to matter little against the time they wait first
     while True:
         try:
-            claimed = await redis.xautoclaim(STREAM, group, consumer, min_idle_time=claim_after_ms, count=50)
-            entries = [e for e in claimed[1] if e[1]]
+            entries: list[Any] = []
+            if (now := time.monotonic()) >= look:
+                claimed = await redis.xautoclaim(STREAM, group, consumer, min_idle_time=claim_after_ms, count=50)
+                entries = [e for e in claimed[1] if e[1]]
+                look = now if entries else now + claim_after_ms / 6000
             if not entries:
                 found = await redis.xreadgroup(group, consumer, {STREAM: ">"}, count=50, block=2000)
                 entries = found[0][1] if found else []
