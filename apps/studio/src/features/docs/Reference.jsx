@@ -315,7 +315,7 @@ function Requests({ reference }) {
         <Block title="Lists: filters, sorting and pages">
           <Prose text="Every table's list takes these query parameters." />
           <Rows rows={QUERY_PARAMETERS.map(([name, example, description]) => ({ name, type: `e.g. ${example}`, description }))} />
-          <Prose text={"The answer is `{ data: [rows], total, page, per_page }`."} />
+          <Prose text={"The answer is `{ data: [rows], total, page, per_page }`. `total` is `null` until the last page; add `count=true` to get it on every page."} />
         </Block>
         <Block title="Errors">
           <Prose text={'A failed call answers with a status code and a JSON body naming the error and saying what to do, for example `{"error": "missing_api_key", "message": "Send a valid API key in the apikey header."}`. Each endpoint\'s page lists the errors it can give. The SDKs raise them as errors you can catch.'} />

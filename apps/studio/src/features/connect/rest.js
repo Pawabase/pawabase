@@ -222,5 +222,6 @@ export const QUERY_PARAMETERS = [
   ["select", "id,title", "Only these columns"],
   ["per_page", "20", "Rows per page, up to 200"],
   ["page", "2", "Which page"],
+  ["count", "true", "Fill total on every page"],
   ["q", "search words", "Full-text search where the table has it"],
 ];
