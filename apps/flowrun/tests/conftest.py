@@ -16,6 +16,7 @@ import asyncpg
 import fakeredis.aioredis as fakeredis
 import httpx
 import pytest
+from gatekit.setup import GATHER_SECONDS
 from gatekit.testing import SECRET, FakeIdhub
 from gatekit.data import MemoryData
 from sillo.testclient import AsyncTestClient
@@ -476,6 +477,7 @@ class Studio:
         request_id = params.get("request_id") or path.rsplit("/", 1)[-1]
         records = []
         if self.api.platform.redis is not None:
+            await asyncio.sleep(GATHER_SECONDS * 2)  # a request's record is sent this long after its answer
             for _id, fields in await self.api.platform.redis.xrange("pawabase:requests"):
                 raw = fields.get("request") or fields.get(b"request")
                 if isinstance(raw, bytes):
