@@ -22,3 +22,16 @@ class InstanceSettings(Stamped):
 
     class Meta:
         table = "settings"
+
+
+class ProjectPlan(Stamped):
+    """The plan the platform put this project on. One row, and none on a server you run yourself: nothing is limited there."""
+
+    name = fields.CharField(max_length=40, default="")
+    #: ``max_users_per_month: 100000``. A limit that is absent or 0 does not apply.
+    limits = AnyJSONField(default=dict)
+    #: What the plan leaves out: ``["sso", "domains"]``.
+    without = AnyJSONField(default=list)
+
+    class Meta:
+        table = "project_plan"

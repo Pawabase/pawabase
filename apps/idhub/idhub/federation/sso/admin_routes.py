@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from gatekit import plan
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 
@@ -155,6 +156,7 @@ def register_admin(r: Router, *, prefix: str, tag: str, internal: bool = False) 
     async def create_connection(ctx: HttpContext, payload: ConnectionCreate):
         await reach(ctx)
         config = await idhub_of(ctx).config()
+        plan.require(config.project_limits, "sso")
         if (
             payload.name in SHIPPED
             or payload.name in PRESETS

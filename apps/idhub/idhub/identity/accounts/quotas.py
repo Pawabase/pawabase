@@ -23,6 +23,12 @@ async def check_users(config: AuthConfig) -> None:
         require_room("max_active_users", allowed, await User.filter(deleted_at=None).count())
 
 
+async def monthly_users() -> int:
+    """How many different people have a session made this month."""
+    active = await SessionInfo.filter(created_at__gte=month_start()).distinct().values_list("user_id", flat=True)
+    return len(set(active))
+
+
 async def check_monthly_user(config: AuthConfig, user: User) -> None:
     """A user not yet active this month counts against ``max_users_per_month``; one already counted is free."""
     allowed = config.allowance("max_users_per_month")
@@ -31,8 +37,7 @@ async def check_monthly_user(config: AuthConfig, user: User) -> None:
     start = month_start()
     if await SessionInfo.filter(user_id=user.id, created_at__gte=start).exists():
         return
-    active = await SessionInfo.filter(created_at__gte=start).distinct().values_list("user_id", flat=True)
-    require_room("max_users_per_month", allowed, len(set(active)))
+    require_room("max_users_per_month", allowed, await monthly_users())
 
 
 async def check_mfa_factors(config: AuthConfig, user: User) -> None:
