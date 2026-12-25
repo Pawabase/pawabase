@@ -43,7 +43,7 @@ def share(count: int, services: list[Service]) -> int:
     spawn = multiprocessing.get_context("spawn")
     ports = {service.name: _bind(service.port) for service in services}
     running: list[Any] = [None] * count
-    stopping = False
+    stopping = said = False
 
     def stop(*_: object) -> None:
         nonlocal stopping
@@ -74,6 +74,9 @@ def share(count: int, services: list[Service]) -> int:
                     logger.error("no process could start")
                     return 1
                 time.sleep(1)
+        if not said and not stopping and all(p.is_alive() for p in running):
+            said = True
+            logger.info("all %s processes are up", count)
         connection.wait([p.sentinel for p in running if p is not None], timeout=0.5)
     started = [p for p in running if p is not None]
     for process in started:
