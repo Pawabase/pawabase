@@ -4,6 +4,7 @@ Three places, the first that has credentials wins:
 
 * ``own``: the project's, saved in Studio. No limit of ours applies.
 * ``pawabase``: set by the platform with the instance's admin token (``PUT /platform/v1/mail``), with an hourly and a monthly limit.
+  Pawabase Cloud gives an address of its own to send through (``kind: cloud``) and no credentials; it counts the limits itself too.
 * the ``IDHUB_SMTP_*`` or ``IDHUB_SENDLY_KEY`` variables, for a server you run yourself.
 
 The limits are not in the auth settings on purpose: a project's owner writes those.

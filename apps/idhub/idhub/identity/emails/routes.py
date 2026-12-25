@@ -52,6 +52,20 @@ class Credentials(BaseModel):
         return self.model_dump(by_alias=True, exclude=unused)
 
 
+class ThroughCloud(BaseModel):
+    """Pawabase Cloud sends it. Only the platform may set this: the project's key goes to *url* with every message."""
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    kind: Literal["cloud"]
+    url: str = Field(max_length=500, pattern=r"^https?://[^\s@]+$")
+    #: The address Cloud sends from, to show. Cloud decides it, whatever this says.
+    sender: str = Field(alias="from", max_length=400)
+
+    def stored(self) -> dict[str, Any]:
+        return self.model_dump(by_alias=True)
+
+
 class Limits(BaseModel):
     """Leave one out (or null) for no limit. 0 lets nothing through."""
 
@@ -64,8 +78,8 @@ class Limits(BaseModel):
 class PlatformMail(BaseModel):
     model_config = {"extra": "forbid"}
 
-    #: Pawabase's credentials. Left out, the stored ones stay; null removes them.
-    credentials: Credentials | None = None
+    #: What Pawabase's own mail goes out with. Left out, the stored ones stay; null removes them.
+    credentials: ThroughCloud | Credentials | None = None
     #: Replaces both limits. Left out, they stay.
     limits: Limits | None = None
 
