@@ -471,59 +471,6 @@
   & .react-flow__edge-text { fill: var(--color-muted); font-size: 10px; }
 }
 
-/*
- * Marketplace pictures (pages/marketplace.jsx, AppArt): the website bento's materials. A card a step lighter than the page, lit softly
- * from a corner; matte objects lit from above with soft shading under them, set in a groove; wells sunk below the surface; thin lines.
- * Grey throughout; orange marks the one thing that is happening.
- */
-:root {
-  --mk-card: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #1d1d21 0%, #18181b 100%);
-  --mk-card-edge: rgb(255 255 255 / 0.065);
-  --mk-face: linear-gradient(180deg, #2a2a2f 0%, #202024 100%);
-  --mk-face-flat: #26262b;
-  --mk-edge: rgb(255 255 255 / 0.07);
-  --mk-lit: inset 0 1px 0 rgb(255 255 255 / 0.09);
-  --mk-shade: 0 14px 28px -10px rgb(0 0 0 / 0.6);
-  --mk-ring: #19191c;
-  --mk-groove: 0 0 0 7px var(--mk-ring), 0 0 0 8px rgb(255 255 255 / 0.045);
-  --mk-well: #121215;
-  --mk-well-shade: inset 0 2px 5px rgb(0 0 0 / 0.65), 0 1px 0 rgb(255 255 255 / 0.045);
-  --mk-ink: rgb(255 255 255 / 0.42);
-  --mk-bar: rgb(255 255 255 / 0.09);
-  --mk-bar-soft: rgb(255 255 255 / 0.05);
-  --mk-line: rgb(255 255 255 / 0.07);
-  --mk-beam: radial-gradient(42% 55% at 50% 30%, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0) 100%);
-  --mk-glow: rgb(255 106 0 / 0.5);
-}
-:root[data-theme="light"] {
-  --mk-card: radial-gradient(90% 70% at 100% 0%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0) 60%), linear-gradient(180deg, #f1f1ef 0%, #e9e9e6 100%);
-  --mk-card-edge: rgb(18 19 22 / 0.07);
-  --mk-face: linear-gradient(180deg, #ffffff 0%, #f4f4f2 100%);
-  --mk-face-flat: #fafaf9;
-  --mk-edge: rgb(18 19 22 / 0.08);
-  --mk-lit: inset 0 1px 0 rgb(255 255 255 / 1);
-  --mk-shade: 0 14px 26px -12px rgb(18 19 22 / 0.28);
-  --mk-ring: #ececea;
-  --mk-groove: 0 0 0 7px var(--mk-ring), 0 0 0 8px rgb(18 19 22 / 0.06);
-  --mk-well: #dfdfdb;
-  --mk-well-shade: inset 0 2px 4px rgb(18 19 22 / 0.16), 0 1px 0 rgb(255 255 255 / 0.9);
-  --mk-ink: rgb(18 19 22 / 0.4);
-  --mk-bar: rgb(18 19 22 / 0.11);
-  --mk-bar-soft: rgb(18 19 22 / 0.06);
-  --mk-line: rgb(18 19 22 / 0.09);
-  --mk-beam: radial-gradient(42% 55% at 50% 30%, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0) 100%);
-  --mk-glow: rgb(255 106 0 / 0.55);
-}
-@utility mk-card { background: var(--mk-card); border: 1px solid var(--mk-card-edge); box-shadow: var(--mk-lit); }
-@utility mk-obj { background: var(--mk-face); border: 1px solid var(--mk-edge); box-shadow: var(--mk-lit), var(--mk-shade); color: var(--mk-ink); }
-@utility mk-groove { box-shadow: var(--mk-lit), var(--mk-shade), var(--mk-groove); }
-@utility mk-well { background: var(--mk-well); box-shadow: var(--mk-well-shade); }
-@utility mk-bar { background: var(--mk-bar); }
-@utility mk-bar-soft { background: var(--mk-bar-soft); }
-@utility mk-on { box-shadow: var(--mk-lit), var(--mk-shade), 0 0 0 1px var(--mk-glow); }
-@utility mk-beam { background: var(--mk-beam); }
-@utility mk-horizon { border-top: 1px solid var(--mk-line); border-radius: 50%; background: radial-gradient(50% 30% at 50% 0%, var(--mk-bar-soft), transparent 100%); }
-
 /* the loader's mark (loader.jsx PlanetLoader): each part on its own curve, all on one 3.2 s cycle */
 .pb-form { transform-origin: center; animation: pbf-cycle 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite both; }
 .pb-form .pbf-lobe { transform-box: fill-box; transform-origin: center; animation: pbf-lobe 3.2s cubic-bezier(0.34, 1.4, 0.64, 1) infinite both; }

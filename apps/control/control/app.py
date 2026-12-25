@@ -102,7 +102,7 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
             "features": {
                 "tables": True, "sql": True, "auth": True, "storage": True, "realtime": True, "flows": True,
                 "logs": True, "keys": True, "code": True, "mail": True, "api_docs": True, "history": True,
-                "organizations": cloud, "billing": cloud, "backups": cloud, "support": cloud, "marketplace": cloud, "domains": cloud,
+                "organizations": cloud, "billing": cloud, "backups": cloud, "support": cloud, "domains": cloud,
             },
         }
 

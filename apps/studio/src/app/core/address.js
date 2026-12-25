@@ -9,7 +9,7 @@ const DASHBOARD_ROOTS = new Set([
   "oauth", "v1", "connect", "claim", ".well-known",
 ]);
 /** Second segments that belong to an organization's dashboard pages, so ``/<org>/<second>`` there is not a project. */
-const ORGANIZATION_PAGES = new Set(["projects", "marketplace", "settings", "account", "upgrade", "team", "plans", "billing", "activity"]);
+const ORGANIZATION_PAGES = new Set(["projects", "settings", "account", "upgrade", "team", "plans", "billing", "activity"]);
 
 /** ``{ org, slug }`` when *pathname* is a project's Studio, otherwise ``null``. */
 export function projectAddress(pathname) {
