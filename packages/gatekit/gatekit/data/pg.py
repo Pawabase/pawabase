@@ -173,7 +173,9 @@ class PostgresData:
         limit: int = 50,
         offset: int = 0,
         select: list[str] | None = None,
+        count: bool = True,
     ) -> dict[str, Any]:
+        """Records of *resource*. ``total`` takes a second query unless this page shows where they end; without *count* it is then ``None``."""
         definition = await self.resource(resource)
         if definition is None:
             raise KeyError(resource)
@@ -198,9 +200,11 @@ class PostgresData:
         limit, offset = max(1, int(limit)), max(0, int(offset))
 
         async def work(conn):
-            total = await conn.fetchval(f"SELECT count(*) FROM {table}{where}", *params)
             rows = await conn.fetch(f"SELECT {columns} FROM {table}{where}{order} LIMIT {limit} OFFSET {offset}", *params)
-            return {"data": [self._out(definition, row) for row in rows], "total": int(total or 0)}
+            total = offset + len(rows) if len(rows) < limit and (rows or not offset) else None
+            if total is None and count:
+                total = int(await conn.fetchval(f"SELECT count(*) FROM {table}{where}", *params) or 0)
+            return {"data": [self._out(definition, row) for row in rows], "total": total}
 
         return await self._with_schema(work)
 

@@ -288,7 +288,9 @@ class ResourceStore:
         near: Mapping[str, Any] | None = None,
         cap: int = MAX_PAGE_SIZE,
     ) -> tuple[list[dict[str, Any]], int | None]:
-        """Records matching *filters*, and the total when *count*.
+        """Records matching *filters*, and how many there are in all.
+
+        The total takes a second query unless this page already shows where the records end; without *count* it is then ``None``.
 
         Args:
             cap: Most records one call may return (a page by default).
@@ -347,9 +349,9 @@ class ResourceStore:
         sql, params = query.get_parameterized_sql()
         rows = [self._decode(row) for row in await self.source.fetch(sql, params)]
         total = None
-        if count and offset == 0 and len(rows) < limit:
-            # The first page is not full: it is everything, and nothing needs counting.
-            total = len(rows)
+        if len(rows) < limit and (rows or not offset):
+            # The page is not full, so it is the last one: nothing needs counting.
+            total = offset + len(rows)
         elif count:
             count_query = self._where(
                 qc.from_(self.table).select(Count(Star()).as_("total")), filters

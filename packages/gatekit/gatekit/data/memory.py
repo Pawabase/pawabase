@@ -59,6 +59,7 @@ class MemoryData:
         limit: int = 50,
         offset: int = 0,
         select: list[str] | None = None,
+        count: bool = True,
     ) -> dict[str, Any]:
         self._check()
         rows = list(self._store(resource).values())

@@ -42,7 +42,7 @@ FILTER_SECTION = (
     + "; ".join(f"`{op}` {OPERATOR_HELP[op]}" for op in FILTER_OPERATORS)
     + ". **Sorting & paging.** `sort=-created_at,name`; `page` and `per_page` (max "
     + str(MAX_PAGE_SIZE)
-    + "). **Shaping.** `select` returns named columns; `expand` embeds related records."
+    + "); add `count=true` for the `total` on every page. **Shaping.** `select` returns named columns; `expand` embeds related records."
 )
 
 
@@ -125,6 +125,7 @@ def _set_parameter_docs(operation: dict[str, Any], resource: Any, spec: Any) -> 
     help_text = {
         "page": ("Page number, from 1.", 1),
         "per_page": (f"Records per page, max {MAX_PAGE_SIZE}.", 20),
+        "count": ("`true` fills `total` on every page, with a second query. Without it `total` is null until the last page.", True),
         "sort": ("Columns to order by; `-` prefix descends.", sort_example),
         "select": ("Columns to return; the id is always included.", ",".join(columns[:2]) or "id"),
         "expand": ("Relations to embed inline.", relations[0] if relations else None),

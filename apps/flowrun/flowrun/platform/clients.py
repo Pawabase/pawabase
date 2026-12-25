@@ -96,9 +96,9 @@ class Services:
         except DataUnavailable as exc:
             raise ServiceError("data", str(exc), status=503, code="service_unavailable") from exc
 
-    async def records(self, resource: str, *, filters: Mapping[str, Any], sort: str | None, limit: int, offset: int) -> dict[str, Any]:
+    async def records(self, resource: str, *, filters: Mapping[str, Any], sort: str | None, limit: int, offset: int, count: bool = True) -> dict[str, Any]:
         try:
-            found = await self.data.list(resource, filters=dict(filters), sort=sort, limit=limit, offset=offset)
+            found = await self.data.list(resource, filters=dict(filters), sort=sort, limit=limit, offset=offset, count=count)
         except DataUnavailable as exc:
             raise ServiceError("data", str(exc), status=503, code="service_unavailable") from exc
         except KeyError as exc:
@@ -106,7 +106,7 @@ class Services:
         return {"data": found["data"], "total": found["total"], "limit": limit, "offset": offset}
 
     async def record(self, resource: str, key: str, record_id: Any) -> dict[str, Any] | None:
-        found = await self.records(resource, filters={key: record_id}, sort=None, limit=1, offset=0)
+        found = await self.records(resource, filters={key: record_id}, sort=None, limit=1, offset=0, count=False)
         return found["data"][0] if found["data"] else None
 
     async def create_record(self, resource: str, data: Mapping[str, Any]) -> dict[str, Any]:
