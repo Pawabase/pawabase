@@ -11,4 +11,4 @@ RUN useradd --system --uid 10001 flowrun
 USER flowrun
 EXPOSE 46093
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:46093/healthz').status==200 else 1)"
-CMD ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--loop", "uvloop", "--http", "httptools", "--backlog", "4096", "--port", "46093", "--timeout-keep-alive", "65", "--proxy-headers"]
+CMD ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--loop", "uvloop", "--http", "httptools", "--backlog", "4096", "--port", "46093", "--timeout-keep-alive", "65", "--no-access-log", "--proxy-headers"]

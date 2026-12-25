@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from gatekit.setup import settle_when_started
 from sillo import HttpContext, SilloApp
 
 from logs.core import STATE, Core
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None) -> SilloApp:
     app = SilloApp(title="Pawabase logs", version=VERSION, description="Requests, errors, logs and traces of this project.", debug=settings.debug, trailing_slash="ignore")
     app.state[STATE] = core
     app.on_startup(core.start)
+    settle_when_started(app)
     app.on_shutdown(core.close)
 
     @app.get("/healthz")

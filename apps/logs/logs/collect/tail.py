@@ -7,6 +7,8 @@ file has grown past the limit and everything in it has been read, it is emptied 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import glob
 import logging
 import os
 
@@ -20,6 +22,16 @@ logger = logging.getLogger("logs.tail")
 NAME = "front"
 CHUNK = 4 * 1024 * 1024
 PAUSE = 1.5
+
+
+def grown(pattern: str) -> list[tuple[int, int]]:
+    """Which files *pattern* names and how long they are: the same answer twice means nothing was written in between."""
+    found = []
+    for path in sorted(glob.glob(pattern)):
+        with contextlib.suppress(FileNotFoundError):
+            info = os.stat(path)
+            found.append((info.st_ino, info.st_size))
+    return found
 
 
 async def step(pool: asyncpg.Pool, hub: Hub, settings: Settings) -> bool:
@@ -60,10 +72,14 @@ async def empty(pool: asyncpg.Pool, path: str) -> None:
 async def run(pool: asyncpg.Pool, hub: Hub, settings: Settings) -> None:
     if not settings.access_log:
         return
+    seen = None
     while True:
         try:
-            while await step(pool, hub, settings):
-                pass
+            now = grown(settings.access_log)
+            if now != seen:  # an instance nobody is using asks the database nothing
+                while await step(pool, hub, settings):
+                    pass
+                seen = now
         except Exception:  # noqa: BLE001 - try again next round
             logger.exception("reading the access log failed")
         await asyncio.sleep(PAUSE)

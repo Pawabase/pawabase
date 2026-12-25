@@ -21,6 +21,7 @@ from pathlib import Path
 import uvicorn
 from gatekit.ship import shipper_for
 from gatekit.together import SHARED, separate
+from gatekit.tune import settle
 
 from together.services import Service, chosen, open_service
 
@@ -59,6 +60,7 @@ async def run(services: list[Service]) -> int:
                 starting.cancel()
                 return 0
             running.append(starting.result())
+        settle()
         if shipper is not None:
             await shipper.start()
         await asyncio.wait({told, *(task for _, task in running)}, return_when=asyncio.FIRST_COMPLETED)

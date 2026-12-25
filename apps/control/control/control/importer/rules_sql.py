@@ -20,11 +20,11 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import sqlglot
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
+from gatekit.lazy import lazy
 
 from control.control.importer.model import Rule
+
+sqlglot, exp = lazy("sqlglot"), lazy("sqlglot.expressions")
 
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
@@ -503,7 +503,7 @@ def convert_expression(sql: str | None, context: Context | None = None) -> Conve
     converter = _Converter(context)
     try:
         tree = sqlglot.parse_one(sql, read="postgres")
-    except SqlglotError as exc:
+    except sqlglot.errors.SqlglotError as exc:
         return Converted(False, exact=False, problems=[f"the SQL could not be read ({exc}): {sql}"])
     condition = converter.convert(tree)
     return Converted(

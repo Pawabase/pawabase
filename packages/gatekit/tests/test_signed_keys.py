@@ -55,3 +55,19 @@ async def test_a_revoked_signed_key_is_refused():
     k._revoked = {"j1"}
     with pytest.raises(KeyRejected):
         await k.resolve(sign(private))
+
+
+async def test_a_checked_key_is_remembered_but_not_past_its_expiry_or_a_revocation(monkeypatch):
+    private, public = pair()
+    k, now = kit(public), time.time()
+    key = sign(private, exp=int(now) + 30)
+    first = await k.resolve(key)
+    monkeypatch.setattr(jwt, "decode", lambda *_, **__: pytest.fail("the signature was checked again"))
+    assert await k.resolve(key) is first
+    k._revoked = {"j1"}
+    with pytest.raises(KeyRejected):
+        await k.resolve(key)
+    k._revoked = set()
+    monkeypatch.undo()
+    monkeypatch.setattr(time, "time", lambda: now + 36)
+    assert k._remembered(key) is None

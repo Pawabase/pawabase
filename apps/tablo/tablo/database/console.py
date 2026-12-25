@@ -9,10 +9,12 @@ import asyncio
 import re
 
 from gatekit import PawabaseError
-from sqlglot import exp
+from gatekit.lazy import lazy
 
 from tablo.engine.inspect import describes, is_read_only, parse_one_statement
 from tablo.engine.source import timed
+
+exp = lazy("sqlglot.expressions")
 
 #: The explained statement creates or alters something, or selects INTO a new table.
 EXPLAINED_SCHEMA_CHANGE = re.compile(r"\b(create|alter)\b|\bselect\b[\s\S]*?\binto\b", re.I)

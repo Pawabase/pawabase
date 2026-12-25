@@ -59,19 +59,21 @@ async def logs(pool: asyncpg.Pool, hub: Hub, source: str, events: list[dict[str,
 
 async def traces(pool: asyncpg.Pool, source: str, found: list[dict[str, Any]]) -> int:
     now = dt.datetime.now(dt.UTC)
-    rows = []
+    rows, who = [], []
     for t in found:
         if not t.get("request_id"):
             continue
         status, took = t.get("status"), t.get("duration_ms")
         rows.append((when(t.get("started_at"), now), clean(str(t["request_id"]), 128), source, status if isinstance(status, int) and 0 <= status < 1000 else None,
                      float(took) if isinstance(took, (int, float)) and math.isfinite(took) else None, _json(t)))  # fmt: skip
+        if t.get("user"):
+            who.append((rows[-1][1], str(t["user"])))
     if rows:
         async with pool.acquire() as conn, conn.transaction():
             await conn.copy_records_to_table("traces", records=rows, columns=("ts", "request_id", "service", "status", "duration_ms", "data"))
             # the edge does not know who a request was from; the service that answered it does
-            who = [(r[1], json.loads(r[5]).get("user")) for r in rows]
-            await conn.executemany("UPDATE requests SET user_id = $2 WHERE request_id = $1 AND user_id IS NULL AND $2::text IS NOT NULL", who)
+            if who:
+                await conn.executemany("UPDATE requests SET user_id = $2 WHERE request_id = $1 AND user_id IS NULL", who)
     return len(rows)
 
 

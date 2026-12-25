@@ -15,6 +15,7 @@ from typing import Any
 import asyncpg
 
 from logs.collect import postgres
+from logs.collect.tail import grown
 from logs.collect.live import Hub
 from logs.settings import Settings
 
@@ -48,10 +49,14 @@ def parse(line: bytes) -> dict[str, Any] | list[dict[str, Any]] | None:
 async def run(pool: asyncpg.Pool, hub: Hub, settings: Settings) -> None:
     if not settings.pgbouncer_log:
         return
+    seen = None
     while True:
         try:
-            while await postgres.step(pool, hub, settings, name=NAME, path=settings.pgbouncer_log, read=parse, source=NAME):
-                pass
+            now = grown(settings.pgbouncer_log)
+            if now != seen:
+                while await postgres.step(pool, hub, settings, name=NAME, path=settings.pgbouncer_log, read=parse, source=NAME):
+                    pass
+                seen = now
         except Exception:  # noqa: BLE001 - try again next round
             logger.exception("reading the pooler log failed")
         await asyncio.sleep(postgres.PAUSE)

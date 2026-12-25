@@ -4,6 +4,8 @@ machine key, and as the fallback.
 
 * An API key's answer is kept ``ttl`` seconds, a refusal ``NEGATIVE_TTL``. Concurrent requests with one key share one lookup. When idhub
   cannot be reached the last good answer is used for ``stale_ttl`` more seconds, so a idhub restart does not turn every client away.
+* The signature of a project's own key, and of a person's token, is checked once and the claims kept for ``CHECKED_TTL`` seconds, never past their
+  expiry. Whether the key was revoked is asked every time.
 * Revocations and policy changes arrive through Redis, looked at every ``POLL`` seconds, so neither waits for a cache to expire.
 """
 
@@ -39,6 +41,8 @@ POLICY_VERSION = "pawabase:policy_version"
 NEGATIVE_TTL = 5.0
 POLL = 2.0
 LIMIT = 10_000
+CHECKED_TTL = 60.0
+LEEWAY = 5
 EXCHANGED = ("pbu_", "pbm_")
 
 
@@ -92,6 +96,7 @@ class Kit:
         self._answers: dict[str, tuple[float, dict[str, Any]]] = {}
         self._inflight: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._keys: dict[str, Any] = {}
+        self._checked: dict[str, tuple[float, dict[str, Any]]] = {}
         self._tokens: dict[str, tuple[float, str]] = {}
         self._engine: tuple[float, PolicyEngine] | None = None
         self._revoked: set[str] = set()
@@ -143,19 +148,32 @@ class Kit:
 
     def _signed(self, raw: str) -> dict[str, Any]:
         """What a key signed by the project's own key pair allows. Nothing is looked up: the signature, dates and role are the whole answer."""
+        if (held := self._remembered(raw)) is not None:
+            return held
         try:
             signer = self._signers[str(jwt.get_unverified_header(raw).get("kid") or "")]
-            claims = jwt.decode(raw, signer, algorithms=["EdDSA"], options={"verify_aud": False, "verify_iss": False, "require": ["exp"]}, leeway=5)
+            claims = jwt.decode(raw, signer, algorithms=["EdDSA"], options={"verify_aud": False, "verify_iss": False, "require": ["exp"]}, leeway=LEEWAY)
         except (KeyError, jwt.PyJWTError) as exc:
             raise KeyRejected("invalid API key") from exc
         role = claims.get("role")
         if role not in ("anon", "authenticated", "service_role"):
             raise KeyRejected("invalid API key")
-        return {
+        return self._remember(raw, claims["exp"], {
             "project_ref": "", "role": "service" if role == "service_role" else "anon", "scopes": list(claims.get("scopes") or []),
             "allowed_ips": [], "allowed_routes": [], "key_id": str(claims.get("jti") or ""), "cors_origins": [], "ip_allowlist": [],
             "maintenance": {}, "expires_at": None,
-        }
+        })
+
+    def _remembered(self, raw: str) -> dict[str, Any] | None:
+        """What a signed text was found to say, when that was a moment ago and it has not expired since."""
+        held = self._checked.get(hashlib.sha256(raw.encode()).hexdigest())
+        return held[1] if held is not None and held[0] > time.time() else None
+
+    def _remember(self, raw: str, expires: Any, found: dict[str, Any]) -> dict[str, Any]:
+        if len(self._checked) >= LIMIT:
+            self._checked.clear()
+        self._checked[hashlib.sha256(raw.encode()).hexdigest()] = (min(time.time() + CHECKED_TTL, float(expires) + LEEWAY), found)
+        return found
 
     async def _shared_lookup(self, key: str, raw: str, last: dict[str, Any] | None) -> dict[str, Any]:
         pending = self._inflight.get(key)
@@ -229,17 +247,21 @@ class Kit:
         """The person or machine *token* stands for. A personal or machine key is exchanged for a short-lived token first."""
         if token.startswith(EXCHANGED):
             token = await self._exchange(token, ip)
+        if (held := self._remembered("token " + token)) is not None:
+            return Principal("user", dict(held))
         try:
             kid = jwt.get_unverified_header(token).get("kid")
             key = await self._public_key(str(kid or ""))
-            claims = jwt.decode(token, key, algorithms=["EdDSA"], audience=AUDIENCE, issuer=ISSUER, leeway=5)
+            claims = jwt.decode(token, key, algorithms=["EdDSA"], audience=AUDIENCE, issuer=ISSUER, leeway=LEEWAY)
         except jwt.ExpiredSignatureError as exc:
             raise TokenRejected("token_expired", "The access token has expired; refresh it.") from exc
         except jwt.PyJWTError as exc:
             raise TokenRejected("invalid_token", "The access token isn't valid.") from exc
         if claims.get("typ") != "access":
             raise TokenRejected("invalid_token", "The access token isn't valid.")
-        return Principal("user", claims)
+        if "exp" in claims:
+            self._remember("token " + token, claims["exp"], claims)
+        return Principal("user", dict(claims))
 
     async def _public_key(self, kid: str) -> Any:
         if kid not in self._keys and self.directory is not None:

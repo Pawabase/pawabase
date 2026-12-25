@@ -12,6 +12,10 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 - `PAWABASE_OFF` can also leave out `flowrun`. A part left out is not shown as down on the status page, and its pages in Studio say it is turned off.
 - `GET /rest/v1/manage/database/engine` says which database a project is on and what that leaves out.
 - `python -m tablo.database.copy_cli --from sqlite:///…` copies a project's rows from SQLite into Postgres.
+- **Less work for each request**: a service keeps the result of checking a key's or a token's signature for up to a minute (revocations still apply within 2 seconds), prepares its request record once, and sends records to `control` and `logs` in batches. Only database statements that took 50 ms or failed get a log line; the rest are counted, and every request's trace still shows all of them.
+- **Less memory**: image, SSO, passkey and SQL libraries load on first use, and services no longer keep their last 5,000 requests in memory.
+- **Quieter when idle**: the log service asks the database nothing while its files stand still, and the gateway in the `tiny` profile no longer spends its time freeing memory.
+- Redis gets its password from a file, not on its command line.
 
 ## Studio 1.1.0 and `pawabase` 1.1.1 (2026-12-24)
 

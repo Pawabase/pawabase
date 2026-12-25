@@ -60,7 +60,7 @@ export default function Service({ env, minutes, part, onFind }) {
               <Pane className="md:col-span-6" title="Slowest statements" description="Database work done for this service." flush>
                 <Table rows={slow.data.data} onRowClick={(r) => setOpen(open === r ? null : r)} columns={[
                   { label: "Statement", render: (r) => <span className={`block max-w-[460px] font-mono text-ui-sm ${open === r ? "whitespace-pre-wrap break-words" : "truncate"}`}>{r.sql}</span> },
-                  { label: "Calls", align: "right", render: (r) => number(r.calls) },
+                  { label: "Slow runs", align: "right", render: (r) => number(r.calls) },
                   { label: "Average", align: "right", render: (r) => ms(r.avg_ms) },
                   { label: "Longest", align: "right", render: (r) => ms(r.max_ms) },
                 ]} />

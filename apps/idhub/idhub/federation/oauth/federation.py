@@ -14,6 +14,7 @@ SAML needs the optional ``signxml`` package (``pip install pawabase-server[saml]
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 import base64
 import re
 import secrets
@@ -26,11 +27,11 @@ from urllib.parse import urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 import httpx
-from lxml import etree
-from signxml import XMLVerifier
-from signxml.exceptions import InvalidSignature
+from gatekit.lazy import lazy
 
 from idhub.control.settings.config import AuthConfig
+
+etree, signxml = lazy("lxml.etree"), lazy("signxml")
 
 NS = {
     "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
@@ -145,7 +146,7 @@ async def prepare(config: AuthConfig, name: str) -> None:
 
 
 def saml_available() -> bool:
-    return etree is not None and XMLVerifier is not None
+    return find_spec("lxml") is not None and find_spec("signxml") is not None
 
 
 def _need_saml() -> None:
@@ -227,7 +228,7 @@ def _time(value: str | None) -> datetime | None:
 
 def _verified(root: Any, cert: str) -> Any:
     """The Response or Assertion element a valid signature covers; nothing outside it may be read."""
-    verifier = XMLVerifier()
+    verifier = signxml.XMLVerifier()
     pem = (
         cert
         if "BEGIN CERTIFICATE" in cert
@@ -238,7 +239,7 @@ def _verified(root: Any, cert: str) -> Any:
             continue
         try:
             return verifier.verify(candidate, x509_cert=pem, expect_references=1).signed_xml
-        except InvalidSignature as exc:
+        except signxml.exceptions.InvalidSignature as exc:
             raise FederationError("saml_signature", str(exc)) from exc
     raise FederationError("saml_unsigned", "the response is not signed")
 

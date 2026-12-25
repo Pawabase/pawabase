@@ -1,3 +1,4 @@
+import json
 import logging
 
 import httpx
@@ -5,7 +6,7 @@ from sillo import HttpContext, SilloApp
 from sillo.testclient import TestClient
 
 from gatekit.ship import Shipper, install
-from gatekit.telemetry import Telemetry
+from gatekit.telemetry import RequestRecord, Telemetry
 
 ENV = {"LOGS_URL": "http://tw.test", "LOGS_TOKEN": "t0k", "LOGS_PROJECT": "p"}
 
@@ -64,7 +65,7 @@ async def test_a_request_ships_its_trace_and_its_logs_name_it(monkeypatch):
         client.get("/rest/v1/thing?apikey=sekret", headers={"x-request-id": "req-1234567890"})
         client.get("/healthz")
     logging.getLogger().removeHandler(shipper)
-    assert [t["request_id"] for t in shipper.traces] == [shipper.logs[-1]["request_id"]]
+    assert [json.loads(t)["request_id"] for t in shipper.traces] == [shipper.logs[-1]["request_id"]]
     assert "sekret" not in str(list(shipper.traces))
 
 
@@ -78,3 +79,14 @@ async def test_failing_to_send_is_said_once_until_it_works_again(caplog):
         await shipper.post("metrics", "metrics", shipper.metrics)
         said.append(len([r for r in caplog.records if r.name == "gatekit.ship"]))
     assert said == [1, 1, 1, 2] and "401" in caplog.text
+
+
+async def test_only_slow_and_failed_statements_get_a_line_and_all_are_counted():
+    shipper = Shipper(url="http://tw.test", token="t0k", project="p", service="tablo")
+    spans = [{"kind": "db", "name": name, "duration_ms": took, "status": status, "attrs": {"error": "no"} if status == "error" else {}}
+             for name, took, status in (("fast", 1.0, "ok"), ("slow", 80.0, "ok"), ("failed", 2.0, "error"))]  # fmt: skip
+    await shipper.trace(RequestRecord(service="tablo", request_id="r1", method="GET", path="/rest/v1/x", route=None, status=200, duration_ms=90, started_at="2026-12-25T00:00:00Z", notes={"spans": spans}))
+    assert [line["message"] for line in shipper.logs] == ["slow", "failed"]
+    assert len(json.loads(shipper.traces[0])["notes"]["spans"]) == 3  # the trace still has every step
+    shipper.count_queries()
+    assert {m["name"]: m["value"] for m in shipper.metrics} == {"db_queries": 3, "db_query_ms": 83}

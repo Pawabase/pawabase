@@ -14,7 +14,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
-from PIL import Image, ImageOps
+from gatekit.lazy import lazy
+
+Image, ImageOps = lazy("PIL.Image"), lazy("PIL.ImageOps")
 
 #: What a bucket's ``transforms`` JSON may set, and what unset means.
 DEFAULTS: dict[str, Any] = {

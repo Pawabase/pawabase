@@ -6,7 +6,7 @@ and a recorder that captures, per request: route, status, duration,
 caller, credential role, the policy decision, and whatever the
 handler noted along the way (cache hits, events emitted, jobs dispatched).
 
-Records are kept in a bounded in-memory ring and handed to sinks. :func:`gatekit.wire` adds one that sends them to control on the Redis
+Each record is handed to sinks and not kept: only its status and duration are, for :meth:`Telemetry.summary`. :func:`gatekit.wire` adds one that sends them to control on the Redis
 stream ``pawabase:requests``.
 """
 
@@ -17,7 +17,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
@@ -206,7 +206,8 @@ class RequestRecord:
     bytes_out: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        """Its fields. ``notes`` is the record's own, not a copy (copying every span and header cost more than sending them)."""
+        return {name: getattr(self, name) for name in self.__slots__}
 
 
 def note(key: str, value: Any = True, *, append: bool = False) -> None:
@@ -472,7 +473,7 @@ class Telemetry:
 
     Args:
         service: This service's name.
-        capacity: How many recent requests to keep in memory.
+        capacity: How many recent requests the summary covers.
         locator: Finds each request's real address (through trusted proxies) and country.
     """
 
@@ -482,7 +483,7 @@ class Telemetry:
         self.service = service
         #: Finds the real client address and its country (``observability.geo.CountryLocator``); without one the peer is recorded.
         self.locator = locator
-        self.records: deque[RequestRecord] = deque(maxlen=capacity)
+        self.recent: deque[tuple[int, float]] = deque(maxlen=capacity)  # status and duration
         self.sinks: list[Sink] = []
         self.started_at = time.time()
         self.total = 0
@@ -506,7 +507,7 @@ class Telemetry:
         return sink
 
     async def record(self, record: RequestRecord) -> None:
-        self.records.append(record)
+        self.recent.append((record.status, record.duration_ms))
         self.total += 1
         if record.status >= 500:
             self.errors += 1
@@ -516,31 +517,9 @@ class Telemetry:
             except Exception:  # telemetry must never fail a request
                 pass
 
-    def query(
-        self,
-        *,
-        limit: int = 100,
-        status_min: int | None = None,
-        request_id: str | None = None,
-        path_prefix: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Recent records, newest first, filtered."""
-        results = []
-        for item in reversed(self.records):
-            if status_min and item.status < status_min:
-                continue
-            if request_id and item.request_id != request_id:
-                continue
-            if path_prefix and not item.path.startswith(path_prefix):
-                continue
-            results.append(item.to_dict())
-            if len(results) >= limit:
-                break
-        return results
-
     def summary(self) -> dict[str, Any]:
         """Totals and latency percentiles over the in-memory window."""
-        durations = sorted(r.duration_ms for r in self.records)
+        durations = sorted(duration for _, duration in self.recent)
 
         def pct(p: float) -> float:
             if not durations:
@@ -549,15 +528,15 @@ class Telemetry:
             return durations[index]
 
         by_status: dict[str, int] = {}
-        for record in self.records:
-            bucket = f"{record.status // 100}xx"
+        for status, _ in self.recent:
+            bucket = f"{status // 100}xx"
             by_status[bucket] = by_status.get(bucket, 0) + 1
         return {
             "service": self.service,
             "uptime_seconds": round(time.time() - self.started_at, 1),
             "total": self.total,
             "errors": self.errors,
-            "window": len(self.records),
+            "window": len(self.recent),
             "by_status": by_status,
             "p50_ms": pct(0.5),
             "p95_ms": pct(0.95),
