@@ -281,7 +281,7 @@ function Row({ href, children, ...props }) {
 /* ── the services board ────────────────────────────────────────────────────────────────────────────────────────────── */
 
 // What each service looks like on its tile.
-const SERVICE_COLOURS = { tablo: "#5b5bd6", idhub: "#0e9fbc", storage_api: "#c98a1b", realtime: "#9b5de5", flowrun: "#d6456f", mail: "#2f9e6e", control: "#6b7280" };
+const SERVICE_COLOURS = { tablo: "#5b5bd6", idhub: "#0e9fbc", storage_api: "#c98a1b", realtime: "#9b5de5", flowrun: "#d6456f", mail: "var(--color-series-5)", control: "#6b7280" };
 const SERVICE_ICONS = { tablo: "database", idhub: "users", storage_api: "buckets", realtime: "realtime", flowrun: "flows", mail: "mail", control: "settings" };
 const VIEWS = [["requests", "Requests"], ["latency", "Latency"], ["bandwidth", "Bandwidth"]];
 
