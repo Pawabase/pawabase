@@ -18,7 +18,7 @@ from control.observe.health.advisor import advise
 from control.observe.health.capacity import report as capacity_report
 from control.observe.health.models import AlarmEvent, AlarmRule
 from control.observe.health.service_metrics import service_health
-from control.observe.health.system_health import system_report
+from control.observe.health.system_health import mail_report, system_report
 from control.observe.health.usage import usage_report
 
 
