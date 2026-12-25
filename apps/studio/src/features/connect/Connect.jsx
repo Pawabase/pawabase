@@ -4,8 +4,8 @@ import { Icon } from "@/shared/components/icons";
 import { envHref } from "@/app/shell/Layout";
 import { Badge, Button, buttonClass, Card, cn, copyToClipboard, highlightJs, Json, MenuEntry, MenuList, Popover, Select, Sheet } from "@/shared/components/ui";
 import { envPath, post, useApi } from "@/app/core/api";
-import { LOGOS } from "@/features/connect/logos";
-import { CLIENTS, PLACEHOLDER, snippet as mcpSnippet, WHERE } from "@/features/connect/mcp";
+import { AGENTS as CLIENTS, agentOf } from "@/features/agents/clients";
+import { Glyph, WithCode } from "@/features/connect/Glyph";
 import { apiUrl } from "@/app/cloud/pawabase";
 import { fullUrl, LANGUAGES, OPERATIONS, QUERY_PARAMETERS, requestFor, restCode } from "@/features/connect/rest";
 import { FRAMEWORKS, frameworkById, frameworksOf, guide, MANAGERS, PLATFORMS, PROMPT_JOBS, promptFor, TASKS } from "@/features/connect/sdk";
@@ -13,7 +13,7 @@ import { FRAMEWORKS, frameworkById, frameworksOf, guide, MANAGERS, PLATFORMS, PR
 /*
  * Connect: everything an app, a server or an AI assistant needs to reach this environment, in one panel opened from the top bar.
  * Four tabs. Your app: choose where it runs, the framework and the package manager from three dropdowns, and get the install command,
- * the settings, the client and working code for what you will do first. REST API: any operation in ten languages. MCP: connect an
+ * the settings, the client and working code for what you will do first. REST API: any operation in ten languages. Agents: connect an
  * assistant. AI prompt: one prompt with this environment's details in it. Examples use this environment's own address, project,
  * tables and buckets. Calm on purpose: dropdowns, then the steps, and nothing else.
  */
@@ -21,7 +21,7 @@ import { FRAMEWORKS, frameworkById, frameworksOf, guide, MANAGERS, PLATFORMS, PR
 const TABS = [
   { value: "app", label: "Your app" },
   { value: "rest", label: "REST API" },
-  { value: "mcp", label: "MCP" },
+  { value: "agents", label: "Agents" },
   { value: "prompt", label: "AI prompt" },
 ];
 const METHOD_TONE = { GET: "ok", POST: "info", PUT: "info", PATCH: "warn", DELETE: "danger" };
@@ -55,19 +55,6 @@ function useCopied(text) {
 }
 
 // ── small pieces ─────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** A product's mark in the current text colour; two letters when it has none. */
-function Glyph({ logo, mark, icon, size = 17, className }) {
-  const art = logo && LOGOS[logo];
-  if (!art && !icon && !mark) return null;
-  return (
-    <span className={cn("grid size-5 shrink-0 place-items-center text-muted", className)} aria-hidden="true">
-      {art ? <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor"><path d={art.d} /></svg>
-        : icon ? <Icon name={icon} size={size} />
-        : <span className="font-mono text-3xs font-semibold tracking-tight">{mark}</span>}
-    </span>
-  );
-}
 
 /** One choice from a list, with its mark: a button that opens a menu. */
 function Dropdown({ label, value, options, onChange, disabled = false, className }) {
@@ -333,7 +320,6 @@ function RestTab({ env, ctx, state, set, tables }) {
   );
 }
 
-const CLIENT_GLYPH = { claude: { logo: "claude" }, cursor: { logo: "cursor" }, codex: { logo: "openai" }, vscode: { icon: "code" }, other: { icon: "mcp" } };
 const AGENTS = [
   ["claude-code", "Claude Code", "Open your project, start Claude Code, and paste.", { logo: "claude" }],
   ["cursor", "Cursor", "Open the project in Cursor, open the agent chat, and paste.", { logo: "cursor" }],
@@ -344,24 +330,22 @@ const AGENTS = [
   ["other", "Another assistant", "Paste it into any coding assistant that can read a web page and edit your files.", { icon: "sparkle" }],
 ];
 
-function McpTab({ env, url, state, set }) {
-  const client = state.mcpClient;
+function AgentsTab({ state, set }) {
+  const agent = agentOf(state.agentClient);
   const { studioProject } = usePage().props;
-  const mcpUrl = apiUrl(`/mcp/v1/${studioProject || ""}`);
-  const ideas = ["Design the tables for a booking app and set the access rules", "Find out why my last flow run failed", "Show me everything that changed this week, then ship staging to production"];
+  const url = apiUrl(`/mcp/v1/${studioProject || ""}`);
+  const ideas = ["Design the tables for a booking app and set the access rules", "Find out why my last flow run failed", "Show me everything that changed this week"];
   return (
     <div className="flex flex-col gap-6">
       <Row columns={2}>
-        <Dropdown label="Your assistant" value={client} onChange={(id) => set({ mcpClient: id })} options={CLIENTS.map(([id, label]) => ({ id, label, ...CLIENT_GLYPH[id] }))} />
+        <Dropdown label="Your agent" value={agent.id} onChange={(id) => set({ agentClient: id })} options={CLIENTS} />
       </Row>
       <Steps>
-        <Step n={1} title="Make a token for your assistant" hint="Each assistant gets its own token, so you can see what it did and cut it off alone. Anything permanent, like deleting a table or sending email, stops and asks first.">
-          <div><Link className={keysLink} href={envHref(env, "mcp")}><Icon name="keys" size={14} />Make a token on the MCP page</Link></div>
+        <Step n={1} title={`Add this project to ${agent.label}`} hint={<WithCode text={agent.where} />}>
+          <CodePane key={agent.id} file={agent.label} code={agent.code(url)} plain />
         </Step>
-        <Step n={2} title="Add the server to your assistant" hint={WHERE[client]}>
-          <CodePane key={client} file={CLIENTS.find(([id]) => id === client)[1]} code={mcpSnippet(client, mcpUrl, PLACEHOLDER)} plain note="Replace pbp_your_token with the token from step 1." />
-        </Step>
-        <Step n={3} last title="Ask it for something" hint="It can build your data, read your logs and run your flows, and every call is on the record.">
+        <Step n={2} title="Sign in" hint={<><WithCode text={agent.then} /> In the browser you choose if it may only look, or build too.</>} />
+        <Step n={3} last title="Ask it for something" hint="Every call it makes is listed on the Agents page.">
           <div className="flex flex-col gap-1.5">{ideas.map((idea) => <Idea key={idea} text={idea} />)}</div>
         </Step>
       </Steps>
@@ -468,12 +452,12 @@ export default function Connect({ env, envs, onClose }) {
     table: "",
     wants: ["client", "tables", "auth"],
     agent: AGENTS.some(([id]) => id === saved.agent) ? saved.agent : "claude-code",
-    mcpClient: CLIENTS.some(([id]) => id === saved.mcpClient) ? saved.mcpClient : "claude",
+    agentClient: agentOf(saved.agentClient).id,
   });
   const set = (change) => setState((s) => ({ ...s, ...change }));
   useEffect(() => {
-    remember({ tab, frameworkId: state.frameworkId, manager: state.manager, lang: state.lang, agent: state.agent, mcpClient: state.mcpClient });
-  }, [tab, state.frameworkId, state.manager, state.lang, state.agent, state.mcpClient]);
+    remember({ tab, frameworkId: state.frameworkId, manager: state.manager, lang: state.lang, agent: state.agent, agentClient: state.agentClient });
+  }, [tab, state.frameworkId, state.manager, state.lang, state.agent, state.agentClient]);
 
   const picked = tables.find((t) => t.name === state.table) || tables[0];
   const ctx = useMemo(() => ({
@@ -488,7 +472,7 @@ export default function Connect({ env, envs, onClose }) {
         <Value label="Project URL" value={url} />
         {tab === "app" && <AppTab env={env} ctx={ctx} state={state} set={set} tables={tables} />}
         {tab === "rest" && <RestTab env={env} ctx={ctx} state={state} set={set} tables={tables} />}
-        {tab === "mcp" && <McpTab env={env} url={url} state={state} set={set} />}
+        {tab === "agents" && <AgentsTab state={state} set={set} />}
         {tab === "prompt" && <PromptTab ctx={ctx} state={state} set={set} />}
       </div>
     </Sheet>
