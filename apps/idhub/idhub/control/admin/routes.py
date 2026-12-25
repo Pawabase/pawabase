@@ -19,7 +19,7 @@ from idhub.access.orgs import invitations as invites
 from idhub.access.orgs.models import Invitation, Organization
 from idhub.access.rbac import service as rbac
 from idhub.container import Idhub, idhub_of
-from idhub.control.admin import backup
+from idhub.control.admin import backup, insights
 from idhub.control.gate.context import require_service
 from idhub.control.gate.deps import reach
 from idhub.identity.accounts.models import Identity, LoginEvent, User
@@ -719,6 +719,12 @@ def register_admin(r: Router, *, prefix: str = "", tag: str = "admin", internal:
             .annotate(n=Count("id"))
             .values("provider", "n"),
         }
+
+    @r.get(f"{base}/insights", tags=[tag], summary="Sign-ins over a period")
+    async def sign_in_insights(ctx: HttpContext):
+        """Sign-ins, failures and new accounts over ``minutes``: over time, by method, by why they failed and by where the failures came from."""
+        await reach(ctx)
+        return await insights.read(_bounded(ctx, "minutes", 1440, 5, 60 * 24 * 90))
 
     # ── bot protection ───────────────────────────────────────────────────
 
