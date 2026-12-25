@@ -1,0 +1,714 @@
+"""Mail in Studio: setup, sent mail, composing, previews, templates and their publishing, and the shared brand kit."""
+
+from __future__ import annotations
+
+import base64
+import copy
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+import httpx
+from gatekit import manage
+from jinja2 import TemplateError, TemplateSyntaxError
+from pydantic import BaseModel, Field
+from sillo import HttpContext, Router, created, no_content
+from sillo.exceptions import HTTPException
+from tortoise import connections
+
+from mail.container import Mail, service_of
+from mail.common import NAME_PATTERN, audit, changed, dump, page_params
+from mail import insights
+from mail.models import (
+    MailKit,
+    MailLog,
+    MailTemplate,
+    MailTemplateVersion,
+)
+from mail.provider import provider_view, remove_provider, save_provider
+from mail.manager import MailManager, _jinja
+from mail.state import fresh, load
+
+logger = logging.getLogger("mail")
+
+#: The heavy columns a list of sent mail leaves out; one message's detail includes them.
+HEAVY = ("html", "text", "attachments", "data")
+#: The queue's own bookkeeping, which no view shows.
+QUEUE = ("max_attempts", "next_attempt_at", "claimed_until")
+#: Attachments a message may carry, in total, before base64.
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+
+class Attachment(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = ""
+    #: base64 of the file's bytes.
+    content: str
+
+
+class SendBody(BaseModel):
+    to: list[str] = Field(min_length=1)
+    cc: list[str] = Field(default_factory=list)
+    bcc: list[str] = Field(default_factory=list)
+    subject: str = ""
+    html: str | None = None
+    text: str | None = None
+    template: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    from_email: str | None = None
+    reply_to: str | None = None
+    attachments: list[Attachment] = Field(default_factory=list)
+    #: ISO time to send at; omitted (or in the past) sends now.
+    scheduled_at: datetime | None = None
+
+
+class MailTestBody(BaseModel):
+    to: list[str]
+    subject: str = "Pawabase test message"
+    text: str = "This is a test message sent from Pawabase Studio."
+    html: str | None = None
+    template: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    from_email: str | None = None
+
+
+class MailTemplateBody(BaseModel):
+    name: str = Field(pattern=NAME_PATTERN)
+    description: str = ""
+    subject: str = ""
+    preheader: str = Field(default="", max_length=255)
+    html: str = ""
+    text: str = ""
+    #: The visual editor's document for the published version; ``None`` for templates written as HTML.
+    design: Any = None
+    #: Unpublished edits: ``{subject, preheader, html, text, design, saved_at}``.
+    draft: dict[str, Any] | None = None
+    status: Literal["draft", "published", "archived"] = "published"
+    category: str = Field(default="", max_length=32)
+    tags: list[str] = Field(default_factory=list)
+    folder: str = Field(default="", max_length=64)
+    favorite: bool = False
+    #: ``[{name, description, sample}]``: the values the template reads.
+    variables: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RenderBody(BaseModel):
+    subject: str = ""
+    html: str = ""
+    text: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectionBody(BaseModel):
+    #: ``smtp`` (the default) connects to a mail server; ``sendly`` asks Sendly whether an API key works and which domains it sends from.
+    provider: str = Field(default="smtp", pattern="^(smtp|sendly)$")
+    host: str = ""
+    api_key: str | None = None
+    #: A saved Sendly key: the name of the secret holding it.
+    api_key_secret: str | None = None
+    port: int = 587
+    username: str | None = None
+    password: str | None = None
+    #: A saved provider's password: the name of the secret holding it.
+    password_secret: str | None = None
+    use_ssl: bool | None = None
+    use_tls: bool | None = None
+
+
+class ProviderBody(BaseModel):
+    """An SMTP server, or ``kind: sendly`` with a key. Any value may be a ``secret://NAME`` reference."""
+
+    model_config = {"populate_by_name": True}
+
+    kind: Literal["smtp", "sendly"] | None = None
+    host: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    username: str | None = None
+    password: str | None = None
+    api_key: str | None = None
+    webhook_secret: str | None = None
+    sender: str | None = Field(default=None, alias="from")
+    reply_to: str | None = None
+    use_ssl: bool | None = None
+    use_tls: bool | None = None
+    suppress: bool | None = None
+
+
+class PublishBody(BaseModel):
+    note: str = Field(default="", max_length=255)
+
+
+class RenameBody(BaseModel):
+    to: str = Field(pattern=NAME_PATTERN)
+
+
+class KitBody(BaseModel):
+    brand: dict[str, Any] = Field(default_factory=dict)
+    palettes: list[dict[str, Any]] = Field(default_factory=list)
+    blocks: list[dict[str, Any]] = Field(default_factory=list)
+    folders: list[str] = Field(default_factory=list)
+
+
+def _summary(row: MailLog) -> dict[str, Any]:
+    data = dump(row, exclude=(*HEAVY, *QUEUE))
+    data["attachments"] = [
+        {
+            "filename": a.get("filename"),
+            "content_type": a.get("content_type"),
+            "size": a.get("size"),
+        }
+        for a in row.attachments or []
+    ]
+    return data
+
+
+def _minutes(ctx: HttpContext, default: int) -> int:
+    """``?minutes=``, between 5 minutes and 90 days; *default* when it is missing or not a number."""
+    try:
+        return max(5, min(int(ctx.query_params["minutes"]), 60 * 24 * 90))
+    except (KeyError, ValueError):
+        return default
+
+
+async def _matching(needle: str) -> list[str]:
+    """The newest messages whose subject or recipients contain *needle*. Recipients are a JSON list, so its text is searched."""
+    wanted = "%" + needle.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    _, rows = await connections.get("default").execute_query(
+        "SELECT id FROM pb_mail_log WHERE lower(subject) LIKE $1 ESCAPE '\\' OR lower(CAST(\"to\" AS TEXT)) LIKE $1 ESCAPE '\\' ORDER BY id DESC LIMIT 1000",
+        [wanted],
+    )
+    return [row["id"] for row in rows]
+
+
+def _mentions(value: Any, name: str) -> bool:
+    """Whether a flow definition sends the template *name* (a node whose ``template`` is it)."""
+    if isinstance(value, dict):
+        if value.get("template") == name:
+            return True
+        return any(_mentions(item, name) for item in value.values())
+    if isinstance(value, list):
+        return any(_mentions(item, name) for item in value)
+    return False
+
+
+def _attachments(items: list[Attachment]) -> list[dict[str, Any]]:
+    total = 0
+    out = []
+    for item in items:
+        try:
+            raw = base64.b64decode(item.content, validate=True)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"attachment {item.filename!r} is not base64"
+            ) from exc
+        total += len(raw)
+        out.append(
+            {
+                "filename": item.filename,
+                "content_type": item.content_type or "application/octet-stream",
+                "size": len(raw),
+                "content": item.content,
+            }
+        )
+    if total > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(status_code=413, detail="attachments may total at most 10 MB")
+    return out
+
+
+def mail_of(ctx: HttpContext) -> MailManager:
+    return service_of(ctx).manager
+
+
+def checked(body: MailTemplateBody) -> dict[str, Any]:
+    """The template's fields, once every part of it and of its draft is a template Jinja can read."""
+    draft = body.draft or {}
+    for label in ("subject", "preheader", "html", "text"):
+        for where, source in (("", getattr(body, label)), ("draft ", draft.get(label) or "")):
+            try:
+                _jinja.parse(source)
+            except TemplateSyntaxError as exc:
+                raise HTTPException(status_code=422, detail=f"{where}{label}: {exc}") from exc
+    return body.model_dump()
+
+
+async def flows_of(m: Mail) -> list[dict[str, Any]]:
+    """The project's flows, from flowrun. Only to say which ones send a template, so flowrun being away is no failure."""
+    if not m.settings.flowrun_url:
+        return []
+    try:
+        response = await m.call("flowrun", "GET", "/flows/v1/manage/flows")
+        response.raise_for_status()
+        return response.json().get("data") or []
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("could not read the flows: %s", exc)
+        return []
+
+
+def register(r: Router) -> None:
+    # ── setup ────────────────────────────────────────────────────────────
+
+    @r.get(
+        "/mail/config",
+        tags=["mail"],
+        summary="The mail setup this project has, and which variable each part comes from",
+    )
+    async def mail_config(ctx: HttpContext):
+        manage(ctx)
+        return mail_of(ctx).describe(await fresh(service_of(ctx)))
+
+    @r.post(
+        "/mail/connection",
+        tags=["mail"],
+        request_model=ConnectionBody,
+        summary="Connect and sign in to an SMTP server, or check a Sendly key, without sending",
+    )
+    async def mail_connection(ctx: HttpContext, payload: ConnectionBody):
+        manage(ctx)
+        if payload.provider == "sendly":
+            return await mail_of(ctx).test_sendly(
+                await fresh(service_of(ctx)), payload.model_dump(exclude_none=True)
+            )
+        if not payload.host.strip():
+            raise HTTPException(status_code=422, detail="a host is required")
+        try:
+            return await mail_of(ctx).test_connection(
+                await fresh(service_of(ctx)), payload.model_dump(exclude_none=True)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @r.get("/mail/provider", tags=["mail"], summary="The provider saved for this project; secrets are masked")
+    async def get_provider(ctx: HttpContext):
+        manage(ctx)
+        return {"provider": provider_view(await fresh(service_of(ctx)))}
+
+    @r.put(
+        "/mail/provider",
+        tags=["mail"],
+        request_model=ProviderBody,
+        summary="Save the project's own mail provider (SMTP or Sendly)",
+    )
+    async def put_provider(ctx: HttpContext, payload: ProviderBody):
+        manage(ctx)
+        m = service_of(ctx)
+        await save_provider(m, payload.model_dump(by_alias=True, exclude_none=True))
+        await changed(ctx, "mail.provider.updated", "provider")
+        return {"provider": provider_view(await fresh(m))}
+
+    @r.delete("/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
+    async def delete_provider(ctx: HttpContext):
+        manage(ctx)
+        await remove_provider(service_of(ctx))
+        await changed(ctx, "mail.provider.removed", "provider")
+        return no_content()
+
+    # ── sent mail ────────────────────────────────────────────────────────
+
+    @r.get(
+        "/mail/log",
+        tags=["mail"],
+        summary="Messages sent, scheduled or suppressed",
+    )
+    async def mail_log(ctx: HttpContext):
+        manage(ctx)
+        limit, offset = page_params(ctx, default=100)
+        params = ctx.query_params
+        query = MailLog.all()
+        if statuses := [value for value in (params.get("status") or "").split(",") if value and value != "all"]:
+            query = query.filter(status__in=statuses)
+        for field in ("template", "source"):
+            if params.get(field):
+                query = query.filter(**{field: params[field]})
+        if minutes := _minutes(ctx, 0):
+            query = query.filter(created_at__gte=datetime.now(UTC) - timedelta(minutes=minutes))
+        if needle := (params.get("q") or "").strip():
+            query = query.filter(id__in=await _matching(needle))
+        rows = await query.order_by("-id").offset(offset).limit(limit + 1)
+        return {"data": [_summary(row) for row in rows[:limit]], "more": len(rows) > limit}
+
+    @r.get(
+        "/mail/log/{id}",
+        tags=["mail"],
+        summary="One message, with what it carried",
+    )
+    async def mail_message(ctx: HttpContext, id: str):
+        manage(ctx)
+        row = await MailLog.get_or_none(id=id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such message")
+        data = dump(row, exclude=QUEUE)
+        data["attachments"] = [
+            {k: v for k, v in a.items() if k != "content"} for a in row.attachments or []
+        ]
+        data["retries"] = [
+            _summary(r) for r in await MailLog.filter(retry_of=row.id).order_by("id")
+        ]
+        return data
+
+    @r.post(
+        "/mail/log/{id}/retry",
+        tags=["mail"],
+        summary="Send a logged message again",
+    )
+    async def mail_retry(ctx: HttpContext, id: str):
+        manage(ctx)
+        row = await MailLog.get_or_none(id=id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such message")
+        if row.html is None and row.text is None:
+            raise HTTPException(
+                status_code=409,
+                detail="this message was logged before Studio kept message content, so it cannot be resent",
+            )
+        try:
+            return await mail_of(ctx).retry(await load(service_of(ctx)), row)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
+
+    @r.post(
+        "/mail/log/{id}/cancel",
+        tags=["mail"],
+        summary="Cancel a scheduled message",
+    )
+    async def mail_cancel(ctx: HttpContext, id: str):
+        manage(ctx)
+        if not await MailLog.filter(id=id, status__in=("scheduled", "queued")).update(status="canceled"):
+            raise HTTPException(
+                status_code=409, detail="only a message still waiting to be sent can be canceled"
+            )
+        return {"canceled": True}
+
+    @r.get(
+        "/mail/insights",
+        tags=["mail"],
+        summary="Mail over a period",
+    )
+    async def mail_insights(ctx: HttpContext):
+        """What became of the mail of the last ``minutes``: over time, by template, by what sent it and by where it went, with why messages
+        did not arrive, which addresses keep failing, how long mail waited, and this month's sending against the plan."""
+        manage(ctx)
+        return await insights.read(await load(service_of(ctx)), _minutes(ctx, 1440))
+
+    # ── sending ──────────────────────────────────────────────────────────
+
+    async def _send(ctx: HttpContext, body: SendBody | MailTestBody, source: str, **extra):
+        state = await load(service_of(ctx))
+        try:
+            return await mail_of(ctx).send(
+                state,
+                body.to,
+                body.subject,
+                text=body.text,
+                html=body.html,
+                template=body.template,
+                data=body.data,
+                source=source,
+                from_email=body.from_email,
+                **extra,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc).strip("'\"")) from exc
+        except TemplateError as exc:
+            raise HTTPException(status_code=422, detail=f"template: {exc}") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
+
+    @r.post(
+        "/mail/test",
+        tags=["mail"],
+        request_model=MailTestBody,
+        summary="Send a message now",
+    )
+    async def mail_test(ctx: HttpContext, payload: MailTestBody):
+        manage(ctx)
+        return await _send(ctx, payload, "studio")
+
+    @r.post(
+        "/mail/send",
+        tags=["mail"],
+        request_model=SendBody,
+        summary="Compose and send a message, now or at a set time",
+    )
+    async def mail_send(ctx: HttpContext, payload: SendBody):
+        manage(ctx)
+        scheduled = payload.scheduled_at
+        if scheduled is not None and scheduled.tzinfo is None:
+            scheduled = scheduled.replace(tzinfo=UTC)
+        return await _send(
+            ctx,
+            payload,
+            "composer",
+            reply_to=payload.reply_to,
+            cc=payload.cc,
+            bcc=payload.bcc,
+            attachments=_attachments(payload.attachments),
+            scheduled_at=scheduled,
+        )
+
+    @r.post(
+        "/mail/render",
+        tags=["mail"],
+        request_model=RenderBody,
+        summary="Render a subject and bodies with sample data, as sending would",
+    )
+    async def mail_render(ctx: HttpContext, payload: RenderBody):
+        manage(ctx)
+        try:
+            subject, html, text = mail_of(ctx).render_source(
+                payload.subject, payload.html, payload.text, payload.data
+            )
+        except TemplateError as exc:
+            raise HTTPException(status_code=422, detail=f"{type(exc).__name__}: {exc}") from exc
+        return {"subject": subject, "html": html or "", "text": text or ""}
+
+    # ── templates ────────────────────────────────────────────────────────
+
+    @r.get("/mail-templates", tags=["mail templates"], name="mail-templates.list", summary="List mail templates")
+    async def list_templates(ctx: HttpContext):
+        manage(ctx)
+        return {"data": [dump(item) for item in await MailTemplate.all()]}
+
+    @r.post(
+        "/mail-templates",
+        tags=["mail templates"],
+        name="mail-templates.create",
+        request_model=MailTemplateBody,
+        summary="Create mail template",
+    )
+    async def create_template(ctx: HttpContext, payload: MailTemplateBody):
+        manage(ctx)
+        data = checked(payload)
+        if await MailTemplate.filter(name=payload.name).exists():
+            raise HTTPException(status_code=409, detail="mail-template already exists")
+        item = await MailTemplate.create(**data)
+        await changed(ctx, "mail-templates.created", item.name)
+        return created(dump(item))
+
+    async def _definition(ctx: HttpContext, key: str) -> MailTemplate:
+        manage(ctx)
+        item = await MailTemplate.get_or_none(name=key)
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"no mail-template {key!r}")
+        return item
+
+    @r.get("/mail-templates/{key}", tags=["mail templates"], name="mail-templates.get", summary="Get mail template")
+    async def get_template(ctx: HttpContext, key: str):
+        return dump(await _definition(ctx, key))
+
+    @r.put(
+        "/mail-templates/{key}",
+        tags=["mail templates"],
+        name="mail-templates.replace",
+        request_model=MailTemplateBody,
+        summary="Replace mail template",
+    )
+    async def replace_template(ctx: HttpContext, key: str, payload: MailTemplateBody):
+        item = await _definition(ctx, key)
+        for field, value in checked(payload).items():
+            setattr(item, field, value)
+        await item.save()
+        await changed(ctx, "mail-templates.updated", key)
+        return dump(item)
+
+    @r.delete("/mail-templates/{key}", tags=["mail templates"], name="mail-templates.delete", summary="Delete mail template")
+    async def delete_template(ctx: HttpContext, key: str):
+        item = await _definition(ctx, key)
+        await item.delete()
+        await changed(ctx, "mail-templates.deleted", key)
+        return no_content()
+
+    # ── templates: publishing, versions, renaming, usage ────────────────
+
+    async def _template(ctx: HttpContext, name: str) -> MailTemplate:
+        manage(ctx)
+        item = await MailTemplate.get_or_none(name=name)
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"no mail template {name!r}")
+        return item
+
+    @r.post(
+        "/mail-templates/{name}/publish",
+        tags=["mail"],
+        request_model=PublishBody,
+        summary="Publish a template's draft as a new version",
+    )
+    async def publish(ctx: HttpContext, name: str, payload: PublishBody):
+        item = await _template(ctx, name)
+        draft = item.draft or {}
+        if draft:
+            for field in ("subject", "preheader", "html", "text", "design"):
+                if field in draft:
+                    setattr(item, field, draft[field])
+        try:
+            mail_of(ctx).render_source(item.subject, item.html, item.text, {})
+        except TemplateError:
+            pass  # undefined values are fine without data; syntax was checked when the draft was saved
+        if not (item.html or item.text):
+            raise HTTPException(
+                status_code=422, detail="a template needs a body before it can be published"
+            )
+        last = await MailTemplateVersion.filter(template=name).order_by("-number").first()
+        number = (last.number if last else 0) + 1
+        await MailTemplateVersion.create(
+            template=name,
+            number=number,
+            subject=item.subject,
+            preheader=item.preheader,
+            html=item.html,
+            text=item.text,
+            design=copy.deepcopy(item.design),
+            note=payload.note,
+        )
+        item.draft = None
+        item.status = "published"
+        item.published_at = datetime.now(UTC)
+        await item.save()
+        await changed(ctx, "mail-templates.published", name, {"version": number})
+        return {**dump(item), "version": number}
+
+    @r.get(
+        "/mail-templates/{name}/versions",
+        tags=["mail"],
+        summary="Published versions of a template, newest first",
+    )
+    async def versions(ctx: HttpContext, name: str):
+        await _template(ctx, name)
+        rows = await MailTemplateVersion.filter(template=name).order_by("-number")
+        return {
+            "data": [
+                dump(row, exclude=("design",)) | {"has_design": row.design is not None}
+                for row in rows
+            ]
+        }
+
+    @r.get(
+        "/mail-templates/{name}/versions/{number}",
+        tags=["mail"],
+        summary="One published version",
+    )
+    async def version(ctx: HttpContext, name: str, number: int):
+        manage(ctx)
+        row = await MailTemplateVersion.get_or_none(template=name, number=number)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such version")
+        return dump(row)
+
+    @r.post(
+        "/mail-templates/{name}/versions/{number}/restore",
+        tags=["mail"],
+        summary="Put an older version back as the draft",
+    )
+    async def restore(ctx: HttpContext, name: str, number: int):
+        item = await _template(ctx, name)
+        row = await MailTemplateVersion.get_or_none(template=name, number=number)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such version")
+        item.draft = {
+            "subject": row.subject,
+            "preheader": row.preheader,
+            "html": row.html,
+            "text": row.text,
+            "design": copy.deepcopy(row.design),
+            "saved_at": datetime.now(UTC).isoformat(),
+            "restored_from": number,
+        }
+        await item.save()
+        await changed(ctx, "mail-templates.restored", name, {"version": number})
+        return dump(item)
+
+    @r.post(
+        "/mail-templates/{name}/rename",
+        tags=["mail"],
+        request_model=RenameBody,
+        summary="Rename a template, keeping its versions",
+    )
+    async def rename(ctx: HttpContext, name: str, payload: RenameBody):
+        item = await _template(ctx, name)
+        if payload.to == name:
+            return dump(item)
+        if await MailTemplate.filter(name=payload.to).exists():
+            raise HTTPException(
+                status_code=409, detail=f"a template named {payload.to!r} already exists"
+            )
+        item.name = payload.to
+        await item.save()
+        await MailTemplateVersion.filter(template=name).update(template=payload.to)
+        await changed(ctx, "mail-templates.renamed", payload.to, {"from": name})
+        flows = [
+            flow["name"]
+            for flow in await flows_of(service_of(ctx))
+            if _mentions(flow.get("definition"), name)
+        ]
+        return {**dump(item), "flows_to_update": flows}
+
+    @r.get(
+        "/mail/templates/usage",
+        tags=["mail"],
+        summary="How often each template was sent, and which flows send it",
+    )
+    async def usage(ctx: HttpContext):
+        manage(ctx)
+        templates = await MailTemplate.all().only("id", "name")
+        flows = await flows_of(service_of(ctx))
+        since = datetime.now(UTC) - timedelta(days=30)
+        rows = (
+            await MailLog.filter(template__not_isnull=True)
+            .only("id", "template", "status", "created_at")
+            .order_by("-id")
+            .limit(20000)
+        )
+        out: dict[str, dict[str, Any]] = {
+            t.name: {"sent": 0, "failed": 0, "last_30_days": 0, "last_sent_at": None, "flows": []}
+            for t in templates
+        }
+        for row in rows:
+            entry = out.get(row.template)
+            if entry is None:
+                continue
+            if row.status in ("sent", "suppressed"):
+                entry["sent"] += 1
+            elif row.status == "failed":
+                entry["failed"] += 1
+            if row.created_at >= since:
+                entry["last_30_days"] += 1
+            if entry["last_sent_at"] is None:
+                entry["last_sent_at"] = row.created_at
+        for flow in flows:
+            for name, entry in out.items():
+                if _mentions(flow.get("definition"), name):
+                    entry["flows"].append(flow["name"])
+        return {"data": out}
+
+    # ── brand kit ────────────────────────────────────────────────────────
+
+    @r.get(
+        "/mail/kit",
+        tags=["mail"],
+        summary="Brand styles, palettes, reusable blocks and folders",
+    )
+    async def kit(ctx: HttpContext):
+        manage(ctx)
+        row = await MailKit.first()
+        return (
+            dump(row)
+            if row
+            else {"brand": {}, "palettes": [], "blocks": [], "folders": []}
+        )
+
+    @r.put(
+        "/mail/kit",
+        tags=["mail"],
+        request_model=KitBody,
+        summary="Save brand styles, palettes, reusable blocks and folders",
+    )
+    async def save_kit(ctx: HttpContext, payload: KitBody):
+        manage(ctx)
+        row = await MailKit.first()
+        if row is None:
+            row = await MailKit.create(**payload.model_dump())
+        else:
+            for field, value in payload.model_dump().items():
+                setattr(row, field, value)
+            await row.save()
+        await audit(ctx, "mail.kit.updated", target="mail kit")
+        return dump(row)
