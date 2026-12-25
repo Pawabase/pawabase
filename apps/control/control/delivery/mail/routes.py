@@ -292,14 +292,14 @@ def register(r: Router) -> None:
         manage(ctx)
         n = control_of(ctx)
         await save_provider(n, payload.model_dump(by_alias=True, exclude_none=True))
-        await changed(ctx, "mail.provider.updated")
+        await changed(ctx, "mail.provider.updated", "provider")
         return {"provider": provider_view(await load(n))}
 
     @r.delete(f"{base}/mail/provider", tags=["mail"], summary="Go back to the instance's own sender")
     async def delete_provider(ctx: HttpContext):
         manage(ctx)
         await remove_provider(control_of(ctx))
-        await changed(ctx, "mail.provider.removed")
+        await changed(ctx, "mail.provider.removed", "provider")
         return no_content()
 
     # ── sent mail ────────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ from tortoise import connections
 from control.container import Control
 from control.delivery import envvars
 from control.delivery.mail.models import MailLog, MailTemplate
+from control.delivery.mail.provider import MASK
 from control.delivery.mail.sendly import SendlyClient, key_mode
 from control.delivery.mail.usage import QuotaExceeded, consume
 from control.delivery.state import State, load
@@ -221,7 +222,8 @@ class MailManager:
         effective = {
             "host": host,
             "port": config.smtp_port,
-            "username": config.smtp_username or "",
+            # Postmark's login is its token: never shown.
+            "username": "" if config.smtp_username == config.smtp_password else config.smtp_username or "",
             "password": bool(config.smtp_password),
             "use_ssl": config.use_ssl,
             "use_tls": config.use_tls,
@@ -364,6 +366,9 @@ class MailManager:
         if provider == "pawabase":
             # Pawabase's own service has its own, smaller allowance, and sends from Pawabase's address.
             await consume(state, "max_pawabase_emails_per_month")
+            saved = self._saved(state)
+            if not from_email:
+                from_email, reply_to = saved.get("from"), reply_to or saved.get("reply_to")
             from_email, reply_to = self._pawabase_sender(from_email, reply_to)
         files = [
             {
@@ -600,7 +605,7 @@ class MailManager:
     async def test_connection(
         self, state: State, settings: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """Connect and sign in to an SMTP server without sending anything. A missing password uses the saved one."""
+        """Connect and sign in to an SMTP server without sending anything. A missing login or password uses the saved one, for the saved host only."""
         stored = self._stored(state)
         host = str(settings.get("host") or "").strip()
         if not host:
@@ -608,14 +613,17 @@ class MailManager:
         port = int(settings.get("port") or 587)
         use_ssl = bool(settings.get("use_ssl", port == 465))
         use_tls = bool(settings.get("use_tls", not use_ssl and port == 587))
+        same = stored.get("host") == host
         username = settings.get("username") or None
+        if username is None or username == MASK:
+            username = (stored.get("username") if same else None) or None
         if isinstance(username, str) and username.startswith("secret://"):
             username = state.resolve(username) or None  # a login that is itself a secret (Postmark's token)
         secret = settings.get("password_secret")
         password = (
             settings.get("password")
             or (state.secret_values.get(secret) if secret else None)
-            or (stored.get("password") if stored.get("host") == host else None)
+            or (stored.get("password") if same else None)
         )
 
         def probe() -> list[str]:
@@ -635,7 +643,7 @@ class MailManager:
                     steps.append("started TLS")
                 if username and password:
                     smtp.login(username, password)
-                    steps.append(f"signed in as {username}")
+                    steps.append("signed in" if username == password else f"signed in as {username}")
                 elif username:
                     steps.append("no password saved: sign-in not checked")
             finally:

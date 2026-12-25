@@ -18,7 +18,12 @@ MASK = "••••••••"
 
 def provider_view(state: State) -> dict[str, Any]:
     """What is saved, with stored secrets masked. ``secret://`` references are shown: they say where the value is, not what."""
-    return {key: MASK if key in HIDDEN and value and not is_reference(value) else value for key, value in state.mail.items()}
+    # Some services sign in with the token as both login and password (Postmark), so a login can be a secret too.
+    password = state.mail.get("password")
+    return {
+        key: MASK if value and not is_reference(value) and (key in HIDDEN or (key == "username" and value == password)) else value
+        for key, value in state.mail.items()
+    }
 
 
 async def save_provider(n: Control, block: dict[str, Any]) -> None:
