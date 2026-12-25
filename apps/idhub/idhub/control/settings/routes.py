@@ -15,6 +15,7 @@ from idhub.control.settings import service as instance_settings
 from idhub.control.settings.config import AuthConfig
 from idhub.identity.accounts import legal, signup_form
 from idhub.identity.emails import branding
+from idhub.identity.emails import service as auth_emails
 from idhub.security.captcha import service as captcha
 
 
@@ -36,6 +37,7 @@ def clean_auth(auth: dict[str, Any]) -> dict[str, Any]:
         "legal": legal.clean,
         "branding": branding.clean_branding,
         "captcha": captcha.clean,
+        "emails": auth_emails.clean,
     }
     out = dict(auth)
     try:

@@ -6,6 +6,9 @@ Four routers carry every route: ``/auth/v1`` for people (with a publishable or s
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+
 from gatekit import open_routes, require_service
 from gatekit.database import database
 from gatekit.leader import boot
@@ -31,6 +34,7 @@ from idhub.credentials.token_profiles import routes as token_profiles_routes
 from idhub.federation.oauth import routes as oauth_routes
 from idhub.federation.sso import admin_routes as sso_admin_routes
 from idhub.identity.accounts import routes as accounts_routes
+from idhub.identity.emails import routes as emails_routes
 from idhub.identity.guests import routes as guests_routes
 from idhub.identity.recovery import routes as recovery_routes
 from idhub.identity.sessions import routes as sessions_routes
@@ -59,7 +63,8 @@ MODEL_MODULES = (
     "idhub.access.orgs.models",
     "idhub.access.policies.models",
     "idhub.federation.sso.models",
-    "idhub.identity.privacy.models")
+    "idhub.identity.privacy.models",
+    "idhub.identity.emails.models")
 
 #: What each router carries, in registration order (the old server's order).
 PUBLIC = (
@@ -81,8 +86,9 @@ ADMINISTRATION = (
     org_admin_routes.register_admin,
     sso_admin_routes.register_admin,
     admin_routes.register_admin,
+    emails_routes.register_admin,
     directory_routes.register_admin)
-PLATFORM = (settings_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
+PLATFORM = (settings_routes.register_platform, emails_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
 INTERNAL = (api_keys_routes.register_internal,)
 
 
@@ -137,14 +143,22 @@ def create_app(settings: Settings | None = None, *, idhub: Idhub | None = None) 
             return json({"status": "unavailable", "service": "idhub"}, status_code=503)
         return {"status": "ok", "service": "idhub", "version": VERSION, "hashing": k.hasher.stats()}
 
+    sending: list[asyncio.Task] = []
+
     @app.on_startup
     async def ready():
         await instance_settings.row()
         await views.publish()
         await api_keys.ensure_default_keys(k, created_by="platform")
+        if settings.run_workers:
+            sending.append(asyncio.create_task(k.mail.run(app.state["idhub.db"])))
 
     @app.on_shutdown
     async def close():
+        for task in sending:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         await k.close()
 
     return app

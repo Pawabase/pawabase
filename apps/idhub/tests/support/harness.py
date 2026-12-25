@@ -268,6 +268,7 @@ def harness_settings(database_url, monkeypatch) -> Settings:
         hash_workers=2,
         mail_url="http://control.test",
         mail_key="control-key",
+        run_workers=False,
     )
 
 

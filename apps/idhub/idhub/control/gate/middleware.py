@@ -38,7 +38,7 @@ async def _admin_context(ctx: HttpContext) -> PlatformContext | None:
     supplied = ctx.headers.get("x-idhub-admin") or ""
     if not (k.settings.admin_token and supplied and hmac.compare_digest(supplied, k.settings.admin_token)):
         return None
-    return PlatformContext(role="service", key_id="admin")
+    return PlatformContext(role="service", key_id="admin", platform=True)
 
 
 async def gate(ctx: HttpContext, call_next: Callable[[], Awaitable[Any]]) -> Any:
