@@ -53,10 +53,10 @@ async def ask(studio, calls, headers=None):
 
 
 async def test_each_read_is_answered_on_its_own(studio):
-    reply, answers = await ask(studio, ["/studio/api/platform/keys?limit=5", "/studio/api/auth/missing", "/studio/api/platform/broken", "/logs/v1/overview?minutes=60"])
+    reply, answers = await ask(studio, ["/studio/api/platform/keys?limit=5", "/studio/api/auth/missing", "/studio/api/platform/broken", "/logs/v1/overview?minutes=60", "/studio/session"])
     assert reply.status_code == 200, reply.text
     assert answers[0]["status"] == 200 and answers[0]["body"]["path"] == "/platform/v1/keys" and answers[0]["body"]["params"] == {"limit": "5"}
-    assert [answers[i]["status"] for i in range(4)] == [200, 404, 502, 200]
+    assert [answers[i]["status"] for i in range(5)] == [200, 404, 502, 200, 200] and answers[4]["body"]["confined"] is True
     assert answers[3]["body"]["path"] == "/v1/overview"
 
 

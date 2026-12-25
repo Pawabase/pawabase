@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -20,7 +21,7 @@ from sillo.responses import JSONResponse, stream
 from control.control.services import ServiceError, decoded
 from control.control.studio.bridge import BRIDGE
 from control.control.studio.core import Core
-from control.control.studio.gate import token_of
+from control.control.studio.gate import SESSION, token_of
 from control.control.studio.scope import narrow_runtime, permitted
 from control.control.studio.support import json_body
 
@@ -53,7 +54,9 @@ async def read(core: Core, address: str, *, token: str, project: str | None, per
     return 200, result
 
 
-def register(app: SilloApp, core: Core) -> None:
+def register(app: SilloApp, core: Core, opened: Callable[[str], Awaitable[dict[str, Any]]]) -> None:
+    """*opened* is what ``/studio/session`` answers for a project."""
+
     @app.post("/studio/api/batch", exclude_from_schema=True)
     async def batch(ctx: HttpContext):
         """``{"calls": ["/studio/api/platform/…", "/logs/v1/…"]}`` → a line for each, ``{"id": 0, "status": 200, "body": …}``, in the order they finish."""
@@ -66,7 +69,7 @@ def register(app: SilloApp, core: Core) -> None:
         async def one(number: int, address: str) -> bytes:
             async with turns:
                 try:
-                    status, body = await read(core, address, **who)
+                    status, body = (200, await opened(who["project"])) if address == SESSION else await read(core, address, **who)
                 except ServiceError as exc:
                     status, body = exc.status, error_body(exc)
                 except Exception:  # noqa: BLE001 - one read's trouble is that read's answer, not the others'
