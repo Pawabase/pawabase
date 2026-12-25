@@ -107,6 +107,16 @@ services:
       IDHUB_PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       IDHUB_MAIL_URL: http://control:31748
       IDHUB_MAIL_KEY: ${IDHUB_SERVICE_KEY:-}
+      # What sign-in email goes out with: an SMTP server, or a Sendly key. Can also be set in Studio (Users & auth, Email).
+      IDHUB_SMTP_HOST: ${AUTH_SMTP_HOST:-}
+      IDHUB_SMTP_PORT: ${AUTH_SMTP_PORT:-587}
+      IDHUB_SMTP_USERNAME: ${AUTH_SMTP_USERNAME:-}
+      IDHUB_SMTP_PASSWORD: ${AUTH_SMTP_PASSWORD:-}
+      IDHUB_SENDLY_KEY: ${AUTH_SENDLY_KEY:-}
+      IDHUB_MAIL_FROM: ${AUTH_MAIL_FROM:-}
+      IDHUB_MAIL_REPLY_TO: ${AUTH_MAIL_REPLY_TO:-}
+      IDHUB_MAIL_PER_HOUR: ${AUTH_MAIL_PER_HOUR:-0}   # 0 is no limit
+      IDHUB_MAIL_PER_MONTH: ${AUTH_MAIL_PER_MONTH:-0}
       IDHUB_STORAGE_URL: http://storage_api:35219
       IDHUB_STORAGE_KEY: ${IDHUB_SERVICE_KEY:-}
       IDHUB_PROJECT_REF: ${PROJECT_REF:-local}
