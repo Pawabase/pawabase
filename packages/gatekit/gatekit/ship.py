@@ -74,6 +74,12 @@ def action(name: str, message: str = "", /, *, user_id: Any = INFER, role: Any =
         shipper.act(name, message, user_id, role, level, fields)
 
 
+def measure(name: str, value: float) -> None:
+    """Send one number of the running service, to be read over time under *name* (``GET /v1/metrics?name=…``). Does nothing when shipping is off."""
+    if (shipper := _active.get(current_service())) is not None:
+        shipper.measure(name, value)
+
+
 class Shipper(logging.Handler):
     """A logging handler that queues records, plus the loop that posts them and a heartbeat of metrics."""
 
