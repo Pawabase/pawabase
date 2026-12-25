@@ -5,6 +5,7 @@ import { Icon } from "@/shared/components/icons";
 import { Alert, Badge, Button, Field, Modal, PageHead, SectionTabs, Select, useAction } from "@/shared/components/ui";
 import { EnvSaveBar, RESERVED_KEYS, useEnvSettings } from "@/features/settings/envSettings";
 import AccessSettings from "@/features/settings/AccessSettings";
+import ComputeSettings from "@/features/settings/ComputeSettings";
 import BuilderSettings from "@/features/settings/BuilderSettings";
 import ProjectSettings from "@/features/settings/ProjectSettings";
 import UsageLimits from "@/features/settings/UsageLimits";
@@ -20,6 +21,7 @@ import { SETTINGS_SECTIONS } from "@/app/core/sidebarSections";
 
 const SETTINGS_HEAD = {
   project: ["Project", "This project's name and details, who can work on it, and moving or deleting it."],
+  compute: ["Compute", "The server this project runs on. Change its size when you need more."],
   usage: ["Usage and limits", "What this project uses against what its plan allows."],
   ai: ["AI builder", "How many messages the builder answers this month, and extra messages paid from your balance."],
   updates: ["Updates", "The versions this project runs and how it keeps up to date."],
@@ -28,7 +30,7 @@ const SETTINGS_HEAD = {
 };
 
 /** The sections that need Pawabase Cloud. */
-const onCloud = ["project", "usage", "ai", "updates"];
+const onCloud = ["project", "compute", "usage", "ai", "updates"];
 
 export default function Settings({ env, envs }) {
   const [active, setActive] = useSection(SETTINGS_SECTIONS.map(([key]) => key), "project");
@@ -39,6 +41,7 @@ export default function Settings({ env, envs }) {
       <PageHead title={SETTINGS_HEAD[active][0]} description={SETTINGS_HEAD[active][1]} tab={SETTINGS_SECTIONS.find(([key]) => key === active)?.[1]} />
       {onCloud.includes(active) && selfHosted() && <CloudOnly title={SETTINGS_HEAD[active][0]} why={WHY[active === "usage" ? "usage" : active]} />}
       {active === "project" && !selfHosted() && <ProjectSettings slug={studioProject} env={env} />}
+      {active === "compute" && !selfHosted() && <ComputeSettings slug={studioProject} />}
       {active === "usage" && !selfHosted() && <UsageLimits slug={studioProject} env={env} />}
       {active === "ai" && !selfHosted() && <BuilderSettings slug={studioProject} env={env} />}
       {active === "updates" && !selfHosted() && <UpdatesSettings slug={studioProject} env={env} />}
