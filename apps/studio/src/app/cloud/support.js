@@ -9,7 +9,7 @@ export { getLastFailure, noteFailure, requestIdOf } from "@/app/cloud/failures";
 
 const STATIC = new Set(["orgs", "invite", "account", "connect", "claim", "pricing", "privacy", "terms", "acceptable-use", "security", "login", "signup",
   "forgot", "reset", "verify", "confirm-email", "auth", "status", "changelog"]);
-const DASHBOARD = new Set(["projects", "marketplace", "billing", "settings", "account", "team", "plans", "upgrade", "activity"]);
+const DASHBOARD = new Set(["projects", "billing", "settings", "account", "team", "plans", "upgrade", "activity"]);
 
 /** Where the person is, read from the address: /<org>/<project>/<environment>/… is Studio, /<org>/… the dashboard. */
 export function whereAmI() {

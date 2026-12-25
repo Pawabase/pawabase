@@ -571,7 +571,7 @@ function groupMenu(env, page, label, groups, active, hash = false, pages = [], s
   };
 }
 
-/** Pawa's link: the mascot in a small round tile, where other links have an icon. */
+/** A link's icon. Pawa has the Pawabase mark. */
 function navIcon(navKey, icon) {
   if (navKey === "pawa") {
     return <BrandMark size={18} alt="" />;

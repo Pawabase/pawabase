@@ -6,7 +6,7 @@ import { envPath, useApi } from "@/app/core/api";
 import { Sheet } from "@/shared/components/ui";
 import { Link, orgSlug, router, usePage } from "@/app/core/nav";
 import { envHref } from "@/app/shell/Layout";
-import { BuilderAvatar, useBuilderMood, useGreeting } from "@/features/pawa/components/BuilderAvatar";
+import { BuilderAvatar, useBuilderMood } from "@/features/pawa/components/BuilderAvatar";
 import { Reply } from "@/features/pawa/components/Reply";
 
 /**
@@ -191,10 +191,9 @@ function KindIcon({ kind }) {
 /** One change it made: what, the lines that describe it, and Undo. */
 /** Shown until the server switches the builder on (PAWABASE_BUILDER_ENABLED). */
 export function InDevelopment() {
-  const greeting = useGreeting("idle", 3000);
   return (
     <div className="flex flex-col gap-2.5 pt-6">
-      <BuilderAvatar size={96} mood={greeting} />
+      <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Still in development</p>
       <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder will make tables, access rules, flows and routes for you from a description in plain words. We are still finishing it, and it opens here as soon as it is ready.</p>
     </div>
@@ -203,11 +202,10 @@ export function InDevelopment() {
 
 /** On a plan without the builder (Free): what it does, and where to get it. */
 export function NotOnPlan() {
-  const greeting = useGreeting("idle", 3000);
   const org = orgSlug();
   return (
     <div className="flex flex-col gap-2.5 pt-6">
-      <BuilderAvatar size={96} mood={greeting} />
+      <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Not on the Free plan</p>
       <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder makes tables, access rules, flows and routes for you from a description in plain words. It comes with every paid plan.</p>
       {org && <a className="text-ui-sm text-brand-fg hover:underline" href={`/${org}/billing/plans`}>Choose a plan</a>}
