@@ -86,6 +86,7 @@ function Sending({ base, data, onChanged }) {
           <b>{data.via === "pawabase" ? "Pawabase" : "This server's own setting"}</b>
           <small className="text-xs text-muted">{data.from}</small>
           <Used limits={data.limits} used={data.used} />
+          {data.via === "pawabase" && <Alert tone="warn" className="mt-3">For testing only. Add your own provider before you go live: this sender is shared, and stops at its limit.</Alert>}
         </div>
       )}
       {picking && (

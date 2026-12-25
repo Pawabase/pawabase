@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Loading, Segmented } from "@/shared/components/ui";
+import { inPlan } from "@/app/core/plan";
 import { useTW } from "@/features/traffic/api";
 import { Pane, Stack } from "@/features/analytics/Pane";
 import { CapacityBody, useServices, useServiceSeries } from "@/features/analytics/Panes";
@@ -41,7 +42,7 @@ export default function Overview({ env, minutes, go }) {
   const errors = useTW(env, "/v1/errors", { status: "open", limit: 5 });
   const traffic = useTW(env, "/v1/overview", { minutes, each: 1 });
   const compute = useServices(env, minutes);
-  const slow = useTW(env, "/v1/slow-queries", { minutes, over: 100, limit: 20 });
+  const slow = useTW(env, inPlan("queries") ? "/v1/slow-queries" : null, { minutes, over: 100, limit: 20 });
   const rows = useServiceSeries(env, minutes);
   const [view, setView] = useState("requests");
   return (
@@ -92,13 +93,13 @@ export default function Overview({ env, minutes, go }) {
             <Pane className="md:col-span-6" title="Activity by service" description="Each square is a slice of the period. Darker is busier; red is mostly failures.">
               {rows ? <Heat rows={rows} /> : <p className="m-0 text-ui text-muted">Loading…</p>}
             </Pane>
-            <Pane className="md:col-span-6" title="Database" actions={<button type="button" onClick={() => go("queries")} className="cursor-pointer border-0 bg-transparent text-ui-sm text-muted hover:text-fg">Query performance</button>}>
+            {inPlan("queries") && <Pane className="md:col-span-6" title="Database" actions={<button type="button" onClick={() => go("queries")} className="cursor-pointer border-0 bg-transparent text-ui-sm text-muted hover:text-fg">Query performance</button>}>
               <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
                 {[["Statements run", slow.data ? number(slow.data.total_queries) : "–"], ["Average time", slow.data ? ms(slow.data.avg_ms) : "–"], ["Slower than 100 ms", slow.data ? number(slow.data.data.length) : "–"], ["Longest", slow.data ? ms(Math.max(0, ...slow.data.data.map((q) => q.max_ms))) : "–"]].map(([l, v]) => (
                   <div key={l} className="flex flex-col gap-1"><span className="text-ui-sm text-muted">{l}</span><span className="text-display-sm font-semibold tracking-[-0.03em]">{v}</span></div>
                 ))}
               </div>
-            </Pane>
+            </Pane>}
           </Stack>
         );
       }}

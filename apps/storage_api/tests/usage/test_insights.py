@@ -22,6 +22,7 @@ async def test_files_are_counted_by_bucket_kind_size_and_day(api):
     assert [(k["kind"], k["files"], k["bytes"]) for k in found["kinds"]] == [("Images", 2, 140), ("Documents", 1, 60), ("Text", 1, 5)]
     assert found["largest"][0] == {"bucket": "photos", "key": "one.png", "bytes": 100}
     assert sum(day["files"] for day in found["added"]) == 4
+    assert await api.studio.get(f"{MANAGE}/storage-used") == {"bytes": 205}
 
 
 async def test_a_walk_stops_at_the_most_files_and_says_so(api, monkeypatch):

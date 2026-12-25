@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { inPlan, NotInPlan } from "@/app/core/plan";
 import Layout from "@/app/shell/Layout";
 import { Button, PageHead, Table, when } from "@/shared/components/ui";
 import { useApi } from "@/app/core/api";
@@ -6,6 +7,11 @@ import { studioFetch } from "@/app/core/host";
 
 /** Who changed what in this project. */
 export default function Audit({ env }) {
+  if (!inPlan("audit")) return <Layout title="Audit log"><PageHead title="Audit log" description="Who changed what in this project, and when." /><NotInPlan title="Audit log" /></Layout>;
+  return <Log env={env} />;
+}
+
+function Log({ env }) {
   const audit = useApi("/audit", { params: { limit: 100 }, interval: 60000 });
   const [saving, setSaving] = useState(false);
   // a download through the session's own token (never put in the address): fetch the file, then hand it to the browser

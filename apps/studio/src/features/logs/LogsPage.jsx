@@ -11,6 +11,7 @@ import { levelTone, ms, number, SERVICES, serviceName, statusTone, useTW } from 
 import AdvancedFilter from "@/features/traffic/AdvancedFilter";
 import FilterBar from "@/features/traffic/FilterBar";
 import TimeRange, { loadRange, rangeQuery, saveRange } from "@/features/traffic/TimeRange";
+import { inPlan } from "@/app/core/plan";
 import { loadTrace, traceFromRow } from "@/features/traffic/trace";
 import { useSearch } from "@/features/traffic/useSearch";
 
@@ -60,7 +61,7 @@ const at = (ts, long) => new Date(ts).toLocaleString([], { ...(long ? { month: "
 
 /** What a request did, from the log service, and the flows, events and jobs it started, from the project. */
 async function requestDetail(env, id) {
-  const [seen, started] = await Promise.allSettled([loadTrace(env, id), get(`${envPath(env)}/requests/${encodeURIComponent(id)}`)]);
+  const [seen, started] = await Promise.allSettled([inPlan("tracing") ? loadTrace(env, id) : null, get(`${envPath(env)}/requests/${encodeURIComponent(id)}`)]);
   if (seen.status === "rejected" && started.status === "rejected") throw seen.reason;
   const own = started.value || {};
   if (!seen.value) return own;
@@ -85,7 +86,7 @@ export default function Logs({ env }) {
 
   const open = (row) => {
     // refused before it reached the project: it has no id and no steps, so its row is all there is
-    if (row.request_id) run(async () => setRequest(await requestDetail(env, row.request_id)));
+    if (row.request_id && (inPlan("tracing") || row.kind !== "request")) run(async () => setRequest(await requestDetail(env, row.request_id)));
     else if (row.kind === "request") setRequest(traceFromRow(row));
     else setLine(row);
   };

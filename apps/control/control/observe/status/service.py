@@ -15,8 +15,10 @@ from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Any
 
+from gatekit import plan
+
 from control.container import Control
-from control.observe import feeds
+from control.observe import feeds, registry
 from control.observe.requests.models import RequestLog
 from control.observe.status.models import StatusPage, StatusSample
 
@@ -228,6 +230,7 @@ async def build(*, include_disabled: bool = False) -> dict[str, Any] | None:
         "title": title,
         "description": description,
         "contact_url": page.contact_url if page else "",
+        "branded": plan.shows_brand(await registry.limits(_control) if _control else None),
         "overall": overall,
         "components": components,
         "generated_at": now.isoformat(),
@@ -340,5 +343,5 @@ def render(data: dict[str, Any]) -> str:
 <div class="top"><h1>{title}</h1>{f"<p>{description}</p>" if description else ""}</div>
 <div class="card banner {CLASSES[overall]}"><span class="dot live"></span><div><b>{HEADLINES[overall]}</b><small>{summary} · updated {now.strftime("%H:%M")} UTC</small></div></div>
 <h2>Systems</h2><div class="card list">{"".join(_component(c) for c in parts)}</div>
-<footer class="site">{contact}<span><a href="/status.json">JSON</a> · Powered by Pawabase</span></footer>
+<footer class="site">{contact}<span><a href="/status.json">JSON</a>{" · Powered by Pawabase" if data.get("branded", True) else ""}</span></footer>
 </main></body></html>"""

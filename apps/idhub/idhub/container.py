@@ -11,6 +11,7 @@ import httpx
 from redis.asyncio import Redis
 from sillo import HttpContext
 
+from idhub.control.settings import plan
 from idhub.control.settings.config import AuthConfig, ConfigCache
 from idhub.control.settings.models import InstanceSettings
 from idhub.identity.emails.mailer import Mailer
@@ -42,7 +43,7 @@ class Idhub:
         self.mail = Mailer(settings, self.keys.box, http=mail_transport)
         self.hasher = Hasher(settings.hash_workers, settings.hash_wait_seconds, settings.hash_rounds)
         InstanceSettings.starts_with = {} if settings.signup_enabled else {"signup_enabled": False}
-        self.configs = ConfigCache(settings.public_url, settings.config_ttl)
+        self.configs = ConfigCache(settings.public_url, settings.config_ttl, plan.held)
         self.limiter = Limiter(self.redis)
         #: control keeps instance secrets.
         self.secrets = Secrets(self.keys.box, settings.control_url, settings.control_key, transport=http_transport)

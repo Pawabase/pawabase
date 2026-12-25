@@ -1,3 +1,4 @@
+import { inPlan } from "@/app/core/plan";
 import { useMemo, useState } from "react";
 import Chart from "@/shared/components/Chart";
 import { Loading, Segmented, Table } from "@/shared/components/ui";
@@ -18,7 +19,7 @@ const OURS = /information_schema|pg_catalog|indisunique|\bpb_|^SELECT 1 AS n /;
 export default function DataApi({ env, minutes, onFind }) {
   const over = useTW(env, "/v1/breakdown/routes", { minutes, service: "tablo" });
   const rows = useTW(env, "/v1/breakdown", { minutes, by: "route", order: "requests", limit: 300, service: "tablo" });
-  const slow = useTW(env, "/v1/slow-queries", { minutes, over: 20, limit: 50, service: "tablo" });
+  const slow = useTW(env, inPlan("queries") ? "/v1/slow-queries" : null, { minutes, over: 20, limit: 50, service: "tablo" });
   const resources = useApi("/resources");
   const [kind, setKind] = useState("all");
   const known = useMemo(() => (resources.data?.data ? new Set(resources.data.data.map((r) => r.name)) : null), [resources.data]);
@@ -66,7 +67,7 @@ export default function DataApi({ env, minutes, onFind }) {
             <Pane className="md:col-span-3" title="Largest answers" description="Average size. Ask for fewer fields or rows to make one smaller.">
               <Ranked items={heavy} format={bytes} />
             </Pane>
-            <Pane className="md:col-span-6" title="Slow queries" description="Took 20 ms or more. An index on the columns after WHERE usually helps." flush>
+            {inPlan("queries") && <Pane className="md:col-span-6" title="Slow queries" description="Took 20 ms or more. An index on the columns after WHERE usually helps." flush>
               <Table rows={(slow.data?.data || []).filter((q) => !OURS.test(q.sql))} pageSize={8} state={slow} search="queries" text={(q) => q.sql} empty="No slow queries in this period." columns={[
                 { label: "Query", render: (q) => <span className="block max-w-[440px] truncate font-mono text-ui-sm" title={q.sql}>{q.sql}</span>, csv: (q) => q.sql },
                 { label: "Times", align: "right", render: (q) => number(q.calls) },
@@ -74,7 +75,7 @@ export default function DataApi({ env, minutes, onFind }) {
                 { label: "Longest", align: "right", render: (q) => nw(ms(q.max_ms)) },
                 { label: "Time in all", align: "right", render: (q) => nw(ms(q.total_ms)) },
               ]} />
-            </Pane>
+            </Pane>}
           </>
         );
       }}

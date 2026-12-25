@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS alert_events (
     state text NOT NULL, value double precision, threshold double precision, at timestamptz NOT NULL DEFAULT now(), delivered boolean NOT NULL DEFAULT false, detail text
 );
 CREATE INDEX IF NOT EXISTS alert_events_at ON alert_events (at DESC);
+CREATE TABLE IF NOT EXISTS plan (id int PRIMARY KEY, body text NOT NULL);
 CREATE TABLE IF NOT EXISTS deliveries (  -- the outbox: a message is stored with the event it is about, then sent until it arrives or is given up on
     id bigserial PRIMARY KEY, event_id bigint NOT NULL, url text NOT NULL, secret text, body jsonb NOT NULL,
     attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz, failed_at timestamptz, error text, created_at timestamptz NOT NULL DEFAULT now()

@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from gatekit import plan
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
@@ -724,7 +725,7 @@ def register_admin(r: Router, *, prefix: str = "", tag: str = "admin", internal:
     async def sign_in_insights(ctx: HttpContext):
         """Sign-ins, failures and new accounts over ``minutes``: over time, by method, by why they failed and by where the failures came from."""
         await reach(ctx)
-        return await insights.read(_bounded(ctx, "minutes", 1440, 5, 60 * 24 * 90))
+        return await insights.read(plan.reach((await idhub_of(ctx).config()).project_limits, _bounded(ctx, "minutes", 1440, 5, 60 * 24 * 90)))
 
     # ── bot protection ───────────────────────────────────────────────────
 

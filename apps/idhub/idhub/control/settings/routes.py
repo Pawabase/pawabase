@@ -11,6 +11,7 @@ from sillo.exceptions import HTTPException
 from idhub.container import idhub_of
 from idhub.control.directory import rules as directory_rules
 from idhub.control.gate.context import require_service
+from idhub.control.settings import plan
 from idhub.control.settings import service as instance_settings
 from idhub.control.settings.config import AuthConfig
 from idhub.identity.accounts import legal, signup_form
@@ -54,7 +55,7 @@ def register_platform(r: Router) -> None:
     async def get_settings(ctx: HttpContext):
         require_service(ctx)
         held = await instance_settings.row()
-        return {**instance_settings.view(held), "auth": held.auth or {}}
+        return await instance_settings.view(held)
 
     @r.patch("/settings", tags=["settings"], request_model=SettingsUpdate, summary="Change the instance's settings or its auth section")
     async def update_settings(ctx: HttpContext, payload: SettingsUpdate):
@@ -64,10 +65,10 @@ def register_platform(r: Router) -> None:
         if payload.project_name is not None:
             held.project_name = payload.project_name
         if payload.settings is not None:
-            held.settings = payload.settings
+            held.settings = plan.stripped(payload.settings)
         if payload.auth is not None:
-            merged = {**(held.auth or {}), **payload.auth}
+            merged = plan.stripped({**(held.auth or {}), **payload.auth})
             held.auth = clean_auth({key: value for key, value in merged.items() if value is not None})
         await held.save()
         k.configs.forget()
-        return {**instance_settings.view(held), "auth": held.auth or {}}
+        return await instance_settings.view(held)

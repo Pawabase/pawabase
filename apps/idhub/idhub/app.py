@@ -26,6 +26,7 @@ from idhub.container import STATE_KEY, Idhub
 from idhub.control.admin import routes as admin_routes
 from idhub.control.directory import routes as directory_routes
 from idhub.control.gate.middleware import gate
+from idhub.control.settings import plan_routes
 from idhub.control.settings import routes as settings_routes
 from idhub.control.settings import service as instance_settings
 from idhub.credentials.api_keys import routes as api_keys_routes
@@ -88,7 +89,7 @@ ADMINISTRATION = (
     admin_routes.register_admin,
     emails_routes.register_admin,
     directory_routes.register_admin)
-PLATFORM = (settings_routes.register_platform, emails_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
+PLATFORM = (settings_routes.register_platform, plan_routes.register_platform, emails_routes.register_platform, api_keys_routes.register_platform, policies_routes.register_platform)
 INTERNAL = (api_keys_routes.register_internal,)
 
 

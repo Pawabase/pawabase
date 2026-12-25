@@ -18,6 +18,7 @@ from sillo import HttpContext, Router
 
 from storage_api.container import StorageApi, storage_api_of
 from storage_api.objects import folders
+from storage_api.usage.quotas import storage_used
 
 MOST = 20_000
 KEPT_SECONDS = 60
@@ -102,6 +103,11 @@ async def read(storage_api: StorageApi) -> dict[str, Any]:
 
 
 def register_manage(r: Router) -> None:
+    @r.get("/storage-used", tags=["storage"], summary="How many bytes of files the project holds, as its plan counts them")
+    async def used(ctx: HttpContext):
+        manage(ctx)
+        return {"bytes": await storage_used(storage_api_of(ctx))}
+
     @r.get("/storage-insights", tags=["storage"], summary="What the project's files are and how much they take")
     async def storage_insights(ctx: HttpContext):
         manage(ctx)

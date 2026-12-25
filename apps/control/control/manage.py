@@ -14,13 +14,13 @@ PREFIX = {
     "mail": "/mail/v1/manage",
     "idhub": "/auth/v1/manage",
 }
-_IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings"}
+_IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings", "plan"}
 
 #: The first segment of an area -> the service that serves it. Anything else is control's.
 AREAS = {
-    "idhub": ("keys", "key-scopes", "policies", "settings", "auth"),
+    "idhub": ("keys", "key-scopes", "policies", "settings", "plan", "auth"),
     "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi"),
-    "storage_api": ("buckets", "storage-insights"),
+    "storage_api": ("buckets", "storage-insights", "storage-used"),
     "realtime": ("realtime-channels", "push"),
     "flowrun": (
         "routes", "flows", "flow-runs", "flow-insights", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+from collections.abc import Awaitable, Callable
 
 import asyncpg
 
@@ -16,9 +17,10 @@ BATCH = 20_000
 BULKY = ("requests", "logs", "traces", "metrics")  # the row-by-row tables; the totals are small and stay
 
 
-def rules(settings: Settings) -> tuple[tuple[str, str, int], ...]:
-    """``(table, time column, days to keep)``."""
-    return (("requests", "ts", settings.requests_days), ("logs", "ts", settings.logs_days), ("traces", "ts", settings.requests_days), ("metrics", "ts", settings.logs_days),
+def rules(settings: Settings, kept: int = 0) -> tuple[tuple[str, str, int], ...]:
+    """``(table, time column, days to keep)``. *kept*: the days the plan keeps requests and log lines, which counts before the setting."""
+    requests_days, logs_days = kept or settings.requests_days, kept or settings.logs_days
+    return (("requests", "ts", requests_days), ("logs", "ts", logs_days), ("traces", "ts", requests_days), ("metrics", "ts", logs_days),
             ("rollup_minute", "bucket", settings.minute_days), ("rollup_dim", "bucket", settings.minute_days), ("rollup_hour", "bucket", settings.hour_days),
             ("error_groups", "last_seen", settings.minute_days), ("detections", "closed_at", settings.minute_days), ("alert_events", "at", settings.minute_days), ("deliveries", "created_at", 14))  # fmt: skip
 
@@ -37,11 +39,11 @@ async def shrink(conn: lite.Connection, most_mb: int) -> int:
     return removed
 
 
-async def sweep(pool: asyncpg.Pool | lite.Pool, settings: Settings) -> int:
+async def sweep(pool: asyncpg.Pool | lite.Pool, settings: Settings, kept: int = 0) -> int:
     removed = 0
     now = dt.datetime.now(dt.UTC)
     async with pool.acquire() as conn:
-        for table, column, days in rules(settings):
+        for table, column, days in rules(settings, kept):
             cutoff = now - dt.timedelta(days=days)
             while True:
                 done = await conn.execute(f"DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM {table} WHERE {column} < $1 LIMIT {BATCH})", cutoff)
@@ -54,10 +56,10 @@ async def sweep(pool: asyncpg.Pool | lite.Pool, settings: Settings) -> int:
     return removed
 
 
-async def run(pool: asyncpg.Pool, settings: Settings) -> None:
+async def run(pool: asyncpg.Pool, settings: Settings, kept: Callable[[], Awaitable[int]]) -> None:
     while True:
         try:
-            if removed := await sweep(pool, settings):
+            if removed := await sweep(pool, settings, await kept()):
                 logger.info("retention: removed %s old rows", removed)
         except Exception:  # noqa: BLE001 - try again next round
             logger.exception("retention sweep failed")

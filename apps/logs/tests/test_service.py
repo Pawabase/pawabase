@@ -170,3 +170,16 @@ def test_show_never_hides_what_the_search_asks_for():
     assert set(stream_parts("show:request")) == {"request"}
     assert set(stream_parts("show:tablo")) == {"log"}
     assert set(stream_parts("show:tablo status:500")) == {"request"}
+
+
+def test_a_plan_shortens_the_view_and_leaves_parts_out(client, key):
+    assert client.put("/ingest/v1/plan", json={"plan": "Free"}, headers={"authorization": f"Bearer {studio_token(key[0])}"}).status_code == 401  # not the owner's to set
+    said = client.put("/ingest/v1/plan", json={"plan": "Free", "analytics_days": 1, "log_days": 1, "without": ["audience", "queries", "alerts"]}, headers={"authorization": f"Bearer {TOKEN}"})
+    assert said.status_code == 200
+    assert read(client, key, "/v1/overview?minutes=1440").status_code == 200
+    for path in ("/v1/overview?minutes=10080", "/v1/breakdown?by=country", "/v1/slow-queries"):
+        reply = read(client, key, path)
+        assert reply.status_code == 403 and "plan_needed" in reply.text, path
+    assert read(client, key, "/v1/usage?days=31").status_code == 200  # what Cloud bills from
+    client.put("/ingest/v1/plan", json={}, headers={"authorization": f"Bearer {TOKEN}"})
+    assert read(client, key, "/v1/overview?minutes=10080").status_code == 200

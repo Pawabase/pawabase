@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from gatekit import manage, require_service
+from gatekit import manage, plan, require_service
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router
 from sillo.exceptions import HTTPException
@@ -14,7 +14,7 @@ from sillo.responses import PlainTextResponse
 from control.container import control_of
 from control.delivery import envvars
 from control.delivery.secrets.models import Secret
-from control.observe import feeds, mail
+from control.observe import feeds, mail, registry
 from control.observe.activity import audit_log as audit_log_store
 from control.observe.activity.analytics import DEFAULT_RANGE, environment_analytics
 from control.observe.activity.models import ActivityEvent, AuditEntry
@@ -67,6 +67,7 @@ def register(r: Router) -> None:
     async def audit_log(ctx: HttpContext):
         """Filter with ``env``, ``action`` (``webhook.*`` for a service), ``actor``, ``target``, ``since``, ``until``. An API key
         reads its own environment's entries only, whatever ``env`` it asks for."""
+        plan.require(await registry.limits(control_of(ctx)), "audit")
         await control_of(ctx).observe.events.drain()
         limit, offset = page_params(ctx)
         try:
@@ -80,6 +81,7 @@ def register(r: Router) -> None:
         """The audit log held to one environment. Filter with ``action`` (``webhook.*`` for a service), ``actor``, ``target``, ``since``
         and ``until``; ``env`` is always the one in the path."""
         manage(ctx)
+        plan.require(await registry.limits(control_of(ctx)), "audit")
         await control_of(ctx).observe.events.drain()
         limit, offset = page_params(ctx)
         try:
@@ -91,6 +93,7 @@ def register(r: Router) -> None:
     @r.get(f"{base}/audit/export", tags=["observability"], summary="Download one environment's audit log (JSON lines or CSV)")
     async def env_audit_export(ctx: HttpContext):
         manage(ctx)
+        plan.require(await registry.limits(control_of(ctx)), "audit")
         await control_of(ctx).observe.events.drain()
         fmt = ctx.query_params.get("format") or "jsonl"
         if fmt not in ("jsonl", "csv"):
@@ -103,6 +106,7 @@ def register(r: Router) -> None:
 
     @r.get("/audit/export", tags=["observability"], summary="Download the audit log (JSON lines or CSV)")
     async def audit_export(ctx: HttpContext):
+        plan.require(await registry.limits(control_of(ctx)), "audit")
         await control_of(ctx).observe.events.drain()
         fmt = ctx.query_params.get("format") or "jsonl"
         if fmt not in ("jsonl", "csv"):

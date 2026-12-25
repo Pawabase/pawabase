@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from gatekit.plan import PlanNeeded
 from sillo import HttpContext, SilloApp, json
 
 logger = logging.getLogger("idhub.errors")
@@ -72,3 +73,4 @@ def install(app: SilloApp) -> None:
         return json(body, status_code=exc.status)
 
     app.add_exception_handler(PawabaseError, reported)
+    app.add_exception_handler(PlanNeeded, reported)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -43,7 +44,7 @@ class AuthConfig:
     captcha: dict[str, Any] = field(default_factory=dict)
     password_rules: dict[str, bool] = field(default_factory=dict)
     token_profiles: list[dict[str, Any]] = field(default_factory=list)
-    #: Plan allowances the platform sets on the instance: ``max_users``, ``max_monthly_users``, ``max_auth_sessions_per_user``…
+    #: The plan (``control.settings.plan``): ``max_users``, ``max_monthly_users``, ``max_auth_sessions_per_user``…
     project_limits: dict[str, Any] = field(default_factory=dict)
 
     #: The settings an owner may write (the rest are derived).
@@ -53,15 +54,15 @@ class AuthConfig:
             "magic_link_enabled", "email_code_enabled", "anonymous_enabled", "passkeys_enabled", "passkey_rp_id", "mfa_enabled",
             "site_url", "redirect_urls", "providers", "default_roles", "emails", "lockout_threshold", "lockout_minutes",
             "allowed_email_domains", "blocked_email_domains", "max_sessions", "branding", "signup_form", "legal", "directory",
-            "captcha", "password_rules", "token_profiles", "project_limits",
+            "captcha", "password_rules", "token_profiles",
         }
     )  # fmt: skip
 
     @classmethod
-    def build(cls, row: InstanceSettings, public_url: str) -> AuthConfig:
+    def build(cls, row: InstanceSettings, public_url: str, limits: dict[str, Any] | None = None) -> AuthConfig:
         auth = row.auth or {}
         values = {k: auth[k] for k in cls.WRITABLE if k in auth and auth[k] is not None}
-        return cls(project_name=row.project_name, public_url=public_url, **values)
+        return cls(project_name=row.project_name, public_url=public_url, project_limits=limits or {}, **values)
 
     @classmethod
     def from_api(cls, payload: dict[str, Any]) -> AuthConfig:
@@ -124,8 +125,9 @@ def enabled_provider_names(providers: dict[str, dict[str, Any]]) -> list[str]:
 class ConfigCache:
     """The instance's :class:`AuthConfig`, kept briefly in the process. A write through idhub clears it at once."""
 
-    def __init__(self, public_url: str, ttl: float) -> None:
+    def __init__(self, public_url: str, ttl: float, limits: Callable[[], Awaitable[dict[str, Any]]]) -> None:
         self.public_url = public_url
+        self.limits = limits
         self.ttl = ttl
         self._held: tuple[float, dict[str, Any]] | None = None
 
@@ -135,7 +137,7 @@ class ConfigCache:
         row = await InstanceSettings.all().first()
         if row is None:
             row = await InstanceSettings.create()
-        config = AuthConfig.build(row, self.public_url)
+        config = AuthConfig.build(row, self.public_url, await self.limits())
         self._held = (time.monotonic() + self.ttl, asdict(config))
         return config
 

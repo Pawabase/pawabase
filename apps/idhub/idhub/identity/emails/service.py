@@ -14,6 +14,8 @@ import html as html_lib
 import re
 from typing import Any
 
+from gatekit import plan
+
 from idhub.container import Idhub
 from idhub.control.settings.config import AuthConfig
 
@@ -197,7 +199,7 @@ def render_html(
         )
     powered = (
         ""
-        if name.lower() == "pawabase"
+        if name.lower() == "pawabase" or brand.get("unbranded")
         else f' &middot; Powered by <a href="https://pawabase.com" style="color:{MUTED};">Pawabase</a>'
     )
     preheader = esc((content.get("lines") or [""])[0].format_map(_Safe(values)))[:140]
@@ -273,6 +275,7 @@ def _brand(config: AuthConfig) -> dict[str, str]:
     return {
         "name": config.project_name or "Pawabase",
         "logo_url": "",
+        "unbranded": "" if plan.shows_brand(config.project_limits) else "1",
         "primary": branding.get("primary") or "#ff6b47",
         "background": branding.get("background") or "#090a0b",
     }

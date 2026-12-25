@@ -17,8 +17,8 @@ REPORTED = (
     ("max_active_connections", "Realtime connections", "Traffic", "count", "total"),
     ("max_realtime_messages_per_month", "Realtime messages", "Traffic", "count", "month"),
     ("max_realtime_channels", "Realtime channels", "Traffic", "count", "total"),
-    ("max_database_bytes", "PostgreSQL storage", "Data", "bytes", "total"),
-    ("max_storage_bytes", "Object storage", "Data", "bytes", "total"),
+    ("max_database_bytes", "Database", "Data", "bytes", "total"),
+    ("max_storage_bytes", "File storage", "Data", "bytes", "total"),
     ("max_buckets", "Storage buckets", "Data", "count", "total"),
     ("max_upload_bytes", "Largest upload", "Data", "bytes", "item"),
     ("max_backups", "Backups", "Data", "count", "total"),
@@ -43,6 +43,13 @@ MONTHLY = frozenset(name for name, _, _, _, kind in REPORTED if kind == "month")
 async def _count(n: Control, service: str, path: str) -> int | None:
     try:
         return await count_rows(n, service, path)
+    except feeds.SourceDown:
+        return None
+
+
+async def _figure(n: Control, service: str, path: str, name: str) -> int | None:
+    try:
+        return (await feeds.ask(n, service, path)).get(name)
     except feeds.SourceDown:
         return None
 
@@ -77,6 +84,8 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
         "max_inbound_hooks": await _count(n, "flowrun", "/platform/v1/inbound-hooks"),
         "max_scheduled_jobs": await _count(n, "flowrun", "/platform/v1/schedules"),
         "max_flow_runs_per_month": None,
+        "max_users_per_month": await _figure(n, "idhub", "/platform/v1/plan", "monthly_users"),
+        "max_storage_bytes": await _figure(n, "storage_api", "/platform/v1/storage-used", "bytes"),
         "max_active_users": await _count(n, "idhub", "/admin/v1/users"),
         "max_realtime_channels": await _count(n, "realtime", "/platform/v1/realtime-channels"),
     }
