@@ -113,14 +113,16 @@ async def test_a_trace_says_who_and_an_error_is_grouped_resolved_and_comes_back(
 async def test_slow_statements_and_process_numbers(core):
     events = [{"ts": NOW.isoformat(), "level": "info", "message": "SELECT 1", "action": "db.query", "request_id": f"q-{i}", "fields": {"service": "tablo", "duration_ms": ms, "rows": 2}} for i, ms in enumerate((100, 300, 200))]
     await ingest.logs(core.pool, core.hub, "tablo", events)
+    counted = [{"ts": NOW.isoformat(), "name": "db_queries", "value": 50}, {"ts": NOW.isoformat(), "name": "db_query_ms", "value": 1000}]
+    await ingest.metrics(core.pool, "tablo", counted)
     found = await observe.slow_queries(core.pool, 60, 100, 10)
     (row,) = found["data"]
     assert row["calls"] == 3 and row["avg_ms"] == 200 and row["p95_ms"] == pytest.approx(290) and row["slowest_request"] == "q-1" and row["rows"] == 2
-    assert found["total_queries"] == 3 and sum(p["slow"] for p in found["series"]) == 3
+    assert found["total_queries"] == 50 and found["avg_ms"] == 20 and sum(p["slow"] for p in found["series"]) == 3
     await ingest.metrics(core.pool, "tablo", [{"ts": NOW.isoformat(), "name": "up", "value": 1}, {"ts": NOW.isoformat(), "name": "memory_mb", "value": 70}])
     (service,) = (await observe.compute(core.pool, 60))["services"]
     assert service["reporting"] and service["latest"]["memory_mb"] == 70
-    assert await observe.catalogue(core.pool) == [{"name": "memory_mb", "sources": ["tablo"]}, {"name": "up", "sources": ["tablo"]}]
+    assert await observe.catalogue(core.pool) == [{"name": "db_queries", "sources": ["tablo"]}, {"name": "db_query_ms", "sources": ["tablo"]}, {"name": "memory_mb", "sources": ["tablo"]}, {"name": "up", "sources": ["tablo"]}]
     assert (await observe.series(core.pool, "memory_mb", None, 60))["lines"][0]["mean"] == 70
 
 

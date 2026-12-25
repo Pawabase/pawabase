@@ -28,7 +28,7 @@ export default function Database({ env, minutes, onFind }) {
             <Table rows={d.data} empty="Nothing this slow in this period." onRowClick={(r) => setOpen(open === r ? null : r)} columns={[
               { label: "Statement", render: (r) => <span className="block max-w-[380px] truncate font-mono text-ui-sm">{r.sql}</span> },
               { label: "Service", render: (r) => serviceName(r.service) },
-              { label: "Calls", align: "right", render: (r) => number(r.calls) },
+              { label: "Slow runs", align: "right", render: (r) => number(r.calls) },
               { label: "Average", align: "right", render: (r) => ms(r.avg_ms) },
               { label: "Slowest 5%", align: "right", render: (r) => ms(r.p95_ms) },
               { label: "Longest", align: "right", render: (r) => ms(r.max_ms) },
@@ -38,7 +38,7 @@ export default function Database({ env, minutes, onFind }) {
           {open && (
             <Pane className="md:col-span-6" title="Statement" actions={open.slowest_request && <button type="button" onClick={() => onFind(`request:${open.slowest_request}`)} className="cursor-pointer border-0 bg-transparent text-ui-sm text-muted hover:text-fg">Open slowest request</button>}>
               <pre className="m-0 whitespace-pre-wrap break-words font-mono text-ui-sm">{open.sql}</pre>
-              <p className="m-0 mt-3 text-ui-sm text-muted">{number(open.calls)} calls, about {Math.round(open.rows || 0)} rows each{open.failed ? `, ${open.failed} failed` : ""}.</p>
+              <p className="m-0 mt-3 text-ui-sm text-muted">{number(open.calls)} slow runs, about {Math.round(open.rows || 0)} rows each{open.failed ? `, ${open.failed} failed` : ""}.</p>
             </Pane>
           )}
         </Stack>
