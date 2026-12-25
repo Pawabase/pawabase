@@ -148,34 +148,28 @@ function AccountBody({ me, org, go, close }) {
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="flex items-center gap-3 px-3.5 pt-3.5 pb-3">
-        <Avatar name={me.name} email={me.email} src={me.picture} size={40} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate text-body font-semibold text-fg">{me.name || firstName(me)}</b>
-          <span className="truncate text-xs text-muted">{me.email}</span>
-        </span>
+      <div className="flex min-w-0 flex-col px-3.5 pt-3 pb-2.5">
+        <b className="truncate text-ui font-semibold text-fg">{me.name || firstName(me)}</b>
+        <span className="truncate text-ui-sm text-muted">{me.email}</span>
       </div>
-      <MenuHead title="Account" />
-      <MenuList className="overflow-visible">
-        <MenuAction icon="account" className="h-[34px] text-fg" onClick={to(account())}>Profile</MenuAction>
-        <MenuAction icon="secrets" className="h-[34px] text-fg" onClick={to(account("/security"))}>Security</MenuAction>
-        <MenuAction icon="terminal" className="h-[34px] text-fg" onClick={to(account("/sessions"))}>Sessions</MenuAction>
+      <MenuList className="overflow-visible border-t border-line pt-1.5">
+        <MenuAction icon="account" className="text-fg" onClick={to(account())}>Profile</MenuAction>
+        <MenuAction icon="secrets" className="text-fg" onClick={to(account("/security"))}>Security</MenuAction>
+        <MenuAction icon="terminal" className="text-fg" onClick={to(account("/sessions"))}>Sessions</MenuAction>
       </MenuList>
-      <MenuHead title="Organization" />
-      <MenuList className="overflow-visible">
-        {org && <MenuAction icon="org" className="h-[34px] text-fg" onClick={to(`/${org}`)}>Organization home</MenuAction>}
-        {org && <MenuAction icon="settings" className="h-[34px] text-fg" onClick={to(`/${org}/settings`)}>Settings</MenuAction>}
-        {org && <MenuAction icon="billing" className="h-[34px] text-fg" onClick={to(`/${org}/billing`)}>Billing</MenuAction>}
-        <MenuAction icon="projects" className="h-[34px] text-fg" onClick={to("/orgs")}>All organizations</MenuAction>
+      <MenuList className="overflow-visible border-t border-line pt-1.5">
+        {org && <MenuAction icon="settings" className="text-fg" onClick={to(`/${org}/settings`)}>Organization settings</MenuAction>}
+        {org && <MenuAction icon="usage" className="text-fg" onClick={to(`/${org}/billing`)}>Billing</MenuAction>}
+        <MenuAction icon="org" className="text-fg" onClick={to("/orgs")}>All organizations</MenuAction>
       </MenuList>
-      <div className="mt-1 border-t border-line pt-3"><Appearance /></div>
+      <div className="border-t border-line pt-3"><Appearance /></div>
       </div>
-      <MenuFoot><MenuAction icon="logout" className="h-[34px] text-fg" onClick={leave}>Sign out</MenuAction></MenuFoot>
+      <MenuFoot><MenuAction icon="logout" className="text-fg" onClick={leave}>Sign out</MenuAction></MenuFoot>
     </>
   );
 }
 
-/** Who is signed in, as a row at the foot of Studio's sidebar: face, name and email, opening the account menu above it. */
+/** Who is signed in, as a row at the foot of Studio's sidebar: face and name, lined up with the links above it. The email, theme and sign-out are in its menu. */
 export function SidebarAccount({ org, go }) {
   const me = useWho();
   if (!me) return null;
@@ -190,16 +184,13 @@ export function SidebarAccount({ org, go }) {
         <button
           type="button"
           data-label={me.name || me.email}
-          className="group/me flex h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-card border border-line-strong bg-surface px-2 text-left transition-colors duration-150 hover:border-line-hover hover:bg-hover aria-expanded:border-line-hover aria-expanded:bg-hover navigation:group-data-[sidebar=collapsed]/shell:justify-center navigation:group-data-[sidebar=collapsed]/shell:border-transparent navigation:group-data-[sidebar=collapsed]/shell:bg-transparent navigation:group-data-[sidebar=collapsed]/shell:px-0"
+          className="group/me flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-card border-0 bg-transparent px-2.5 text-left text-base font-medium text-fg transition-colors duration-150 hover:bg-hover aria-expanded:bg-hover navigation:group-data-[sidebar=collapsed]/shell:justify-center navigation:group-data-[sidebar=collapsed]/shell:px-0"
           aria-label={`Account menu for ${me.name || me.email}`}
           {...props}
         >
-          <Avatar name={me.name} email={me.email} src={me.picture} size={28} />
-          <span className="flex min-w-0 flex-1 flex-col leading-tight navigation:group-data-[sidebar=collapsed]/shell:hidden">
-            <span className="truncate text-ui font-semibold text-fg">{me.name || firstName(me)}</span>
-            <span className="truncate text-2xs text-faint">{me.email}</span>
-          </span>
-          <Icon name="chevronDown" size={14} className="shrink-0 text-faint transition-[color,transform] duration-200 group-hover/me:text-fg group-aria-expanded/me:rotate-180 navigation:group-data-[sidebar=collapsed]/shell:hidden" />
+          <Avatar name={me.name} email={me.email} src={me.picture} size={22} />
+          <span className="min-w-0 flex-1 truncate navigation:group-data-[sidebar=collapsed]/shell:hidden">{me.name || firstName(me)}</span>
+          <Icon name="chevronUp" size={14} className="shrink-0 text-faint transition-colors group-hover/me:text-fg navigation:group-data-[sidebar=collapsed]/shell:hidden" />
         </button>
       )}
     >
@@ -257,7 +248,7 @@ function UserMenu({ me, org, go, compact = false, align = "end" }) {
  * `go(path, search?)` moves to another page: the dashboard navigates in place, Studio (a page of its own) loads it.
  */
 /** Who is signed in, re-read whenever the session changes (a new token after a rename or a new picture, signing out). */
-function useWho() {
+export function useWho() {
   const [, changed] = useReducer((n) => n + 1, 0);
   useEffect(() => onSession(changed), []);
   return who();
