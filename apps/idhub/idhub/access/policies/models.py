@@ -1,4 +1,4 @@
-"""Named policies: reusable conditions that tables, buckets, channels, routes and flows refer to."""
+"""Named policies: reusable conditions that tables, buckets, channels and functions refer to."""
 
 from __future__ import annotations
 

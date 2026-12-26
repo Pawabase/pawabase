@@ -1,35 +1,62 @@
-# functions
+# Functions
 
-Runs your own JavaScript and TypeScript inside the project. A service of its own: it shares nothing with Flowrun, keeps its data in one SQLite file, and the other services run without it.
+Your own JavaScript and TypeScript, run in this project: when it is called, when something happens, or by the clock.
 
 ```ts
-export default async (request, { env, user, path }) => {
-  const { name = "world" } = request.method === "POST" ? await request.json() : {};
-  return { message: `Hello, ${name}` };
+import { z } from "zod";
+
+export default async (request, { user, pawabase, queue }) => {
+  if (!user?.hasRole("manager")) return new Response("Not allowed", { status: 403 });
+  const { title } = z.object({ title: z.string() }).parse(await request.json());
+  const task = await pawabase.from("tasks").create({ title });   // as whoever called: their policies apply
+  await queue("tell-the-team", task);                            // runs on its own, and is tried again if it fails
+  return task;
 };
 ```
 
-Return a `Response`, a string, or anything that becomes JSON. `env` holds your values, `PAWABASE_URL`, `PAWABASE_KEY` (the publishable key) and `PAWABASE_PROJECT`; `user` is who is signed in, or null; `path` is what follows the function's name. `import { createClient } from "@pawabase/client"` works: `createClient({ url: env.PAWABASE_URL, apiKey: env.PAWABASE_KEY, project: env.PAWABASE_PROJECT })`. Other npm packages do not yet.
+## What the code gets
 
-Turn it on with `PAWABASE_STACKS=functions bin/pawabase up`. It needs `FUNCTIONS_SERVICE_KEY` in `.env`, which `bin/pawabase setup` adds.
+The first argument is a standard `Request`; return a `Response`, a string or an object. The second argument:
 
-## Addresses
+| | |
+| --- | --- |
+| `user` | Who called, from their token: `id`, `email`, `roles`, `permissions`, `org`, `hasRole()`, `hasPermission()`. `null` when nobody is signed in. |
+| `pawabase` | The [client](https://www.npmjs.com/package/@pawabase/client), acting as whoever called. |
+| `admin` | The same, past every policy. Off until it is turned on for the function. |
+| `can(policy, record?)` | Whether one of the project's policies lets the caller do something. |
+| ``sql`…` `` | SQL on the project's own tables; values in `${}` are sent separately. Off until it is turned on. Policies do not apply, and changes made this way start no events unless the table captures them. |
+| `cache` | `get`, `set(key, value, { ttl })`, `delete`, `increment(key, { by, ttl })`. Shared by the project's functions; `ttl` in seconds. |
+| `queue(name, data, { delay })` | Runs a function later, on its own. |
+| `emit(type, data)` | Sends an event, such as `order.paid`. |
+| `event`, `trigger` | What started it. `trigger.kind` is `call`, `event`, `schedule` or `queue`. |
+| `env` | The project's values, and `PAWABASE_URL`, `PAWABASE_KEY`, `PAWABASE_PROJECT`. |
 
-- `/functions/v1/<name>` calls a function, with any method and anything after the name.
-- `/functions/v1/manage/functions` lists, makes, deploys and deletes them; `/try` runs code without deploying it; `/runs` is what they logged.
-- `/functions/v1/manage/function-values` sets what they find in `env`. Values are sealed and never shown again.
+Anything on npm can be imported. A deploy installs what is new, writes the versions down and uses the same ones next time. Install scripts are never run.
+Packages with native code, or that need a disk or raw sockets, cannot work; `node:crypto` hashes and signs but does not encrypt (use `crypto.subtle`).
 
-Each function says who may call it: `key` (any of the project's keys), `user` (someone signed in) or `public` (anyone).
+## What starts one
 
-## How it works
+- **A call** to `/functions/v1/<name>`, by anyone with the project's key, by signed-in people (or some roles), or by anyone at all. A public function is how other services' webhooks come in.
+- **An event**: `orders.created`, `orders.*`. Every change to a table with events on is one.
+- **A schedule**: every so many seconds, or a cron expression in a time zone. Skipped while its last run is going.
 
-[Spin](https://spinframework.dev) runs one small WebAssembly program, the runner (`runner/`), in a new sandbox for every call. The code, its values and the request go in with the call, so a deploy restarts nothing and a function never sees what another one left behind.
+Work that runs on its own is tried five times, over about 40 minutes. It is written down before the event is let go of, so stopping the service loses nothing;
+a function may then see an event twice, and `event.id` tells. Functions that set each other off are stopped after five.
 
-- A call may take `FUNCTIONS_TIMEOUT` seconds (30) and use `FUNCTIONS_MEMORY_MB` (64). `FUNCTIONS_AT_ONCE` (10) run at the same time.
-- Spin cannot end a call that never pauses. When one runs out of time a new Spin takes over, and the old one is ended once its other calls are done.
-- Functions reach any `https` address and the project's own, not private addresses.
-- The runner is compiled when the image is built: it takes half a minute and more memory than a small server has. The result fits processors like the builder's; on a different one it is compiled again at the first start.
+**Webhooks** tell other addresses about events, signed (`Pawabase-Signature: t=…,v1=<HMAC-SHA256 of "t.body">`) and tried eight times over most of a day.
 
-## Work on it
+## Limits
 
-`uv run pytest` runs the tests; they answer for Spin. One that builds real code is skipped when `esbuild` is not installed.
+30 seconds and 64 MB a call (`FUNCTIONS_TIMEOUT`, `FUNCTIONS_MEMORY_MB`), and as many at once as fit the memory (`FUNCTIONS_AT_ONCE`); work that runs on its own
+takes at most half of those places. Every call has a sandbox of its own that cannot reach the private network.
+
+## Inside
+
+`functions/` is the service: `routes.py` and `automation.py` (Studio's side), `build.py`, `packages.py` and `semver.py` (from source to one script), `runtime.py`
+(Spin, which runs the sandboxes and sleeps when nobody calls), `bridge.py` (a running function's way into the project), `work.py` (events, schedules, retries, webhooks) and
+`store.py` (one SQLite file). `runner/` is the program inside each sandbox.
+
+```bash
+uv sync && uv run pytest
+cd runner && npm ci && npm run build
+```

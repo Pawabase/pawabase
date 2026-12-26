@@ -1,4 +1,4 @@
-"""Putting rows straight into an environment's tables, through tablo's SQL route: no events, webhooks or flows fire.
+"""Putting rows straight into an environment's tables, through tablo's SQL route: no events or webhooks fire.
 
 Seeds and imported history go in this way. A batch is one JSON parameter that the database itself turns into the columns' types.
 """

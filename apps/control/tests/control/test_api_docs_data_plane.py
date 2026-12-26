@@ -1,4 +1,4 @@
-"""The Explorer's document for an environment: tables, custom routes, every possible response."""
+"""The Explorer's document for an environment: tables, and every possible response."""
 
 import pytest
 
@@ -23,48 +23,10 @@ ITEMS = {
 }
 
 
-def node(node_id, block, **config):
-    return {"id": node_id, "data": {"block": block, "config": config}, "position": {"x": 0, "y": 0}}
-
-
-def edge(source, target, handle=None):
-    return {
-        "id": f"{source}-{target}",
-        "source": source,
-        "target": target,
-        **({"sourceHandle": handle} if handle else {}),
-    }
-
-
-LOOKUP = {
-    "name": "item-card",
-    "definition": {
-        "nodes": [
-            node("start", "trigger.http", method="GET", path="/items/{id}/card"),
-            node("item", "resource.get", resource="items", id="{{ input.params.id }}"),
-            node("missing", "error.raise", status=404, code="no_item", message="No such item."),
-            node("reply", "response.return", body={"item": "{{ steps.item.output }}", "ok": True}),
-        ],
-        "edges": [edge("start", "item"), edge("item", "reply")],
-    },
-}
-
-
 @pytest.fixture
 async def shop(api):
     await api.studio.post(f"{ENV}/resources", json=ITEMS)
     await api.studio.post(f"{ENV}/resources/items/migrate")
-    await api.studio.post(f"{ENV}/flows", json=LOOKUP)
-    await api.studio.post(
-        f"{ENV}/routes",
-        json={
-            "method": "GET",
-            "path": "/items/{id}/card",
-            "handler": "item-card",
-            "policy": "public",
-            "name": "Item card",
-        },
-    )
     return api
 
 
@@ -88,13 +50,3 @@ async def test_tables_document_examples_filters_and_every_error(shop):
 
     record = document["components"]["schemas"]["Items"]["properties"]
     assert record["created_at"]["readOnly"] and record["id"]["readOnly"]
-
-
-async def test_custom_routes_read_their_flow(shop):
-    document = await shop.studio.get(f"{ENV}/openapi")
-    operation = document["paths"]["/rest/v1/items/{id}/card"]["get"]
-    ok = operation["responses"]["200"]["content"]["application/json"]
-    assert ok["schema"]["properties"]["item"]["$ref"].endswith("/Items")
-    assert ok["examples"]["typical"]["value"]["item"]["sku"]
-    missing = operation["responses"]["404"]["content"]["application/json"]["examples"]
-    assert missing["no_item"]["value"] == {"error": "no_item", "message": "No such item."}

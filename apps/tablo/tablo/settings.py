@@ -13,7 +13,7 @@ class Settings(Config):
     #: A direct login for LISTEN (schema changes). A pooler in transaction mode cannot hold one; empty is ``database_url``.
     listen_url: str = ""
     generate_schemas: bool = False
-    #: A read-only login that can see every schema. Studio browses the platform's own tables (auth, storage, flows...) with it; empty shows only what tablo can read.
+    #: A read-only login that can see every schema. Studio browses the platform's own tables (auth, storage...) with it; empty shows only what tablo can read.
     studio_database_url: str = ""
     redis_url: str = ""
     service_key: str = ""
@@ -39,7 +39,7 @@ class Settings(Config):
     change_capture: bool = True
     #: Background loops (change capture, the event reader). Off in tests, which call them directly.
     run_workers: bool = True
-    #: The parts of the instance left out (``PAWABASE_OFF``), so Studio can say so: ``flowrun,logs``.
+    #: The parts of the instance left out (``PAWABASE_OFF``), so Studio can say so: ``mail,logs``.
     off: str = ""
     debug: bool = False
 

@@ -13,7 +13,6 @@ from control.control.importer import routes as importer
 from control.control.services import ServiceError, services_of
 from control.control.studio import internal as studio_internal
 from control.control.studio import mount as studio
-from control.observe.internal import register as observe_internal
 
 
 def _mount(app: SilloApp) -> None:
@@ -27,9 +26,7 @@ def _mount(app: SilloApp) -> None:
     app.add_exception_handler(ServiceError, refused)
     internal = Router(prefix="/internal/v1")
     environments.register_internal(internal)
-    importer.register_internal(internal)
     studio_internal.register_internal(internal)
-    observe_internal(internal)
     app.mount_router(internal)
     apidocs.mount(app)
     studio(app)

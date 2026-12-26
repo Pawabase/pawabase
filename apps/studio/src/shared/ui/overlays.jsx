@@ -302,7 +302,7 @@ export function SaveBar({ count = 0, busy = false, canSave = true, onSave, onDis
 // Two kinds, and nothing docks to the side any more:
 //   Dialog (`Modal`, or `Sheet size="small"`): a small centred box for a short form or a question (new user, rename, delete?).
 //   Sheet: the big panel, full width, rising from the bottom and stopping short of the top, for a record's details and for anything
-//          rich to build (a user, an organization, a policy, a flow's run).
+//          rich to build (a user, an organization, a policy, a function's run).
 
 /** Escape closes, and the page under it does not scroll. */
 function useDialog(onClose) {

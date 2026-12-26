@@ -44,8 +44,8 @@ _move_steps() {
   (umask 077; printf 'requirepass "%s"\n' "$REDIS_PASSWORD" > "$work/redis.conf"); chown redis:redis "$work/redis.conf"
   runuser -u redis -- redis-server "$work/redis.conf" --port 22917 --bind 127.0.0.1 --save "" --appendonly no --dir "$work/redis" >/dev/null & echo $! >> "$work/pids"
   off=",${PAWABASE_OFF},"
-  PAWABASE_SHARED=1 setsid /aio/service.sh services > "$work/services.log" 2>&1 & echo $! >> "$work/pids"
-  for port in 38471:idhub 29653:tablo 35219:storage_api 41827:realtime 46093:flowrun 33917:mail 31748:control 44219:logs; do
+  PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions" PAWABASE_SHARED=1 setsid /aio/service.sh services > "$work/services.log" 2>&1 & echo $! >> "$work/pids"
+  for port in 38471:idhub 29653:tablo 35219:storage_api 41827:realtime 33917:mail 31748:control 44219:logs; do
     case "$off" in *",${port#*:},"*) continue ;; esac
     if ! curl -fsS -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors -m 5 "http://127.0.0.1:${port%:*}/healthz" 2>/dev/null; then
       echo "pawabase: ${port#*:} did not start on the new database"; tail -40 "$work/services.log"; return 1

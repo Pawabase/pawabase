@@ -1,4 +1,4 @@
-"""Metrics, logs, alarms, the advisor, system health, capacity, plan usage and service health."""
+"""Metrics, logs, alarms, the advisor, capacity and plan usage."""
 
 from __future__ import annotations
 
@@ -17,8 +17,6 @@ from control.observe.health import alarms, insights
 from control.observe.health.advisor import advise
 from control.observe.health.capacity import report as capacity_report
 from control.observe.health.models import AlarmEvent, AlarmRule
-from control.observe.health.service_metrics import service_health
-from control.observe.health.system_health import system_report
 from control.observe.health.usage import usage_report
 
 
@@ -62,26 +60,6 @@ def register(r: Router) -> None:
     def check_metric(name: str) -> None:
         if name not in insights.METRICS:
             raise HTTPException(status_code=422, detail=f"metric is one of {', '.join(insights.METRICS)}")
-
-    @r.get(f"{base}/metric-catalog", tags=["observability"], summary="The metrics you can chart or alarm on")
-    async def catalog(ctx: HttpContext):
-        manage(ctx)
-        return {"data": [{"name": name, **spec} for name, spec in insights.METRICS.items()]}
-
-    @r.get(f"{base}/metric-series", tags=["observability"], summary="One metric over time")
-    async def metric(ctx: HttpContext):
-        await opened(ctx)
-        q = ctx.query_params
-        name = q.get("metric", "requests")
-        check_metric(name)
-        minutes = max(5, min(int(q.get("minutes", 60)), 20160))
-        period = max(1, min(int(q.get("period", max(1, minutes // 60))), 1440))
-        result = await insights.series(control_of(ctx), name, minutes, period)
-        if q.get("compare") == "previous" and not result["instant"]:
-            before = await insights.series(control_of(ctx), name, minutes * 2, period)
-            half = len(before["points"]) // 2
-            result["previous"] = before["points"][:half]
-        return result
 
     @r.get(f"{base}/logs", tags=["observability"], summary="Search application and access logs")
     async def logs(ctx: HttpContext):
@@ -184,15 +162,6 @@ def register(r: Router) -> None:
             raise HTTPException(status_code=400, detail="minutes must be an integer") from exc
         return await advise(control_of(ctx), minutes)
 
-    @r.get(f"{base}/observability/system", tags=["observability"], summary="Queues, workers, schedules, flows, events, webhooks and mail over a window")
-    async def system(ctx: HttpContext):
-        await opened(ctx)
-        try:
-            minutes = max(5, min(int(ctx.query_params.get("minutes", 60)), 43200))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="minutes must be an integer") from exc
-        return await system_report(control_of(ctx), minutes)
-
     @r.get("/capacity", tags=["runtime"], summary="What this deployment is using: process memory, and per environment its database, storage and keys")
     async def capacity(ctx: HttpContext):
         require_service(ctx)
@@ -203,9 +172,3 @@ def register(r: Router) -> None:
         await opened(ctx)
         row = await registry.project(control_of(ctx))
         return {"project_id": (row.get("settings") or {}).get("project_id"), "data": await usage_report(control_of(ctx))}
-
-    @r.get(f"{base}/service-health", tags=["observability"], summary="Every background service's health, in one shape")
-    async def env_service_health(ctx: HttpContext):
-        await opened(ctx)
-        minutes = max(1, min(int(ctx.query_params.get("minutes") or 60), 7 * 24 * 60))
-        return {"minutes": minutes, "data": await service_health(control_of(ctx), minutes)}

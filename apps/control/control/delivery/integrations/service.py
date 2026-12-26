@@ -21,7 +21,7 @@ from control.delivery.integrations.outbound import (
     request_with_retries,
 )
 from control.delivery.integrations.runtime import (
-    FlowError,
+    Refused,
     Runtime,
     ServiceError,
     allow_hosts,
@@ -30,8 +30,6 @@ from control.delivery.integrations.runtime import (
     load_state,
     resources,
 )
-from control.delivery.secrets.models import Secret
-from control.delivery.state import forget
 
 if TYPE_CHECKING:
     Platform = Control
@@ -228,58 +226,6 @@ async def inspect_tables(platform: Platform) -> list[dict[str, Any]]:
     return out
 
 
-#: What the first version of this integration put in a project, as editable flows, routes, a webhook and secrets.
-LEGACY_FLOWS = ("bachs_start_payment", "bachs_get_payment", "bachs_settle", "bachs_receive")
-LEGACY_ROUTES = (("POST", "/bachs/payments"), ("GET", "/bachs/payments/{reference}"))
-LEGACY_SECRETS = ("BACHS_API_KEY", "BACHS_BASE_URL")
-
-
-async def _legacy_rows(platform: Platform) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """flowrun's flows, routes and inbound hooks that the first version made."""
-    flows = [f for f in await definitions(platform, "flowrun", "flows") if f.get("name") in LEGACY_FLOWS]
-    routes = [
-        r
-        for r in await definitions(platform, "flowrun", "routes")
-        if (r.get("method"), r.get("path")) in LEGACY_ROUTES and r.get("handler") in LEGACY_FLOWS
-    ]
-    hooks = [
-        h
-        for h in await definitions(platform, "flowrun", "inbound-hooks")
-        if h.get("slug") == bachs.HOOK_SLUG and h.get("target") == "bachs_receive"
-    ]
-    return flows, routes, hooks
-
-
-async def legacy(platform: Platform) -> dict[str, list[str]]:
-    """Leftovers of the first version, which Pawabase now runs itself. Only things that are exactly what it made are listed."""
-    flows, routes, hooks = await _legacy_rows(platform)
-    secrets = [
-        n
-        for n in LEGACY_SECRETS
-        if await Secret.filter(name=n).exists()
-    ]
-    return {
-        "flows": [f["name"] for f in flows],
-        "routes": [f"{r['method']} {r['path']}" for r in routes],
-        "hooks": [bachs.HOOK_SLUG] if hooks else [],
-        "secrets": secrets,
-    }
-
-
-async def remove_legacy(platform: Platform) -> dict[str, list[str]]:
-    """Remove the first version's leftovers (see :func:`legacy`)."""
-    found = await legacy(platform)
-    flows, routes, hooks = await _legacy_rows(platform)
-    base = "/platform/v1"
-    for kind, rows in (("routes", routes), ("inbound-hooks", hooks), ("flows", flows)):
-        for item in rows:
-            await call(platform, "flowrun", "DELETE", f"{base}/{kind}/{item.get('id') or item.get('name')}")
-    if found["secrets"]:
-        await Secret.filter(name__in=found["secrets"]).delete()
-        forget(platform)
-    return found
-
-
 async def conflicts(platform: Platform) -> list[str]:
     """What stops an install: the integration already here, or a table that exists but can't be used as it is."""
     taken = []
@@ -341,7 +287,6 @@ async def status(
         "tables": list(bachs.TABLES),
         "table_state": await inspect_tables(platform),
         "release": release_notes(row),
-        "legacy": await legacy(platform),
         "event_names": [
             *bachs.PAYMENT_EVENTS,
             *(bachs.BILLING_EVENT_NAMES if parts_billing else ()),
@@ -372,22 +317,9 @@ async def install(
     api_key: str,
     public_url: str | None = None,
     webhook_secret: str | None = None,
-    replace_legacy: bool = False,
 ) -> dict[str, Any]:
     """Check the key, add the project's tables and Pawabase's private record, then set up the webhook (at Bachs when it can be reached)."""
     mode = await check_key(platform, api_key)
-    found = await legacy(platform)
-    if any(found.values()):
-        if not replace_legacy:
-            raise IntegrationError(
-                "This project still has the first version of the Bachs integration (editable flows, routes and a webhook), which Pawabase now runs itself. "
-                "Remove them to continue: "
-                + "; ".join(f"{kind}: {', '.join(items)}" for kind, items in found.items() if items)
-                + ".",
-                409,
-                code="legacy_found",
-            )
-        await remove_legacy(platform)
     taken = await conflicts(platform)
     if taken:
         raise IntegrationError(
@@ -422,7 +354,6 @@ async def install(
         "installed": report.get("installed", {}),
         "created_tables": [t["name"] for t in missing],
         "reused_tables": reused,
-        "removed_legacy": found if any(found.values()) else {},
         "mode": mode["mode"],
         "webhook": hook,
     }
@@ -513,12 +444,14 @@ async def save_settings(platform: Platform, body: dict[str, Any]) -> dict[str, A
     row = await record()
     if row is None:
         raise IntegrationError("Install the Bachs integration first.", 409, code="not_installed")
-    flows = {item["name"] for item in await definitions(platform, "flowrun", "flows")}
+    functions = {item["name"] for item in await definitions(platform, "functions", "functions")}
     try:
-        changes = bachs.clean_settings(body, flows)
+        changes = bachs.clean_settings(body, functions)
     except ValueError as exc:
         raise IntegrationError(str(exc), 422, code="invalid_settings") from exc
     merged = {**(row.config or {}), **changes}
+    if "before_start_function" in changes:
+        merged.pop("before_start_flow", None)
     low, high = merged.get("min_amount"), merged.get("max_amount")
     if low is not None and high is not None and float(low) > float(high):
         raise IntegrationError("min_amount is more than max_amount", 422, code="invalid_settings")
@@ -623,7 +556,7 @@ async def check_payment(
         result = await payments.settle(
             _runtime(platform, state, "studio"), row, reference=reference
         )
-    except FlowError as exc:
+    except Refused as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is told to the person, not thrown at them
         logging.getLogger(__name__).exception("checking Bachs payment %s failed", reference)
@@ -647,7 +580,7 @@ async def test_payment(
         return await payments.start(
             _runtime(platform, state, "studio-test"), row, body, studio=True
         )
-    except FlowError as exc:
+    except Refused as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
 
 
@@ -659,7 +592,7 @@ async def _billing_run(platform: Platform, action: Any) -> Any:
     state, row = await _live_row(platform)
     try:
         return await action(_runtime(platform, state, "studio"), row)
-    except FlowError as exc:
+    except Refused as exc:
         raise IntegrationError(exc.message, exc.status, code=exc.code) from exc
 
 

@@ -1,4 +1,4 @@
-"""Writes from flows on a real Postgres (``GATEKIT_TEST_POSTGRES``): many at the same moment."""
+"""Writes on a real Postgres (``GATEKIT_TEST_POSTGRES``): many at the same moment."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ async def test_definitions_are_read_once_for_many_steps_and_a_new_table_is_found
     assert len(reads) == 2
 
 
-async def test_what_a_flows_own_sql_sets_does_not_stay_on_the_connection(data):
+async def test_what_someones_own_sql_sets_does_not_stay_on_the_connection(data):
     await asyncio.gather(*(data.sql("SELECT set_config('search_path', 'meta', false), set_config('statement_timeout', '5', false)") for _ in range(10)))
     for _ in range(6):
         [row] = (await data.sql("SELECT current_setting('search_path') AS path, current_setting('statement_timeout') AS timeout"))["rows"]

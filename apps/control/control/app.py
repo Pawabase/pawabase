@@ -23,7 +23,7 @@ from control.settings import Settings
 
 VERSION = "1.0.0"
 DOMAINS = (observe, delivery, control)
-SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail", "functions")
+SERVICES = ("idhub", "tablo", "storage_api", "realtime", "mail", "functions")
 
 
 def create_app(settings: Settings | None = None, *, control: Control | None = None) -> SilloApp:
@@ -100,7 +100,7 @@ def create_app(settings: Settings | None = None, *, control: Control | None = No
             "version": VERSION,
             "project": settings.project_name,
             "features": {
-                "tables": True, "sql": True, "auth": True, "storage": True, "realtime": True, "flows": True,
+                "tables": True, "sql": True, "auth": True, "storage": True, "realtime": True, "functions": n.has("functions"),
                 "logs": True, "keys": True, "code": True, "mail": n.has("mail"), "api_docs": True, "history": True,
                 "organizations": cloud, "billing": cloud, "backups": cloud, "support": cloud, "domains": cloud,
             },

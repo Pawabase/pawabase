@@ -90,7 +90,7 @@ class _Connection:
 
 
 class SqliteData(PostgresData):
-    """Statements a flow wrote run here too, so the connections are confined to the project's own tables."""
+    """Statements a function wrote run here too, so the connections are confined to the project's own tables."""
 
     def __init__(self, url: str) -> None:
         self.address = Address.parse(url)

@@ -9,7 +9,6 @@ EXPOSE 80 443
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -q --spider http://127.0.0.1:8082/ping || exit 1
 ENTRYPOINT ["/gateway/entrypoint.sh"]
 CMD ["--providers.file.directory=/etc/traefik/dynamic", "--providers.file.watch=true", \
-     "--providers.http.endpoint=http://flowrun:46093/internal/v1/gateway-routes", "--providers.http.pollInterval=3s", "--providers.http.pollTimeout=3s", \
      "--experimental.localPlugins.pawabase_gateway.moduleName=github.com/pawabase/pawabase_gateway", \
      "--entrypoints.web.address=:80", "--entrypoints.websecure.address=:443", \
      "--entrypoints.web.http.middlewares=retry@file", "--entrypoints.websecure.http.middlewares=retry@file", "--entrypoints.websecure.http.tls=true", \

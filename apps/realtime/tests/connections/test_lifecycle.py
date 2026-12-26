@@ -1,4 +1,4 @@
-"""Things that change while a connection is open: tokens run out, rules change, instances drain, publications reach flows."""
+"""Things that change while a connection is open: tokens run out, rules change, instances drain, publications become events."""
 
 import time
 
@@ -88,7 +88,7 @@ def test_a_draining_instance_refuses_new_connections(make_app):
     assert not opened
 
 
-def test_client_publications_reach_flows_without_the_publisher_waiting(make_app):
+def test_client_publications_become_events_without_the_publisher_waiting(make_app):
     client, settings, fake, _ = make_app()
     ws = connect(client, settings, token(settings, "3"))
     subscribe(ws, "public:news")
@@ -108,14 +108,14 @@ def test_client_publications_reach_flows_without_the_publisher_waiting(make_app)
     ws.close()
 
 
-def test_the_flow_queue_drops_the_newest_when_full_and_counts_it():
-    from realtime.messaging.flows import FlowForwarder, Forwarded
+def test_the_forward_queue_drops_the_newest_when_full_and_counts_it():
+    from realtime.messaging.forward import EventForwarder, Forwarded
     from realtime.messaging.stats import Stats
 
     from tests.helpers import FakeApi
 
     stats = Stats()
-    forwarder = FlowForwarder(FakeApi().emit_event, stats, size=1)
+    forwarder = EventForwarder(FakeApi().emit_event, stats, size=1)
     item = Forwarded("c", "e", {}, None)
     assert forwarder.submit(item) is True
     assert forwarder.submit(item) is False

@@ -2,7 +2,7 @@ import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { PageHead, Segmented } from "@/shared/components/ui";
 import { router } from "@/app/core/nav";
 import { TRAFFIC_SECTIONS } from "@/app/core/sidebarSections";
-import { windows } from "@/features/observability/Health";
+import { windows } from "@/features/observability/windows";
 import Locations from "@/features/observability/Locations";
 import Bandwidth from "@/features/traffic/Bandwidth";
 import Overview from "@/features/traffic/Overview";

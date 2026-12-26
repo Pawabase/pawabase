@@ -1,6 +1,6 @@
 """The Bachs integration: install it, start a payment, and trust only what Bachs itself confirms.
 
-Bachs is played by a stand-in behind the platform's outbound HTTP client, so the real flows, routes, hook and installer all run.
+Bachs is played by a stand-in behind the platform's outbound HTTP client, so the real payments, hook and installer all run.
 """
 
 import asyncio
@@ -11,6 +11,8 @@ import time
 
 import httpx
 import pytest
+
+from control.delivery.integrations.models import Integration
 
 ENV = "/platform/v1/envs/development"
 KEY = "sk_sandbox_testkey_000000000000"
@@ -159,19 +161,6 @@ async def read(api, reference: str, user="u1"):
 # ── installing ────────────────────────────────────────────────────────────
 
 
-def flow(name, *nodes, edges=()):
-    return {
-        "name": name,
-        "definition": {
-            "nodes": [
-                {"id": i, "data": {"block": b, "config": c}, "position": {"x": 0, "y": 0}}
-                for i, b, c in nodes
-            ],
-            "edges": [{"id": f"{a}-{b}", "source": a, "target": b} for a, b in edges],
-        },
-    }
-
-
 async def test_install_adds_the_projects_tables_and_nothing_anyone_can_edit(bachs):
     api = bachs
     done = await install(api)
@@ -184,10 +173,6 @@ async def test_install_adds_the_projects_tables_and_nothing_anyone_can_edit(bach
         "bachs_payments",
         "bachs_events",
     }
-    # The logic is Pawabase's: no flow, route or webhook was created for anyone to open, change or delete.
-    assert (await api.studio.get(f"{ENV}/flows"))["data"] == []
-    assert (await api.studio.get(f"{ENV}/routes"))["data"] == []
-    assert (await api.studio.get(f"{ENV}/inbound-hooks"))["data"] == []
     # The endpoint was made at Bachs for this server's address, for the events the integration acts on.
     made = json.loads(api.fake.calls("POST", "/v1/webhooks/endpoints")[0].content)
     assert made["url"] == f"{PUBLIC}{HOOK}"
@@ -260,28 +245,6 @@ async def test_a_webhook_that_cannot_be_made_for_you_is_made_by_hand(bachs):
         f"{ENV}/integrations/bachs/webhook", json={"secret": api.fake.secret}
     )
     assert pasted["status"] == "connected" and pasted["integration"]["webhook"]["enabled"]
-
-
-async def test_nobody_can_take_over_the_built_in_endpoints(bachs):
-    api = bachs
-    await install(api)
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "hijack",
-            ("start", "trigger.http", {"method": "POST", "path": "/bachs/payments"}),
-            ("reply", "response.return", {"body": {"hijacked": True}}),
-            edges=[("start", "reply")],
-        ),
-    )
-    await api.studio.post(
-        f"{ENV}/routes",
-        json={"method": "POST", "path": "/bachs/payments", "handler": "hijack", "policy": "public"},
-    )
-    started = await start(api)
-    assert started.status_code == 201 and started.json()["checkout_url"].startswith(
-        "https://checkout.bachs.io/"
-    )  # still Pawabase's code
 
 
 # ── starting a payment ────────────────────────────────────────────────────
@@ -492,7 +455,7 @@ async def test_deliveries_for_other_things_are_recorded_and_ignored(bachs):
     assert not api.fake.calls("GET", "/v1/checkout-sessions/chk_0001")  # nothing was asked of Bachs
 
 
-async def test_the_studio_test_payment_goes_through_the_same_flow(bachs):
+async def test_the_studio_test_payment_goes_through_the_same_path(bachs):
     api = bachs
     await install(api)
     studio_page = "https://studio.pawabase.test/envs/development/integrations/bachs"
@@ -651,133 +614,62 @@ async def test_settings_limit_what_may_be_started(bachs):
         await settings(api, min_amount="900", max_amount="100")
     assert err.value.status == 422
     with pytest.raises(ServiceError) as err:
-        await settings(api, before_start_flow="no_such_flow")
+        await settings(api, before_start_function="no-such")
     assert err.value.status == 422
 
 
-async def test_a_before_start_flow_can_price_a_payment_on_the_server(bachs):
+async def test_a_before_start_function_can_price_a_payment_on_the_server(bachs):
     api = bachs
     await install(api)
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "price_order",
-            ("start", "trigger.manual", {}),
-            (
-                "reply",
-                "response.return",
-                {
-                    "body": {
-                        "amount": "250.00",
-                        "metadata": {"priced_by": "server", "asked_for": "{{ input.amount }}"},
-                    }
-                },
-            ),
-            edges=[("start", "reply")],
-        ),
-    )
-    await settings(api, before_start_flow="price_order")
+    api.instance.functions.deployed["price-order"] = lambda asked: (200, {"amount": "250.00", "metadata": {"priced_by": "server", "asked_for": asked["amount"]}})
+    await settings(api, before_start_function="price-order")
     payment = (await start(api, amount="1.00", metadata={"order": "77"})).json()
     sent = json.loads(api.fake.calls("POST", "/v1/checkout-sessions")[0].content)
-    assert (
-        sent["pricing"]["amount"] == "250.00"
-    )  # what the buyer's browser said did not decide the price
+    assert sent["pricing"]["amount"] == "250.00"  # what the buyer's browser said did not decide the price
     row = (await read(api, payment["reference"])).json()["payment"]
-    assert row["amount"] == "250.00" and row["metadata"] == {
-        "order": "77",
-        "priced_by": "server",
-        "asked_for": "1.00",
-    }
+    assert row["amount"] == "250.00" and row["metadata"] == {"order": "77", "priced_by": "server", "asked_for": "1.00"}
 
 
-async def test_a_before_start_flow_can_refuse_a_payment(bachs):
+async def test_a_before_start_function_can_refuse_a_payment_and_one_that_breaks_does_too(bachs):
     api = bachs
     await install(api)
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "stock",
-            ("start", "trigger.manual", {}),
-            ("no", "error.raise", {"status": 409, "message": "Out of stock", "code": "sold_out"}),
-            edges=[("start", "no")],
-        ),
-    )
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "closed",
-            ("start", "trigger.manual", {}),
-            (
-                "reply",
-                "response.return",
-                {"body": {"allow": False, "message": "We are closed today"}},
-            ),
-            edges=[("start", "reply")],
-        ),
-    )
-    await settings(api, before_start_flow="stock")
-    refused = await start(api)
-    assert refused.status_code == 409 and "Out of stock" in refused.text
-    await settings(api, before_start_flow="closed")
-    closed = await start(api)
-    assert closed.status_code == 403 and "We are closed today" in closed.text
+    api.instance.functions.deployed |= {
+        "stock": lambda asked: (409, {"error": "sold_out", "message": "Out of stock"}),
+        "closed": lambda asked: (200, {"allow": False, "message": "We are closed today"}),
+        "broken": lambda asked: (500, {"error": "function_failed"}),
+    }
+    for name, status, said in (("stock", 409, "Out of stock"), ("closed", 403, "We are closed today"), ("broken", 500, "broken")):
+        await settings(api, before_start_function=name)
+        refused = await start(api)
+        assert refused.status_code == status and said in refused.text
     assert not api.fake.calls("POST", "/v1/checkout-sessions")
-    listed = await api.http.get(
-        "/rest/v1/bachs_payments", headers=api.user_headers("development", user_id="u1")
-    )
+    listed = await api.http.get("/rest/v1/bachs_payments", headers=api.user_headers("development", user_id="u1"))
     assert listed.json()["data"] == []  # a refused payment leaves nothing behind
 
 
-async def test_the_before_start_flow_hears_who_is_paying_and_what_they_asked_for(bachs):
+async def test_the_before_start_function_hears_who_is_paying_and_what_they_asked_for(bachs):
     api = bachs
     await install(api)
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "whoami",
-            ("start", "trigger.manual", {}),
-            (
-                "reply",
-                "response.return",
-                {
-                    "body": {
-                        "metadata": {
-                            "who": "{{ input.user_id }}",
-                            "ccy": "{{ input.currency }}",
-                            "studio": "{{ input.studio }}",
-                        }
-                    }
-                },
-            ),
-            edges=[("start", "reply")],
-        ),
-    )
-    await settings(api, before_start_flow="whoami")
+    api.instance.functions.deployed["whoami"] = lambda asked: (200, {"metadata": {key: asked[key] for key in ("user_id", "currency", "studio")}})
+    await settings(api, before_start_function="whoami")
     reference = (await start(api, user="u42")).json()["reference"]
-    assert (await read(api, reference, user="u42")).json()["payment"]["metadata"] == {
-        "who": "u42",
-        "ccy": "NGN",
-        "studio": False,
-    }
+    assert (await read(api, reference, user="u42")).json()["payment"]["metadata"] == {"user_id": "u42", "currency": "NGN", "studio": False}
 
 
-async def test_if_the_before_start_flow_is_deleted_payments_stop_rather_than_skip_the_check(bachs):
+async def test_if_the_before_start_function_is_gone_payments_stop_rather_than_skip_the_check(bachs):
     api = bachs
     await install(api)
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "rule",
-            ("start", "trigger.manual", {}),
-            ("reply", "response.return", {"body": {}}),
-            edges=[("start", "reply")],
-        ),
-    )
-    await settings(api, before_start_flow="rule")
-    await api.studio.delete(f"{ENV}/flows/rule")
+    api.instance.functions.deployed["rule"] = lambda asked: (200, {})
+    await settings(api, before_start_function="rule")
+    assert (await start(api)).status_code == 201
+    del api.instance.functions.deployed["rule"]
     stopped = await start(api)
-    assert stopped.status_code == 500 and "before-start" in stopped.text
-    assert not api.fake.calls("POST", "/v1/checkout-sessions")
+    assert stopped.status_code == 500 and "no longer exists" in stopped.text
+    # a project that had a flow for this, from before functions took their place
+    await Integration.filter(key="bachs").update(config={"before_start_flow": "price_order"})
+    assert (await start(api)).status_code == 500
+    await settings(api, before_start_function="")
+    assert (await start(api)).status_code == 201
 
 
 async def test_disconnecting_keeps_every_payment_and_stops_serving(bachs):
@@ -888,96 +780,6 @@ async def test_a_table_that_cannot_be_used_is_refused_and_says_why(bachs):
     with pytest.raises(ServiceError) as err:
         await install(api)
     assert "lets clients update rows" in json.dumps(err.value.body)
-
-
-async def test_the_first_versions_editable_pieces_are_found_and_removed_on_request(bachs):
-    from .conftest import ServiceError
-
-    api = bachs
-    for name in ("bachs_start_payment", "bachs_settle", "bachs_receive"):
-        await api.studio.post(
-            f"{ENV}/flows",
-            json=flow(
-                name,
-                ("start", "trigger.manual", {}),
-                ("reply", "response.return", {"body": {}}),
-                edges=[("start", "reply")],
-            ),
-        )
-    await api.studio.post(
-        f"{ENV}/routes",
-        json={
-            "method": "POST",
-            "path": "/bachs/payments",
-            "handler": "bachs_start_payment",
-            "policy": "authenticated",
-        },
-    )
-    await api.studio.post(
-        f"{ENV}/inbound-hooks",
-        json={
-            "slug": "bachs",
-            "target_type": "flow",
-            "target": "bachs_receive",
-            "verification": "hmac-sha256-ts",
-            "signature_header": "x-bachs-signature-v2",
-        },
-    )
-    await api.studio.put(f"{ENV}/secrets/BACHS_API_KEY", json={"value": KEY})
-    found = (await api.studio.get(f"{ENV}/integrations/bachs"))["legacy"]
-    assert (
-        found["flows"] == ["bachs_start_payment", "bachs_settle", "bachs_receive"]
-        and found["routes"] == ["POST /bachs/payments"]
-        and found["hooks"] == ["bachs"]
-        and found["secrets"] == ["BACHS_API_KEY"]
-    )
-    with pytest.raises(ServiceError) as err:  # nothing is deleted without asking
-        await install(api)
-    assert err.value.status == 409 and "first version" in json.dumps(err.value.body)
-    assert (await api.studio.get(f"{ENV}/flows"))["data"]
-    done = await install(api, replace_legacy=True)
-    assert done["removed_legacy"]["flows"] and done["status"]["installed"]
-    assert (await api.studio.get(f"{ENV}/flows"))["data"] == [] and (
-        await api.studio.get(f"{ENV}/routes")
-    )["data"] == []
-    assert (await api.studio.get(f"{ENV}/inbound-hooks"))["data"] == []
-    assert not any(
-        s["name"].startswith("BACHS") for s in (await api.studio.get(f"{ENV}/secrets"))["data"]
-    )
-    assert (await start(api)).status_code == 201  # the built-in endpoint serves now
-    assert (await api.studio.get(f"{ENV}/integrations/bachs"))["legacy"] == {
-        "flows": [],
-        "routes": [],
-        "hooks": [],
-        "secrets": [],
-    }
-
-
-async def test_a_flow_that_only_looks_like_the_old_one_is_left_alone(bachs):
-    api = bachs
-    await api.studio.post(
-        f"{ENV}/flows",
-        json=flow(
-            "my_checkout",
-            ("start", "trigger.manual", {}),
-            ("reply", "response.return", {"body": {}}),
-            edges=[("start", "reply")],
-        ),
-    )
-    await api.studio.post(
-        f"{ENV}/routes",
-        json={
-            "method": "POST",
-            "path": "/bachs/payments",
-            "handler": "my_checkout",
-            "policy": "authenticated",
-        },
-    )
-    assert (await api.studio.get(f"{ENV}/integrations/bachs"))["legacy"][
-        "routes"
-    ] == []  # not what the old version made
-    await install(api)
-    assert [f["name"] for f in (await api.studio.get(f"{ENV}/flows"))["data"]] == ["my_checkout"]
 
 
 # ── idempotency, atomic settlement and hardening ───────────────────────────

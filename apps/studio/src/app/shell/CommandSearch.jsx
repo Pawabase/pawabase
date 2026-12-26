@@ -6,12 +6,11 @@ import { cn } from "@/shared/ui/cn";
 import { envHref, navFor } from "@/app/shell/Layout";
 import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { DATA_PAGES } from "@/app/core/dataNavigation";
-import { FLOWRUN_PAGES } from "@/app/core/flowrunNavigation";
 import { hasMail, hasPage, useEngine } from "@/app/core/engine";
 import { sectionAddress, sectionDestinations } from "@/app/core/sidebarSections";
 
 // The sections inside pages, found by name once something is typed.
-const SECTIONS = sectionDestinations({ authGroups: AUTH_GROUPS, authPages: AUTH_PAGES, dataPages: DATA_PAGES, flowrunPages: FLOWRUN_PAGES });
+const SECTIONS = sectionDestinations({ authGroups: AUTH_GROUPS, authPages: AUTH_PAGES, dataPages: DATA_PAGES });
 import { useToast } from "@/shared/components/ui";
 import { dashboardPage } from "@/app/core/codeView";
 import { useScrollLock } from "@/app/core/scrollLock";
@@ -20,7 +19,7 @@ import { useScrollLock } from "@/app/core/scrollLock";
 // opened last, and `g` then a letter jumps straight to a page (g o = Overview). Arrow keys move, Enter runs, Esc closes.
 
 const RECENT_KEY = "pb_recent_pages";
-const JUMPS = { o: "overview", d: "data", e: "explorer", u: "users", p: "policies", s: "secrets", c: "code", f: "flows", r: "routes", m: "mail", t: "storage", a: "traffic", l: "logs", b: "backups", g: "settings" };
+const JUMPS = { o: "overview", d: "data", e: "explorer", u: "users", p: "policies", s: "secrets", c: "code", f: "functions", r: "realtime", m: "mail", t: "storage", a: "traffic", l: "logs", b: "backups", g: "settings" };
 
 function score(text, query) {
   if (!query) return 1;
@@ -100,8 +99,7 @@ export default function CommandSearch({ variant } = {}) {
         : { group: "Pages", label: "Edit as code", hint: "This project written as code", icon: "code", href: envHref(env, "code"), keys: "c" });
       for (const group of navFor(engine)) {
         for (const [key, label] of group.items) {
-          if (key === "flowrun") for (const [page, name] of FLOWRUN_PAGES) pages.push({ group: "Pages", label: name, hint: label, icon: page, href: envHref(env, page), keys: Object.entries(JUMPS).find(([, v]) => v === page)?.[0] });
-          else pages.push({ group: "Pages", label, hint: group.title || "Overview", icon: key, href: envHref(env, key), keys: Object.entries(JUMPS).find(([, v]) => v === key)?.[0] });
+          pages.push({ group: "Pages", label, hint: group.title || "Overview", icon: key, href: envHref(env, key), keys: Object.entries(JUMPS).find(([, v]) => v === key)?.[0] });
         }
       }
     }

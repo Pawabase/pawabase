@@ -15,8 +15,6 @@ class Settings(Config):
     idhub_url: str = "http://idhub:38471"
     #: Where ``secret://NAME`` values are read. Only asked when the provider uses one.
     control_url: str = "http://control:31748"
-    #: Where to ask which flows send a template. Empty when the project has no Flowrun.
-    flowrun_url: str = ""
     #: The delivery loop. Off in tests, which call it directly.
     run_workers: bool = True
     debug: bool = False

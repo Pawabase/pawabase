@@ -1,9 +1,0 @@
-{
-  "version": "1.2.0",
-  "min_from": "1.0.0",
-  "requires": {
-    "deploy": ">=1.2.0"
-  },
-  "security": false,
-  "schema": "compatible"
-}

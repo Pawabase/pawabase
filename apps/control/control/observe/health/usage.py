@@ -29,18 +29,18 @@ REPORTED = (
     ("max_auth_sessions_per_user", "Sessions per user", "People", "count", "item"),
     ("max_mfa_factors_per_user", "Second factors per user", "People", "count", "item"),
     ("max_auth_providers", "Sign-in providers", "People", "count", "item"),
-    ("max_flow_runs_per_month", "Flow runs", "Automation", "count", "month"),
     ("max_scheduled_jobs", "Scheduled tasks", "Automation", "count", "total"),
     ("max_emails_per_month", "Emails sent", "Automation", "count", "month"),
     ("max_pawabase_emails_per_month", "Emails sent through Pawabase mail", "Automation", "count", "month"),
     ("max_webhooks", "Outbound webhooks", "Automation", "count", "total"),
-    ("max_inbound_hooks", "Inbound webhooks", "Automation", "count", "total"),
 )
 PER_ITEM = frozenset(name for name, _, _, _, kind in REPORTED if kind == "item")
 MONTHLY = frozenset(name for name, _, _, _, kind in REPORTED if kind == "month")
 
 
 async def _count(n: Control, service: str, path: str) -> int | None:
+    if not n.has(service):
+        return 0
     try:
         return await count_rows(n, service, path)
     except feeds.SourceDown:
@@ -73,6 +73,10 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
         emails = (await mail.summary(n, start)).total
     except feeds.SourceDown:
         emails = None
+    try:
+        counts = (await feeds.functions(n, start))["counts"]
+    except feeds.SourceDown:
+        counts = {}
     measures: dict[str, Any] = {
         "monthly_request_limit": requests,
         "monthly_bandwidth_bytes": bandwidth,
@@ -80,19 +84,13 @@ async def usage_report(n: Control) -> list[dict[str, Any]]:
         "max_pawabase_emails_per_month": emails,
         "max_api_keys": await _count(n, "idhub", "/platform/v1/keys"),
         "max_buckets": await _count(n, "storage_api", "/platform/v1/buckets"),
-        "max_webhooks": await _count(n, "flowrun", "/platform/v1/webhooks"),
-        "max_inbound_hooks": await _count(n, "flowrun", "/platform/v1/inbound-hooks"),
-        "max_scheduled_jobs": await _count(n, "flowrun", "/platform/v1/schedules"),
-        "max_flow_runs_per_month": None,
+        "max_webhooks": counts.get("webhooks"),
+        "max_scheduled_jobs": counts.get("schedules"),
         "max_users_per_month": await _figure(n, "idhub", "/platform/v1/plan", "monthly_users"),
         "max_storage_bytes": await _figure(n, "storage_api", "/platform/v1/storage-used", "bytes"),
         "max_active_users": await _count(n, "idhub", "/admin/v1/users"),
         "max_realtime_channels": await _count(n, "realtime", "/platform/v1/realtime-channels"),
     }
-    try:
-        measures["max_flow_runs_per_month"] = await feeds.count(n, "flow_runs", since=start)
-    except feeds.SourceDown:
-        measures["max_flow_runs_per_month"] = None
     try:
         if n.data is not None:
             sized = {"rows": [[await n.data.size_bytes()]]}

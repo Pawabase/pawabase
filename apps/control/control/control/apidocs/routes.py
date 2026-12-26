@@ -59,10 +59,7 @@ async def _reference(n, settings: dict[str, Any], *, version: str = "v1", view: 
         prefix=prefix,
         api_url=n.settings.public_url,
         project_name=state.project_name,
-        flows=state.flows,
-        routes=state.routes,
         runtime=_held["runtime"],
-        tables=state.resources.keys(),
     )
     return found
 
@@ -70,7 +67,7 @@ async def _reference(n, settings: dict[str, Any], *, version: str = "v1", view: 
 def register(r: Router) -> None:
     base = "/api-docs"
 
-    @r.get(base, tags=["resources"], summary="The published API reference: whether it is on, its options, and the tables and routes it can show")
+    @r.get(base, tags=["resources"], summary="The published API reference: whether it is on, its options, and the tables it can show")
     async def api_docs_outline(ctx: HttpContext):
         n = control_of(ctx)
         manage(ctx)
@@ -81,7 +78,7 @@ def register(r: Router) -> None:
             "protected": bool(state.settings.get("api_docs_password")),
             "options": published.options(state.settings),
             "sections": list(published.SECTIONS),
-            "outline": published.outline(document, REST_PREFIX, state.flows, routes=state.routes, tables=state.resources.keys()),
+            "outline": published.outline(document, REST_PREFIX),
             "languages": list(published.LANGUAGES),
         }
 

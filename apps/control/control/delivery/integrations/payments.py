@@ -26,7 +26,7 @@ from control.delivery.common import signed_body, verify_timestamped_hmac
 from control.delivery.integrations import bachs
 from control.delivery.integrations.models import Integration
 from control.delivery.integrations.runtime import (
-    FlowError,
+    Refused,
     IntegrationState,
     Runtime,
     load_state,
@@ -49,8 +49,8 @@ BILLING_ROUTES = (
 )
 
 
-def refuse(message: str, status: int = 422, code: str = "invalid") -> FlowError:
-    return FlowError(message, status=status, code=code)
+def refuse(message: str, status: int = 422, code: str = "invalid") -> Refused:
+    return Refused(message, status=status, code=code)
 
 
 # ── credentials ───────────────────────────────────────────────────────────
@@ -179,28 +179,28 @@ def draft_of(body: dict[str, Any], cfg: dict[str, Any], *, live: bool = False) -
 
 
 async def _ask_project(
-    rt: ApiRuntime, flow: str, draft: dict[str, Any], cfg: dict[str, Any], studio: bool, live: bool
+    rt: ApiRuntime, name: str, draft: dict[str, Any], cfg: dict[str, Any], studio: bool, live: bool
 ) -> dict[str, Any]:
-    """The project's own rule, if it has one: its flow may refuse the payment, or price it on the server and add metadata."""
-    if flow not in rt.state.flows:
+    """The project's own rule, if it has one: its function may refuse the payment, or price it on the server and add metadata."""
+    if name not in rt.state.functions:
         # The project named a rule and it is gone: starting a payment without it would skip a check it relied on.
         raise refuse(
-            f"The before-start flow {flow!r} no longer exists.", 500, "before_start_missing"
+            f"The function {name!r}, asked before a payment starts, no longer exists.", 500, "before_start_missing"
         )
-    result = await rt.call_flow(
-        flow, {**draft, "user_id": rt.auth.get("user_id"), "studio": studio}
+    result = await rt.call_function(
+        name, {**draft, "user_id": rt.auth.get("user_id"), "studio": studio}
     )
     if not isinstance(result, dict):
         return draft
     if result.get("allow") is False:
         raise refuse(str(result.get("message") or "This payment is not allowed."), 403, "refused")
     merged = {**draft}
-    for name in ("amount", "currency", "description", "name", "email"):
-        if result.get(name) not in (None, ""):
-            merged[name] = result[name]
+    for key in ("amount", "currency", "description", "name", "email"):
+        if result.get(key) not in (None, ""):
+            merged[key] = result[key]
     if isinstance(result.get("metadata"), dict):
         merged["metadata"] = {**(draft.get("metadata") or {}), **result["metadata"]}
-    # What the flow decided is held to the same settings as what the buyer asked for.
+    # What the function decided is held to the same settings as what the buyer asked for.
     return draft_of(merged, cfg, live=live)
 
 
@@ -315,7 +315,7 @@ async def _open_checkout(
             why = f"Bachs refused the checkout ({status}): {said or 'no reason given'}" + (
                 f" {json.dumps(fields, default=str)[:200]}" if fields else ""
             )
-    except FlowError as exc:
+    except Refused as exc:
         why = str(exc)
     if not made:
         await rt.resource_update(
@@ -431,10 +431,10 @@ async def start(
                 "too_many_pending",
             )
 
-    if cfg["before_start_flow"]:
-        draft = await _ask_project(rt, cfg["before_start_flow"], draft, cfg, studio, live)
+    if cfg["before_start_function"]:
+        draft = await _ask_project(rt, cfg["before_start_function"], draft, cfg, studio, live)
     if product:
-        # A subscription's price is the product's at Bachs, whatever the buyer or the project's flow asked for.
+        # A subscription's price is the product's at Bachs, whatever the buyer or the project's function asked for.
         draft = {**draft, "amount": product["amount"], "currency": product["currency"]}
     reference = f"bp_{random_token(24)}"
     try:
@@ -792,7 +792,7 @@ async def _serving(ctx: HttpContext, name: str, *, billing_route: bool = False) 
     return Runtime(n, state, auth=auth, request_id=ctx.headers.get("x-request-id")), row
 
 
-def _refused(exc: FlowError) -> PawabaseError:
+def _refused(exc: Refused) -> PawabaseError:
     return PawabaseError(exc.message, status=exc.status, code=exc.code)
 
 
@@ -829,7 +829,7 @@ def mount(app: SilloApp) -> None:
             return _replayed(await start(rt, row, await _body(ctx), idempotency_key=ctx.headers.get("idempotency-key")))
         except RateLimited as exc:
             return _too_many(exc)
-        except FlowError as exc:
+        except Refused as exc:
             raise _refused(exc) from exc
 
     @r.get("/payments/{reference}", summary="Read a Bachs payment")
@@ -839,7 +839,7 @@ def mount(app: SilloApp) -> None:
             return await read(rt, row, reference)
         except RateLimited as exc:
             return _too_many(exc)
-        except FlowError as exc:
+        except Refused as exc:
             raise _refused(exc) from exc
 
     @r.post("/subscriptions", summary="Start a Bachs subscription")
@@ -849,7 +849,7 @@ def mount(app: SilloApp) -> None:
             return _replayed(await billing.start_subscription(rt, row, await _body(ctx), idempotency_key=ctx.headers.get("idempotency-key")))
         except RateLimited as exc:
             return _too_many(exc)
-        except FlowError as exc:
+        except Refused as exc:
             raise _refused(exc) from exc
 
     @r.post("/subscriptions/{subscription_id}/cancel", summary="Cancel your Bachs subscription")
@@ -859,7 +859,7 @@ def mount(app: SilloApp) -> None:
             return await billing.cancel_subscription(rt, row, subscription_id, reason=(await _body(ctx)).get("reason"))
         except RateLimited as exc:
             return _too_many(exc)
-        except FlowError as exc:
+        except Refused as exc:
             raise _refused(exc) from exc
 
     @r.post("/portal", summary="Open the Bachs billing portal")
@@ -869,7 +869,7 @@ def mount(app: SilloApp) -> None:
             return await billing.portal(rt, row)
         except RateLimited as exc:
             return _too_many(exc)
-        except FlowError as exc:
+        except Refused as exc:
             raise _refused(exc) from exc
 
     app.mount_router(r)
@@ -885,5 +885,5 @@ async def hook(ctx: HttpContext) -> Any:
     raw, headers = await signed_body(ctx)
     try:
         return await receive(n, state, row, raw, headers)
-    except FlowError as exc:
+    except Refused as exc:
         raise _refused(exc) from exc

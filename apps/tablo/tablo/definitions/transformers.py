@@ -1,4 +1,4 @@
-"""Inline and Python transformers used by flow blocks.
+"""Inline and Python transformers that reshape a row.
 
 A transformer turns a value into what the next step should see::
 

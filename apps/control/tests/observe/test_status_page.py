@@ -7,7 +7,7 @@ ENV = "/platform/v1/envs/development"
 
 async def test_a_page_exists_from_the_start_and_hides_when_turned_off(api):
     settings = (await api.studio.get(f"{ENV}/status-page"))["settings"]
-    assert settings["enabled"] is True and [c["source"] for c in settings["components"]] == ["data", "auth", "storage", "realtime", "flows", "workers"]
+    assert settings["enabled"] is True and [c["source"] for c in settings["components"]] == ["data", "auth", "storage", "realtime", "functions"]
     assert (await status.build())["overall"] == "operational"  # nothing was set up, and the page is already there
 
     await api.studio.put(f"{ENV}/status-page", json={**settings, "enabled": False})
@@ -48,12 +48,12 @@ def test_an_older_pages_parts_become_the_ones_watched_today():
 
 
 async def test_a_part_left_out_of_the_instance_is_not_shown_as_down(api):
-    api.settings.off = "logs, flowrun"
+    api.settings.off = "logs, functions"
     try:
         page = (await api.http.get("/status.json")).json()
         names = {part["name"] for part in page["components"]}
         shown = await api.studio.get(f"{ENV}/status-page")
-        assert "flows" not in shown["sources"] and "flows" not in {part["source"] for part in shown["settings"]["components"]}
-        assert "Data API" in names and not names & {"Flows", "Jobs and schedules"}
+        assert "functions" not in shown["sources"] and "functions" not in {part["source"] for part in shown["settings"]["components"]}
+        assert "Data API" in names and "Functions" not in names
     finally:
         api.settings.off = ""

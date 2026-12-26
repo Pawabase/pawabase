@@ -11,7 +11,7 @@ import { Reply } from "@/features/pawa/components/Reply";
 
 /**
  * The builder: Pawabase's own AI, docked on the right of Studio. People describe what they want; it builds tables, policies,
- * flows and routes in this environment. In Ask mode each batch of changes waits for a yes; in Auto it goes ahead; in Plan it only
+ * and functions in this environment. In Ask mode each batch of changes waits for a yes; in Auto it goes ahead; in Plan it only
  * proposes. Every change it made is listed with what it did, and can be undone. The conversation lives on the server, so this panel
  * only polls it.
  */
@@ -32,14 +32,12 @@ const MODE_HINT = {
 const KIND = {
   resources: ["table", "table"],
   policies: ["policies", "policy"],
-  flows: ["flows", "flow"],
-  routes: ["routes", "route"],
   buckets: ["buckets", "bucket"],
   "mail-templates": ["mail", "email template"],
-  schedules: ["schedules", "schedule"],
-  subscriptions: ["subscriptions", "subscription"],
-  webhooks: ["webhooks", "webhook"],
+  triggers: ["schedules", "trigger"],
   schemas: ["schemas", "schema"],
+  functions: ["functions", "function"],
+  "function-webhooks": ["webhooks", "webhook"],
 };
 const VERB = { create: "Add", update: "Change", delete: "Remove" };
 const DONE = { create: "Added", update: "Changed", delete: "Removed" };
@@ -195,7 +193,7 @@ export function InDevelopment() {
     <div className="flex flex-col gap-2.5 pt-6">
       <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Still in development</p>
-      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder will make tables, access rules, flows and routes for you from a description in plain words. We are still finishing it, and it opens here as soon as it is ready.</p>
+      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder will make tables, access rules and functions for you from a description in plain words. We are still finishing it, and it opens here as soon as it is ready.</p>
     </div>
   );
 }
@@ -207,7 +205,7 @@ export function NotOnPlan() {
     <div className="flex flex-col gap-2.5 pt-6">
       <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Not on the Free plan</p>
-      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder makes tables, access rules, flows and routes for you from a description in plain words. It comes with every paid plan.</p>
+      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder makes tables, access rules and functions for you from a description in plain words. It comes with every paid plan.</p>
       {org && <a className="text-ui-sm text-brand-fg hover:underline" href={`/${org}/billing/plans`}>Choose a plan</a>}
     </div>
   );
@@ -499,7 +497,7 @@ export default function Builder({ env, onClose, page = false }) {
           {!events.length && info?.available !== false && !notOnPlan && (
             <div className="flex flex-col gap-3 pt-6">
               <p className="m-0 text-body font-semibold text-fg">What should we build?</p>
-              <p className="m-0 text-ui-sm leading-[1.55] text-muted">Describe your app in plain words. It adds the tables, access rules, flows and routes here, and shows you each change.</p>
+              <p className="m-0 text-ui-sm leading-[1.55] text-muted">Describe your app in plain words. It adds the tables, access rules and functions here, and shows you each change.</p>
               <div className="mt-1 flex flex-col gap-2">
                 {STARTERS.map(([icon, name, prompt]) => (
                   <button key={name} type="button" onClick={() => setText(prompt)}

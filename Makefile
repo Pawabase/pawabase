@@ -1,7 +1,7 @@
 # Thin wrapper over bin/pawabase (run `bin/pawabase help` for everything it can do).
 # Pick compose variants with PAWABASE_STACKS, e.g. `make up PAWABASE_STACKS=prod,backup`.
 PB = bin/pawabase
-SERVICES = idhub tablo realtime storage_api flowrun mail control logs
+SERVICES = idhub tablo realtime storage_api mail functions control logs
 
 .DEFAULT_GOAL := help
 .PHONY: help env up down restart status logs psql doctor backup test test-sqlite studio clean
@@ -40,7 +40,7 @@ studio: ## where Studio is and how to sign in
 	@$(PB) studio
 
 test-sqlite: ## the services' tests with their tables in SQLite files (no database server needed)
-	@for s in idhub tablo storage_api flowrun mail logs; do echo "== $$s"; (cd apps/$$s && PAWABASE_TEST_ENGINE=sqlite uv run pytest -q) || exit 1; done
+	@for s in idhub tablo storage_api mail logs; do echo "== $$s"; (cd apps/$$s && PAWABASE_TEST_ENGINE=sqlite uv run pytest -q) || exit 1; done
 
 test: ## every package's and app's own tests
 	cd packages/gatekit && uv run pytest -q

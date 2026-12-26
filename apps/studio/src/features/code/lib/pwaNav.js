@@ -1,10 +1,10 @@
 // Finding your way around .pwa code in the editor: marks for what each thing is, reference counts,
-// hover cards, go to definition, references and rename.
+// hover cards, go to definition, and references.
 
 import { Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, hoverTooltip, keymap } from "@codemirror/view";
-import { blockGlyph, glyphSvg, kindGlyph } from "@/features/code/lib/pwaGlyphs";
-import { canRename, definition, index, references, symbolAt } from "@/features/code/lib/pwaIndex";
+import { glyphSvg, kindGlyph } from "@/features/code/lib/pwaGlyphs";
+import { definition, index, references, symbolAt } from "@/features/code/lib/pwaIndex";
 
 /** Send to the view when other files change, so counts and links stay true. */
 export const reindex = StateEffect.define();
@@ -89,13 +89,8 @@ function decorate(view, ctx) {
   for (const decl of idx.decls) {
     if (decl.file !== file || decl.from >= doc.length) continue;
     if (visible(decl.from)) {
-      mark(decl.from, new Mark(kindGlyph(decl.kind), decl.kind, decl.kind === "flow" ? "strong" : ""));
+      mark(decl.from, new Mark(kindGlyph(decl.kind), decl.kind));
       lens(decl.from, decl.key);
-    }
-    for (const step of decl.steps) {
-      if (step.from >= doc.length || !visible(step.from)) continue;
-      mark(step.from, new Mark(blockGlyph(step.block), step.block, step.block.startsWith("trigger.") ? "start" : ""));
-      if (!step.auto) lens(step.from, step.key);
     }
   }
   for (const r of idx.refs) {
@@ -158,12 +153,6 @@ function showReferences(view, ctx) {
   return Boolean(symbol);
 }
 
-function startRename(view, ctx) {
-  const symbol = symbolAt(projectIndex(view, ctx), ctx.file(), view.state.selection.main.head);
-  if (symbol) ctx.onRename?.(symbol.key, canRename(symbol.key));
-  return Boolean(symbol);
-}
-
 function card(title, glyph, body, foot) {
   const dom = document.createElement("div");
   dom.className = "cm-pwa-card";
@@ -188,14 +177,14 @@ function hover(ctx) {
     if (!symbol) return null;
     const target = definition(idx, symbol.key);
     const source = idx.files[target.file];
-    const start = source.lastIndexOf("\n", (target.step?.from ?? target.decl.from) - 1) + 1;
-    const next = target.step ? source.indexOf("\n", start) : target.decl.to;
-    const lines = source.slice(start, next < 0 ? source.length : next).split("\n");
+    const start = source.lastIndexOf("\n", (target.decl.from) - 1) + 1;
+    const next = target.decl.to;
+    const lines = source.slice(start, next).split("\n");
     const indent = lines[0].length - lines[0].trimStart().length;
     const preview = lines.slice(0, 9).map((l) => l.slice(indent)).join("\n") + (lines.length > 9 ? "\n…" : "");
     const used = references(idx, symbol.key).filter((r) => !r.declaration).length;
-    const title = symbol.key.replace(":", " ").replace(/^step (.*)\/(.*)$/, "step $2 of $1");
-    const glyph = target.step ? blockGlyph(target.step.block) : kindGlyph(target.decl.kind);
+    const title = symbol.key.replace(":", " ");
+    const glyph = kindGlyph(target.decl.kind);
     return {
       pos: symbol.from,
       end: symbol.to,
@@ -234,7 +223,6 @@ export function pwaNavigation(ctx) {
       { key: "F12", run: (view) => goToDefinition(view, ctx) },
       { key: "Mod-b", preventDefault: true, run: (view) => goToDefinition(view, ctx) },
       { key: "Shift-F12", run: (view) => showReferences(view, ctx) },
-      { key: "F2", run: (view) => startRename(view, ctx) },
       { key: "Mod-p", preventDefault: true, run: () => (ctx.onPalette?.(), true) },
     ])),
     EditorView.domEventHandlers({

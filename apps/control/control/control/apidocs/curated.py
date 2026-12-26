@@ -335,7 +335,7 @@ CURATED: dict[str, dict[str, Any]] = {
     "GET /storage/v1/share/{token}": one(
         200, "(the shared object's bytes)", media="application/octet-stream"
     ),
-    # ── realtime, flows, hooks ───────────────────────────────────────────────
+    # ── realtime, functions, hooks ───────────────────────────────────────────────
     "GET /realtime/v1/channels/{channel}/presence": one(
         200,
         {
@@ -370,7 +370,7 @@ CURATED: dict[str, dict[str, Any]] = {
     "GET /realtime/v1/sse": one(
         200, 'event: order.updated\ndata: {"status":"paid"}\n\n', media="text/event-stream"
     ),
-    "POST /flows/v1/{name}": one(200, {"ok": True}),
+    "POST /functions/v1/{name}": one(200, {"ok": True}),
     "POST /hooks/v1/{env}/{slug}": one(202, {"accepted": True, "event_id": ULID}),
     "POST /internal/v1/publish": one(
         200,
@@ -389,23 +389,7 @@ CURATED: dict[str, dict[str, Any]] = {
                 "publishable": "pk_live_example_shown_once",
                 "secret": "sk_live_example_shown_once",
             },
-            "copied": {"resources": 4, "policies": 2, "flows": 3},
-        },
-    ),
-    "GET /platform/v1/routes/{key}": one(
-        200,
-        {
-            **ROW,
-            "method": "POST",
-            "path": "/orders/{id}/pay",
-            "name": "Pay order",
-            "policy": "authenticated",
-            "handler_type": "flow",
-            "handler": "pay-order",
-            "rate_limit": {},
-            "cache_ttl": 0,
-            "tags": [],
-            "enabled": True,
+            "copied": {"resources": 4, "policies": 2},
         },
     ),
     "GET /platform/v1/database/tables/{table}": one(
@@ -433,9 +417,6 @@ CURATED: dict[str, dict[str, Any]] = {
             "foreign_keys": [],
         },
     ),
-    "POST /platform/v1/webhook-deliveries/{delivery_id}/redeliver": one(
-        200, {"delivery_id": ULID, "job_id": ULID}
-    ),
     "GET /platform/v1/types": one(
         200, "export interface Order {\n  id: string;\n  total: number;\n}\n", media="text/plain"
     ),
@@ -451,7 +432,6 @@ CURATED: dict[str, dict[str, Any]] = {
             "created_at": NOW,
             "retired_at": NOW,
             "resources": 4,
-            "routes": 2,
         },
     ),
     "POST /platform/v1/resources/{name}/indexes/{index}/drop": one(
@@ -587,7 +567,7 @@ CURATED: dict[str, dict[str, Any]] = {
         {
             "ok": True,
             "errors": [],
-            "counts": {"resource": 1, "flow": 1, "route": 1, "seed_rows": 2},
+            "counts": {"resource": 1, "policy": 1, "seed_rows": 2},
             "project": {
                 "name": "Shop",
                 "description": "A small shop: products, orders and an order email.",
@@ -606,7 +586,7 @@ CURATED: dict[str, dict[str, Any]] = {
         },
     ),
     "POST /platform/v1/code/install": one(
-        201, {"environment": "development", "revealed": {}, "counts": {"resource": 1, "flow": 1}}
+        201, {"environment": "development", "revealed": {}, "counts": {"resource": 1, "policy": 1}}
     ),
     "POST /platform/v1/integrations/bachs/check": one(
         200, {"mode": "sandbox", "base_url": "https://sandbox-api.bachs.io"}

@@ -6,7 +6,6 @@ import { ProviderLogo } from "@/shared/components/ProviderLogo";
 import { Badge, Button, buttonClass, cn, copyToClipboard, EmptyState, FlatSections, ExportMenu, Field, IconButton, JsonInput, Loading, Modal, PageHead, PageTabs, Popover, Section, SectionTabs, Segmented, Select, Sheet, SideMenu, Switch, Table, TagInput, useAction, when } from "@/shared/components/ui";
 import { PermissionPicker, RolePicker } from "@/features/users/components/AccessPickers";
 import { api, del, envPath, patch, post, put, uploadAvatar, useApi } from "@/app/core/api";
-import AuthWebhooks from "@/features/users/auth/Webhooks";
 import Domains from "@/features/users/auth/Domains";
 import Flow from "@/features/users/auth/Flow";
 import Invitations from "@/features/users/auth/Invitations";
@@ -51,7 +50,6 @@ const AUTH_ABOUT = {
   "token-profiles": "Connect other services with guided, short-lived tokens built from your users’ trusted identity and access data.",
   apikeys: "Keys people create for themselves to call the API as themselves.",
   machines: "Services and AI agents that call the API as themselves, with their own access and keys.",
-  webhooks: "Send auth events — sign-ups, sign-ins, password and MFA changes — to your own URLs, signed and retried, or run a flow the moment they happen.",
   mfa: "Authenticator apps, emailed codes and backup codes; who must use them, and who has.",
   sessions: "Everyone who is signed in right now, and how long a sign-in lasts.",
   protection: "Slow down guessing: lock accounts after repeated failures, and see who is locked.",
@@ -85,7 +83,6 @@ export default function Users({ env }) {
       {tab === "devices" && <Devices env={env} base={base} />}
       {tab === "apikeys" && <ApiKeys env={env} base={base} />}
       {tab === "machines" && <Machines env={env} base={base} />}
-      {tab === "webhooks" && <AuthWebhooks env={env} />}
       {tab === "mfa" && <Mfa env={env} base={base} />}
       {tab === "token-profiles" && <TokenProfiles env={env} base={base} />}
       {tab === "sessions" && <Sessions env={env} base={base} />}

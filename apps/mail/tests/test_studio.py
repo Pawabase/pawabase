@@ -82,24 +82,11 @@ async def test_publishing_turns_the_draft_into_a_numbered_version(api):
     assert restored["html"] == "<h1>v2</h1>"  # still live until published
 
 
-async def test_renaming_keeps_versions_and_names_flows_that_send_it(api, monkeypatch):
+async def test_renaming_keeps_versions(api):
     await _template(api)
     await api.studio.post(f"{ENV}/mail-templates/welcome/publish", json={})
-    flow = {
-        "name": "onboard",
-        "definition": {
-            "nodes": [{"id": "n1", "type": "email", "data": {"template": "welcome"}}],
-            "edges": [],
-        },
-    }
-
-    async def flows(n):
-        return [flow]
-
-    monkeypatch.setattr(mail_routes, "flows_of", flows)
     renamed = await api.studio.post(f"{ENV}/mail-templates/welcome/rename", json={"to": "hello"})
     assert renamed["name"] == "hello"
-    assert renamed["flows_to_update"] == ["onboard"]
     assert len((await api.studio.get(f"{ENV}/mail-templates/hello/versions"))["data"]) == 1
 
 

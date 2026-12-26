@@ -5,11 +5,11 @@ import { Badge, Button, Modal } from "@/shared/components/ui";
 export function checks(status) {
   const cfg = status.settings;
   return [
-    ["Prices set on your server", Boolean(cfg.before_start_flow), cfg.before_start_flow ? `Your flow ${cfg.before_start_flow} decides the amount.` : "The amount comes from the buyer's browser. Choose a before-start flow to price from your own data."],
+    ["Prices set on your server", Boolean(cfg.before_start_function), cfg.before_start_function ? `Your function ${cfg.before_start_function} decides the amount.` : "The amount comes from the buyer's browser. Choose a before-start function to price from your own data."],
     ["Return addresses limited", cfg.redirect_hosts.length > 0, cfg.redirect_hosts.length ? cfg.redirect_hosts.join(", ") : "Buyers can be sent to any address after paying. List your own hosts."],
     ["Amounts and currencies limited", cfg.currencies.length > 0 || cfg.min_amount !== null || cfg.max_amount !== null, "Set the currencies and the smallest and largest amount you accept."],
     ["Unpaid payments capped", cfg.max_pending_per_user > 0, cfg.max_pending_per_user ? `${cfg.max_pending_per_user} open at once per person.` : "One person can open endless checkouts."],
-    ["Guests kept out", !cfg.allow_guest_payments, cfg.allow_guest_payments ? "Anyone can start a payment without signing in. Require the email and price it in a before-start flow." : "Only signed-in people can start a payment."],
+    ["Guests kept out", !cfg.allow_guest_payments, cfg.allow_guest_payments ? "Anyone can start a payment without signing in. Require the email and price it in a before-start function." : "Only signed-in people can start a payment."],
     ["Webhook verified", status.webhook.enabled, status.webhook.enabled ? "Every delivery is signed, checked and confirmed with Bachs." : "Connect it on the Webhook tab."],
   ];
 }

@@ -1,5 +1,5 @@
 // A project's published API reference: /docs/<org>/<project>/<environment>. Public (no sign-in), in the dashboard's design, built from
-// what the project's own server publishes (published.py): its tables, routes and flow endpoints, and the whole of the platform's own
+// what the project's own server publishes (published.py): its tables, and the whole of the platform's own
 // APIs its users call (sign-in, storage, realtime, AI).
 //
 // Every endpoint is a page of its own and is listed in the sidebar, so nothing hides: groups fold open and shut, and the one you're
@@ -21,7 +21,7 @@ import Assistant from "@/features/docs/Assistant";
 const METHOD_TEXT = { GET: "text-ok", POST: "text-info", PUT: "text-warn", PATCH: "text-warn", DELETE: "text-danger" };
 const MEMORY = "pawabase.docs.v3";
 const SDK_FRAMEWORKS = ["node", "react", "next", "vue", "python", "fastapi", "flutter"];
-const POLICY_WORDS = { public: "Anyone with a key", authenticated: "Signed-in people", owner: "The row's owner", service: "Servers with a secret key", custom: "Set by the owner's rule" };
+
 
 function remembered() {
   try { return JSON.parse(localStorage.getItem(MEMORY) || "{}") || {}; } catch { return {}; }
@@ -205,23 +205,17 @@ function Endpoint({ page, document, ctx, lang, setLang, tryIt, crumbs, TryPanel,
   const example = success?.media && (Object.values(success.media.examples || {})[0]?.value ?? success.media.example);
   const errors = operation ? errorsOf(operation) : [];
   const fields = entry.kind === "create" ? entry.fields.map((f) => ({ ...f, type: f.type === "choice" ? `one of ${(f.choices || []).join(", ")}` : f.type }))
-    : entry.kind === "flow" ? (entry.input || []).map((name) => ({ name, type: "any", description: "Read by the flow" }))
-    : entry.kind === "route" ? (entry.reads || []).map((name) => ({ name, type: "any", description: "Read by the route's flow" }))
     : [];
   const body = entry.body && typeof entry.body === "object" && Object.keys(entry.body).length && !fields.length ? entry.body : null;
   return (
     <>
       <Head crumbs={crumbs} title={page.label} method={entry.method} path={entry.path}>
-        {entry.description && entry.kind === "flow" && <Prose text={entry.description} />}
         {entry.note && <Prose text={entry.note} />}
         {tools}
       </Head>
       <div className="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
         <div className="flex min-w-0 flex-col gap-8">
           {operation?.description && <Prose text={operation.description} />}
-          {entry.kind === "flow" && (
-            <Block title="Who can run it"><p className="m-0 text-ui-sm text-muted">{POLICY_WORDS[entry.policy] || <>The <code className="font-mono">{entry.policy}</code> rule</>}. It answers with whatever the flow returns.</p></Block>
-          )}
           {params.length > 0 && <Block title="Parameters"><Rows rows={params.map((p) => ({ ...p, key: `${p.in}:${p.name}`, where: p.in === "path" ? "in the path" : "in the query" }))} /></Block>}
           {fields.length > 0 && <Block title="Body"><Rows rows={fields} /></Block>}
           {body && <Block title="Body"><pre className="m-0 max-h-[320px] overflow-auto rounded-card border border-line bg-sunken px-3.5 py-3 font-mono text-ui-sm leading-[1.6] text-fg">{highlight("json", JSON.stringify(body, null, 2))}</pre></Block>}
@@ -260,7 +254,7 @@ function Overview({ reference, nav, go, pages }) {
     <>
       <Head title={reference.title}>
         {reference.intro ? <Prose text={reference.intro} /> : (
-          <Prose text="Everything an app can call on this API: your own tables, routes and flows, and the platform's sign-in, file storage and live updates. Every endpoint has a page with its parameters, an example answer and code in the official SDKs or plain HTTP." />
+          <Prose text="Everything an app can call on this API: your own tables, and the platform's sign-in, file storage and live updates. Every endpoint has a page with its parameters, an example answer and code in the official SDKs or plain HTTP." />
         )}
       </Head>
       <div className="flex flex-col gap-10">
@@ -323,7 +317,7 @@ function Requests({ reference }) {
             { name: "400 / 422", type: "your request", description: "Something in it is missing or not valid; the message says what." },
             { name: "401", type: "who you are", description: "No key, a wrong key, or an expired access token." },
             { name: "403", type: "what you may do", description: "The key or the signed-in person isn't allowed to do this." },
-            { name: "404", type: "not there", description: "No such row, route or file (or you may not see it)." },
+            { name: "404", type: "not there", description: "No such row or file (or you may not see it)." },
             { name: "429", type: "slow down", description: "Too many calls: wait the seconds in `retry-after`." },
             { name: "5xx", type: "the server", description: "Something went wrong on the server; trying again later is safe for reads." },
           ]} />

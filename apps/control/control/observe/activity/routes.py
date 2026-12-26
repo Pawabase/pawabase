@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from gatekit import manage, plan, require_service
 from pydantic import BaseModel, Field
@@ -22,11 +21,7 @@ from control.observe.common import audit, dump, page_params
 from control.observe.health.advisor import count_rows
 
 #: Each definition the overview counts, and the list that holds it.
-COUNTED = (
-    ("resources", "tablo", "resources"), ("routes", "flowrun", "routes"), ("flows", "flowrun", "flows"), ("policies", "idhub", "policies"),
-    ("schemas", "tablo", "schemas"), ("buckets", "storage_api", "buckets"), ("webhooks", "flowrun", "webhooks"), ("subscriptions", "flowrun", "subscriptions"),
-    ("schedules", "flowrun", "schedules"), ("keys", "idhub", "keys"),
-)  # fmt: skip
+COUNTED = (("resources", "tablo", "resources"), ("policies", "idhub", "policies"), ("schemas", "tablo", "schemas"), ("buckets", "storage_api", "buckets"), ("keys", "idhub", "keys"))
 #: Limit variable key, and the setting holding the instance-wide value (``None`` where only the gateway knows it).
 LIMITS = (("MAX_USERS", None), ("MAX_API_KEYS_PER_ENVIRONMENT", None), ("MAX_UPLOAD_BYTES", None))
 
@@ -164,10 +159,11 @@ def register(r: Router) -> None:
                 down.add(exc.service)
                 counts[name] = None
         counts["secrets"] = await Secret.all().count()
-        runs = await feeds.or_zero(feeds.count(n, "flow_runs", since=day), down)
-        run_failures = await feeds.or_zero(feeds.count(n, "flow_runs", since=day, status="failed"), down)
-        jobs = await feeds.or_zero(feeds.count(n, "jobs", since=day), down)
-        job_failures = await feeds.or_zero(feeds.count(n, "jobs", since=day, status="failed"), down)
+        try:
+            work = await feeds.functions(n, day)
+        except feeds.SourceDown as exc:
+            down.add(exc.service)
+            work = feeds.NOTHING
         telemetry = ctx.base_app.state.get("pawabase.telemetry")
         setup = await mail.setup(n)
         try:
@@ -177,13 +173,13 @@ def register(r: Router) -> None:
             emails = None
         return {
             "version": None,
-            "counts": {**{name: counts[name] for name, _, _ in COUNTED[:-1]}, "secrets": counts["secrets"], "keys": counts["keys"]},
+            "counts": {**counts, **work["counts"]},
             "last_24h": {
                 "events": await ActivityEvent.filter(occurred_at__gte=day).count(),
-                "flow_runs": runs,
-                "flow_failures": run_failures,
-                "jobs": jobs,
-                "job_failures": job_failures,
+                "function_runs": work["runs"]["total"],
+                "function_failures": work["runs"]["failed"],
+                "jobs": work["work"]["finished"],
+                "job_failures": work["work"]["failed"],
                 "mail": emails,
             },
             "requests": telemetry.summary() if telemetry else None,
@@ -194,13 +190,12 @@ def register(r: Router) -> None:
                 "storage": envvars.get("STORAGE_DRIVER") or "local",
                 "mail": "configured" if setup.get("configured") else "suppressed (not configured)",
                 "cache": "redis" if n.redis is not None else "none",
-                "queue": "flowrun",
                 "events": "redis" if n.redis is not None else "memory",
             },
             "unavailable": sorted(down),
         }
 
-    @r.get(f"{base}/analytics", tags=["observability"], summary="Requests, errors, latency, events and flow runs over time")
+    @r.get(f"{base}/analytics", tags=["observability"], summary="Requests, errors, latency, events and function runs over time")
     async def analytics(ctx: HttpContext):
         manage(ctx)
         n = control_of(ctx)
@@ -217,7 +212,6 @@ def register(r: Router) -> None:
             "environments": 1,
             "started_at": n.observe.started_at.isoformat(),
             "events_backend": "redis" if n.redis is not None else "memory",
-            "queue_backend": "flowrun",
             "cache_backend": "redis" if n.redis is not None else "none",
             "data_sources": {},
         }

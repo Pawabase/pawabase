@@ -18,29 +18,29 @@ describe("large projects", () => {
   });
 
   it("sends a small project whole", () => {
-    const files = { "a.pwa": "flow f {\n    on request\n    \n}\n" };
+    const files = { "a.pwa": "policy f {\n    condition: true\n    \n}\n" };
     const part = around(files, "a.pwa", doc(files["a.pwa"]), files["a.pwa"].indexOf("    \n") + 4);
     expect(part.files).toBe(files);
     expect([part.line, part.offset]).toEqual([3, 0]);
   });
 
   it("sends only the declaration around the cursor when the project is large", () => {
-    const other = `flow other {\n${"    a = control.noop()\n".repeat(500)}}\n`;
-    const mine = "flow mine {\n    on request\n    x\n}\n";
+    const other = `policy other {\n${"    a: true\n".repeat(500)}}\n`;
+    const mine = "policy mine {\n    condition: true\n    x\n}\n";
     const text = `${other}${mine}`;
     const pos = text.indexOf("    x") + 5;
     const part = around({ "a.pwa": text, "big.pwa": "y".repeat(400_000) }, "a.pwa", doc(text), pos, 300_000);
     expect(Object.keys(part.files)).toEqual(["a.pwa"]);
-    expect(part.files["a.pwa"]).toBe("flow mine {\n    on request\n    x\n");
+    expect(part.files["a.pwa"]).toBe("policy mine {\n    condition: true\n    x\n");
     expect(part.line).toBe(3);
     expect(part.offset + part.line).toBe(doc(text).lineAt(pos).number);
   });
 
   it("keeps a huge declaration's header and the lines nearest the cursor", () => {
-    const text = `flow huge {\n${"    a = control.noop()\n".repeat(5000)}    x`;
+    const text = `policy huge {\n${"    a: true\n".repeat(5000)}    x`;
     const part = around({ "a.pwa": text }, "a.pwa", doc(text), text.length, 1000);
     expect(part.files["a.pwa"].split("\n").length).toBeLessThan(320);
-    expect(part.files["a.pwa"].startsWith("flow huge {")).toBe(true);
+    expect(part.files["a.pwa"].startsWith("policy huge {")).toBe(true);
     expect(part.offset + part.line).toBe(doc(text).lines);
   });
 });

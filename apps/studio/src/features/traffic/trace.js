@@ -38,7 +38,7 @@ export async function loadTrace(env, id) {
     logs,
     summary: {
       duration_ms: total, failed: (edge?.status || main?.status || 0) >= 500, spans: steps.length, failed_spans: steps.filter((s) => s.status === "error").length,
-      db_queries: queries.length, db_ms: queries.reduce((sum, s) => sum + s.duration_ms, 0), logs: logs.length, flows: 0, events: 0, jobs: 0,
+      db_queries: queries.length, db_ms: queries.reduce((sum, s) => sum + s.duration_ms, 0), logs: logs.length,
       slowest_span: steps.reduce((a, b) => (!a || b.duration_ms > a.duration_ms ? b : a), null),
     },
   };

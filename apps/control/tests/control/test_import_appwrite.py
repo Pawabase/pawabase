@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 import httpx
 import pytest
 
-from control.control.importer import keys
+from control.control.importer import keys, runs
 from control.control.importer.sources.appwrite import AppwriteSource
 from control.platform.ids import is_ulid
 from tests.control.hashes import bcrypt
@@ -339,3 +342,11 @@ async def test_moving_an_appwrite_project_in(api, fake_appwrite):
 
     objects = await api.studio.get(f"{PLATFORM}/envs/development/buckets/photos/objects?prefix=p1/")
     assert [o["key"] for o in objects["files"]] == ["p1/cat.png"]
+
+
+async def test_a_move_cut_short_by_a_restart_can_be_started_again():
+    old = datetime.now(UTC) - timedelta(minutes=10)
+    silent = SimpleNamespace(state="running", error="", updated_at=old, save=AsyncMock())
+    assert (await runs.settled(silent)).state == "failed" and "Start it again" in silent.error
+    busy = SimpleNamespace(state="running", error="", updated_at=datetime.now(UTC), save=AsyncMock())
+    assert (await runs.settled(busy)).state == "running"

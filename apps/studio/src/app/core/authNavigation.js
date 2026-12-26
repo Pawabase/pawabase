@@ -36,7 +36,7 @@ export const AUTH_GROUPS = [
     ["sessions", "Sessions", "clock"], ["devices", "Devices", "terminal"],
   ] },
   { section: "Developers", title: "Access", items: [
-    ["token-profiles", "Token profiles", "keys"], ["apikeys", "User API keys", "keys"], ["machines", "Machines & agents", "terminal"], ["webhooks", "Auth webhooks", "webhooks"],
+    ["token-profiles", "Token profiles", "keys"], ["apikeys", "User API keys", "keys"], ["machines", "Machines & agents", "terminal"],
   ] },
   { section: "Records", title: "Activity", items: [
     ["events", "Sign-in activity", "events"], ["privacy", "Data requests", "audit"], ["transfer", "Import & export", "upload"],

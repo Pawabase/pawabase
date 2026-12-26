@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import Layout from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Button, EmptyState, Field, Modal, PageHead, Segmented, Select, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Button, EmptyState, Field, Modal, PageHead, PageTabs, Select, Table, useAction, when } from "@/shared/components/ui";
 import { del, post, put, useApi } from "@/app/core/api";
+import Events from "@/features/functions/Events";
 import FunctionView, { ACCESS } from "@/features/functions/FunctionView";
+import Triggers from "@/features/functions/Triggers";
+import Webhooks from "@/features/functions/Webhooks";
+
+// Each view with what its button makes
+const VIEWS = [["functions", "Functions", "New function"], ["schedules", "Schedules", "New schedule"], ["events", "Events", "Send an event"], ["webhooks", "Webhooks", "New webhook"], ["values", "Values", "New value"]];
 
 const address = () => new URLSearchParams(window.location.search);
 
-/** What the address asks for: a function (`?name=`) or the values (`?view=values`). */
+/** What the address asks for: a function (`?name=`), or one of the other views (`?view=events`). */
 function useAddress() {
   const [at, setAt] = useState(address);
   useEffect(() => {
@@ -24,11 +30,13 @@ function useAddress() {
   return [at, go];
 }
 
+const counted = (n, name) => `${n} ${name}${n === 1 ? "" : "s"}`;
+
 export default function Functions() {
   const [at, go] = useAddress();
   const name = at.get("name");
   if (name) return <FunctionView key={name} name={name} onBack={() => go({})} />;
-  return <Everything view={at.get("view") === "values" ? "values" : "functions"} go={go} />;
+  return <Everything key={at.get("view")} view={VIEWS.some(([key]) => key === at.get("view")) ? at.get("view") : "functions"} go={go} />;
 }
 
 function Everything({ view, go }) {
@@ -42,18 +50,19 @@ function Everything({ view, go }) {
       </Layout>
     );
   }
-  const values = view === "values";
   return (
     <Layout title="Functions">
       <PageHead
         title="Functions"
-        actions={<>
-          <Segmented value={view} onChange={(next) => go(next === "values" ? { view: next } : {})} options={[["functions", "Functions"], ["values", "Values"]]} />
-          <Button variant="primary" onClick={() => setAdding(true)}>{values ? "New value" : "New function"}</Button>
-        </>}
+        actions={<Button variant="primary" onClick={() => setAdding(true)}>{VIEWS.find(([key]) => key === view)[2]}</Button>}
       />
+      <PageTabs className="mb-4" value={view} onChange={(next) => go(next === "functions" ? {} : { view: next })} tabs={VIEWS.map(([value, label]) => ({ value, label }))} />
       {functions.data && !functions.data.ready && <Alert className="mb-4">Functions is starting. Calls work in a moment.</Alert>}
-      {values ? <Values adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} /> : <>
+      {view === "schedules" && <Triggers adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
+      {view === "events" && <Events sending={adding} onSent={() => setAdding(false)} />}
+      {view === "webhooks" && <Webhooks adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
+      {view === "values" && <Values adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
+      {view === "functions" && <>
         <Table
           framed
           state={functions}
@@ -63,12 +72,14 @@ function Everything({ view, go }) {
           onRowClick={(f) => go({ name: f.name })}
           filters={[
             { any: "Any caller", of: (f) => f.access, options: ACCESS.map(([key, label]) => [key, label]) },
+            { any: "Any start", of: (f) => [f.events ? "event" : null, f.schedules ? "schedule" : null].filter(Boolean), options: [["event", "By events"], ["schedule", "By the clock"]] },
             { any: "Any result", of: (f) => (f.failures ? "failed" : f.calls ? "ok" : "quiet"), options: [["failed", "With failures"], ["ok", "No failures"], ["quiet", "Not called"]] },
           ]}
-          empty={<EmptyState title="No functions yet" action={<Button onClick={() => setAdding(true)}><Icon name="plus" size={14} />New function</Button>}>Write JavaScript or TypeScript, deploy it, and call it at its own address.</EmptyState>}
+          empty={<EmptyState title="No functions yet" action={<Button onClick={() => setAdding(true)}><Icon name="plus" size={14} />New function</Button>}>Write JavaScript or TypeScript and call it at its own address, or run it when something happens.</EmptyState>}
           columns={[
             { label: "Name", key: "name", sort: (f) => f.name, render: (f) => <span className="font-medium-plus">{f.name}</span> },
             { label: "Who can call", sort: (f) => f.access, render: (f) => ACCESS.find(([key]) => key === f.access)?.[1] },
+            { label: "Also runs", render: (f) => <span className="text-muted">{[f.events && counted(f.events, "event"), f.schedules && counted(f.schedules, "schedule")].filter(Boolean).join(", ") || "—"}</span> },
             { label: "Calls, 24 hours", sort: (f) => f.calls, align: "right", render: (f) => f.calls.toLocaleString() },
             { label: "Failed", sort: (f) => f.failures, align: "right", render: (f) => <span className={f.failures ? "text-danger" : "text-faint"}>{f.failures.toLocaleString()}</span> },
             { label: "Average time", sort: (f) => f.ms || 0, align: "right", render: (f) => (f.ms == null ? <span className="text-faint">—</span> : `${Math.round(f.ms)} ms`) },

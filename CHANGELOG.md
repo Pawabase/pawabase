@@ -4,7 +4,16 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
-- **Functions: write JavaScript or TypeScript and run it in your project.** A new service, `functions`, that is off unless asked for: `PAWABASE_STACKS=functions bin/pawabase up`. Each call runs in a sandbox of its own, at `/functions/v1/<name>`, for your apps, for signed-in users or for anyone. In Studio, Functions has an editor, a place to try code before deploying it, runs with their logs, and values for keys. The all-in-one image does not have it yet.
+- **Functions are part of every project.** Write JavaScript or TypeScript and it runs in your project, each call in a sandbox of its own, at `/functions/v1/<name>` for your apps, for signed-in people (with a role, if you say so) or for anyone. In Studio, Functions has an editor, a place to try code before deploying it, runs with their logs, and values for keys.
+  - **Packages from npm**, installed when you deploy, from the code's imports. Versions stay the same until you change them.
+  - **Events**: a function runs when a row is added, changed or deleted, when someone signs up, or on an event your code sends. **Schedules**: by a cron expression, or every so many seconds. Work that fails is tried again, and kept with its error if it never succeeds. A function cannot start itself for ever.
+  - **Webhooks**: signed messages to other servers about the project's events, with every delivery and its answer.
+  - **The project from inside a function**: `user`, `pawabase` (the client as whoever called, under their policies), `can()` to ask a policy, and `cache`, `emit()` and `queue()`. `admin` (past every policy) and `sql` are off until you allow them for the function. The code never holds a key.
+- **Flows are gone, and Flowrun with them.** Functions do that work now: code that runs on a request, an event or a schedule, and signed webhooks to other servers. Custom routes, inbound webhooks and event subscriptions went too; a function anyone may call takes their place. A project that has flows **loses them when it is updated**: nothing is carried over to functions. What Flowrun kept stays in the database, in the `flows` schema, and nothing uses it.
+- Payments ask a **function** before a checkout starts (`before_start_function`), where they asked a flow.
+- `PAWABASE_OFF` in `.env` is the one place that says which parts a project runs without, for compose, for `docker/vm` and for the all-in-one image. `docker/compose/without-functions.yml` is new.
+- Backups, restores and the move to Postgres take functions along, with their triggers, values and webhooks.
+- An import from Supabase or Appwrite that stopped half way says so and can be started again.
 
 ## 1.5.0: sign-in email through Cloud (2026-12-26)
 

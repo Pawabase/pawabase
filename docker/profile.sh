@@ -1,7 +1,7 @@
 # Sourced by docker/aio/entrypoint.sh (the all-in-one image) and docker/vm/sizes.sh (a server running compose): sizes everything to what may be used.
 # Reads the CPU and memory limits of the container it runs in (the whole machine when there are none), picks a profile, and exports the settings.
 #
-#   tiny      up to 1.5 GB of memory, or less than one CPU   jobs run inside flowrun, small Postgres
+#   tiny      up to 1.5 GB of memory, or less than one CPU   small Postgres
 #   small     up to 3.5 GB                                   a larger Postgres
 #   standard  more                                           grows with the machine: processes with its CPUs, Postgres with its memory
 #
@@ -59,11 +59,12 @@ fi
 workers() { [ "$PAWABASE_PROFILE" = standard ] && atleast $(( SHARE * $1 / 8 )) 1 || echo 1; }   # $1: eighths of a process per CPU
 least=1; [ "$PAWABASE_PROFILE" = standard ] && least=2
 default TABLO_WORKERS "${AIO_WORKERS:-$(atleast "$(workers 4)" $least)}"
-for part in IDHUB REALTIME FLOWRUN; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
+for part in IDHUB REALTIME; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
 for part in CONTROL STORAGE_API MAIL LOGS; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
-default FLOWRUN_WORKER_PROCESSES "$(workers 2)"
-PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS ))
-[ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES + FLOWRUN_WORKER_PROCESSES ))   # tiny runs jobs inside flowrun
+# How many functions run at the same time; more wait their turn. Each may use 64 MB, few do.
+# Memory only: how many use the processors at once is seen to by the service. One that waits takes 3 MB, with large packages 15, at most 64.
+case "$PAWABASE_PROFILE" in tiny) default FUNCTIONS_AT_ONCE 4 ;; small) default FUNCTIONS_AT_ONCE 12 ;; *) default FUNCTIONS_AT_ONCE "$(atmost "$(atleast $(( MEM_MB / 200 )) 12)" 50)" ;; esac
+PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS + 1 ))   # and functions, always one
 
 # PAWABASE_SHARED: how many processes run all the services together, or 0 to give each service its own. One uses about 220 MB; together they may take
 # about 40% of the memory. SQLite lets one process write at a time, so there it is always one.
@@ -72,28 +73,22 @@ elif [ "$CORES" -le 4 ]; then default PAWABASE_SHARED "$(atmost "$CORES" "$(atle
 else default PAWABASE_SHARED 0; fi
 case "$PAWABASE_SHARED" in *[!0-9]*) echo "pawabase: PAWABASE_SHARED is a number of processes, not '$PAWABASE_SHARED'"; exit 1 ;; esac
 if [ "${PAWABASE_DB:-postgres}" = sqlite ] && [ "$PAWABASE_SHARED" -gt 1 ]; then PAWABASE_SHARED=1; fi
-if [ "$PAWABASE_SHARED" -gt 0 ]; then   # each process holds the connections of every service, and takes jobs too
-  default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true
+if [ "$PAWABASE_SHARED" -gt 0 ]; then   # each process holds the connections of every service
   default DB_POOL_SIZE 1; default DB_MAX_OVERFLOW 5
   default PG_MAX_CONNECTIONS $(( PAWABASE_SHARED * 100 ))
 fi
 
 case "$PAWABASE_PROFILE" in
   tiny)
-    default FLOWRUN_INLINE_WORKER true; default FLOWRUN_INLINE_SCHEDULER true   # two Python processes fewer
-    default FLOWRUN_WORKER_CONCURRENCY 4
     default DB_POOL_SIZE 1; default DB_MAX_OVERFLOW 5                            # connections kept open per process, and how many more when busy
     default PG_SHARED_BUFFERS 64MB; default PG_CACHE_SIZE 256MB; default PG_WORK_MEM 2MB; default PG_MAINTENANCE_MEM 32MB
     default PG_MAX_CONNECTIONS 100; default PG_MAX_WAL 512MB; default PG_PARALLEL 0
     default GOMEMLIMIT 64MiB; default NODE_OPTIONS "--max-old-space-size=96" ;;
   small)
-    default FLOWRUN_INLINE_SCHEDULER true
-    default FLOWRUN_WORKER_CONCURRENCY 8
     default DB_POOL_SIZE 2; default DB_MAX_OVERFLOW 6
     default PG_SHARED_BUFFERS 128MB; default PG_CACHE_SIZE 768MB; default PG_WORK_MEM 4MB; default PG_MAINTENANCE_MEM 64MB
     default PG_MAX_CONNECTIONS 200; default PG_MAX_WAL 1GB; default PG_PARALLEL 0 ;;
   standard)
-    default FLOWRUN_WORKER_CONCURRENCY 16
     default DB_POOL_SIZE 2; default DB_MAX_OVERFLOW 6
     default PG_SHARED_BUFFERS "$(atmost $(( MEM_MB / 5 )) 16384)MB"; default PG_CACHE_SIZE "$(( MEM_MB / 2 ))MB"
     default PG_WORK_MEM "$(atmost "$(atleast $(( MEM_MB / 1024 )) 4)" 64)MB"; default PG_MAINTENANCE_MEM "$(atmost $(( MEM_MB / 32 )) 2048)MB"
@@ -104,9 +99,10 @@ esac
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}" PAWABASE_PROFILE   # glibc otherwise keeps a memory pool per thread
 
 # PAWABASE_OFF leaves optional parts out: -e PAWABASE_OFF=studio,realtime
-PAWABASE_OFF="${PAWABASE_OFF:-}"; export PAWABASE_OFF
+# Projects made before Flowrun was removed name it there still, so it is taken out rather than refused.
+PAWABASE_OFF="$(printf '%s' "${PAWABASE_OFF:-}" | tr -d ' ' | tr ',' '\n' | grep -vx flowrun | paste -sd, - || true)"; export PAWABASE_OFF
 for part in ${PAWABASE_OFF//,/ }; do
-  case "$part" in studio|realtime|logs|flowrun|mail) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs, flowrun and mail, not '$part'"; exit 1 ;; esac
+  case "$part" in studio|realtime|logs|mail|functions) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs, mail and functions, not '$part'"; exit 1 ;; esac
 done
 
 # PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
@@ -120,7 +116,7 @@ for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
     realtime) PROCESSES=$(( PROCESSES - REALTIME_WORKERS )) ;;
     mail) PROCESSES=$(( PROCESSES - MAIL_WORKERS )) ;;
     logs) PROCESSES=$(( PROCESSES - LOGS_WORKERS )) ;;
-    flowrun) PROCESSES=$(( PROCESSES - FLOWRUN_WORKERS )); [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES - FLOWRUN_WORKER_PROCESSES )) ;;
+    functions) PROCESSES=$(( PROCESSES - 1 )) ;;
   esac
 done
 

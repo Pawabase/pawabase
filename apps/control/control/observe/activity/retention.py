@@ -2,7 +2,7 @@
 
 A project's plan sets the days for each kind (a limit named like the setting: ``request_retention_days``). Where the plan says nothing the
 setting of the same name applies, and ``0`` there keeps the log for ever. Once a day :func:`sweep` deletes what is older. The other
-logs (sign-ins, flow runs, events, deliveries, jobs, mail) are swept by the service that keeps them.
+logs (sign-ins, function runs, events, deliveries, mail) are swept by the service that keeps them.
 """
 
 from __future__ import annotations

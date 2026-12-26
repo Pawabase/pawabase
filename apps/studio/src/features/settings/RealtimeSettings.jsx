@@ -23,7 +23,7 @@ export default function RealtimeSettings({ env }) {
         <EnvSaveBar editor={editor} />
         <Card icon="realtime" title="Channel access" description="Who may subscribe and publish. Applies to new connections within about 30 seconds.">
           <div className="flex flex-col gap-3">
-            <Switch checked={realtime.allow_client_publish !== false} onChange={(v) => setRealtime({ allow_client_publish: v })} label="Apps may publish" hint="Off: only your servers and flows publish; apps can still listen." />
+            <Switch checked={realtime.allow_client_publish !== false} onChange={(v) => setRealtime({ allow_client_publish: v })} label="Apps may publish" hint="Off: only your servers and functions publish; apps can still listen." />
             <Field label="Default rule" hint="Used by any channel that matches none of the rules below."><PolicyPicker value={realtime.default_policy ?? null} onChange={(v) => setRealtime({ default_policy: v })} policies={names} nullLabel="Default (signed-in users)" /></Field>
             <Section icon="layers" title="Rules for particular channels" description="Matched top to bottom. A pattern can use * as a wildcard, and {{ auth.org }} for the user's organization.">
               {rules.length === 0 && <p className="text-ui-sm leading-normal text-muted">No rules yet: every channel uses the default rule.</p>}

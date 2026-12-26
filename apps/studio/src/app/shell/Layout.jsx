@@ -16,7 +16,6 @@ import { AUTH_GROUPS, AUTH_PAGES } from "@/app/core/authNavigation";
 import { currentSection, sidebarSections } from "@/app/core/sidebarSections";
 import { hasPage, pageGap, useEngine } from "@/app/core/engine";
 import { DATA_PAGES, dataNavigation } from "@/app/core/dataNavigation";
-import { FLOWRUN_GROUPS, FLOWRUN_PAGES, FLOWRUN_SECTIONS, flowrunItemOpen } from "@/app/core/flowrunNavigation";
 import { SchemaPicker, chooseSchema, tablesHref, useDataSubnav } from "@/app/shell/DataNav";
 import { useTableListHidden } from "@/app/core/secondaryNav";
 
@@ -93,27 +92,26 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
 
 /**
  * The sidebar, grouped by what a person is doing: Build (database, sign-in, files, policies and the
- * services beside them, with Flowrun, which holds everything that runs on its own), Connect (how the outside reaches the API), Monitor (how it is
+ * services beside them; Functions is the project's own code and what runs on its own), Connect (how the outside reaches the API), Monitor (how it is
  * doing) and Project (backups, secrets, plan). A page goes in the group of what it is
  * about. Every entry is a page; one with sections lists them under itself only while it is open. Keep it short enough to read
  * without scrolling: a deep section is found with ⌘K (see ``sectionDestinations``) rather than with another sidebar row.
  */
 export const ENV_NAV = [
   { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
-  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["mail", "Mail"], ["flowrun", "FLOWRUN", "flows", "bolt"], ["functions", "Functions"]] },
+  { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["functions", "Functions"], ["mail", "Mail"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["agents", "Agents", null, "sparkle"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
   { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
 ];
 
-/** The sidebar of this project: Flowrun and Mail are only there when the project has them. */
+/** The sidebar of this project: Functions and Mail are only there when the project has them. */
 export const navFor = (engine) => ENV_NAV.map((group) => ({ ...group, items: group.items.filter(([key]) => hasPage(key, engine)) }));
 
 // The pastel each section wears on its sheet headers and empty states.
 export const SECTION_TONES = {
-  resources: "lavender", schemas: "sky", policies: "mint", routes: "peach",
-  flows: "lavender", subscriptions: "rose", schedules: "butter", webhooks: "peach",
-  "inbound-hooks": "mint", mail: "rose", buckets: "sky", storage: "sky",
+  resources: "lavender", schemas: "sky", policies: "mint",
+  mail: "rose", buckets: "sky", storage: "sky",
 };
 
 const ENV_TONES = ["lavender", "peach", "mint", "butter", "sky", "rose"];
@@ -302,7 +300,7 @@ function SubNav({ subnav, flat }) {
 }
 
 /** The pages inside the open page, as a second sidebar: the page's name, then its sections in groups. Nothing shows when it has none. */
-function SecondaryNav({ env, section, subnav, flowPage }) {
+function SecondaryNav({ env, section, subnav }) {
   const sections = useSections();
   const entry = navEntry(section);
   const navKey = entry?.[0];
@@ -311,7 +309,6 @@ function SecondaryNav({ env, section, subnav, flowPage }) {
   const gap = pageGap(section, useEngine());
   if (!env || !entry || gap) return null;
   if (navKey === "data") return <DataSidebar env={env} section={section} />;
-  if (navKey === "flowrun") return flowPage ? null : <FlowrunSidebar env={env} section={section} label={label} />; // the flow editor fills the screen
   if (navKey === "users") return <AuthSidebar env={env} section={section} label={label} />;
   let nested = null;
   if (!sections) {
@@ -390,35 +387,6 @@ function AuthSidebar({ env, section, label }) {
           );
         })}
       </div>
-    </aside>
-  );
-}
-
-/** Flowrun's pages as links, for its second sidebar and, on a narrow screen, under its link in the menu. */
-function FlowrunLinks({ env, section }) {
-  useAddressSection("flowrun", true); // the address can change which entry is open without changing the page
-  const search = typeof window === "undefined" ? "" : window.location.search;
-  return FLOWRUN_GROUPS.map((group, index) => (
-    <div key={group.title || "pages"} role="group" aria-label={group.title || "FLOWRUN"} className={cn("flex flex-col gap-0.5", index > 0 && "mt-2")}>
-      {group.title && <div className={groupTitle}>{group.title}</div>}
-      {group.items.map((item) => {
-        const [page, name, icon, part] = item;
-        return (
-          <Link key={`${page}${part || ""}`} href={`${envHref(env, page)}${part ? `?section=${part}` : ""}`} data-subnav data-tour={part ? undefined : `nav-${page}`} className={navItem} aria-current={flowrunItemOpen(item, section, search) ? "page" : undefined}>
-            <span className={navTile}><Icon name={icon} size={18} /></span>
-            <span className="min-w-0 flex-1 truncate">{name}</span>
-          </Link>
-        );
-      })}
-    </div>
-  ));
-}
-
-function FlowrunSidebar({ env, section, label }) {
-  return (
-    <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-canvas navigation:flex" aria-label={`${label} pages`}>
-      <h2 className="m-0 shrink-0 border-b border-line px-5 pt-[18px] pb-3 text-heading font-semibold tracking-[-0.01em]">{label}</h2>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-6"><FlowrunLinks env={env} section={section} /></div>
     </aside>
   );
 }
@@ -548,7 +516,7 @@ function useAddressSection(page, active) {
 }
 
 // These pages are one sidebar link. Their sections are tabs on the page, the way Realtime works.
-const PAGE_TABS = new Set(["traffic", "api-docs", "explorer", "storage", "realtime", "mail", "flows", "subscriptions", "settings"]);
+const PAGE_TABS = new Set(["traffic", "api-docs", "explorer", "storage", "realtime", "mail", "settings"]);
 
 function groupOpen(groups, hash) {
   try {
@@ -573,7 +541,7 @@ function navIcon(navKey, icon) {
   if (navKey === "pawa") {
     return <BrandMark size={18} alt="" />;
   }
-  return <Icon name={icon || navKey} size={18} filled={navKey === "flowrun"} />; // FLOWRUN is a service of its own: its icon is the solid one
+  return <Icon name={icon || navKey} size={18} />;
 }
 
 /** Pages that aren't finished, or aren't there yet: the sidebar says so next to their name. */
@@ -594,7 +562,7 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
   useEffect(() => { setOpen(active); }, [active]);
   const href = envHref(env, to || navKey);
   const gap = pageGap(navKey, useEngine()); // a page this project leaves out stays in the list, fainter; opening it says why
-  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={cn(navTile, navKey === "flowrun" && "text-fg")}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{PAGE_STAGE[navKey] && <span className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">{PAGE_STAGE[navKey]}</span>}</Link>;
+  if (!nested) return <Link data-tour={`nav-${navKey}`} href={href} title={gap?.title} className={cn(navItem, gap && "text-faint")} aria-label={label} data-label={label} aria-current={active ? "page" : undefined}><span className={navTile}>{navIcon(navKey, icon)}</span><span className={navLabel}>{label}</span>{PAGE_STAGE[navKey] && <span className="ml-auto shrink-0 rounded-chip border border-line px-1.5 py-px font-mono text-3xs leading-[14px] font-semibold uppercase tracking-[0.08em] text-faint navigation:group-data-[sidebar=collapsed]/shell:hidden">{PAGE_STAGE[navKey]}</span>}</Link>;
   return <div>
     <div className="relative">
       <Link data-tour={`nav-${navKey}`} href={href} className={cn(navItem, "pr-9", active && "text-fg")} aria-label={label} data-label={label} onClick={() => onExpand()}>
@@ -613,8 +581,7 @@ export function NavigationItem({ item: [navKey, label, to, icon], env, section, 
 
 /** Whether *item* is the page open now, or one of its sections or sub-pages is. */
 function holdsSection([navKey], section) {
-  // A page of Flowrun (Webhooks, Events) is never claimed by a sign-in tab that happens to share its name.
-  return section === navKey || (navKey === "users" && !FLOWRUN_SECTIONS.has(section) && !ENV_NAV.some((group) => group.items.some(([key]) => key === section)) && AUTH_GROUPS.some((group) => group.items.some(([key]) => key === section))) || (navKey === "data" && DATA_SECTIONS.includes(section)) || (navKey === "flowrun" && FLOWRUN_SECTIONS.has(section)) || (navKey === "explorer" && ["api-docs"].includes(section));
+  return section === navKey || (navKey === "users" && !ENV_NAV.some((group) => group.items.some(([key]) => key === section)) && AUTH_GROUPS.some((group) => group.items.some(([key]) => key === section))) || (navKey === "data" && DATA_SECTIONS.includes(section)) || (navKey === "explorer" && ["api-docs"].includes(section));
 }
 
 /** One group of the sidebar. Its name folds it away (remembered); the group holding the open page never folds. */
@@ -647,8 +614,6 @@ function navEntry(section) {
 const SUB_PAGES = Object.fromEntries([
   ...DATA_PAGES.map(([key, label]) => [key, label]),
   ...AUTH_PAGES.map((item) => [item.page, item.label]),
-  ...FLOWRUN_PAGES,
-  ["events", "Events"],
   ["api-docs", "API docs"],
 ]);
 
@@ -666,7 +631,7 @@ function pageTrail(env, section, title, crumbs) {
   if (section !== navKey && SUB_PAGES[section] && SUB_PAGES[section] !== label) steps.push({ label: SUB_PAGES[section], href: env ? envHref(env, section) : undefined });
   const seen = (text) => steps.some((s) => String(s.label).toLowerCase() === String(text).toLowerCase());
   // A page that is the sidebar entry itself (Users & auth under Users & sign-in) does not repeat its own name.
-  const rest = crumbs.length ? crumbs : title && navKey !== "overview" && navKey !== "flowrun" && section !== navKey ? [title] : [];
+  const rest = crumbs.length ? crumbs : title && navKey !== "overview" && section !== navKey ? [title] : [];
   for (const c of rest) { const text = crumbText(c); if (text && seen(text)) continue; steps.push({ label: text || c }); }
   return { icon: navIcon(navKey, icon), steps };
 }
@@ -780,8 +745,6 @@ export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar,
               const rows = group.items.map((item) => (
                 <div key={item[0]}>
                   <NavigationItem item={item} env={env} section={section} subnav={subnav} onNavigate={() => setNavOpen(false)} onExpand={() => { if (sidebar !== "expanded") setSidebar("expanded"); }} />
-                  {/* the second sidebar has no room on a narrow screen, so its links are here instead */}
-                  {item[0] === "flowrun" && FLOWRUN_SECTIONS.has(section) && <div className="mt-0.5 ml-5 border-l border-line pl-2 navigation:hidden"><FlowrunLinks env={env} section={section} /></div>}
                 </div>
               ));
               return group.title ? <NavGroup key={group.title} group={group} section={section}>{rows}</NavGroup> : <div key="top" role="group" aria-label="Overview" className="flex flex-col gap-0.5">{rows}</div>;
@@ -824,7 +787,7 @@ export function Sidebar({ env, envs, section, subnav, name, sidebar, setSidebar,
 
 sectionsHost.enabled = true;
 
-const frame = { props: { title: undefined, crumbs: [], subnav: undefined, full: false, flowPage: false }, slot: null, version: 0 };
+const frame = { props: { title: undefined, crumbs: [], subnav: undefined, full: false, workspace: false }, slot: null, version: 0 };
 const frameListeners = new Set();
 const changed = () => { frame.version += 1; frameListeners.forEach((listener) => listener()); };
 
@@ -841,7 +804,7 @@ function useFrame() {
 
 /** What a page tells the frame, compared by value so a page re-rendering as someone types does not re-render the frame. */
 function sameFrameProps(a, b) {
-  if (a.title !== b.title || a.full !== b.full || a.flowPage !== b.flowPage) return false;
+  if (a.title !== b.title || a.full !== b.full || a.workspace !== b.workspace) return false;
   try {
     return JSON.stringify(a.crumbs) === JSON.stringify(b.crumbs) && JSON.stringify(a.subnav) === JSON.stringify(b.subnav);
   } catch {
@@ -856,9 +819,9 @@ export function FrameSlot({ children }) {
 }
 
 /** The page's own frame: what each Studio page wraps its content in. */
-export default function Layout({ title, crumbs = [], children, full, subnav, flowPage = false }) {
+export default function Layout({ title, crumbs = [], children, full, subnav, workspace = false }) {
   useLayoutEffect(() => {
-    const next = { title, crumbs, subnav, full: Boolean(full), flowPage: Boolean(flowPage) };
+    const next = { title, crumbs, subnav, full: Boolean(full), workspace: Boolean(workspace) };
     if (!sameFrameProps(frame.props, next)) {
       frame.props = next;
       changed();
@@ -868,7 +831,7 @@ export default function Layout({ title, crumbs = [], children, full, subnav, flo
 }
 
 export function StudioFrame() {
-  const { props: { title, crumbs, subnav, full, flowPage } } = useFrame();
+  const { props: { title, crumbs, subnav, full, workspace } } = useFrame();
   const { props, url, key: pageKey } = usePage();
   const moving = useMoving();
   const main = useRef(null);
@@ -881,7 +844,7 @@ export function StudioFrame() {
   const [navOpen, setNavOpen] = useState(false);
   const [sidebar, setSidebar] = useSidebarMode();
   const narrow = useNarrow();
-  const sidebarBeforeFlow = useRef(sidebar);
+  const sidebarBefore = useRef(sidebar);
   // Anything that asks for Pawa (a link, the old shortcut) opens its page.
   useEffect(() => {
     const open = () => { if (env) router.visit(envHref(env, "pawa")); };
@@ -902,15 +865,15 @@ export function StudioFrame() {
     return () => window.removeEventListener("keydown", dismiss);
   }, [navOpen]);
   useEffect(() => {
-    if (!flowPage) return undefined;
-    sidebarBeforeFlow.current = sidebar;
+    if (!workspace) return undefined;
+    sidebarBefore.current = sidebar;
     if (sidebar !== "collapsed") setSidebar("collapsed");
     return () => {
-      if (sidebarBeforeFlow.current !== "collapsed") setSidebar(sidebarBeforeFlow.current);
+      if (sidebarBefore.current !== "collapsed") setSidebar(sidebarBefore.current);
     };
   // The editor owns this temporary navigation mode for its lifetime.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flowPage]);
+  }, [workspace]);
   useEffect(() => {
     const key = (event) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "b" || narrow) return;
@@ -937,13 +900,13 @@ export function StudioFrame() {
           <Sidebar env={env} envs={envs} section={section} subnav={subnav} name={name} sidebar={mode} setSidebar={setSidebar} navRef={navRef} setNavOpen={setNavOpen} confined={confined}
             runtime={runtime} studioProject={studioProject} />
         </div>
-        <SecondaryNav env={env} section={section} subnav={subnav} flowPage={flowPage} />
+        <SecondaryNav env={env} section={section} subnav={subnav} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1">
             {navOpen && <div className="fixed inset-0 z-39 animate-fade bg-overlay" onClick={() => setNavOpen(false)} />}
             <div className="flex h-full min-w-0 flex-1 flex-col">
               <div className="relative flex min-h-0 flex-1 flex-col">
-                <main ref={main} className={cn("main min-h-0 min-w-0 flex-1 bg-canvas", flowPage ? "overflow-hidden" : "overflow-auto")}>
+                <main ref={main} className={cn("main min-h-0 min-w-0 flex-1 bg-canvas", workspace ? "overflow-hidden" : "overflow-auto")}>
                 {/* The page column. Its regions sit inside the gutter (padding, so a region's own mx-auto still centres it), 16px apart,
                     fading up one after another; a piece marked data-bleed (the page head, a tab strip, a data grid) reaches out over the
                     gutter to the full width instead. Full-height work areas own their geometry. */}
@@ -951,8 +914,8 @@ export function StudioFrame() {
                   ref={setSlot}
                   className={cn(
                     "content flex flex-col",
-                    full || flowPage ? "full h-full min-h-0" : cn("min-h-full px-gutter pb-12 [&>*:not([data-bleed])]:mt-4 [&>[data-bleed]]:-mx-gutter", stagger),
-                    flowPage && "flow-content w-full min-w-0 flex-1 overflow-hidden",
+                    full || workspace ? "full h-full min-h-0" : cn("min-h-full px-gutter pb-12 [&>*:not([data-bleed])]:mt-4 [&>[data-bleed]]:-mx-gutter", stagger),
+                    workspace && "w-full min-w-0 flex-1 overflow-hidden",
                   )}
                 />
               </main>

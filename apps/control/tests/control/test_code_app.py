@@ -107,27 +107,3 @@ org_role accountant { name: "Accountant", permissions: ["invoices.read"] }
     pulled = (await pull(api))["files"]
     assert "org_role accountant" in "".join(pulled.values())
     assert (await run(api, pulled))["changes"] == []
-
-
-async def test_a_hooks_signing_secret_comes_from_a_variable(api):
-    files = {
-        "a.pwa": """
-variable HOOK_KEY { secret: true }
-flow pay {\n    on request\n    done = return 200 {}\n}
-inbound_hook pay { secret: "${HOOK_KEY}", target_type: "flow", target: "pay" }
-"""
-    }
-    report = await run(api, files, variables={"HOOK_KEY": "whsec_mine_0123456789"})
-    assert report["ok"], report["errors"]
-    body = await api.studio.post(
-        f"{CODE}/deploy", json={"files": files, "variables": {"HOOK_KEY": "whsec_mine_0123456789"}}
-    )
-    assert "whsec_mine" not in str(body)
-    assert body["revealed"] == {}
-    refused = await run(
-        api,
-        {
-            "a.pwa": 'inbound_hook x { secret: "written-down", target: "pay" }\nflow pay {\n    on request\n    done = return 200 {}\n}'
-        },
-    )
-    assert not refused["ok"]

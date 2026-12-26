@@ -1,9 +1,9 @@
 """What happens after a Resource record changes.
 
-Every write, from the REST API, a flow, a function or a transaction, goes
+Every write, from the REST API, a function or a transaction, goes
 through :func:`after_write`: cached reads are invalidated by tag, a
 ``<resource>.<change>`` event goes onto the instance's stream, saying whether the
-Resource publishes ``events`` (flows, webhooks: control and flowrun) and ``realtime``
+Resource publishes ``events`` (functions and webhooks) and ``realtime``
 (the ``resource:<name>`` channel: realtime).
 """
 

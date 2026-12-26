@@ -29,7 +29,7 @@ class ServiceSend(BaseModel):
     html: str | None = None
     template: str | None = None
     data: dict[str, Any] | None = None
-    #: Who sends it (``auth``, ``flow:welcome``, …), shown in the log.
+    #: Who sends it (``auth``, ``function:welcome``, …), shown in the log.
     source: str = "api"
     from_email: str | None = None
     reply_to: str | None = None

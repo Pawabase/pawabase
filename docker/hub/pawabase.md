@@ -1,6 +1,6 @@
 # pawabase — Pawabase in one container
 
-The whole of [Pawabase](https://github.com/Pawabase/pawabase) in a single image: Postgres (with pgvector), Redis, sign-in, the data API, files, realtime, flows, the control API, logs, the gateway and Studio. It is for trying Pawabase, local development and demos. A real instance runs each part as its own container (see the repository's `compose.yml`), so each part can be updated on its own.
+The whole of [Pawabase](https://github.com/Pawabase/pawabase) in a single image: Postgres (with pgvector), Redis, sign-in, the data API, files, realtime, functions, the control API, logs, the gateway and Studio. It is for trying Pawabase, local development and demos. A real instance runs each part as its own container (see the repository's `compose.yml`), so each part can be updated on its own.
 
 ## Run it
 
@@ -30,7 +30,7 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 - `AUTH_SMTP_HOST`, `AUTH_SMTP_PORT` (587), `AUTH_SMTP_USERNAME`, `AUTH_SMTP_PASSWORD`, or `AUTH_SENDLY_KEY`: what sign-in email is sent with, from `AUTH_MAIL_FROM`. `AUTH_MAIL_PER_HOUR` and `AUTH_MAIL_PER_MONTH` limit it. It can also be set in Studio, under Users & sign-in, Email.
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
 - `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
-- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs`, `flowrun` and `mail` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes. Without `mail` your apps and flows cannot send email; sign-in email still works.
+- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs`, `functions` and `mail` (for example `studio,realtime`). Without `mail` your apps and functions cannot send email; sign-in email still works.
 - `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT` (587), `MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`, or `MAIL_SENDLY_KEY` with `MAIL_SENDLY_FROM`: what your apps' email is sent with, from `MAIL_SENDER`. It can also be set in Studio, under Mail, Setup.
 - `PAWABASE_SHARED`: how many processes run all the services together, or `0` to give each service its own. Up to 4 CPUs it starts with one per CPU (fewer if memory is short), above that with `0`. If a service stops, the others in its process restart with it; with two or more processes the rest keep answering meanwhile. On SQLite it is always one.
 - `AIO_WORKERS`: processes per service when each has its own, instead of the profile's number.
@@ -46,9 +46,9 @@ It reads the container's own CPU and memory limits when it starts and sizes itse
 |---------|------------|--------------|
 | `tiny` | up to 1.5 GB of memory, or less than 1 CPU | one process for all services and background jobs, a 64 MB Postgres cache |
 | `small` | up to 3.5 GB | one process per CPU, each running all services, a 128 MB Postgres cache |
-| `standard` | more | up to 4 CPUs the same, with a fifth of the memory for the Postgres cache. Above that each service gets its own processes: a data API process for every 2 CPUs, one for every 4 for sign-in, realtime and flows |
+| `standard` | more | up to 4 CPUs the same, with a fifth of the memory for the Postgres cache. Above that each service gets its own processes: a data API process for every 2 CPUs, one for every 4 for sign-in and realtime |
 
-1 CPU with 1 GB is the smallest we recommend: it uses about 400 MB and starts in about 15 seconds. It also runs on half a CPU, slowly: requests take one to two seconds when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FLOWRUN_WORKER_CONCURRENCY=8`.
+1 CPU with 1 GB is the smallest we recommend: it uses about 400 MB and starts in about 15 seconds. It also runs on half a CPU, slowly: requests take one to two seconds when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FUNCTIONS_AT_ONCE=8`.
 
 ## On SQLite
 
@@ -58,7 +58,7 @@ docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWAB
 
 `PAWABASE_DB=sqlite` keeps the whole project in SQLite files under `/data/sqlite`, one per schema (`public.db` holds your tables, `idhub.db` your users, and so on), and starts no Postgres. A volume made on SQLite starts on Postgres only by moving it: see Moving to Postgres. The other way is not possible.
 
-It suits a small project. Tables, the REST API, policies, sign-in, files, realtime, flows, logs and analytics work as they do on Postgres. Single requests and log lines are kept for a day and up to 200 MB, totals by the hour for a month; `LOGS_DAYS`, `LOGS_MAX_MB` and `LOGS_HOUR_DAYS` change that. What needs Postgres, and is marked so in Studio:
+It suits a small project. Tables, the REST API, policies, sign-in, files, realtime, logs and analytics work as they do on Postgres. Single requests and log lines are kept for a day and up to 200 MB, totals by the hour for a month; `LOGS_DAYS`, `LOGS_MAX_MB` and `LOGS_HOUR_DAYS` change that. What needs Postgres, and is marked so in Studio:
 
 - vector fields and search by meaning
 - announcing changes made to tables outside the API
@@ -83,7 +83,7 @@ docker rm -f pawabase
 docker run -d --name pawabase -p 80:80 -p 43519:43519 -v pawabase:/data -e PAWABASE_DB=postgres -e PAWABASE_MOVE=yes pawabase/pawabase
 ```
 
-It copies everything (tables, users and passwords, files, flows, logs), compares both sides, and starts on Postgres. Addresses and keys stay the same. A small project takes about 20 seconds. If anything fails it starts on SQLite as before and says why in its log and in `/data/move.json`. The SQLite files are kept as `/data/sqlite.before-<date>`; delete them when you are sure.
+It copies everything (tables, users and passwords, files, logs), compares both sides, and starts on Postgres. Addresses and keys stay the same. A small project takes about 20 seconds. If anything fails it starts on SQLite as before and says why in its log and in `/data/move.json`. The SQLite files are kept as `/data/sqlite.before-<date>`; delete them when you are sure.
 
 ## Tags
 

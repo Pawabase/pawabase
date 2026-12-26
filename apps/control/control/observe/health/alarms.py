@@ -2,7 +2,7 @@
 
 The scheduler calls :func:`evaluate_all` every minute. A rule fires after ``breaches_needed`` checks in a row
 cross the line, and recovers on the first check that does not. Each change of state is recorded, published as
-an ``alarm.state_changed`` event (so flows can react) and mailed by the mail service, when the project has it.
+an ``alarm.state_changed`` event (so a function can react) and mailed by the mail service, when the project has it.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def breached(value: float, comparison: str, threshold: float) -> bool:
 
 
 def describe(rule: AlarmRule, value: float | None) -> str:
-    spec = insights.METRICS[rule.metric]
+    spec = insights.spec_of(rule.metric)
     unit = "" if spec["unit"] == "count" else spec["unit"]
     shown = "no data" if value is None else f"{value:g}{unit}"
     window = "" if spec["instant"] else f" over the last {rule.window_minutes} minutes"
@@ -148,7 +148,7 @@ async def evaluate_all(n: Control) -> int:
 
 def public(rule: AlarmRule) -> dict[str, Any]:
     data = dump(rule)
-    data["metric_label"] = insights.METRICS.get(rule.metric, {}).get("label", rule.metric)
-    data["unit"] = insights.METRICS.get(rule.metric, {}).get("unit", "")
+    data["metric_label"] = insights.spec_of(rule.metric)["label"]
+    data["unit"] = insights.spec_of(rule.metric)["unit"]
     data["muted"] = bool(rule.muted_until and rule.muted_until > datetime.now(UTC))
     return data

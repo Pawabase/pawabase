@@ -85,7 +85,7 @@ function wordAt(text, caret) {
   return { word, start: caret - word.length, before: before.slice(0, caret - word.length) };
 }
 
-// highlighting comes from lib/sql.jsx (shared with the flow editor's SQL block)
+// highlighting comes from lib/sql.jsx
 
 function cellText(value) {
   if (value === null || value === undefined) return null;

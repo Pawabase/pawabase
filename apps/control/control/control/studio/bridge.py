@@ -38,7 +38,7 @@ BRIDGE: dict[str, str] = {
 #: The public data-plane prefixes the explorer and the terminal's ``http`` command may call, beyond ``/rest``. Never ``/platform``,
 #: ``/admin`` or ``/internal``: those are management, and this request carries no operator.
 PUBLIC_PREFIXES = (
-    "/flows/v1/",
+    "/functions/v1/",
     "/auth/v1/",
     "/storage/v1/",
     "/files/v1/",
@@ -97,7 +97,7 @@ def _without_path_parameters(path_item: dict[str, Any], names: set[str]) -> dict
 
 def _document_manual_bodies(path: str, path_item: dict[str, Any]) -> None:
     """Fill the intentional OpenAPI gaps for handlers that parse streams or arbitrary JSON."""
-    if path.startswith(("/flows/v1/", "/hooks/v1/")):
+    if path == "/functions/v1/{name}":
         operation = path_item.get("post")
         if isinstance(operation, dict) and "requestBody" not in operation:
             operation["requestBody"] = {
@@ -144,31 +144,15 @@ def _expand_runtime_paths(
 ) -> dict[str, Any]:
     """Turn name templates into the concrete endpoints present in one environment."""
     expanded: dict[str, Any] = {}
-    flows = definitions.get("flows", [])
-    hooks = definitions.get("hooks", [])
+    functions = definitions.get("functions", [])
     buckets = definitions.get("buckets", [])
     for path, path_item in paths.items():
         variants: list[tuple[str, dict[str, Any]]] = []
-        if path == "/flows/v1/{name}" and flows:
-            for flow in flows:
-                definition = flow.get("definition") or {}
-                direct = any(
-                    (node.get("data") or {}).get("block") == "trigger.http"
-                    and not ((node.get("data") or {}).get("config") or {}).get("path")
-                    for node in definition.get("nodes", [])
-                )
-                if direct and flow.get("name"):
-                    variants.append(
-                        (
-                            path.replace("{name}", str(flow["name"])),
-                            _without_path_parameters(path_item, {"name"}),
-                        )
-                    )
-        elif path == "/hooks/v1/{slug}" and hooks:
-            for hook in hooks:
-                if hook.get("slug"):
-                    concrete = path.replace("{slug}", str(hook["slug"]))
-                    variants.append((concrete, _without_path_parameters(path_item, {"slug"})))
+        if path == "/functions/v1/{name}" and functions:
+            for function in functions:
+                if function.get("name"):
+                    concrete = path.replace("{name}", str(function["name"]))
+                    variants.append((concrete, _without_path_parameters(path_item, {"name"})))
         elif "{bucket}" in path and path.startswith("/storage/v1/") and buckets:
             for bucket in buckets:
                 if bucket.get("name"):
@@ -200,10 +184,10 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
     async def explorer_openapi(ctx: HttpContext):
         """Return every documented API surface alongside the compiled app API.
 
-        The runtime document describes auth, flows, storage,
+        The runtime document describes auth, functions, storage,
         realtime and the management plane.  The environment document is built
-        separately because resources and custom routes are compiled per
-        environment and per released API version.
+        separately because tables are compiled per environment and per
+        released API version.
         """
         version = str(ctx.query_params.get("version") or "v1")
         if not API_VERSION.fullmatch(version):
@@ -224,8 +208,7 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             if _for_the_application(path)
         }
         definition_paths = {
-            "flows": "/platform/v1/flows",
-            "hooks": "/platform/v1/inbound-hooks",
+            "functions": "/functions/v1/manage/functions",
             "buckets": "/platform/v1/buckets",
         }
 
@@ -303,7 +286,7 @@ def register(app: SilloApp, core: Core, scope: ProjectScope | None = None) -> No
             return JSONResponse({"detail": "unsupported method"}, status_code=400)
         endpoint = str(body.get("endpoint") or "")
         if endpoint:
-            # A full public path, for anything beyond resources: flows, sign-in, files, health.
+            # A full public path, for anything beyond resources: functions, sign-in, files, health.
             clean = endpoint.split("?", 1)[0]
             segments = clean.split("/")[1:]
             if (

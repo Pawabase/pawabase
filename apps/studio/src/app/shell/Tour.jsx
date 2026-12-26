@@ -4,7 +4,7 @@ import { Icon } from "@/shared/components/icons";
 import { Button, celebrate, cn, copyToClipboard, DotGlyph, PlanetLoader, useToast } from "@/shared/components/ui";
 import { envHref } from "@/app/shell/Layout";
 import { PATHS as ALL_PATHS, pathOf, readTour, stepsOf, writeTour } from "@/app/core/tour";
-import { hasFlowrun, useEngine } from "@/app/core/engine";
+import { hasFunctions, useEngine } from "@/app/core/engine";
 
 const PAD = 8;
 const CARD_W = 404;
@@ -53,8 +53,8 @@ function Progress({ count, at }) {
 
 /** The Studio guide: pick a goal, then follow a few steps that light up the real parts of Studio with the page opened behind them. */
 export default function Tour({ env, section }) {
-  const flowrun = hasFlowrun(useEngine());
-  const PATHS = flowrun ? ALL_PATHS : ALL_PATHS.filter((item) => item.id !== "automate"); // that guide walks through Flowrun
+  const functions = hasFunctions(useEngine());
+  const PATHS = functions ? ALL_PATHS : ALL_PATHS.filter((item) => item.id !== "automate"); // that guide walks through Functions
   const toast = useToast();
   const [tour, setTour] = useState(() => readTour());
   const [rect, setRect] = useState(null);

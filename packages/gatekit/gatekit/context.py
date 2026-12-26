@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +15,10 @@ from gatekit.principal import Principal, policy_auth
 SCOPE_KEY = "pawabase.context"
 PRINCIPAL_KEY = "pawabase.principal"
 IP_KEY = "pawabase.client_ip"
+#: What made this request, when the Functions service sent it for a function: a word only that service can read. The events the request causes
+#: carry it on, so a function that sets itself off again and again is noticed.
+CAUSE: contextvars.ContextVar[str] = contextvars.ContextVar("pawabase_cause", default="")
+CAUSE_HEADER = "x-pawabase-cause"
 
 
 @dataclass(frozen=True, slots=True)

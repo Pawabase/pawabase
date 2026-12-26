@@ -18,23 +18,14 @@ resource orders {
 }
 """
 
-FLOWS = """
-route POST "/orders/{id}/pay" {
-    handler: "pay"
-    policy: "public"
+RULES = """
+# People who work here.
+policy staff {
+    condition: role("staff")
 }
 
-# Take a pending order and mark it paid.
-flow pay {
-    on request
-    order = orders.get(input.params.id) else fail 404 "No such order"
-    if order.status == "pending" and order.total > 0 {
-        paid = orders.update(order.id, { status: "paid" })
-        emit "order.paid" { order_id: order.id }
-        return 200 paid
-    } else {
-        fail 409 "Already paid"
-    }
+bucket receipts {
+    read_policy: "staff"
 }
 """
 
@@ -59,44 +50,39 @@ def changed(report):
 
 @pytest.fixture
 async def deployed(api):
-    files = {**(await pull(api))["files"], "shop.pwa": TABLES + FLOWS}
+    files = {**(await pull(api))["files"], "shop.pwa": TABLES + RULES}
     result = await deploy(api, files)
     return api, result["files"]
 
 
 async def test_plan_changes_nothing(api):
-    report = await plan(api, {"shop.pwa": TABLES + FLOWS})
+    report = await plan(api, {"shop.pwa": TABLES + RULES})
     assert report["ok"], report["errors"]
     assert {
         ("create", "resource", "orders"),
-        ("create", "flow", "pay"),
-        ("create", "route", "POST /orders/{id}/pay"),
+        ("create", "policy", "staff"),
+        ("create", "bucket", "receipts"),
     } <= set(changed(report))
-    assert (await api.studio.get(f"{ENV}/flows"))["data"] == []
+    assert (await api.studio.get(f"{ENV}/policies"))["data"] == []
 
 
-async def test_deploy_makes_the_environment_and_the_flow_runs(deployed):
+async def test_deploy_makes_the_environment(deployed):
     api, files = deployed
     assert (await plan(api, files))["changes"] == []
-    headers = api.context_headers("development")
-    order = await api.http.post("/rest/v1/orders/missing/pay", json={}, headers=headers)
-    assert order.status_code == 404
-    assert "No such order" in order.text
+    assert [p["name"] for p in (await api.studio.get(f"{ENV}/policies"))["data"]] == ["staff"]
 
 
 async def test_files_keep_their_text_and_dashboard_edits_reach_them(deployed):
     api, files = deployed
-    assert "# Take a pending order and mark it paid." in files["shop.pwa"]
+    assert "# People who work here." in files["shop.pwa"]
     assert (await pull(api))["files"] == files
 
-    row = next(r for r in (await api.studio.get(f"{ENV}/routes"))["data"] if r["handler"] == "pay")
-    body = {k: row[k] for k in ("method", "path", "handler")}
-    await api.studio.put(f"{ENV}/routes/{row['id']}", json={**body, "policy": "authenticated"})
+    await api.studio.put(f"{ENV}/policies/staff", json={"name": "staff", "condition": {"role": "crew"}})
 
     after = (await pull(api))["files"]["shop.pwa"]
-    assert 'policy: "authenticated"' in after
-    assert "# Take a pending order and mark it paid." in after
-    assert after.split("flow pay")[1] == files["shop.pwa"].split("flow pay")[1]
+    assert 'condition: role("crew")' in after
+    assert "# People who work here." in after
+    assert after.split("bucket receipts")[1] == files["shop.pwa"].split("bucket receipts")[1]
 
 
 async def test_something_made_in_the_dashboard_appears_in_the_code(api):
@@ -117,25 +103,25 @@ async def test_a_stale_deploy_is_refused(deployed):
 
 async def test_deleting_needs_saying_so_and_history_undoes_it(deployed):
     api, files = deployed
-    without = {**files, "shop.pwa": files["shop.pwa"].split("route POST")[0]}
+    without = {**files, "shop.pwa": files["shop.pwa"].split("# People")[0]}
     report = await plan(api, without)
     assert all(c["destructive"] for c in report["changes"])
     with pytest.raises(ServiceError) as caught:
         await deploy(api, without)
     assert caught.value.body["code"] == "confirm_destructive"
-    assert (await api.studio.get(f"{ENV}/flows"))["data"]
+    assert (await api.studio.get(f"{ENV}/policies"))["data"]
 
     await deploy(api, without, allow_destructive=True)
-    assert (await api.studio.get(f"{ENV}/flows"))["data"] == []
+    assert (await api.studio.get(f"{ENV}/policies"))["data"] == []
 
     latest = (await api.studio.get(f"{CODE}/history"))["data"][0]
-    assert ("delete", "flow", "pay") in [
+    assert ("delete", "policy", "staff") in [
         (c["action"], c["kind"], c["key"]) for c in latest["changes"]
     ]
     await api.studio.post(
         f"{CODE}/history/{latest['id']}/rollback", json={"allow_destructive": True}
     )
-    assert [f["name"] for f in (await api.studio.get(f"{ENV}/flows"))["data"]] == ["pay"]
+    assert [p["name"] for p in (await api.studio.get(f"{ENV}/policies"))["data"]] == ["staff"]
 
 
 async def test_dropping_a_column_is_flagged(deployed):
@@ -144,7 +130,6 @@ async def test_dropping_a_column_is_flagged(deployed):
         **files,
         "shop.pwa": files["shop.pwa"].replace("        total   integer  required\n", ""),
     }
-    narrower["shop.pwa"] = narrower["shop.pwa"].replace(" and order.total > 0", "")
     change = next(c for c in (await plan(api, narrower))["changes"] if c["kind"] == "resource")
     assert change["destructive"] and "removes the column `total`" in change["loses"][0]
 
@@ -152,7 +137,7 @@ async def test_dropping_a_column_is_flagged(deployed):
 async def test_broken_files_change_nothing(api):
     files = {
         "a.pwa": "policy fine {\n    condition: true\n}\n",
-        "b.pwa": "flow broken {\n    nope\n}\n",
+        "b.pwa": "policy broken {\n    nope\n}\n",
     }
     report = await plan(api, files)
     assert not report["ok"] and report["errors"][0]["file"] == "b.pwa" and report["changes"] == []
@@ -162,7 +147,7 @@ async def test_broken_files_change_nothing(api):
     assert (await api.studio.get(f"{ENV}/policies"))["data"] == []
 
 
-async def test_the_same_thing_twice_and_a_route_to_nowhere_are_errors(api):
+async def test_the_same_thing_twice_is_an_error(api):
     twice = await plan(
         api,
         {
@@ -171,20 +156,15 @@ async def test_the_same_thing_twice_and_a_route_to_nowhere_are_errors(api):
         },
     )
     assert "already declared in a.pwa" in twice["errors"][0]["message"]
-    nowhere = await plan(api, {"a.pwa": 'route GET "/x" {\n    handler: "ghost"\n}\n'})
-    assert "isn't declared" in nowhere["errors"][0]["message"]
 
 
 async def test_values_of_secrets_never_appear(api):
     await api.studio.put(
         f"{ENV}/secrets/PAY_KEY", json={"value": "sk_live_do_not_print_1234567890"}
     )
-    await api.studio.post(
-        f"{ENV}/webhooks", json={"name": "out", "url": "https://example.com/hook"}
-    )
     text = "\n".join((await pull(api))["files"].values())
     assert "secret PAY_KEY" in text
-    assert "sk_live" not in text and "whsec" not in text and "ciphertext" not in text
+    assert "sk_live" not in text and "ciphertext" not in text
 
 
 async def test_a_secret_declared_in_code_without_a_value_is_only_a_warning(api):
@@ -195,11 +175,11 @@ async def test_a_secret_declared_in_code_without_a_value_is_only_a_warning(api):
 
 async def test_completion_over_the_api(deployed):
     api, files = deployed
-    text = "flow x {\n    on request\n    orders.\n}\n"
+    text = "policy x {\n    condition: record.\n}\n"
     reply = await api.studio.post(
-        f"{CODE}/assist", json={"files": {"x.pwa": text}, "file": "x.pwa", "line": 3, "ch": 11}
+        f"{CODE}/assist", json={"files": {"x.pwa": text}, "file": "x.pwa", "line": 2, "ch": 22}
     )
-    assert "list" in [item["label"] for item in reply["completions"]["items"]]
+    assert "total" in [item["label"] for item in reply["completions"]["items"]]
 
 
 async def test_file_names_are_checked(api):
@@ -212,8 +192,7 @@ async def test_file_names_are_checked(api):
     "source",
     [
         'policy p {\n    condition: { neq: ["$record.a", 1] }\n}\n',
-        'flow f {\n    on request\n    x = control.if(condition: { neq: ["$input.a", 1] })\n}\n',
-        "flow empty {\n}\n",
+        "resource r {\n    fields {\n        x  nosuchtype\n    }\n}\n",
     ],
 )
 async def test_what_would_only_fail_when_it_runs_is_caught_by_the_plan(api, source):
@@ -229,7 +208,7 @@ def test_code_has_its_own_scope():
     assert scopes.allows(["code:read"], "GET", "/studio/v1/manage/code")
     assert not scopes.allows(["code:read"], "POST", "/studio/v1/manage/code/deploy")
     assert scopes.allows(["code:write"], "POST", "/studio/v1/manage/code/deploy")
-    for other in ("resources:*", "flowdefs:*", "webhooks:*", "secrets:*"):
+    for other in ("resources:*", "functions:*", "secrets:*"):
         assert not scopes.allows([other], "POST", "/studio/v1/manage/code/deploy"), other
     deploy_preset = next(p for p in scopes.PRESETS if p["id"] == "deploy")
     assert not scopes.allows(deploy_preset["scopes"], "POST", "/studio/v1/manage/code/deploy")

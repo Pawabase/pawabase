@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [idhub, tablo, storage_api, flowrun, mail]
+        app: [idhub, tablo, storage_api, mail]
     env: {PAWABASE_TEST_ENGINE: sqlite}
     steps:
       - uses: actions/checkout@v4

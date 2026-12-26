@@ -1,4 +1,4 @@
-"""Mail's harness: a throwaway database, a fake idhub and Redis, and stand-ins for control's secrets, idhub's settings and flowrun's flows."""
+"""Mail's harness: a throwaway database, a fake idhub and Redis, and stand-ins for control's secrets and idhub's settings."""
 
 from __future__ import annotations
 
@@ -59,7 +59,6 @@ class Others:
     def __init__(self) -> None:
         self.secrets: dict[str, str] = {}
         self.limits: dict[str, Any] = {}
-        self.flows: list[dict[str, Any]] = []
         self.down: set[str] = set()
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -68,8 +67,6 @@ class Others:
         path = request.url.path
         if path == "/platform/v1/settings":
             return httpx.Response(200, json={"settings": {"project_limits": self.limits}})
-        if path == "/flows/v1/manage/flows":
-            return httpx.Response(200, json={"data": self.flows})
         name = unquote(path.removeprefix("/env/v1/secrets/").removesuffix("/value"))
         return httpx.Response(200, json={"value": self.secrets[name]}) if name in self.secrets else httpx.Response(404, json={"detail": "no such secret"})
 
@@ -124,7 +121,7 @@ def idhub() -> FakeIdhub:
 def service(database_url, others, idhub, monkeypatch) -> Mail:
     monkeypatch.setenv("SILLO_ENV_FILE", "")
     redis = fakeredis.FakeRedis(decode_responses=True)
-    settings = Settings(database_url=database_url, generate_schemas=True, secret="test-secret", run_workers=False, cache_ttl=0, flowrun_url="http://flowrun")
+    settings = Settings(database_url=database_url, generate_schemas=True, secret="test-secret", run_workers=False, cache_ttl=0)
     return Mail(settings, kit=idhub.kit(redis=redis), redis=redis, transport=httpx.MockTransport(others.handle))
 
 

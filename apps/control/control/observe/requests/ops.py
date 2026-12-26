@@ -2,7 +2,6 @@
 
     GET  /ops/v1/requests?user=&limit=&since=&before=   ``{"total", "data"}``, newest first
     POST /ops/v1/privacy/erase {user_id, email}         ``{"requests", "emails"}``: how many rows stopped pointing at the person
-    GET  /ops/v1/traces/failures | /traces/top | /traces/{ref}
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from control.container import control_of
 from control.observe import feeds, mail
 from control.observe.common import aware, page_params
 from control.observe.requests.models import RequestLog
-from control.observe.traces import routes as trace_routes
 
 COLUMNS = (
     "id", "request_id", "service", "method", "path", "route", "status", "duration_ms", "started_at", "role", "user", "ip", "country",
@@ -69,5 +67,4 @@ def mount(app: SilloApp) -> None:
             raise HTTPException(status_code=503, detail=f"The mail log was not cleared: {exc}. Try again.") from exc
         return {"requests": requests, "emails": emails}
 
-    trace_routes.register(r)
     app.mount_router(r)

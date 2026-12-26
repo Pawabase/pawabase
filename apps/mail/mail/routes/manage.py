@@ -8,7 +8,6 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-import httpx
 from gatekit import manage, plan
 from jinja2 import TemplateError, TemplateSyntaxError
 from pydantic import BaseModel, Field
@@ -16,7 +15,7 @@ from sillo import HttpContext, Router, created, no_content
 from sillo.exceptions import HTTPException
 from tortoise import connections
 
-from mail.container import Mail, service_of
+from mail.container import service_of
 from mail.common import NAME_PATTERN, audit, changed, dump, page_params
 from mail import insights
 from mail.models import (
@@ -180,17 +179,6 @@ async def _matching(needle: str) -> list[str]:
     return [row["id"] for row in rows]
 
 
-def _mentions(value: Any, name: str) -> bool:
-    """Whether a flow definition sends the template *name* (a node whose ``template`` is it)."""
-    if isinstance(value, dict):
-        if value.get("template") == name:
-            return True
-        return any(_mentions(item, name) for item in value.values())
-    if isinstance(value, list):
-        return any(_mentions(item, name) for item in value)
-    return False
-
-
 def _attachments(items: list[Attachment]) -> list[dict[str, Any]]:
     total = 0
     out = []
@@ -229,19 +217,6 @@ def checked(body: MailTemplateBody) -> dict[str, Any]:
             except TemplateSyntaxError as exc:
                 raise HTTPException(status_code=422, detail=f"{where}{label}: {exc}") from exc
     return body.model_dump()
-
-
-async def flows_of(m: Mail) -> list[dict[str, Any]]:
-    """The project's flows, from flowrun. Only to say which ones send a template, so flowrun being away is no failure."""
-    if not m.settings.flowrun_url:
-        return []
-    try:
-        response = await m.call("flowrun", "GET", "/flows/v1/manage/flows")
-        response.raise_for_status()
-        return response.json().get("data") or []
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("could not read the flows: %s", exc)
-        return []
 
 
 def register(r: Router) -> None:
@@ -635,22 +610,16 @@ def register(r: Router) -> None:
         await item.save()
         await MailTemplateVersion.filter(template=name).update(template=payload.to)
         await changed(ctx, "mail-templates.renamed", payload.to, {"from": name})
-        flows = [
-            flow["name"]
-            for flow in await flows_of(service_of(ctx))
-            if _mentions(flow.get("definition"), name)
-        ]
-        return {**dump(item), "flows_to_update": flows}
+        return dump(item)
 
     @r.get(
         "/mail/templates/usage",
         tags=["mail"],
-        summary="How often each template was sent, and which flows send it",
+        summary="How often each template was sent",
     )
     async def usage(ctx: HttpContext):
         manage(ctx)
         templates = await MailTemplate.all().only("id", "name")
-        flows = await flows_of(service_of(ctx))
         since = datetime.now(UTC) - timedelta(days=30)
         rows = (
             await MailLog.filter(template__not_isnull=True)
@@ -659,7 +628,7 @@ def register(r: Router) -> None:
             .limit(20000)
         )
         out: dict[str, dict[str, Any]] = {
-            t.name: {"sent": 0, "failed": 0, "last_30_days": 0, "last_sent_at": None, "flows": []}
+            t.name: {"sent": 0, "failed": 0, "last_30_days": 0, "last_sent_at": None}
             for t in templates
         }
         for row in rows:
@@ -674,10 +643,6 @@ def register(r: Router) -> None:
                 entry["last_30_days"] += 1
             if entry["last_sent_at"] is None:
                 entry["last_sent_at"] = row.created_at
-        for flow in flows:
-            for name, entry in out.items():
-                if _mentions(flow.get("definition"), name):
-                    entry["flows"].append(flow["name"])
         return {"data": out}
 
     # ── brand kit ────────────────────────────────────────────────────────

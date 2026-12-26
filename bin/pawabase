@@ -19,7 +19,7 @@
 #   bin/pawabase clean            stop and DELETE this instance's data (asks first)
 #
 # Settings, from the environment:
-#   PAWABASE_STACKS   comma list of variants from docker/compose/ to add: dev, prod, scale, public, backup, monitoring, s3, ci, without-mail, functions
+#   PAWABASE_STACKS   comma list of variants from docker/compose/ to add: dev, prod, scale, public, backup, monitoring, s3, ci, without-functions, without-mail
 #   PAWABASE_STUDIO   1 (default) includes Studio; 0 leaves it out
 #   PAWABASE_ENV_FILE the env file (default .env)
 #   PAWABASE_PROJECT  the Docker Compose project name (default pawabase-instance)
@@ -49,13 +49,25 @@ compose_args() {
     [ -f "docker/compose/$s.yml" ] || die "unknown stack '$s' (see docker/compose/)"
     args+=(-f "docker/compose/$s.yml")
   done
-  # an instance Cloud runs, from before Mail was a service of its own, has no key for it
-  if [ -f "$ENV_FILE" ] && [ -z "$(envval MAIL_SERVICE_KEY)" ]; then args+=(-f docker/compose/without-mail.yml)
-  else case ",$STACKS," in *,without-mail,*) ;; *) args+=(--profile mail) ;; esac; fi   # prod.yml only runs Mail when asked
+  for s in functions mail; do
+    case ",$STACKS," in *",without-$s,"*) continue ;; esac
+    if is_off "$s"; then args+=(-f "docker/compose/without-$s.yml"); elif [ "$s" = mail ]; then args+=(--profile mail); fi   # prod.yml only runs Mail when asked
+  done
   [ "$STUDIO" = "1" ] && args+=(--profile studio)
   printf '%s\0' "${args[@]}"
 }
-dc() { local a=(); while IFS= read -r -d '' x; do a+=("$x"); done < <(compose_args); docker compose "${a[@]}" "$@"; }
+# The parts left out: what PAWABASE_OFF in .env names, the without-* stacks, and what a Cloud-run instance has no key for
+off_parts() {
+  local s off; off="$(envval PAWABASE_OFF)"
+  for s in functions mail; do case ",$STACKS," in *",without-$s,"*) off="$off,$s" ;; esac; done
+  if [ -f "$ENV_FILE" ]; then
+    [ -n "$(envval MAIL_SERVICE_KEY)" ] || off="$off,mail"
+    [ -n "$(envval FUNCTIONS_SERVICE_KEY)" ] || off="$off,functions"
+  fi
+  printf '%s' "$off" | tr ',' '\n' | grep -xE 'functions|mail' | sort -u | paste -sd, - || true
+}
+is_off() { case ",$(off_parts)," in *",$1,"*) return 0 ;; esac; return 1; }
+dc() { local a=(); PAWABASE_OFF="$(off_parts)"; export PAWABASE_OFF; while IFS= read -r -d '' x; do a+=("$x"); done < <(compose_args); docker compose "${a[@]}" "$@"; }
 
 need_docker() { command -v docker >/dev/null || die "Docker is not installed. https://docs.docker.com/get-docker/"; docker info >/dev/null 2>&1 || die "Docker is installed but not running."; }
 need_env() { [ -f "$ENV_FILE" ] || die "$ENV_FILE is missing. Run: bin/pawabase setup"; }
@@ -74,7 +86,7 @@ database_roles() {
   dc exec -T db psql -q -p 24583 -U postgres < docker/db/roles.sql || warn "could not set the database roles; Studio's SQL editor may not work"
   MAIL_DB_PASSWORD="$(envval MAIL_DB_PASSWORD)" sh docker/db/mail.sh | dc exec -T db psql -q -v ON_ERROR_STOP=1 -p 24583 -U postgres -d pawabase || warn "could not make Mail's part of the database; Mail may not work"
 }
-cmd_up() { need_docker; { [ -f "$ENV_FILE" ] && [ -n "$(envval MAIL_SERVICE_KEY)" ]; } || cmd_setup; dc up -d --wait db; database_roles; dc up -d --build --wait "$@"; cmd_studio_hint; }
+cmd_up() { need_docker; { [ -f "$ENV_FILE" ] && [ -n "$(envval MAIL_SERVICE_KEY)" ] && [ -n "$(envval FUNCTIONS_SERVICE_KEY)" ]; } || cmd_setup; dc up -d --wait db; database_roles; dc up -d --build --remove-orphans --wait "$@"; cmd_studio_hint; }
 cmd_down() { need_docker; dc down "$@"; }
 cmd_restart() { need_docker; if [ $# -gt 0 ]; then dc restart "$@"; else dc down && cmd_up; fi; }
 cmd_status() { need_docker; dc ps "$@"; }
@@ -98,6 +110,10 @@ cmd_backup() {
   local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   dc exec -T -e PGPASSWORD="$(envval POSTGRES_PASSWORD)" db pg_dump -p 24583 -U postgres -Fc pawabase > "backups/db-$stamp.dump"
   ok "backups/db-$stamp.dump ($(du -h "backups/db-$stamp.dump" | cut -f1))"
+  if ! is_off functions; then   # code, values, schedules and webhooks: Functions keeps them outside the database
+    dc exec -T functions .venv/bin/python -m functions.copy save > "backups/functions-$stamp.json.gz"
+    ok "backups/functions-$stamp.json.gz"
+  fi
   if dc exec -T storage_api sh -c 'test -d /data/files && [ -n "$(ls -A /data/files 2>/dev/null)" ]' >/dev/null 2>&1; then
     dc exec -T storage_api tar -czf - -C /data files > "backups/files-$stamp.tar.gz"
     ok "backups/files-$stamp.tar.gz"
@@ -109,14 +125,16 @@ cmd_restore() {
   local file="${1:-}"; [ -f "$file" ] || die "give a dump made by 'backup', e.g. bin/pawabase restore backups/db-....dump"
   warn "This replaces the data in this instance with the dump."
   read -r -p "Type 'restore' to go on: " answer; [ "$answer" = "restore" ] || die "cancelled"
-  local apps=(idhub tablo storage_api realtime flowrun control logs)
-  [ -z "$(envval MAIL_SERVICE_KEY)" ] || apps+=(mail)
+  local apps=(idhub tablo storage_api realtime control logs) s
+  for s in functions mail; do is_off "$s" || apps+=("$s"); done
   dc stop "${apps[@]}" gateway 2>/dev/null || true
   # connect to the maintenance database, not pawabase, so it can be dropped and made again
   local pw; pw="$(envval POSTGRES_PASSWORD)"
   dc exec -T -e PGPASSWORD="$pw" db psql -p 24583 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS public CASCADE" -c "CREATE SCHEMA public" >/dev/null 2>&1 || true
   dc exec -T -e PGPASSWORD="$pw" db pg_restore -p 24583 -U postgres -d pawabase --clean --if-exists --no-owner --role=postgres < "$file" || warn "pg_restore reported problems (some are harmless: objects that did not exist yet)"
   dc up -d --wait
+  local copy="${file%/*}/functions-${file##*/db-}"; copy="${copy%.dump}.json.gz"
+  if [ -f "$copy" ] && ! is_off functions; then dc exec -T functions .venv/bin/python -m functions.copy load < "$copy"; ok "restored the functions from $copy"; fi
   ok "restored from $file"
 }
 

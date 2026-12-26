@@ -38,11 +38,11 @@ async def query(api, sql, allow_write=False):
 
 
 async def test_studio_is_told_what_needs_postgres(api):
-    api.settings.off = "logs, flowrun"
+    api.settings.off = "logs, mail"
     told = await api.studio.get(f"{ENV}/database/engine")
     assert told["engine"] == "sqlite"
     assert {"vector", "capture", "connect", "engine_metrics"} <= set(told["needs_postgres"]) and "logs" not in told["needs_postgres"]
-    assert told["off"] == ["flowrun", "logs"]
+    assert told["off"] == ["logs", "mail"]
 
 
 async def test_definitions_and_rows_are_in_different_files(notes, database_url):

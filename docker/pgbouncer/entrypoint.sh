@@ -5,7 +5,7 @@ set -eu
 DIR=/tmp/pgbouncer
 mkdir -p "$DIR"
 : > "$DIR/userlist.txt"
-for svc in idhub tablo storage_api flowrun control realtime mail logs studio; do
+for svc in idhub tablo storage_api control realtime mail logs studio; do
   var="$(echo "$svc" | tr a-z A-Z)_DB_PASSWORD"
   pass="$(eval echo "\${$var:-}")"
   [ -n "$pass" ] && printf '"%s" "%s"\n' "$svc" "$pass" >> "$DIR/userlist.txt"

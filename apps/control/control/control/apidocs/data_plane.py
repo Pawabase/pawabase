@@ -1,4 +1,4 @@
-"""Complete documentation for an environment's compiled API (tables, custom routes, Python routes).
+"""Complete documentation for an environment's compiled API.
 
 Sillo already emits request and response schemas from the definitions.  What it cannot know is how the API behaves around them, so this
 adds it to the OpenAPI document after it is built:
@@ -6,8 +6,6 @@ adds it to the OpenAPI document after it is built:
 * **Examples** for every request body and success response, derived from the table's own fields.
 * **Every response a caller can receive** (400, 401, 403, 404, 409, 422, 429, 500, 503) with the body shape that is *actually sent*.
 * **Query parameters**: one ``filter[column]`` per field, with the operators, and examples for ``sort``, ``select`` and ``expand``.
-* **Custom routes**: the success and error responses a route's flow can produce, read from its ``response.return`` and ``error.raise``
-  steps, with body shapes traced back to the tables the flow reads.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 from control.control.apidocs import errors as err
 from control.control.apidocs.examples import DATE, TIMESTAMP, ULID, example_for
-from control.control.apidocs.flow_contract import FlowContract, analyse_flow
 
 MAX_PAGE_SIZE = 200
 FILTER_OPERATORS = ("eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "in", "nin", "is", "isnot")
@@ -411,145 +408,15 @@ def _enrich_schema(spec_doc: dict[str, Any], resource: Any, spec: Any) -> None:
             sub["description"] = field["description"]
 
 
-# ── custom routes ────────────────────────────────────────────────────────────
-
-
-def _route_items(state: EnvironmentState) -> dict[tuple[str, str], Any]:
-    return {(route.method.upper(), route.path): route for route in state.routes}
-
-
-def _document_route(
-    spec_doc: dict[str, Any],
-    operation: dict[str, Any],
-    route: Any,
-    state: EnvironmentState,
-    method: str,
-) -> None:
-    flow = state.flows.get(route.handler) if route.handler_type == "flow" else None
-    contract: FlowContract | None = (
-        analyse_flow(flow.definition, state, spec_doc) if flow is not None else None
-    )
-    responses: dict[str, Any] = dict(operation.get("responses") or {})
-    success_status = "200"
-
-    declared = [status for status in responses if status.startswith("2")]
-    if declared:
-        success_status = declared[0]
-    body_schema = None
-    if declared:
-        body_schema = _json_content(responses[declared[0]]).get("schema")
-
-    successes: list[tuple[str, dict[str, Any] | None, Any, str]] = []
-    if contract and contract.successes:
-        for ok in contract.successes:
-            successes.append((str(ok.status), ok.schema, ok.example, ok.description))
-    if not successes:
-        successes.append((success_status, body_schema, None, "The flow's result, sent as JSON."))
-    for status, schema, example, description in successes:
-        entry = responses.get(status, {"description": description})
-        entry["description"] = (
-            description if not declared or schema is None else entry.get("description", description)
-        )
-        if schema is not None and not _json_content(entry).get("schema"):
-            entry["content"] = {"application/json": {"schema": schema}}
-        media = entry.setdefault("content", {"application/json": {}}).setdefault(
-            "application/json", {}
-        )
-        if "schema" not in media:
-            media["schema"] = {}
-        value = example if example is not None else example_for(spec_doc, media.get("schema"))
-        media["examples"] = {"typical": {"summary": "A typical response", "value": value}}
-        responses[status] = entry
-    # A route that ends without ``response.return`` answers with the flow's output.
-    request = operation.get("requestBody")
-    if request:
-        media = request.get("content", {}).get("application/json")
-        if media and "examples" not in media:
-            media["examples"] = {
-                "typical": {
-                    "summary": "A valid request",
-                    "value": example_for(spec_doc, media.get("schema")),
-                }
-            }
-            media.pop("example", None)
-
-    responses["401"] = err.unauthenticated()
-    forbidden = err.forbidden(f"policy {route.policy or 'authenticated'!r} refused")
-    responses["403"] = forbidden
-    if contract:
-        grouped: dict[int, list[Any]] = {}
-        for failure in contract.failures:
-            grouped.setdefault(failure.status, []).append(failure)
-        for status, failures in grouped.items():
-            if status == 401:
-                continue
-            entry = responses.get(str(status)) or {
-                "description": "The flow refused or failed the request.",
-                "content": {"application/json": {"schema": err.ERROR_ENVELOPE}},
-            }
-            media = entry["content"]["application/json"]
-            examples = dict(media.get("examples") or {})
-            for failure in failures:
-                examples[failure.code or f"error_{len(examples)}"] = {
-                    "summary": failure.message,
-                    "value": err.envelope(failure.code or "error", failure.message),
-                }
-            media["examples"] = examples
-            media["schema"] = err.ERROR_ENVELOPE
-            entry["description"] = _failure_description(status)
-            responses[str(status)] = entry
-    if method in ("post", "put", "patch") and "422" not in responses:
-        responses["422"] = err.validation()
-    elif method == "get" and any(p.get("in") == "query" for p in operation.get("parameters", [])):
-        responses.setdefault("422", err.validation(query=True))
-    if "404" not in responses and "{" in route.path:
-        responses["404"] = err.not_found("Not found")
-    responses["429"] = err.rate_limited()
-    responses["500"] = err.server_error()
-    operation["responses"] = dict(sorted(responses.items()))
-
-    operation["description"] = _route_description(route, contract)
-    if route.policy:
-        operation.setdefault("x-policy", route.policy)
-
-
-def _failure_description(status: int) -> str:
-    return {
-        400: "The flow rejected the request as invalid.",
-        403: "The flow refused the caller.",
-        404: "The flow could not find what the request refers to.",
-        409: "The request conflicts with the current state.",
-        422: "The flow rejected the input.",
-    }.get(status, "The flow failed the request.")
-
-
-def _route_description(route: Any, contract: FlowContract | None) -> str:
-    parts = [route.description.strip()] if route.description and route.description.strip() else []
-    parts.append(f"Policy `{route.policy or 'authenticated'}`; runs the `{route.handler}` flow.")
-    if getattr(route, "rate_limit", None):
-        limit = route.rate_limit
-        if limit.get("limit"):
-            parts.append(
-                f"Rate limit: {limit['limit']} requests per {limit.get('window', 60)}s per caller."
-            )
-    if getattr(route, "cache_ttl", 0):
-        parts.append(f"GET responses are cached {route.cache_ttl}s per caller.")
-    if contract and contract.notes:
-        parts.extend(contract.notes)
-    return "\n\n".join(parts)
-
-
 # ── entry point ──────────────────────────────────────────────────────────────
 
 
 def document_data_plane(spec_doc: dict[str, Any], state: EnvironmentState) -> dict[str, Any]:
     """Add examples, parameters and every possible response to a compiled environment document."""
-    routes = _route_items(state)
     for path, path_item in list((spec_doc.get("paths") or {}).items()):
         if not isinstance(path_item, dict) or not REST.match(path):
             continue
         segments = [part for part in path.split("/") if part]
-        local = "/" + "/".join(segments[2:])
         name = segments[2] if len(segments) > 2 else ""
         resource = state.resources.get(name)
         spec = state.specs.get(name) if resource else None
@@ -561,18 +428,15 @@ def document_data_plane(spec_doc: dict[str, Any], state: EnvironmentState) -> di
             continue
         for method in ("get", "post", "put", "patch", "delete"):
             operation = _operation_for(path_item, method)
-            route = routes.get((method.upper(), local))
-            if operation is not None and route is not None:
-                _document_route(spec_doc, operation, route, state, method)
-            elif operation is not None:
-                _document_python_route(spec_doc, operation, method)
+            if operation is not None:
+                _document_other(spec_doc, operation, method)
     return spec_doc
 
 
-def _document_python_route(
+def _document_other(
     spec_doc: dict[str, Any], operation: dict[str, Any], method: str
 ) -> None:
-    """Routes written in Python (``routes.py``): fill what the author left out."""
+    """Anything that isn't a table: fill in what its own document leaves out."""
     responses: dict[str, Any] = dict(operation.get("responses") or {})
     if not any(status.startswith("2") for status in responses):
         responses["200"] = {

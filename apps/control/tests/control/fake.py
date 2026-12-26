@@ -18,14 +18,8 @@ KINDS = {
     "transformers": "name",
     "policies": "name",
     "resources": "name",
-    "routes": "id",
-    "flows": "name",
     "buckets": "name",
     "mail-templates": "name",
-    "subscriptions": "name",
-    "webhooks": "name",
-    "inbound-hooks": "slug",
-    "schedules": "name",
     "connections": "name",
     "knowledge-bases": "name",
     "agents": "name",
@@ -43,7 +37,7 @@ def _json(status: int, body: Any) -> httpx.Response:
     return httpx.Response(status, json=body)
 
 
-_OWNED = ("/rest/v1/manage", "/storage/v1/manage", "/realtime/v1/manage", "/flows/v1/manage", "/ai/v1/manage", "/mail/v1/manage", "/ops/v1/manage", "/studio/v1/manage", "/agent/manage")
+_OWNED = ("/rest/v1/manage", "/storage/v1/manage", "/realtime/v1/manage", "/ai/v1/manage", "/mail/v1/manage", "/ops/v1/manage", "/studio/v1/manage", "/agent/manage")
 _HOME = "/platform/v1/envs/development"
 #: The fake keeps its definitions in tables keyed by environment; an instance has the one.
 env = "development"
@@ -65,7 +59,7 @@ def _legacy(path: str) -> str:
 
 
 class FakeInstance:
-    """idhub's registry, tablo/flowrun/storage_api/ai definitions, tables and rows."""
+    """idhub's registry, tablo/storage_api/ai definitions, tables and rows."""
 
     def __init__(self, envs: list[str] | None = None, idhub: Any = None) -> None:
         names = envs or ["development"]
@@ -185,7 +179,7 @@ class FakeInstance:
             "idhub.test": {"/auth/v1/signup": {"post": {"operationId": "auth.signup", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/token": {"post": {"operationId": "auth.token", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/recover": {"post": {"operationId": "auth.recover", "responses": {"200": {"description": "ok"}}}}, "/auth/v1/user": {"get": {"operationId": "auth.user", "responses": {"200": {"description": "ok"}}}}},
             "storage_api.test": {"/storage/v1/object/{bucket}/{key}": {"get": {"operationId": "storage.get", "responses": {"200": {"description": "ok"}}}, "put": {"operationId": "storage.put", "responses": {"200": {"description": "ok"}}}}},
             "realtime.test": {"/realtime/v1/publish": {"post": {"operationId": "realtime.publish", "responses": {"200": {"description": "ok"}}}}},
-            "flowrun.test": {"/flows/v1/manage/events": {"post": {"operationId": "events.emit", "responses": {"202": {"description": "Accepted"}}}}},
+            "functions.test": {"/functions/v1/{name}": {"post": {"operationId": "functions.call", "responses": {"200": {"description": "ok"}}}}},
         }
         return catalog.get(host, {})
 
@@ -279,18 +273,11 @@ class FakeInstance:
             if method == "POST":
                 row = dict(body or {})
                 ident = row.get(key_field) or row.get("name") or new_ulid()
-                if kind == "routes":
-                    ident = row.get("id") or new_ulid()
-                    row["id"] = ident
-                if ident in store and kind != "routes":
+                if ident in store:
                     return _json(409, {"detail": f"{kind} {ident!r} already exists"})
                 store[str(ident)] = row
                 if kind == "resources" and (row.get("provision_table") or True):
                     self._make_table(name, row["name"], row)
-                if kind == "webhooks" and row.get("secret"):
-                    self.hooks[name]["webhooks"][row["name"]] = row["secret"]
-                if kind == "inbound-hooks" and row.get("secret"):
-                    self.hooks[name]["inbound_hooks"][row.get("slug") or row.get("name")] = row["secret"]
                 return _json(201, row)
             if method in ("PUT", "PATCH"):
                 row = dict(body or {})
@@ -310,9 +297,7 @@ class FakeInstance:
                 if not re.fullmatch(r"[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*", item) or len(item) > 100:
                     return _json(422, {"detail": "a permission is lowercase words joined by dots, like invoices.write"})
             row = dict(body or {})
-            if kind == "routes":
-                row["id"] = item
-            elif key_field not in row:
+            if key_field not in row:
                 row[key_field] = item
             store[item] = {**(store.get(item) or {}), **row}
             if kind == "resources":
@@ -421,18 +406,12 @@ class FakeInstance:
             paths[f"{prefix}/{name}/{{id}}"] = {
                 "get": {"operationId": f"{name}.get", "parameters": [{"name": "id", "in": "path"}], "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": record}}}}},
             }
-        for route in self.defs[env]["routes"].values():
-            path = f"{prefix}{route.get('path')}"
-            method = str(route.get("method") or "GET").lower()
-            paths.setdefault(path, {})[method] = {"operationId": f"route.{route.get('handler')}", "responses": {"200": {"description": "ok"}}}
         compiled = {"openapi": "3.1.0", "info": {"title": f"{env} API", "version": version}, "paths": paths, "components": {"schemas": schemas}}
         found = self.envs.get(env) or {}
         state = of_rows(
             settings=found.get("settings") or {},
             project_name=found.get("project_name") or "Pawabase",
             resources=list(self.defs[env]["resources"].values()),
-            flows=list(self.defs[env]["flows"].values()),
-            routes=list(self.defs[env]["routes"].values()),
         )
         return environment_document(compiled, state, prefix)
 
@@ -477,13 +456,6 @@ class FakeInstance:
         if not rest:
             return _json(404, {"detail": "not found"})
         table = rest[0]
-        # custom route: /rest/v1/{resource}/{id}/{action} or a declared route path
-        if len(rest) >= 2:
-            for route in self.defs[env]["routes"].values():
-                pattern = "^" + re.sub(r"\{[^}]+\}", r"[^/]+", route.get("path") or "") + "$"
-                local = "/" + "/".join(rest)
-                if re.fullmatch(pattern, local) and str(route.get("method") or "GET").upper() == method:
-                    return self._run_route(route, rest, body)
         if table not in self.defs[env]["resources"]:
             return _json(404, {"detail": "not found"})
         answer = self._table_rest(method, path, body)
@@ -632,23 +604,6 @@ class FakeInstance:
         if path.endswith("/models"):
             return _json(200, {"data": [{"id": "chat-1", "kind": "chat", "label": "Chat one"}, {"id": "embed-1", "kind": "embedding", "label": ""}]})
         return _json(200, {"output": 'Use `pawabase.from("items").perPage(20)`.'})
-
-    def _run_route(self, route: dict[str, Any], rest: list[str], body: Any) -> httpx.Response:
-        handler = route.get("handler")
-        flow = self.defs[env]["flows"].get(handler) or {}
-        definition = flow.get("definition") or {}
-        nodes = {n["id"]: n for n in definition.get("nodes") or []}
-        record_id = rest[1] if len(rest) > 1 else None
-        table = rest[0]
-        row = next((r for r in self.rows[env].get(table, []) if str(r.get("id")) == str(record_id)), None)
-        if row is None:
-            for node in nodes.values():
-                data = node.get("data") or {}
-                if data.get("block") == "error.raise":
-                    config = data.get("config") or {}
-                    return _json(int(config.get("status") or 404), {"error": config.get("code") or "error", "message": config.get("message") or "No such order"})
-            return _json(404, {"detail": "not found"})
-        return _json(200, row)
 
 
 def transport(fake: FakeInstance) -> httpx.MockTransport:

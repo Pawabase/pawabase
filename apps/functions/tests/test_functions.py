@@ -1,9 +1,11 @@
 import asyncio
 import json
 
+import httpx
 import pytest
 
 from functions.build import BuildFailed, build, problems
+from functions.packages import Packages
 from functions.settings import Settings
 
 from .conftest import ESBUILD
@@ -105,9 +107,22 @@ def test_what_esbuild_says_becomes_a_line_and_a_reason():
 
 
 @pytest.mark.skipif(not ESBUILD, reason="needs esbuild")
-async def test_typescript_is_built_and_a_mistake_is_named():
-    settings = Settings(esbuild=ESBUILD, packages="")
-    assert "string" not in await build("export default (a: string) => a", settings)
+async def test_typescript_is_built_and_a_mistake_is_named(tmp_path):
+    settings, npm = Settings(esbuild=ESBUILD), Packages(str(tmp_path), "https://npm.test", transport=httpx.MockTransport(lambda request: httpx.Response(404)))
+    made = await build("import { createHash } from 'node:crypto'; export default (a: string) => createHash('md5')", settings, npm)
+    assert "string" not in made.code and 'require("node:crypto")' in made.code and made.packages == {}
     with pytest.raises(BuildFailed) as failed:
-        await build("export default () => {\n  return (\n}", settings)
+        await build("export default () => {\n  return (\n}", settings, npm)
     assert failed.value.problems[0]["line"] == 3 and json.dumps(failed.value.problems)
+    with pytest.raises(BuildFailed, match='no package called "nope"'):
+        await build("import x from 'nope'; export default x", settings, npm)
+
+
+@pytest.mark.skipif(not ESBUILD, reason="needs esbuild")
+async def test_a_function_cannot_take_in_a_file_of_the_machine(tmp_path):
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"key": "sk_live"}')
+    settings = Settings(data=str(tmp_path), esbuild=ESBUILD)
+    for path in (str(secret), "/etc/hosts", "../../secret.json"):
+        with pytest.raises(BuildFailed):
+            await build(f'import x from "{path}"; export default () => x', settings, Packages(settings.data, settings.registry))

@@ -221,7 +221,7 @@ AREAS = (
     ),
     ("/storage/", "File storage. Object access follows the bucket's policies."),
     ("/realtime/", "Realtime. Channel access follows the channel's rules."),
-    ("/flows/", "Runs a flow whose trigger has no path."),
+    ("/functions/", "Functions. Calling one follows who it is open to; managing them needs a secret API key."),
     (
         "/hooks/",
         "Inbound webhook. Callers authenticate with the configured signature, not an API key.",

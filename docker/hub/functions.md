@@ -1,8 +1,8 @@
 # functions — Pawabase
 
-Runs your own JavaScript and TypeScript inside your project, each call in a sandbox of its own. Optional: the other services run without it.
+Runs your own JavaScript and TypeScript inside your project, each call in a sandbox of its own: when it is called over HTTP, when something happens in the project, or by the clock. It installs packages from npm, tries failed work again, and tells your webhooks about events. Optional: the other services run without it.
 
-Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, flows and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
+Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, functions and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
 
 ## Run it
 
@@ -11,7 +11,7 @@ The whole instance starts from the repository's compose file:
 ```sh
 git clone https://github.com/Pawabase/pawabase && cd pawabase
 bin/pawabase setup
-PAWABASE_STACKS=functions bin/pawabase up
+bin/pawabase up
 ```
 
 Compose picks the version of this image from `FUNCTIONS_VERSION` (default `latest`). On Pawabase Cloud, updates are applied for you, one service at a time, without stopping traffic.

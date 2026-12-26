@@ -1,16 +1,16 @@
 """Bachs (bachs.io): accept a payment and know, for certain, that it was paid.
 
 How it is built. The *logic* is Pawabase's own code (:mod:`.payments`), served by Pawabase: the two payment endpoints under ``/rest/v1``
-and the webhook at ``/hooks/v1/{env}/bachs``. None of it is a flow, route or hook in the environment, so nobody can open it, change it or
+and the webhook at ``/hooks/v1/{env}/bachs``. None of it is code in the project, so nobody can open it, change it or
 delete it by accident. The *data* is the project's own: installing adds two ordinary tables, ``bachs_payments`` and ``bachs_events``, which
 the project reads, queries and builds on like any other.
 
 What a project may shape is offered as interfaces, never as code to edit:
 
 * **settings** (:data:`DEFAULTS`): currencies, limits, redirect hosts, expiry, whether an email is required;
-* **a "before start" flow**: the project's own flow, asked about each payment before it begins. It may refuse the payment, or price it on
+* **a "before start" function**: the project's own function, asked about each payment before it begins. It may refuse the payment, or price it on
   the server (``amount``, ``currency``) and add ``metadata``;
-* **events** (:data:`PAYMENT_EVENTS`): what happened to a payment, for the project's flows to react to.
+* **events** (:data:`PAYMENT_EVENTS`): what happened to a payment, for the project's functions to answer.
 
 How a payment is trusted. A delivery is signed (HMAC-SHA256 of ``timestamp.body``, five minutes' tolerance) and refused unless the signature
 checks. Even then it is only a nudge: the payment is settled by asking Bachs for the checkout with the API key, and marked paid only when
@@ -30,7 +30,7 @@ LIVE = "https://api.bachs.io"
 HOOK_SLUG = "bachs"
 #: What Bachs may send that this integration acts on; anything else is recorded and ignored.
 EVENTS = ("collection.succeeded", "collection.failed", "checkout.completed", "checkout.expired")
-#: What this integration tells the project's own flows.
+#: What this integration tells the project's own functions.
 PAYMENT_EVENTS = (
     "bachs.payment.created",
     "bachs.payment.paid",
@@ -38,7 +38,7 @@ PAYMENT_EVENTS = (
     "bachs.payment.expired",
     "bachs.payment.cancelled",
 )
-#: What Bachs sends once billing is on (refunds, subscriptions and their invoices, payouts), and what each becomes for the project's flows.
+#: What Bachs sends once billing is on (refunds, subscriptions and their invoices, payouts), and what each becomes for the project's functions.
 BILLING_EVENTS = (
     "refund.created",
     "refund.paid",
@@ -93,7 +93,7 @@ DEFAULTS: dict[str, Any] = {
     "redirect_hosts": [],  # empty: any address; otherwise success_url and cancel_url must be on one of these hosts
     "expires_in_minutes": 60,
     "require_email": False,
-    "before_start_flow": "",  # the name of the project's own flow, or none
+    "before_start_function": "",  # the name of the project's own function, or none
     "max_pending_per_user": 20,  # unpaid payments one person may have open at once; 0 is no limit
     "allow_guest_payments": False,  # let someone who is not signed in start a payment (a public checkout); off until the project chooses
     "allow_payouts": False,  # let the owner send money out of the Bachs balance from Pawabase; off until the project chooses
@@ -113,10 +113,13 @@ def base_url(key: str) -> str | None:
 
 def settings(row_config: dict[str, Any] | None) -> dict[str, Any]:
     """The saved settings over the defaults."""
-    return {**DEFAULTS, **{k: v for k, v in (row_config or {}).items() if k in DEFAULTS}}
+    config = dict(row_config or {})
+    if config.get("before_start_flow"):  # a rule from when this was a flow still holds: payments stop until a function takes its place
+        config.setdefault("before_start_function", config["before_start_flow"])
+    return {**DEFAULTS, **{k: v for k, v in config.items() if k in DEFAULTS}}
 
 
-def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
+def clean_settings(body: dict[str, Any], functions: set[str]) -> dict[str, Any]:
     """Settings as the project sent them, checked. Raises ``ValueError`` naming the first thing that is wrong."""
     unknown = sorted(set(body) - set(DEFAULTS))
     if unknown:
@@ -180,11 +183,11 @@ def clean_settings(body: dict[str, Any], flows: set[str]) -> dict[str, Any]:
             out["max_payout_amount"] = str(value)
         else:
             raise ValueError('max_payout_amount is a decimal such as "500000.00", or empty')
-    if "before_start_flow" in body:
-        flow = body["before_start_flow"] or ""
-        if not isinstance(flow, str) or (flow and flow not in flows):
-            raise ValueError("before_start_flow names one of your flows (or is empty)")
-        out["before_start_flow"] = flow
+    if "before_start_function" in body:
+        name = body["before_start_function"] or ""
+        if not isinstance(name, str) or (name and name not in functions):
+            raise ValueError("before_start_function names one of your functions (or is empty)")
+        out["before_start_function"] = name
     merged = {**DEFAULTS, **out}
     low, high = merged["min_amount"], merged["max_amount"]
     if low is not None and high is not None and float(low) > float(high):

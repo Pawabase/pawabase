@@ -1,4 +1,4 @@
-"""Stand-ins for tablo, flowrun and Bachs, so delivery's tests run without the other services."""
+"""Stand-ins for tablo, Functions and Bachs, so delivery's tests run without the other services."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ import json
 import re
 import sqlite3
 from datetime import date, datetime
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
 TABLO = "tablo"
-FLOWRUN = "flowrun"
 BACHS_HOSTS = {"sandbox-api.bachs.io", "api.bachs.io"}
 
 
@@ -34,8 +34,8 @@ env = "development"
 
 
 def legacy(path: str) -> str:
-    """A management path as the old stand-ins read it: ``/rest/v1/manage/x`` and ``/flows/v1/manage/x`` are ``/platform/v1/envs/development/x``."""
-    for prefix in ("/rest/v1/manage", "/flows/v1/manage"):
+    """A management path as the old stand-ins read it: ``/rest/v1/manage/x`` is ``/platform/v1/envs/development/x``."""
+    for prefix in ("/rest/v1/manage", "/functions/v1/manage"):
         if path == prefix or path.startswith(prefix + "/"):
             return "/platform/v1/envs/development" + path[len(prefix):]
     return path
@@ -232,130 +232,36 @@ def _user_of(request: httpx.Request) -> str | None:
         return None
 
 
-class FakeFlowrun:
-    """Flowrun's flows, routes, inbound hooks, events and ``POST /flows/v1/{name}``."""
+class FakeFunctions:
+    """The project's functions (``deployed``: what each answers, as ``(status, body)``, to what it is sent) and the events seen."""
 
     def __init__(self) -> None:
-        self.flows: dict[str, dict[str, dict[str, Any]]] = {}
-        self.routes: dict[str, list[dict[str, Any]]] = {}
-        self.hooks: dict[str, list[dict[str, Any]]] = {}
+        self.deployed: dict[str, Callable[[dict[str, Any]], tuple[int, Any]]] = {}
         self.events: list[dict[str, Any]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response | None:
         parsed = urlparse(str(request.url))
-        path, method = legacy(parsed.path), request.method
-        run = re.fullmatch(r"/flows/v1/([^/]+)", path)
-        if run and method == "POST":
-            return self._run(run.group(1), json.loads(request.content or b"{}"))
-        match = re.fullmatch(r"/platform/v1/envs/([^/]+)/(flows|routes|inbound-hooks|events)(?:/([^/]+))?", path)
-        if not match:
-            return None
-        env, kind, key = match.group(1), match.group(2), match.group(3)
-        if kind == "events" and method == "GET":
+        path = parsed.path
+        if path == "/functions/v1/manage/functions":
+            return httpx.Response(200, json={"data": [{"name": name} for name in self.deployed]})
+        if called := re.fullmatch(r"/functions/v1/([^/]+)", path):
+            status, body = self.deployed[called.group(1)](json.loads(request.content or b"{}"))
+            return httpx.Response(status, json=body)
+        if path.endswith("/events"):
             name = parse_qs(parsed.query).get("name", [None])[0]
-            data = [e for e in self.events if (name is None or e.get("name") == name)]
-            return httpx.Response(200, json={"data": data})
-        store = {"flows": self.flows.setdefault(env, {}), "routes": self.routes.setdefault(env, []), "inbound-hooks": self.hooks.setdefault(env, [])}[kind]
-        if kind == "flows":
-            return self._flows(store, key, method, request)
-        return self._list(store, kind, key, method, request)
+            return httpx.Response(200, json={"data": [e for e in self.events if name in (None, e.get("name"))]})
+        return None
 
     def remember(self, event: dict[str, Any]) -> None:
         self.events.append({"name": event.get("type"), "payload": event.get("data") or {}, "env": event.get("env"), "id": event.get("id")})
 
-    def _flows(self, store: dict[str, dict[str, Any]], key: str | None, method: str, request: httpx.Request) -> httpx.Response:
-        if key is None:
-            if method == "GET":
-                return httpx.Response(200, json={"data": list(store.values())})
-            if method == "POST":
-                body = json.loads(request.content or b"{}")
-                store[body["name"]] = {**body, "id": body["name"]}
-                return httpx.Response(201, json=store[body["name"]])
-        if key not in store:
-            return httpx.Response(404, json={"detail": f"no flow {key!r}"})
-        if method == "GET":
-            return httpx.Response(200, json=store[key])
-        if method == "DELETE":
-            store.pop(key, None)
-            return httpx.Response(204)
-        return httpx.Response(405)
-
-    def _list(self, store: list[dict[str, Any]], kind: str, key: str | None, method: str, request: httpx.Request) -> httpx.Response:
-        if key is None:
-            if method == "GET":
-                return httpx.Response(200, json={"data": store})
-            if method == "POST":
-                body = json.loads(request.content or b"{}")
-                item = {**body, "id": body.get("id") or body.get("name") or body.get("slug") or str(len(store) + 1)}
-                store.append(item)
-                return httpx.Response(201, json=item)
-        found = next((item for item in store if item.get("id") == key or item.get("name") == key or item.get("slug") == key), None)
-        if found is None:
-            return httpx.Response(404, json={"detail": f"no {kind}"})
-        if method == "DELETE":
-            store.remove(found)
-            return httpx.Response(204)
-        return httpx.Response(200, json=found)
-
-    def _run(self, name: str, payload: dict[str, Any]) -> httpx.Response:
-        flow = self.flows.get(env, {}).get(name)
-        if flow is None:
-            return httpx.Response(404, json={"error": "unknown_flow", "message": f"no flow {name!r}"})
-        definition = flow.get("definition") or {}
-        nodes = {n["id"]: n for n in definition.get("nodes") or []}
-        edges = definition.get("edges") or []
-        start = next((n for n in nodes.values() if str((n.get("data") or {}).get("block") or "").startswith("trigger.")), None)
-        if start is None:
-            return httpx.Response(200, json={})
-        current = start["id"]
-        seen = set()
-        while current and current not in seen:
-            seen.add(current)
-            node = nodes[current]
-            block = (node.get("data") or {}).get("block")
-            config = (node.get("data") or {}).get("config") or {}
-            if block == "error.raise":
-                return httpx.Response(
-                    int(config.get("status") or 400),
-                    json={"error": config.get("code") or "flow_error", "message": config.get("message") or "refused"},
-                )
-            if block == "response.return":
-                return httpx.Response(200, json=_render(config.get("body"), payload))
-            nxt = next((e["target"] for e in edges if e.get("source") == current), None)
-            current = nxt
-        return httpx.Response(200, json={})
-
-
-def _render(value: Any, payload: dict[str, Any]) -> Any:
-    if isinstance(value, str):
-        def repl(match: re.Match[str]) -> str:
-            path = match.group(1).strip()
-            if path.startswith("input."):
-                path = path[6:]
-            found: Any = payload
-            for part in path.split("."):
-                found = found.get(part) if isinstance(found, dict) else None
-            if isinstance(found, bool):
-                return "true" if found else "false"
-            return "" if found is None else str(found)
-
-        rendered = re.sub(r"\{\{\s*([^}]+)\s*\}\}", repl, value)
-        if rendered in ("true", "false") and value.strip().startswith("{{"):
-            return rendered == "true"
-        return rendered
-    if isinstance(value, dict):
-        return {k: _render(v, payload) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_render(v, payload) for v in value]
-    return value
-
 
 class FakeInstance:
-    """One transport for control's outbound calls: tablo, flowrun, and optionally Bachs."""
+    """One transport for control's outbound calls: tablo, Functions, and optionally Bachs."""
 
     def __init__(self) -> None:
         self.tablo = FakeTablo()
-        self.flowrun = FakeFlowrun()
+        self.functions = FakeFunctions()
         self.bachs = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -366,11 +272,11 @@ class FakeInstance:
             found = self.tablo.handle(request)
             if found is not None:
                 return found
-        if host.startswith("flowrun") or request.url.port == 46093:
-            found = self.flowrun.handle(request)
+        if host.startswith("functions"):
+            found = self.functions.handle(request)
             if found is not None:
                 return found
-        found = self.tablo.handle(request) or self.flowrun.handle(request)
+        found = self.tablo.handle(request) or self.functions.handle(request)
         if found is not None:
             return found
         return httpx.Response(599, json={"detail": f"no fake for {request.method} {request.url}"})

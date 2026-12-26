@@ -2,8 +2,7 @@
 
 It answers "is my application healthy, and am I about to hit a limit?": requests failing, background work failing,
 webhooks and mail not getting through, and usage close to a limit. It deliberately says nothing about Pawabase's own
-processes (workers, the scheduler, queue plumbing); those belong to whoever operates the installation and are reported in
-Observability's system view.
+processes; those belong to whoever operates the installation.
 """
 
 from __future__ import annotations
@@ -79,9 +78,6 @@ async def _limits(n: Control) -> list[dict[str, Any]]:
     if plan:
         found.append(_limit_entry("plan_users", "Users (plan)", users, plan.get("max_active_users"), "users"))
         found.append(_limit_entry("plan_api_keys", "API keys (plan)", keys, plan.get("max_api_keys"), "keys"))
-        if plan.get("max_flow_runs_per_month"):
-            runs = int((await feeds.job_metrics(n, 60)).get("flows", {}).get("this_month") or 0)
-            found.append(_limit_entry("plan_flow_runs", "Flow runs this month", runs, plan.get("max_flow_runs_per_month"), "flows"))
     return [entry for entry in found if entry]
 
 
@@ -118,39 +114,23 @@ async def _requests(since: datetime, window: str) -> list[dict[str, str]]:
 
 
 async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]:
-    """Background work, flows, webhooks and mail, from the counts flowrun keeps (one small request), not from every row."""
+    """Functions, the work they do on their own, webhooks and mail."""
     found: list[dict[str, str]] = []
-    report = await feeds.job_metrics(n, minutes)
-    jobs = report["jobs"]
-    if jobs["total"] >= 5 and jobs["failure_rate"] is not None and jobs["failure_rate"] >= 0.1:
-        failed_rate = jobs["failure_rate"]
-        found.append(
-            _finding(
-                "critical" if failed_rate >= 0.3 else "warning",
-                "jobs",
-                "Background jobs are failing",
-                f"{failed_rate:.0%} of {jobs['total']:,} jobs in {window} failed.",
-                "jobs",
-            )
-        )
-    flow_status = report["flows"]["by_status"]
-    runs, failed = sum(flow_status.values()), flow_status.get("failed", 0)
-    if runs >= 5 and _rate(failed, runs) >= 0.1:
-        found.append(_finding("warning", "flows", "Flows are failing", f"{failed:,} of {runs:,} flow runs in {window} failed.", "flows"))
-    for schedule in await feeds.rows(n, "schedules"):
-        if schedule.enabled and schedule.last_status == "failed":
-            found.append(_finding("warning", "schedules", "A schedule failed", f"Schedule {schedule.name} failed on its last run.", "schedules"))
-    for endpoint in report["webhooks"].get("by_endpoint", []):
-        if endpoint["total"] >= 3 and _rate(endpoint["failed"], endpoint["total"]) >= 0.5:
-            found.append(
-                _finding(
-                    "warning",
-                    "webhooks",
-                    "A webhook is not being delivered",
-                    f"{endpoint['endpoint']} failed {endpoint['failed']:,} of {endpoint['total']:,} deliveries in {window}.",
-                    "webhooks",
-                )
-            )
+    report = await feeds.functions_lately(n, minutes)
+    for area, of, name, title, words in (
+        ("functions", report["runs"], "total", "Functions are failing", "calls to functions"),
+        ("jobs", report["work"], "finished", "Background work is failing", "pieces of background work"),
+    ):
+        total, failed = of[name], of["failed"]
+        if total >= 5 and _rate(failed, total) >= 0.1:
+            severity = "critical" if _rate(failed, total) >= 0.3 else "warning"
+            found.append(_finding(severity, area, title, f"{failed:,} of {total:,} {words} in {window} failed.", "functions"))
+    for name in report["failing_schedules"]:
+        found.append(_finding("warning", "schedules", "A schedule failed", f"{name} failed the last time its schedule ran it.", "functions"))
+    for webhook in report["webhooks"]:
+        if webhook["total"] >= 3 and _rate(webhook["failed"], webhook["total"]) >= 0.5:
+            message = f"{webhook['name']} failed {webhook['failed']:,} of {webhook['total']:,} deliveries in {window}."
+            found.append(_finding("warning", "webhooks", "A webhook is not being delivered", message, "functions"))
     since = datetime.now(UTC) - timedelta(minutes=minutes)
     try:
         sent = (await mail.summary(n, since)).by_status
@@ -188,25 +168,6 @@ def _limit_findings(limits: list[dict[str, Any]]) -> list[dict[str, str]]:
                 )
             )
     return found
-
-
-async def _skipped_schedules(n: Control) -> list[dict[str, str]]:
-    """Schedules whose runs are being skipped this month because the project's flow runs are used up (see the scheduler)."""
-    _, start = month()
-    names = [row.name for row in await feeds.rows(n, "schedules", last_status="limit") if row.last_run_at and row.last_run_at >= start]
-    if not names:
-        return []
-    shown = ", ".join(sorted(names)[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-    return [
-        _finding(
-            "warning",
-            "schedules",
-            f"{len(names)} schedule{'s' if len(names) != 1 else ''} skipping runs",
-            f"{shown}: this month's flow runs are used up, so scheduled runs are skipped. They start again on their own "
-            "next month, or as soon as the project's allowance grows.",
-            "schedules",
-        )
-    ]
 
 
 _CACHE_SECONDS = 20.0
@@ -249,7 +210,6 @@ async def _advise(n: Control, minutes: int) -> dict[str, Any]:
     results = await asyncio.gather(
         timed("requests", _requests(since, window)),
         timed("system", _system(n, minutes, window)),
-        timed("schedules", _skipped_schedules(n)),
         timed("limits", _limits(n)),
     )
     found: list[dict[str, str]] = []

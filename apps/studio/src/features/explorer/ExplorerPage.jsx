@@ -3,7 +3,7 @@
 // and "Try it" sent through Studio (as anyone, or as one of your users). Studio adds what only the owner needs:
 //   - the version switcher (v1 is the live API; released versions sit beside it),
 //   - "Public docs page": share this reference as a public page (on or off, the link, what it shows, a password), in one panel,
-//   - on a table, route or flow, whether the public page shows it and the note its readers get.
+//   - on a table, whether the public page shows it and the note its readers get.
 
 import { useEffect, useMemo, useState } from "react";
 import Layout, { envHref } from "@/app/shell/Layout";
@@ -23,16 +23,13 @@ export const PUBLISH_TABS = [
 ];
 const PUBLISH_PANES = { general: GeneralTab, content: ContentTab, access: AccessTab };
 
-/** Which owner setting a reference page stands for: a table, a route or a flow (the keys api_docs.hidden and notes use). */
+/** Which owner setting a reference page stands for: a table (the keys api_docs.hidden and notes use). */
 export function settingKeyOf(page) {
   if (page.kind === "table") return { key: page.data.name, section: "tables", label: "table" };
-  const data = page.data || {};
-  if (page.kind === "endpoint" && data.kind === "route" && data.local && !data.table) return { key: `${data.method} ${data.local}`, section: "routes", label: "route" };
-  if (page.kind === "endpoint" && data.kind === "flow") return { key: `flow:${data.name}`, section: "flows", label: "flow" };
   return null;
 }
 
-/** Under a table's, route's or flow's title: whether the published docs show it, and the note its readers get. */
+/** Under a table's title: whether the published docs show it, and the note its readers get. */
 export function PageTools({ target, editor, onPublish }) {
   const [options, setOptions] = useDocsOptions(editor);
   const note = options.notes[target.key] || "";

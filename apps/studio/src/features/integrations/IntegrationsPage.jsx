@@ -70,7 +70,7 @@ function List({ env }) {
   }, [items, query, kind]);
   return (
     <Layout title="Integrations">
-      <PageHead title="Integrations" description="Connect a service once and use it without writing the code. Everything an integration adds is an ordinary table, flow or route you can read and change." />
+      <PageHead title="Integrations" description="Connect a service once and use it without writing the code. Everything an integration adds is an ordinary table you can read and change." />
       <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 pb-6">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex max-w-80 flex-[1_1_240px] items-center [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-2.5 [&>svg]:text-faint [&_input]:pl-8">

@@ -8,10 +8,10 @@ import { post } from "@/app/core/api";
 import { pwaFolding } from "@/features/code/lib/pwaFold";
 
 const KEYWORDS = new Set([
-  "project", "variable", "seed", "resource", "schema", "policy", "flow", "route", "bucket", "mail_template", "subscription", "webhook", "inbound_hook", "schedule",
+  "project", "variable", "seed", "resource", "schema", "policy", "bucket", "mail_template",
   "role", "org_role", "org_permission", "realtime_channel", "alarm",
-  "machine", "dashboard", "secret", "settings", "auth", "status_page", "mail_kit", "fields", "connect", "start",
-  "on", "if", "else", "each", "while", "return", "fail", "emit", "set", "and", "or", "not", "in", "is", "empty", "exists", "contains",
+  "machine", "dashboard", "secret", "settings", "auth", "status_page", "mail_kit", "fields",
+  "and", "or", "not", "in", "is", "empty", "exists", "contains",
 ]);
 const ATOMS = new Set(["true", "false", "null"]);
 const TYPES = new Set(["string", "text", "integer", "number", "boolean", "uuid", "ulid", "email", "url", "date", "datetime", "json", "array", "object", "ref", "vector"]);

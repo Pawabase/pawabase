@@ -1,9 +1,9 @@
 import { useState } from "react";
 import Layout, { envHref, useSection } from "@/app/shell/Layout";
 import { EmptyState, PageHead, Segmented } from "@/shared/components/ui";
-import { hasFlowrun, hasMail, sectionGap, useEngine } from "@/app/core/engine";
+import { hasFunctions, hasMail, sectionGap, useEngine } from "@/app/core/engine";
 import { router } from "@/app/core/nav";
-import { windows } from "@/features/observability/Health";
+import { windows } from "@/features/observability/windows";
 import { inPlan, NotInPlan } from "@/app/core/plan";
 import Boards, { useReports } from "@/features/analytics/Boards";
 import NewDashboard from "@/features/analytics/NewDashboard";
@@ -40,7 +40,7 @@ const ABOUT = {
   "svc:idhub": "Who gets in, who does not and why.",
   "svc:storage_api": "What fills your space, and what goes in and out.",
   "svc:realtime": "Who is connected, and whether messages arrive.",
-  "svc:flowrun": "What ran by itself, how long it took and what set it off.",
+  "svc:functions": "Whether your functions answer, how fast, and what running them takes.",
   mail: "Whether mail gets there, what sends it, and why some of it does not arrive.",
   overview: "How the project is running: traffic, the database, what the services cost and how each one is doing.",
   endpoints: "Every route ranked by requests, time spent, speed and failures. Pick one to see it over time.",
@@ -57,7 +57,7 @@ const ABOUT = {
 export default function Analytics({ env }) {
   const reports = useReports(env);
   const project = useEngine();
-  const flowrun = hasFlowrun(project), mail = hasMail(project);
+  const functions = hasFunctions(project), mail = hasMail(project);
   const keys = [...ALL.map(([k]) => k), ...SERVICES.map(([k]) => `svc:${k}`), ...(mail ? ["mail"] : []), ...ENGINES.map(([k]) => `eng:${k}`), ...reports.reports.map((r) => `report:${r.id}`)];
   const [section, setSection] = useSection((value) => keys.includes(value) || value.startsWith("report:"), "overview");
   const [minutes, setMinutes] = useMinutes();
@@ -69,7 +69,7 @@ export default function Analytics({ env }) {
   const report = reports.reports.find((r) => section === `report:${r.id}`);
   const missing = !inPlan(PART[section] || (engine && "engines") || (report && "dashboards") || "");
   const title = section === "mail" ? "Mail" : part ? part[1] : engine ? engine[1] : report ? report.name : ALL.find(([k]) => k === section)?.[1];
-  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:flowrun": "bolt", mail: "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
+  const ICONS = { overview: "overview", endpoints: "routes", audience: "globe", live: "pulse", reliability: "policies", errors: "bell", unusual: "sparkle", queries: "database", network: "usage", "svc:tablo": "tables", "svc:idhub": "users", "svc:storage_api": "layers", "svc:realtime": "realtime", "svc:functions": "functions", mail: "mail", "eng:postgres": "database", "eng:pgbouncer": "layers" };
   const item = ([key, label]) => ({ key, label, icon: ICONS[key] || "dashboards" });
   const subnav = {
     title: "Analytics", rail: true, active: section,
@@ -79,7 +79,7 @@ export default function Analytics({ env }) {
       { title: "Traffic", items: TRAFFIC.map(item) },
       { title: "Health", items: HEALTH.map(item) },
       { title: "Resources", items: RESOURCES.map(item) },
-      { title: "Services", items: [...SERVICES.filter(([k]) => k !== "flowrun" || flowrun).map(([k, l]) => item([`svc:${k}`, l])), ...(mail ? [item(["mail", "Mail"])] : []), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
+      { title: "Services", items: [...SERVICES.filter(([k]) => k !== "functions" || functions).map(([k, l]) => item([`svc:${k}`, l])), ...(mail ? [item(["mail", "Mail"])] : []), ...ENGINES.map(([k, l]) => item([`eng:${k}`, l]))] },
       inPlan("dashboards") && { title: "Dashboards", items: [...reports.reports.map((r) => item([`report:${r.id}`, r.name])), { key: "report:new", label: "New dashboard", icon: "plus" }] },
     ].filter(Boolean),
   };

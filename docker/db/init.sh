@@ -5,7 +5,6 @@
 #   meta       what the project is made of: its policies and its data definitions (written by idhub and tablo, read by every service)
 #   idhub      sign-in: users, sessions, keys, organisations
 #   storage    buckets and share links
-#   flows      flows, runs, schedules, webhooks, queues
 #   control    domains, activity, dashboards, secrets
 #   mail       templates, messages and the provider they go out with (made by mail.sh, which also runs on existing databases)
 #   realtime   channels and messages
@@ -18,7 +17,7 @@
 set -eu
 PSQL="psql -v ON_ERROR_STOP=1 -p 24583 --username $POSTGRES_USER"
 
-for svc in idhub tablo storage_api flowrun control realtime logs; do
+for svc in idhub tablo storage_api control realtime logs; do
   pass_var="$(echo "$svc" | tr a-z A-Z)_DB_PASSWORD"
   pass="$(eval echo "\${$pass_var}")"
   $PSQL <<SQL
@@ -37,7 +36,7 @@ fi
 $PSQL <<'SQL'
 CREATE DATABASE pawabase;
 REVOKE ALL ON DATABASE pawabase FROM PUBLIC;
-GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, flowrun, control, realtime, logs;
+GRANT CONNECT ON DATABASE pawabase TO idhub, tablo, storage_api, control, realtime, logs;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio') THEN GRANT CONNECT ON DATABASE pawabase TO studio; END IF; END $$;
 GRANT CREATE ON DATABASE pawabase TO idhub, tablo;  -- their models name the meta schema, and Postgres asks for this even when it exists
 SQL
@@ -49,23 +48,22 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;  -- the same, for the logs service's mes
 -- each service's own schema, owned by its role
 CREATE SCHEMA idhub    AUTHORIZATION idhub;
 CREATE SCHEMA storage  AUTHORIZATION storage_api;
-CREATE SCHEMA flows    AUTHORIZATION flowrun;
 CREATE SCHEMA control  AUTHORIZATION control;
 CREATE SCHEMA realtime AUTHORIZATION realtime;
 CREATE SCHEMA logs     AUTHORIZATION logs;
 
--- public holds the project's own tables: tablo makes them, the services that run flows and channels may read them
+-- public holds the project's own tables: tablo makes them, the services that need them may read them
 ALTER SCHEMA public OWNER TO tablo;
-GRANT USAGE ON SCHEMA public TO idhub, storage_api, flowrun, control, realtime, logs;
-ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA public GRANT SELECT ON TABLES TO flowrun, realtime, control;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO flowrun, realtime, control;
+GRANT USAGE ON SCHEMA public TO idhub, storage_api, control, realtime, logs;
+ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA public GRANT SELECT ON TABLES TO realtime, control;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO realtime, control;
 
 -- meta: idhub writes the policies, tablo writes the data definitions, everyone reads both
 CREATE SCHEMA meta;
 GRANT USAGE, CREATE ON SCHEMA meta TO idhub, tablo;
-GRANT USAGE ON SCHEMA meta TO storage_api, flowrun, control, realtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT SELECT ON TABLES TO idhub, storage_api, flowrun, control, realtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT SELECT ON TABLES TO tablo, storage_api, flowrun, control, realtime;
+GRANT USAGE ON SCHEMA meta TO storage_api, control, realtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT SELECT ON TABLES TO idhub, storage_api, control, realtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT SELECT ON TABLES TO tablo, storage_api, control, realtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE tablo IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO idhub;
 ALTER DEFAULT PRIVILEGES FOR ROLE idhub IN SCHEMA meta GRANT USAGE, SELECT ON SEQUENCES TO tablo;
 
@@ -85,7 +83,6 @@ DROP FUNCTION IF EXISTS public.pb_ddl_notify();
 ALTER ROLE tablo       IN DATABASE pawabase SET search_path = public, meta;
 ALTER ROLE idhub       IN DATABASE pawabase SET search_path = idhub, meta, public;
 ALTER ROLE storage_api IN DATABASE pawabase SET search_path = storage, meta, public;
-ALTER ROLE flowrun     IN DATABASE pawabase SET search_path = flows, meta, public;
 ALTER ROLE control     IN DATABASE pawabase SET search_path = control, meta, public;
 ALTER ROLE realtime    IN DATABASE pawabase SET search_path = realtime, meta, public;
 ALTER ROLE logs        IN DATABASE pawabase SET search_path = logs, public;

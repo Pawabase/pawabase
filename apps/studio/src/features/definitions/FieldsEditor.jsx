@@ -1,4 +1,4 @@
-// Field lists for schemas, resources and route inputs, edited as rows that
+// Field lists for schemas and resources, edited as rows that
 // expand into their constraints. Keys the editor does not know about are
 // carried through untouched.
 import { useState } from "react";

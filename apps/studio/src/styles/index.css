@@ -393,7 +393,7 @@
 @utility scrollbar-none { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
 @utility font-inherit { font: inherit; }
 @utility text-balance { text-wrap: balance; }
-/* the dotted ground behind canvases (topology, flow editor) */
+/* the dotted ground behind canvases (topology) */
 @utility dot-grid { background-image: radial-gradient(circle, var(--color-line-strong) 1px, transparent 1.2px); background-size: 20px 20px; }
 
 /* the theme switch crossfades (View Transition API) */
@@ -431,44 +431,6 @@
   & :is(p, h1, h2, h3).is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: #70757d; pointer-events: none; }
   & .ProseMirror-gapcursor::after { border-top-color: var(--mail-text); }
   & ::selection { background: rgb(18 19 22 / 0.14); }
-}
-
-/* The flow editor's canvas (React Flow draws its own DOM): its variables and parts follow the theme. Put on <ReactFlow className="flow-theme">. */
-@utility flow-theme {
-  --xy-background-color: var(--color-canvas);
-  --xy-background-pattern-dots-color-default: var(--color-line-strong);
-  --xy-minimap-background-color: var(--color-surface);
-  --xy-minimap-mask-background-color: color-mix(in srgb, var(--color-canvas) 72%, transparent);
-  --xy-minimap-mask-stroke-color: var(--color-line-hover);
-  --xy-minimap-node-background-color: var(--color-line-strong);
-  --xy-controls-button-background-color: var(--color-surface);
-  --xy-controls-button-background-color-hover: var(--color-raised);
-  --xy-controls-button-color: var(--color-fg);
-  --xy-controls-button-color-hover: var(--color-fg);
-  --xy-controls-button-border-color: var(--color-line);
-  --xy-edge-stroke-default: var(--color-line-hover);
-  --xy-edge-stroke-selected-default: var(--color-brand);
-  --xy-handle-background-color-default: var(--color-brand);
-  --xy-handle-border-color-default: var(--color-surface);
-  & .react-flow__handle { width: 10px; height: 10px; background: var(--color-brand); border: 2px solid var(--color-surface); }
-  & .react-flow__handle.error-handle { background: var(--color-danger); }
-  /* the flow blocks' connection dots (BlockNode.jsx): each output in its own colour, the input quiet, the error dot small on the right */
-  & .react-flow__handle.fb-port { width: 11px; height: 11px; min-width: 0; min-height: 0; background: var(--port, var(--color-line-hover)); border: 2px solid var(--color-canvas); transition: transform 0.12s ease; }
-  & .react-flow__handle.fb-port:hover { transform: translate(-50%, 50%) scale(1.35); }
-  & .react-flow__handle.fb-in { background: var(--color-surface); border-color: var(--color-line-hover); }
-  & .react-flow__handle.fb-in:hover { transform: translate(-50%, -50%) scale(1.35); }
-  & .react-flow__handle.fb-error { width: 9px; height: 9px; }
-  & .react-flow__handle.fb-error:hover { transform: translate(50%, -50%) scale(1.35); }
-  & .react-flow__node { cursor: grab; }
-  & .react-flow__background { color: var(--color-line-strong); }
-  & :is(.react-flow__controls, .react-flow__minimap) { overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: var(--radius-card); box-shadow: none; }
-  & .react-flow__minimap svg { background: var(--color-surface); }
-  & .react-flow__controls button { border-bottom: 1px solid var(--color-line); background: var(--color-surface); color: var(--color-fg); fill: var(--color-fg); }
-  & .react-flow__controls button:hover { background: var(--color-raised); }
-  & .react-flow__edge-path { stroke: var(--color-line-strong); stroke-width: 1.8; }
-  & .react-flow__edge.selected .react-flow__edge-path { stroke: var(--color-brand); }
-  & .react-flow__edge-textbg { fill: var(--color-canvas); }
-  & .react-flow__edge-text { fill: var(--color-muted); font-size: 10px; }
 }
 
 /* the loader's mark (loader.jsx PlanetLoader): each part on its own curve, all on one 3.2 s cycle */

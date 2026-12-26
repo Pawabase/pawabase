@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from gatekit import manage
 from pydantic import BaseModel, Field
@@ -16,7 +16,7 @@ from control.observe.status.models import StatusPage
 
 class Component(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    source: Literal["data", "auth", "storage", "realtime", "flows", "workers", "gateway", "api"]
+    source: Literal["data", "auth", "storage", "realtime", "functions", "flows", "workers", "gateway", "api"]
     description: str = Field(default="", max_length=200)
 
 

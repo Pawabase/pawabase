@@ -156,9 +156,7 @@ def _code(r: Router) -> None:
 
         for resource in await rows("resources"):
             known.add("resource", {"name": resource["name"], "fields": list(resource.get("fields") or [])})
-        for held, path in ((known.flows, "flows"), (known.policies, "policies"), (known.buckets, "buckets"), (known.templates, "mail-templates")):
+        for held, path in ((known.policies, "policies"), (known.buckets, "buckets"), (known.templates, "mail-templates")):
             held.update(row["name"] for row in await rows(path))
-        for route in await rows("routes"):
-            known.add("route", {k: route.get(k) for k in ("handler", "input_fields", "path")})
         name = f"{re.sub(r'[.]pwa$', '', payload.file)}.pwa"
         return {"completions": complete(code_files(payload.files), name, payload.line, payload.ch, known)}

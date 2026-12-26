@@ -1,6 +1,6 @@
 /*
  * The published API reference, as plain data: the server's reference (published.py) turned into what the page lists — the tables
- * with their operations, the routes, and a request for each that the shared renderers (studio/components/connect/rest.js) write
+ * with their operations, and a request for each that the shared renderers (studio/components/connect/rest.js) write
  * in ten languages. No React and no network here, so all of it can be tested.
  */
 
@@ -53,20 +53,15 @@ export function fieldsOf(document, schema) {
 
 const bodySchema = (operation) => operation?.requestBody?.content?.["application/json"]?.schema;
 
-/** The tables and routes of a published document, in the order the page shows them. */
+/** The tables of a published document, in the order the page shows them. */
 export function outline(document) {
   const tables = new Map();
-  const routes = [];
   for (const [path, item] of Object.entries(document?.paths || {})) {
     if (!/^\/rest\/v\d+\//.test(path)) continue; // the platform's own APIs (sign-in, storage…) are pages of their own
     for (const method of METHODS) {
       const operation = item?.[method];
       if (!operation) continue;
       const local = path.replace(/^\/rest\/v\d+/, "") || "/";
-      if (operation["x-pawabase-kind"] === "routes") {
-        routes.push({ method: method.toUpperCase(), path, local, operation, id: anchor(`route ${method} ${local}`), label: routeLabel(method, local, operation), group: operation["x-pawabase-group"] || local.split("/").filter(Boolean)[0] || "routes" });
-        continue;
-      }
       const [name, ...rest] = local.split("/").filter(Boolean);
       if (!name) continue;
       const table = tables.get(name) || { name, id: anchor(`table ${name}`), operations: [], description: "", fields: [] };
@@ -88,13 +83,7 @@ export function outline(document) {
   }
   const order = Object.fromEntries(TABLE_OPERATIONS.map((o, i) => [o.id, i]));
   const sorted = [...tables.values()].map((t) => ({ ...t, operations: t.operations.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9)) }));
-  return { tables: sorted.sort((a, b) => a.name.localeCompare(b.name)), routes: routes.sort((a, b) => a.local.localeCompare(b.local) || a.method.localeCompare(b.method)) };
-}
-
-/** A route's name for the page: its summary, unless that only repeats the method and path. */
-export function routeLabel(method, local, operation) {
-  const summary = String(operation?.summary || "").trim();
-  return !summary || summary.toUpperCase().startsWith(`${method.toUpperCase()} `) ? local : summary;
+  return { tables: sorted.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 /** Inline marks in the server's descriptions (`code` and **bold**), as pieces a page can render safely: `[kind, text]`. */
@@ -158,23 +147,6 @@ export function errorsOf(operation) {
     .map(([code, response]) => ({ status: code, description: response?.description || "" }));
 }
 
-/** The server's stand-in body for a route that declares no input: not worth showing a reader. */
-const STAND_IN = (body) => body && typeof body === "object" && Object.keys(body).length === 1 && "example" in body;
-
-/** A route's body to start from: what its flow reads when it declares nothing, else the document's example. */
-export function routeBody(document, route, inputs = {}) {
-  if (!["POST", "PUT", "PATCH"].includes(route.method)) return undefined;
-  const reads = inputs?.[`${route.method} ${route.local}`];
-  const example = sampleBody(document, route.operation);
-  if (reads?.length && (!example || STAND_IN(example))) return flowSample({ input: reads });
-  return example && !STAND_IN(example) ? example : {};
-}
-
-/** A flow's input to start from: each field it reads, with a placeholder. */
-export function flowSample(flow) {
-  return Object.fromEntries((flow.input || []).map((name) => [name, /(^|_)(id|count|qty|quantity|amount|total|price|n)$/.test(name) ? 1 : "value"]));
-}
-
 /** Sign-in endpoints by the first part of their path (/auth/v1/<part>/…), in plain groups. */
 const AUTH_GROUPS = [
   ["sign-in", "Signing in", "How people get in: passwords, links, codes, single sign-on, sign-out.", ["signup", "token", "logout", "anonymous", "magic-link", "email-code", "authorize", "sso", "saml", "identities", "captcha", "token-keys", "token-profiles", "settings"]],
@@ -218,7 +190,7 @@ function sampleBodyLoose(operation) {
 export function pagesOf(reference) {
   const document = reference.document || {};
   const shows = (part) => (reference.sections || []).includes(part);
-  const { tables, routes } = outline(document);
+  const { tables } = outline(document);
   const notes = reference.notes || {};
   const pages = [];
   const nav = [];
@@ -242,7 +214,6 @@ export function pagesOf(reference) {
     }
   }
   const byPath = (a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]);
-  const titleCase = (text) => String(text).replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 
   // 1. Data API: the tables
   if (shows("tables") && tables.length) {
@@ -263,40 +234,7 @@ export function pagesOf(reference) {
     nav.push({ title: "Data API", items });
   }
 
-  // 2. Custom routes, in the groups their tags (or names) give them
-  if (shows("routes") && routes.length) {
-    const about = add({ id: "routes", kind: "section", label: "About custom routes", icon: "routes", data: { title: "Custom routes", intro: "Endpoints built for this API, each running its own logic on the server. They live under `/rest/v1` beside the tables; call them with the SDK's `routes` client or any HTTP client.", groups: [] } });
-    const groups = new Map();
-    for (const r of routes) {
-      const page = add({
-        id: r.id, kind: "endpoint", label: r.label, method: r.method, group: r.group,
-        data: { ...r, kind: "route", note: notes[`${r.method} ${r.local}`] || "", reads: (reference.route_inputs || {})[`${r.method} ${r.local}`] || [], body: routeBody(document, r, reference.route_inputs) },
-      });
-      if (!groups.has(r.group)) groups.set(r.group, []);
-      groups.get(r.group).push(page);
-    }
-    const items = [item(about)];
-    const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    for (const [group, list] of sorted) {
-      about.data.groups.push({ title: titleCase(group), about: "", pages: list });
-      if (sorted.length > 1) items.push({ id: `routes-${anchor(group)}`, label: titleCase(group), icon: "layers", children: list.map((p) => item(p)) });
-      else items.push(...list.map((p) => item(p)));
-    }
-    nav.push({ title: "Custom routes", items });
-  }
-
-  // 3. Flow endpoints
-  if (shows("flows") && (reference.flows || []).length) {
-    nav.push({
-      title: "Flow endpoints",
-      items: reference.flows.map((f) => item(add({
-        id: anchor(`flow ${f.name}`), kind: "endpoint", label: f.name, method: "POST", group: "Flows",
-        data: { ...f, kind: "flow", local: f.path, label: f.name, note: notes[`flow:${f.name}`] || "", body: flowSample(f) },
-      }))),
-    });
-  }
-
-  // 4. The platform: sign-in, storage, realtime, AI
+  // 2. The platform: sign-in, storage, realtime, AI
   const sectionOf = (part, groupsIn) => {
     const [title, icon, intro] = SERVICE_PARTS[part];
     const overview = add({ id: part, kind: "section", label: title === "Authentication" ? "How sign-in works" : `About ${title.toLowerCase()}`, icon, data: { title, intro, part, groups: [] } });

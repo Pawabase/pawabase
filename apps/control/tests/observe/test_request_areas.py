@@ -16,7 +16,7 @@ PATHS = {
     "/admin/v1/users": "auth",
     "/rest/v1/books": "data",
     "/storage/v1/object/covers/a.png": "storage",
-    "/flows/v1/place_order": "flows",
+    "/functions/v1/place-order": "functions",
     "/platform/v1/envs": "management",
 }
 
@@ -41,7 +41,7 @@ def test_every_path_has_the_area_the_edge_would_give_it():
         assert areas.area_of(path) == area, path
     assert areas.area_of("/auth/v1") == "auth"  # the prefix itself, without its slash
     assert areas.area_of("/somewhere/else") == "other"
-    assert {"auth", "data", "storage", "flows", "realtime", "management"} <= set(areas.names())
+    assert {"auth", "data", "storage", "functions", "realtime", "management"} <= set(areas.names())
 
 
 async def test_request_logs_filter_by_area_and_say_each_ones(api):

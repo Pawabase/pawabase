@@ -9,7 +9,7 @@ Every service runs on Postgres (the default) or on SQLite files. The address dec
 
 ## How SQLite is laid out
 
-The address names a **folder** with one file per schema: `public.db`, `meta.db`, `idhub.db`, `storage.db`, `flows.db`, `control.db`,
+The address names a **folder** with one file per schema: `public.db`, `meta.db`, `idhub.db`, `storage.db`, `control.db`,
 `realtime.db`, `logs.db`. A service opens its own schema's file and attaches the ones it shares. The code is in `packages/gatekit/gatekit/sqlite/`.
 
 - Open a service's tables with `gatekit.database.database(url, generate_schemas=…, schema="idhub", shares=("meta",))`.

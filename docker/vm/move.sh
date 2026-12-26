@@ -43,7 +43,7 @@ move() {
   step "Getting ready"
   move_clear; small_swap 3500; docker_login
   docker exec pawabase cat /aio/release.json | tr -d ' \n' | sed 's/.*"parts":{\([^}]*\)}.*/\1/' | tr ',' '\n' | tr -d '"' | while IFS=: read -r part version; do
-    [ "$part" = studio ] || set_version "$part" "$version"
+    [ "$part" = studio ] || ! runs "$part" || set_version "$part" "$version"
   done
   $COMPOSE pull --quiet
   step "Making the new database"
@@ -63,6 +63,10 @@ move() {
     "$image" -m tablo.database.move copy --from /data/sqlite | tee /dev/stderr | tail -1)" || { printf '%s' "$report" > move.report; exit 1; }
   if [ -z "$(env_value FILES_ROLE_ARN)$(env_value OBJECTS_ENDPOINT)" ]; then   # files kept on this disk are in the old volume
     docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_files:/to --entrypoint sh "$image" -ec '[ ! -d /from/files ] || { owner=$(stat -c %u:%g /to) && cp -a /from/files/. /to/ && chown -R $owner /to; }'
+  fi
+
+  if runs functions; then   # Functions keeps its own small database, on SQLite either way
+    docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_functions:/to --entrypoint sh "$image" -ec '[ ! -d /from/functions ] || { owner=$(stat -c %u:%g /to) && rm -rf /to/* && cp -a /from/functions/. /to/ && chown -R $owner /to; }'
   fi
 
   step "Starting your project"

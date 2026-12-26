@@ -29,7 +29,6 @@ services:
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
       TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
-      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
@@ -58,7 +57,6 @@ services:
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
       TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
-      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
@@ -142,6 +140,7 @@ services:
       TABLO_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
       TABLO_IDHUB_URL: http://idhub:38471
       TABLO_ISSUER: ${PUBLIC_URL:-http://localhost}
+      TABLO_OFF: ${PAWABASE_OFF:-}   # the parts left out, for Studio
       TABLO_SERVICE_KEY: ${TABLO_SERVICE_KEY:-}
 
   storage_api:
@@ -193,33 +192,37 @@ services:
       REALTIME_DATA_URL: postgres://realtime:${REALTIME_DB_PASSWORD}@pgbouncer:6432/pawabase
       REALTIME_SERVICE_KEY: ${REALTIME_SERVICE_KEY:-}
 
-  flowrun:
+  # Your own code: it answers requests and webhooks, runs when something happens, and by the clock. Each call has a sandbox of its own. One process, with
+  # its own small database (functions, their history, what is queued) in its volume. Leave it out with docker/compose/without-functions.yml.
+  functions:
     <<: *service
-    build: {context: ., dockerfile: apps/flowrun/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/flowrun:${FLOWRUN_VERSION:-latest}
-    ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
+    build: {context: ., dockerfile: apps/functions/Dockerfile}
+    image: ${PAWABASE_REGISTRY:-pawabase}/functions:${FUNCTIONS_VERSION:-latest}
     environment:
-      WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
-      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      LOGS_URL: http://logs:44219
       LOGS_TOKEN: ${LOGS_TOKEN:?}
       LOGS_PROJECT: ${PROJECT_REF:-local}
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
-      FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
-      FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-3}   # worker processes, each running the concurrency above
-      FLOWRUN_INLINE_WORKER: ${FLOWRUN_INLINE_WORKER:-false}   # small servers: jobs, and the scheduler, inside the service instead of processes of their own
-      FLOWRUN_INLINE_SCHEDULER: ${FLOWRUN_INLINE_SCHEDULER:-false}
-      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
-      FLOWRUN_GENERATE_SCHEMAS: "true"
-      FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      FLOWRUN_IDHUB_URL: http://idhub:38471
-      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
-      FLOWRUN_CONTROL_URL: http://control:31748
-      FLOWRUN_MAIL_URL: http://mail:33917
-      FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
-      FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
+      FUNCTIONS_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0   # the events of the project, and what functions keep for a while (cache)
+      FUNCTIONS_IDHUB_URL: http://idhub:38471
+      FUNCTIONS_SERVICE_KEY: ${FUNCTIONS_SERVICE_KEY:-}
+      FUNCTIONS_SECRET: ${INSTANCE_SECRET:?}   # seals the values and the webhooks' secrets
+      FUNCTIONS_PROJECT_URL: ${PUBLIC_URL:-http://localhost}
+      FUNCTIONS_PUBLISHABLE_KEY: ${PUBLISHABLE_KEY:-}
+      FUNCTIONS_PROJECT_REF: ${PROJECT_REF:-local}
+      FUNCTIONS_TIMEOUT: ${FUNCTIONS_TIMEOUT:-30}   # seconds a call may take
+      FUNCTIONS_MEMORY_MB: ${FUNCTIONS_MEMORY_MB:-64}   # the most one call may use
+      FUNCTIONS_AT_ONCE: ${FUNCTIONS_AT_ONCE:-0}   # calls that run together; 0: what fits its memory
+      FUNCTIONS_PRIVATE_WEBHOOKS: ${FUNCTIONS_PRIVATE_WEBHOOKS:-false}   # webhooks to addresses on your own network
+    volumes: ["functions:/data"]
+    init: true   # a runtime that was replaced is collected
+    mem_limit: ${PAWABASE_MEM_FUNCTIONS:-512m}
+    cpu_shares: 512   # gives way to the other services when the server is busy. A hard limit (cpus) makes calls that run together several times slower
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
-  # Email your apps and flows send, templates, and what became of each message. Nothing depends on it: leave it out with docker/compose/without-mail.yml.
+  # Email your apps and functions send, templates, and what became of each message. Nothing depends on it: leave it out with docker/compose/without-mail.yml.
   mail:
     <<: *service
     build: {context: ., dockerfile: apps/mail/Dockerfile}
@@ -238,7 +241,6 @@ services:
       MAIL_SERVICE_KEY: ${MAIL_SERVICE_KEY:-}
       MAIL_IDHUB_URL: http://idhub:38471
       MAIL_CONTROL_URL: http://control:31748
-      MAIL_FLOWRUN_URL: http://flowrun:46093
       # What mail goes out with until a provider is saved in Studio (Mail, Setup): an SMTP server, or a Sendly key.
       MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-}
       MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
@@ -271,6 +273,8 @@ services:
       CONTROL_PROJECT_REF: ${PROJECT_REF:-local}
       CONTROL_EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       CONTROL_MAIL_URL: http://mail:33917
+      CONTROL_FUNCTIONS_URL: http://functions:37619
+      CONTROL_OFF: ${PAWABASE_OFF:-}   # the parts left out, so they are not called down
       CONTROL_STUDIO_MODE: ${EDGE_SEED:+self-hosted}   # empty on a Cloud-run instance (Cloud keeps the seed)
 
   # This project's requests, errors, logs, traces and alerts, in its own `logs` schema. Reads the gateway's access log; Studio reaches it at /logs/v1.
@@ -327,6 +331,7 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       DENIED_KEYS: ${DENIED_KEYS:-}
       RATE_PER_MINUTE: ${RATE_PER_MINUTE:-0}
+      PAWABASE_OFF: ${PAWABASE_OFF:-}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_HOST_PORT:-80}:80"
       - "${BIND_ADDRESS:-127.0.0.1}:${GATEWAY_TLS_HOST_PORT:-443}:443"
@@ -336,10 +341,10 @@ services:
       tablo: {condition: service_healthy}
       storage_api: {condition: service_healthy}
       realtime: {condition: service_healthy}
-      flowrun: {condition: service_healthy}
       control: {condition: service_healthy}
 
 volumes:
+  functions:
   frontlogs:
   pglogs:
   pgblogs:

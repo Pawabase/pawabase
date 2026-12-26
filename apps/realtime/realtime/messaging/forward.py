@@ -1,0 +1,83 @@
+"""Handing client publications to functions without making the publisher wait for it.
+
+A client publication becomes a ``realtime.message`` event that a function can answer. Posting it inline would add that
+latency to every publish, and an outage would stall publishers. Instead publications go into a bounded queue that a worker drains:
+when the queue is full the newest are dropped and counted, which is the right trade for realtime traffic.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from realtime.messaging.stats import Stats
+
+logger = logging.getLogger("pawabase.realtime.forward")
+
+
+@dataclass(frozen=True)
+class Forwarded:
+    channel: str
+    event: str
+    payload: Any
+    user_id: str | None
+
+
+class EventForwarder:
+    def __init__(self, emit: Callable[..., Awaitable[Any]], stats: Stats, *, size: int) -> None:
+        self.emit = emit
+        self.stats = stats
+        self._queue: asyncio.Queue[Forwarded] = asyncio.Queue(maxsize=max(1, size))
+        self._worker: asyncio.Task[None] | None = None
+
+    @property
+    def pending(self) -> int:
+        return self._queue.qsize()
+
+    def start(self) -> None:
+        if self._worker is None:
+            self._worker = asyncio.create_task(self._run(), name="realtime-forward")
+
+    async def stop(self, grace: float = 2.0) -> None:
+        if self._worker is None:
+            return
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._queue.join(), grace)
+        self._worker.cancel()
+        with contextlib.suppress(BaseException):
+            await self._worker
+        self._worker = None
+
+    def submit(self, item: Forwarded) -> bool:
+        """Queue a publication. Returns ``False`` when the queue is full and it was dropped."""
+        try:
+            self._queue.put_nowait(item)
+        except asyncio.QueueFull:
+            self.stats.bump("forward_dropped")
+            return False
+        return True
+
+    async def _run(self) -> None:
+        while True:
+            item = await self._queue.get()
+            try:
+                await self.emit(
+                    "realtime.message",
+                    {
+                        "channel": item.channel,
+                        "event": item.event,
+                        "payload": item.payload,
+                        "user_id": item.user_id,
+                    },
+                    actor=item.user_id,
+                )
+                self.stats.bump("forwarded")
+            except Exception as exc:
+                self.stats.bump("forward_failed")
+                self.stats.error(item.channel, "forward", str(exc))
+            finally:
+                self._queue.task_done()

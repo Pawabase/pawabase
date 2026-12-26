@@ -1,4 +1,4 @@
-"""JSON Schemas for what Pawabase accepts as code: a resource, a policy, a route, a flow, a blueprint and the rest.
+"""JSON Schemas for what Pawabase accepts as code: a resource, a policy, a blueprint and the rest.
 
 Served at ``/schemas/v1/<name>.json`` so an editor can check a definition before it is deployed. They are made from the models in
 ``definitions.bodies``.
@@ -19,24 +19,14 @@ BASE = "https://schemas.pawabase.com/v1"
 MODELS = {
     "resource": bodies.ResourceBody,
     "policy": bodies.PolicyBody,
-    "route": bodies.RouteBody,
-    "flow": bodies.FlowBody,
     "bucket": bodies.BucketBody,
     "mail-template": bodies.MailTemplateBody,
-    "subscription": bodies.SubscriptionBody,
-    "webhook": bodies.WebhookBody,
-    "inbound-hook": bodies.InboundHookBody,
-    "schedule": bodies.ScheduleBody,
 }
 
 #: Which definitions a blueprint holds, under which key.
 BLUEPRINT = {
     "resources": "resource",
     "policies": "policy",
-    "routes": "route",
-    "flows": "flow",
-    "inbound-hooks": "inbound-hook",
-    "schedules": "schedule",
 }
 
 

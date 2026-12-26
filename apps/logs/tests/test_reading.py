@@ -180,13 +180,13 @@ async def test_a_failed_write_leaves_nothing_and_the_next_one_works(core):
     assert schema.LAT[0] == "lat1"
 
 
-async def test_a_route_answered_by_a_flow_is_flowruns_and_a_service_can_be_read_alone(core):
-    await receive(core, [line() for _ in range(3)] + [line(path="/rest/v1/checkout", method="POST", ServiceName="flowrun@file") for _ in range(2)] + [line(500, path="/rest/v1/checkout", method="POST", ServiceName="flowrun@file")])
-    assert {r["name"]: r["n"] for r in await stats.breakdown(core.pool, 60, "route")} == {"tablo GET /rest/v1/orders": 3, "flowrun POST /rest/v1/checkout": 3}
-    mine = await stats.breakdown(core.pool, 60, "route", service="flowrun")
-    assert [(r["name"], r["n"], r["share"]) for r in mine] == [("flowrun POST /rest/v1/checkout", 3, 1.0)]
+async def test_a_service_can_be_read_alone(core):
+    await receive(core, [line() for _ in range(3)] + [line(path="/functions/v1/checkout", method="POST") for _ in range(2)] + [line(500, path="/functions/v1/checkout", method="POST")])
+    assert {r["name"]: r["n"] for r in await stats.breakdown(core.pool, 60, "route")} == {"tablo GET /rest/v1/orders": 3, "functions POST /functions/v1/checkout": 3}
+    mine = await stats.breakdown(core.pool, 60, "route", service="functions")
+    assert [(r["name"], r["n"], r["share"]) for r in mine] == [("functions POST /functions/v1/checkout", 3, 1.0)]
     for window in (60, 1440, 10080, 20160):
-        found = await stats.routes_over_time(core.pool, window, "flowrun")
-        assert [(r["name"], sum(r["n"]), sum(r["failed"])) for r in found["routes"]] == [("flowrun POST /rest/v1/checkout", 3, 1)]
+        found = await stats.routes_over_time(core.pool, window, "functions")
+        assert [(r["name"], sum(r["n"]), sum(r["failed"])) for r in found["routes"]] == [("functions POST /functions/v1/checkout", 3, 1)]
         assert len(found["times"]) == len(found["routes"][0]["n"])
     assert (await stats.routes_over_time(core.pool, 60, "storage_api"))["routes"] == []

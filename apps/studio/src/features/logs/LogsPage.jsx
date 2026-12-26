@@ -20,7 +20,7 @@ const MENUS = [
   ["method", "All methods", ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => [m, m])],
 ];
 // each service is shown by an icon (its name is in the tooltip and the filter menu)
-const SERVICE_ICON = { tablo: "database", idhub: "users", storage_api: "storage", flowrun: "flows", realtime: "realtime", ai: "sparkle", mail: "mail", control: "settings", postgres: "database", pgbouncer: "layers", other: "networking" };
+const SERVICE_ICON = { tablo: "database", idhub: "users", storage_api: "storage", functions: "functions", realtime: "realtime", ai: "sparkle", mail: "mail", control: "settings", postgres: "database", pgbouncer: "layers", other: "networking" };
 const SHOW_KEY = "pawabase.logs.show";
 const loadShow = () => { try { const saved = JSON.parse(localStorage.getItem(SHOW_KEY)); return Array.isArray(saved) ? saved : ["request"]; } catch { return ["request"]; } };
 const SHOW_OPTIONS = [["request", "Requests", "networking"], ...SERVICES.map(([key, label]) => [key, label, SERVICE_ICON[key] || "networking"])];
@@ -59,13 +59,11 @@ const asked = (name) => { try { return new URLSearchParams(window.location.searc
 /** When something happened: the time, with the day in front once the window is longer than one. */
 const at = (ts, long) => new Date(ts).toLocaleString([], { ...(long ? { month: "short", day: "numeric" } : {}), hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
-/** What a request did, from the log service, and the flows, events and jobs it started, from the project. */
+/** What a request did: from the log service, or the project's own record of it. */
 async function requestDetail(env, id) {
-  const [seen, started] = await Promise.allSettled([inPlan("tracing") ? loadTrace(env, id) : null, get(`${envPath(env)}/requests/${encodeURIComponent(id)}`)]);
-  if (seen.status === "rejected" && started.status === "rejected") throw seen.reason;
-  const own = started.value || {};
-  if (!seen.value) return own;
-  return { ...seen.value, flow_runs: own.flow_runs, events: own.events, jobs: own.jobs, summary: { ...seen.value.summary, flows: own.flow_runs?.length || 0, events: own.events?.length || 0, jobs: own.jobs?.length || 0 } };
+  const [seen, own] = await Promise.allSettled([inPlan("tracing") ? loadTrace(env, id) : null, get(`${envPath(env)}/requests/${encodeURIComponent(id)}`)]);
+  if (seen.status === "rejected" && own.status === "rejected") throw seen.reason;
+  return seen.value || own.value || {};
 }
 
 /** Everything that happened, newest first: each request and each line the services wrote, in one list. */

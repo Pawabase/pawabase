@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Literal
 
+from gatekit import scopes as key_scopes
 from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, created
 from sillo.exceptions import HTTPException
@@ -12,7 +13,6 @@ from sillo.exceptions import HTTPException
 from idhub.container import idhub_of
 from idhub.control.gate.context import require_service
 from idhub.control.gate.deps import reach
-from idhub.credentials.api_keys import scopes as key_scopes
 from idhub.credentials.api_keys import service as api_keys
 from idhub.credentials.api_keys.models import ApiKey
 from idhub.credentials.machines import service as machines

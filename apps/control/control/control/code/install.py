@@ -11,7 +11,7 @@ from control.control.code import project
 from control.control.definitions.client import PlatformApi, rows_of
 
 #: Definitions that mean the project already holds an app.
-APP_KINDS = ("resources", "policies", "flows", "routes", "buckets", "mail-templates", "schemas")
+APP_KINDS = ("resources", "policies", "buckets", "mail-templates", "schemas")
 
 
 def refused(exc: project.DeployError) -> HTTPException:

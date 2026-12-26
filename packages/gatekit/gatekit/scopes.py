@@ -4,7 +4,7 @@ A key with no scopes may do anything its role allows. A key with scopes may make
 they reach: the edge checks every request against the catalog below, so a route cannot forget to ask. A scope is ``family:read`` (looking: ``GET``/``HEAD``/``OPTIONS``) or ``family:write`` (changing: every other method) over the paths the family owns; ``family:*`` is both, and ``*``
 is everything.
 
-Application scopes (``data``, ``storage``, ``auth``, ``flows``, ``realtime``) work on the paths an app's clients use. Management scopes
+Application scopes (``data``, ``storage``, ``auth``, ``realtime``) work on the paths an app's clients use. Management scopes
 (``users``, ``webhooks``, ``keys``…) work on the management API, which only a secret key reaches; ``admin`` is all of it,
 including the installation-wide routes that no narrower scope covers.
 """
@@ -22,7 +22,6 @@ ADMIN = "/admin/v1/"
 REST_MANAGE = "/rest/v1/manage/"
 STORAGE_MANAGE = "/storage/v1/manage/"
 REALTIME_MANAGE = "/realtime/v1/manage/"
-FLOWS_MANAGE = "/flows/v1/manage/"
 OPS_MANAGE = "/ops/v1/manage/"
 MAIL_MANAGE = "/mail/v1/manage/"
 FUNCTIONS_MANAGE = "/functions/v1/manage/"
@@ -56,7 +55,7 @@ FAMILIES: tuple[Family, ...] = (
         "data",
         "Your app",
         "Data",
-        "Rows of your resources and your custom routes.",
+        "Rows of your resources.",
         ("/rest/*",),
         read="Read rows",
         write="Create, change and delete rows",
@@ -78,15 +77,6 @@ FAMILIES: tuple[Family, ...] = (
         ("/auth/v1/*",),
         read="Read the signed-in user",
         write="Sign up, sign in, change a profile",
-    ),
-    Family(
-        "flows",
-        "Your app",
-        "Flows",
-        "Running your flows over HTTP.",
-        ("/flows/v1/*",),
-        read="Read a run's result",
-        write="Start a flow",
     ),
     Family(
         "realtime",
@@ -151,11 +141,11 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "resources",
         "Data",
-        "Tables, policies and routes",
-        "The shape of your data and API: tables, schemas, policies and custom routes.",
-        (*_under(REST_MANAGE, "resources", "schema", "schemas", "types", "routes"), "/platform/v1/policies", "/platform/v1/policies/*"),
+        "Tables and policies",
+        "The shape of your data and API: tables, schemas and policies.",
+        (*_under(REST_MANAGE, "resources", "schema", "schemas", "types"), "/platform/v1/policies", "/platform/v1/policies/*"),
         True,
-        "Read tables, policies and routes",
+        "Read tables and policies",
         "Create and change them, and migrate tables",
     ),
     Family(
@@ -192,18 +182,18 @@ FAMILIES: tuple[Family, ...] = (
         "webhooks",
         "Automation",
         "Webhooks",
-        "Outbound and inbound webhooks, their deliveries and the calls they received.",
-        _under(FLOWS_MANAGE, "webhooks", "inbound-hooks", "webhook-deliveries", "inbound-calls", "subscriptions"),
+        "The webhooks sent when something happens.",
+        _under(FUNCTIONS_MANAGE, "function-webhooks"),
         True,
-        "List webhooks and deliveries",
+        "List webhooks",
         "Create, change and delete webhooks",
     ),
     Family(
         "events",
         "Automation",
         "Events and jobs",
-        "Events, schedules and background jobs.",
-        _under(FLOWS_MANAGE, "events", "events-graph", "schedules", "jobs", "failed-jobs", "queues"),
+        "Events, schedules and the work waiting to run.",
+        _under(FUNCTIONS_MANAGE, "triggers", "function-events", "function-jobs"),
         True,
         "Read events, schedules and jobs",
         "Send events, schedule and retry jobs",
@@ -219,21 +209,11 @@ FAMILIES: tuple[Family, ...] = (
         "Check and deploy code: full control of the instance",
     ),
     Family(
-        "flowdefs",
-        "Automation",
-        "Flow definitions",
-        "The flows themselves and their runs.",
-        (*_under(FLOWS_MANAGE, "flows", "flow-runs"), "/platform/v1/blocks", "/platform/v1/flows/validate"),
-        True,
-        "Read flows, runs and the block catalogue",
-        "Create, edit and run flows",
-    ),
-    Family(
         "functions",
         "Automation",
         "Functions",
-        "Your own code: writing and deploying it, its values, and what it logged. Calling a function needs no scope.",
-        _under(FUNCTIONS_MANAGE, "functions", "function-values"),
+        "Your own code: writing and deploying it, its values, what starts it, the webhooks sent, and what it logged. Calling a function needs no scope.",
+        _under(FUNCTIONS_MANAGE, "functions", "function-values", "triggers", "function-events", "function-jobs", "function-webhooks"),
         True,
         "Read functions and their runs",
         "Write, deploy, try and delete functions",
@@ -252,7 +232,7 @@ FAMILIES: tuple[Family, ...] = (
         "templates",
         "Automation",
         "Mail templates",
-        "The email templates flows send.",
+        "The email templates your project sends.",
         _under(MAIL_MANAGE, "mail-templates"),
         True,
         "Read templates",
@@ -342,7 +322,6 @@ FAMILIES: tuple[Family, ...] = (
             "/rest/v1/manage/*",
             "/storage/v1/manage/*",
             "/realtime/v1/manage/*",
-            "/flows/v1/manage/*",
             "/ops/v1/manage/*",
             "/mail/v1/manage/*",
             "/functions/v1/manage/*",
@@ -380,8 +359,8 @@ PRESETS: tuple[dict[str, Any], ...] = (
     {
         "id": "app",
         "label": "App backend",
-        "description": "Everything your app's own code does: data, files, sign-in, flows, realtime.",
-        "scopes": ["data:*", "storage:*", "auth:*", "flows:*", "realtime:*"],
+        "description": "Everything your app's own code does: data, files, sign-in, realtime.",
+        "scopes": ["data:*", "storage:*", "auth:*", "realtime:*"],
     },
     {
         "id": "resources-only",
@@ -416,11 +395,11 @@ PRESETS: tuple[dict[str, Any], ...] = (
     {
         "id": "deploy",
         "label": "Deploy and configure",
-        "description": "Change tables, policies, routes, flows, templates, roles, buckets, webhooks and schedules: what a deploy pipeline does.",
+        "description": "Change tables, policies, functions, templates, roles, buckets, webhooks and schedules: what a deploy pipeline does.",
         "scopes": [
             "resources:*",
             "roles:*",
-            "flowdefs:*",
+            "functions:*",
             "templates:*",
             "secrets:*",
             "buckets:*",
@@ -431,12 +410,12 @@ PRESETS: tuple[dict[str, Any], ...] = (
     {
         "id": "ai-read",
         "label": "AI assistant (read-only)",
-        "description": "For an AI tool over MCP: it can look at tables, flows, runs, logs and usage, and change nothing.",
+        "description": "For an AI tool over MCP: it can look at tables, functions, runs, logs and usage, and change nothing.",
         "scopes": [
             "resources:read",
             "database:read",
             "roles:read",
-            "flowdefs:read",
+            "functions:read",
             "events:read",
             "buckets:read",
             "templates:read",
@@ -448,12 +427,12 @@ PRESETS: tuple[dict[str, Any], ...] = (
     {
         "id": "ai-build",
         "label": "AI builder",
-        "description": "For an AI tool over MCP: it can build tables, rows, flows, templates, buckets and webhooks with you, but can't touch users, keys or secrets.",
+        "description": "For an AI tool over MCP: it can build tables, rows, functions, templates, buckets and webhooks with you, but can't touch users, keys or secrets.",
         "scopes": [
             "resources:*",
             "database:read",
             "roles:read",
-            "flowdefs:*",
+            "functions:*",
             "events:*",
             "buckets:*",
             "templates:*",

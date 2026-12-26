@@ -31,7 +31,7 @@ export default function Sendly({ env }) {
                 )}
                 <Card icon="mail" title="Where it is used" description="One setting, shown here and under Mail → Delivery.">
                   <ul className="m-0 flex list-none flex-col gap-2 p-0 text-ui leading-relaxed text-muted">
-                    <li>Sign-in, verification, password reset and alert mail, and everything sent from templates, flows or the composer.</li>
+                    <li>Sign-in, verification, password reset and alert mail, and everything sent from templates, functions or the composer.</li>
                     <li>Delivered, bounced and complained messages appear under Mail → Sent mail once the webhook is set. {own && <Badge tone={info.sendly?.webhook ? "ok" : "warn"} dot>{info.sendly?.webhook ? "Webhook set" : "Webhook not set"}</Badge>}</li>
                     <li>Links in sign-in and reset mail are never rewritten, so they work exactly once as written.</li>
                     <li>Text messages (SMS), such as sign-in codes, are coming soon.</li>

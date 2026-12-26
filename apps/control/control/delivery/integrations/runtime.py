@@ -2,7 +2,7 @@
 
 The project's tables are tablo's: rows are read and written with ``POST /internal/v1/sql`` (so Pawabase's write-only bookkeeping columns
 are reachable), and each write is announced as ``<resource>.created|updated`` the way tablo announces its own. Definitions come from tablo
-(``resources``) and flowrun (``flows``, ``routes``, ``inbound-hooks``); a flow is called with ``POST /flows/v1/{name}``.
+(``resources``); the project's own functions are called with ``POST /functions/v1/{name}``.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 from gatekit.data import DataUnavailable
 
 from control.container import Control
@@ -20,10 +21,10 @@ from control.delivery.integrations.outbound import request_with_retries
 from control.platform.ids import new_ulid
 
 
-class FlowError(Exception):
+class Refused(Exception):
     """A refusal the caller sees: ``{"error": code, "message": message}`` with *status*."""
 
-    def __init__(self, message: str, status: int = 400, code: str = "flow_error") -> None:
+    def __init__(self, message: str, status: int = 400, code: str = "refused") -> None:
         super().__init__(message)
         self.message = message
         self.status = status
@@ -74,11 +75,11 @@ class ResourceDef:
 
 @dataclass
 class IntegrationState:
-    """The project as the integrations see it: its tables, its flows and its installed integrations."""
+    """The project as the integrations see it: its tables, its functions and its installed integrations."""
 
     platform: Control
     resources: dict[str, ResourceDef] = field(default_factory=dict)
-    flows: set[str] = field(default_factory=set)
+    functions: set[str] = field(default_factory=set)
     integrations: dict[str, Integration] = field(default_factory=dict)
 
 
@@ -92,6 +93,8 @@ async def call(n: Control, service: str, method: str, path: str, **kwargs: Any) 
 
 
 async def definitions(n: Control, service: str, kind: str) -> list[dict[str, Any]]:
+    if not n.has(service):  # a project may leave Functions out
+        return []
     found = await call(n, service, "GET", f"/platform/v1/{kind}")
     return list(found.get("data") or []) if isinstance(found, dict) else list(found or [])
 
@@ -101,9 +104,9 @@ async def resources(n: Control) -> dict[str, ResourceDef]:
 
 
 async def load_state(n: Control) -> IntegrationState:
-    flows = {item["name"] for item in await definitions(n, "flowrun", "flows")}
+    functions = {item["name"] for item in await definitions(n, "functions", "functions")}
     installed = {row.key: row for row in await Integration.all()}
-    return IntegrationState(n, await resources(n), flows, installed)
+    return IntegrationState(n, await resources(n), functions, installed)
 
 
 def _jsonable(value: Any) -> Any:
@@ -210,7 +213,7 @@ class Runtime:
     async def resource_update(self, name: str, id: Any, changes: dict[str, Any]) -> dict[str, Any]:
         row = await self.update_if(name, id, changes)
         if row is None:
-            raise FlowError(f"No such row in {name}", 404, "not_found")
+            raise Refused(f"No such row in {name}", 404, "not_found")
         await self.after_write(name, "updated", row)
         return row
 
@@ -222,19 +225,15 @@ class Runtime:
         data = {"resource": name, "change": change, "record": public_record(resource, row), "events": resource.events, "realtime": resource.realtime}
         await self.platform.events.emit(f"{name}.{change}", data, actor=self.auth.get("user_id"), subject=str(row.get("id") or ""))
 
-    async def call_flow(self, name: str, payload: dict[str, Any]) -> Any:
+    async def call_function(self, name: str, payload: dict[str, Any]) -> Any:
+        """What the project's own function answers. One that fails, or answers with an error, refuses."""
         try:
-            found = await call(self.platform, "flowrun", "POST", f"/flows/v1/{name}", json=payload)
+            return await call(self.platform, "functions", "POST", f"/functions/v1/{name}", json=payload)
         except ServiceError as exc:
             body = exc.body if isinstance(exc.body, dict) else {}
-            raise FlowError(str(body.get("message") or body.get("detail") or exc), exc.status, str(body.get("error") or "flow_failed")) from exc
-        if isinstance(found, dict) and found.get("error") and found.get("status") in ("failed", "error"):
-            raise FlowError(str(found.get("message") or found.get("error")), int(found.get("status_code") or 400), str(found.get("error")))
-        if isinstance(found, dict) and "output" in found and not any(k in found for k in ("amount", "allow", "metadata", "currency")):
-            return found.get("output")
-        if isinstance(found, dict) and set(found) <= {"data", "status", "run_id"} and "data" in found:
-            return found.get("data")
-        return found
+            raise Refused(str(body.get("message") or body.get("detail") or f"{name} {exc}"), exc.status, str(body.get("error") or "function_failed")) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise Refused(f"{name} could not be asked.", 502, "function_failed") from exc
 
     async def emit(self, name: str, payload: dict[str, Any]) -> None:
         await self.platform.events.emit(name, payload, actor=self.auth.get("user_id"))

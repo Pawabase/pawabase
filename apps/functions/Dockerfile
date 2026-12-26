@@ -7,25 +7,29 @@ RUN npm ci --no-audit --no-fund
 COPY apps/functions/runner ./
 RUN npm run build
 
-# What functions may import, and the program that puts their code together
-FROM node:22-slim AS packages
-WORKDIR /packages
-RUN npm install --no-audit --no-fund --omit=dev @pawabase/client@0.13.0 && npm install --no-audit --no-fund --prefix /esbuild esbuild@0.25.8 \
-  && cp "$(find /esbuild/node_modules/@esbuild -name esbuild -type f | head -1)" /usr/local/bin/esbuild
+# The program that puts a function's code and packages together
+FROM node:22-slim AS esbuild
+RUN npm install --no-audit --no-fund --prefix /esbuild esbuild@0.25.8 && cp "$(find /esbuild/node_modules/@esbuild -name esbuild -type f | head -1)" /usr/local/bin/esbuild
 
-FROM python:3.12-slim
+# What it takes to make the parts below stays here: only the results go into the image
+FROM python:3.12-slim AS made
 ARG TARGETARCH=amd64
 ARG SPIN=4.4.0
 RUN pip install --no-cache-dir uv==0.11.32
-ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
+ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 ADD https://github.com/spinframework/spin/releases/download/v${SPIN}/spin-v${SPIN}-static-linux-${TARGETARCH}.tar.gz /tmp/spin.tgz
-RUN tar xzf /tmp/spin.tgz -C /usr/local/bin spin && rm /tmp/spin.tgz
+RUN tar xzf /tmp/spin.tgz -C /usr/local/bin spin
 COPY packages/gatekit /srv/packages/gatekit
 WORKDIR /srv/apps/functions
 COPY apps/functions/pyproject.toml apps/functions/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
-COPY --from=packages /usr/local/bin/esbuild /usr/local/bin/esbuild
-COPY --from=packages /packages/node_modules /srv/packages/node
+
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1
+WORKDIR /srv/apps/functions
+COPY --from=made /usr/local/bin/spin /usr/local/bin/spin
+COPY --from=esbuild /usr/local/bin/esbuild /usr/local/bin/esbuild
+COPY --from=made /srv/apps/functions /srv/apps/functions
 COPY --from=runner /runner/dist/runner.wasm /srv/runner.wasm
 RUN useradd --create-home --uid 10001 functions && mkdir /data && chown functions /data
 USER functions

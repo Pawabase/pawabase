@@ -3,7 +3,7 @@
  * `pawabase` package, written exactly as their sources define them) and the ten HTTP languages Studio's Connect panel writes.
  *
  * An entry is what the page shows: `{ kind, table?, method, path, local?, body?, name?, input? }` where kind is one of
- * list/get/create/update/delete (a table), signup/signin, upload, route, flow.
+ * list/get/create/update/delete (a table), signup/signin, upload, route (anything else under /rest).
  */
 
 import { LANGUAGES as HTTP_LANGUAGES, baseHeaders, renderRequest, restCode, sampleRow } from "@/features/connect/rest";
@@ -100,7 +100,6 @@ function jsCall(entry) {
       const withBody = ["post", "put", "patch"].includes(verb);
       return jsLine(`const result = await pawabase.routes.${verb}`, withBody ? [path, jsObject(entry.body)] : [path]);
     }
-    case "flow": return jsLine("const result = await pawabase.flows.run", [js(entry.name), jsObject(entry.body)]);
     case "service": return SERVICE_CALLS[`${entry.method} ${entry.path}`]?.[0] || genericCall(entry, false);
     default: return `const result = await pawabase.http.request({ method: ${js(entry.method)}, path: ${js(entry.path)} });`;
   }
@@ -126,7 +125,6 @@ function pyCall(entry) {
       return `result = pb.routes.${verb}(${path}${withBody ? `, ${kw}` : ""})`;
     }
     case "service": return SERVICE_CALLS[`${entry.method} ${entry.path}`]?.[1] || genericCall(entry, true);
-    case "flow": return kw.startsWith("\n") ? `result = pb.flows.invoke(\n    ${js(entry.name)},${kw})` : `result = pb.flows.invoke(${js(entry.name)}${kw ? `, ${kw}` : ""})`;
     default: return `result = pb.request(${js(entry.method)}, ${js(entry.path)})`;
   }
 }

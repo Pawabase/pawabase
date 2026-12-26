@@ -20,12 +20,11 @@ class Settings(Config):
     tablo_url: str = "http://tablo:29653"
     storage_api_url: str = "http://storage_api:35219"
     realtime_url: str = "http://realtime:41827"
-    flowrun_url: str = "http://flowrun:46093"
     #: Studio's reads of the logs come through control when it asks for several things at once. Only ever with the person's own token.
     logs_url: str = "http://logs:44219"
     #: Empty when the project has no Mail; nothing here needs it.
     mail_url: str = ""
-    #: Empty when the project has no Functions, which it only has when asked for (docker/compose/functions.yml).
+    #: Empty when the project has no Functions, which it can leave out (``PAWABASE_OFF``).
     functions_url: str = ""
     #: Background loops (event readers, schedulers). Off in tests, which call them directly.
     run_workers: bool = True
@@ -62,12 +61,10 @@ class Settings(Config):
     edge_public_keys: str = ""  # who signs this project's keys (kid:key, comma separated): Studio's token is one of them
     #: "self-hosted" when the instance's own Studio signs the operator in (compose sets it when EDGE_SEED is in .env); empty means Pawabase Cloud runs this project.
     studio_mode: str = ""
-    #: The parts of the instance left out (``PAWABASE_OFF``), so the status page does not call them down: ``flowrun,logs``.
+    #: The parts of the instance left out (``PAWABASE_OFF``), so the status page does not call them down: ``mail,logs``.
     off: str = ""
     #: Where Studio is served from, separated by commas.
     studio_origins: str = ""
-    #: How flowrun reaches control to run a queued job (an import).
-    control_callback_url: str = "http://control:31748"
 
     class Env:
         env_prefix = "CONTROL_"

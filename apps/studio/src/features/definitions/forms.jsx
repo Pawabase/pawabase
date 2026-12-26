@@ -2,7 +2,7 @@
 // `patch(changes)` to merge into it, and the project's references. The body
 // is exactly what the API stores.
 import { useState } from "react";
-import { Alert, Badge, Choices, CopyText, Field, IconButton, JsonInput, KeyValue, Section, Segmented, Select, Switch, TagInput } from "@/shared/components/ui";
+import { Badge, CopyText, Field, IconButton, Section, Segmented, Switch, TagInput } from "@/shared/components/ui";
 import { Icon } from "@/shared/components/icons";
 import { ConditionBuilder, toTree } from "@/features/definitions/ConditionBuilder";
 import { FieldsEditor } from "@/features/definitions/FieldsEditor";
@@ -26,10 +26,6 @@ function Identity({ body, patch, isNew, nameKey = "name", nameHint, namePlacehol
       </div>
     </Section>
   );
-}
-
-function Enabled({ body, patch, label = "Enabled", hint }) {
-  return <Switch checked={body.enabled !== false} onChange={(enabled) => patch({ enabled })} label={label} hint={hint} />;
 }
 
 function RateLimit({ value, onChange }) {
@@ -225,246 +221,6 @@ export function ResourceForm({ body, patch, refs, isNew, mode = "all", onSavePol
   );
 }
 
-// ── routes ────────────────────────────────────────────────────────────────
-
-function RouteForm({ body, patch, refs }) {
-  const inputMode = body.input_schema ? "schema" : body.input_fields ? "fields" : "none";
-  const setInput = (mode) => patch({ input_fields: mode === "fields" ? body.input_fields || [] : null, input_schema: mode === "schema" ? body.input_schema || refs.schemas[0] || "" : null });
-  const handlers = refs.flows;
-  return (
-    <>
-      <Section icon="routes" title="Endpoint">
-        <Field label="Method and path" hint="Served under /rest/v1. Use {param} for path parameters.">
-          <div className="input-group flex items-stretch [&_>_*]:rounded-none [&_>_:first-child]:rounded-[var(--radius-control)_0_0_var(--radius-control)] [&_>_:last-child]:rounded-[0_var(--radius-control)_var(--radius-control)_0] [&_>_:not(:first-child)]:ml-[-1px] [&_>_[data-popover]]:w-auto [&_>_[data-popover]]:shrink-0 [&_.addon]:grid [&_.addon]:place-items-center [&_.addon]:p-[0_12px] [&_.addon]:bg-raised [&_.addon]:border [&_.addon]:border-line-strong [&_.addon]:text-muted [&_.addon]:text-ui-sm [&_.addon]:whitespace-nowrap [&_.addon]:border-line-strong">
-            <Select value={body.method || "POST"} onChange={(e) => patch({ method: e.target.value })} style={{ fontWeight: 700 }}>
-              {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => <option key={m}>{m}</option>)}
-            </Select>
-            <span className="addon font-mono text-ui-sm">/rest/v1</span>
-            <input className="font-mono text-ui-sm" autoFocus placeholder="/checkout" {...text(body, "path", patch)} />
-          </div>
-        </Field>
-        <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-          <Field label="Name" optional hint="The operation id in OpenAPI."><input className="font-mono text-ui-sm" placeholder="checkout" {...text(body, "name", patch)} /></Field>
-          <Field label="Description" optional><input {...text(body, "description", patch)} /></Field>
-        </div>
-        <Enabled body={body} patch={patch} hint="Disabled routes answer 404." />
-      </Section>
-      <Section icon="code" title="Handler" description="What runs when the endpoint is called.">
-        <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-          <Field label="Flow" hint={handlers.length ? null : "No flows yet; type a name."}>
-            {handlers.length ? (
-              <RefSelect options={handlers} value={body.handler} allowEmpty={false} placeholder="Choose" onChange={(handler) => patch({ handler })} />
-            ) : (
-              <input className="font-mono text-ui-sm" {...text(body, "handler", patch)} />
-            )}
-          </Field>
-        </div>
-      </Section>
-      <Section icon="secrets" title="Access">
-        <PolicyPicker value={body.policy} onChange={(policy) => patch({ policy })} policies={refs.policies} />
-      </Section>
-      <Section icon="send" title="Request & response">
-        <Field label="Request body">
-          <Segmented options={[["none", "Anything"], ["fields", "Define fields"], ["schema", "Use a schema"]]} value={inputMode} onChange={setInput} />
-        </Field>
-        {inputMode === "fields" && <FieldsEditor value={body.input_fields || []} onChange={(input_fields) => patch({ input_fields })} schemas={refs.schemas} />}
-        {inputMode === "schema" && <RefSelect options={refs.schemas} value={body.input_schema} allowEmpty={false} placeholder="Choose a schema" onChange={(input_schema) => patch({ input_schema })} />}
-        <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-          <Field label="Response schema" optional><RefSelect options={refs.schemas} value={body.response_schema} onChange={(response_schema) => patch({ response_schema })} /></Field>
-        </div>
-      </Section>
-      <Section icon="clock" title="Limits">
-        <RateLimit value={body.rate_limit} onChange={(rate_limit) => patch({ rate_limit })} />
-        <CacheTtl value={body.cache_ttl} onChange={(cache_ttl) => patch({ cache_ttl })} />
-        <Field label="Tags" optional><TagInput value={body.tags || []} onChange={(tags) => patch({ tags })} /></Field>
-      </Section>
-    </>
-  );
-}
-
-// ── event subscriptions ───────────────────────────────────────────────────
-
-function eventSuggestions(refs) {
-  return ["user.created", "user.updated", "user.deleted", "session.created", ...refs.resources.flatMap((r) => [`${r}.created`, `${r}.updated`, `${r}.deleted`, `${r}.*`])];
-}
-
-function Target({ body, patch, refs, types }) {
-  const t = body.target_type;
-  const options = t === "flow" ? refs.flows : null;
-  const labels = { flow: "Flow", realtime: "Realtime channel", event: "Event name" };
-  return (
-    <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-      <Field label="Run">
-        <Segmented options={types.map((v) => [v, labels[v].split(" ")[0]])} value={t} onChange={(target_type) => patch({ target_type, target: "" })} />
-      </Field>
-      <Field label={labels[t]}>
-        {options && options.length ? (
-          <RefSelect options={options} value={body.target} allowEmpty={false} placeholder="Choose" onChange={(target) => patch({ target })} />
-        ) : (
-          <input className="font-mono text-ui-sm" placeholder={t === "realtime" ? "orders:{{ event.data.id }}" : t === "event" ? "billing.invoice_paid" : "name"} {...text(body, "target", patch)} />
-        )}
-      </Field>
-    </div>
-  );
-}
-
-function SubscriptionForm({ body, patch, refs, isNew }) {
-  const [tree, setTree] = useState(() => toTree(body.condition ?? true));
-  const conditional = body.condition !== null && body.condition !== undefined;
-  return (
-    <>
-      <Identity body={body} patch={patch} isNew={isNew} namePlaceholder="on_signup" />
-      <Section icon="schedules" title="When" description="Wildcards match a family: todos.* or user.*">
-        <Field label="Event">
-          <input className="font-mono text-ui-sm" list="pb-events" placeholder="user.created" {...text(body, "event", patch)} />
-          <datalist id="pb-events">{eventSuggestions(refs).map((e) => <option key={e} value={e} />)}</datalist>
-        </Field>
-        <Switch checked={conditional} onChange={(on) => { const t = toTree({ exists: "$event.data" }); setTree(t); patch({ condition: on ? { exists: "$event.data" } : null }); }} label="Only when…" hint="Filter on the event with rules over $event." />
-        {conditional && <ConditionBuilder tree={tree} onChange={(t, condition) => { setTree(t); patch({ condition }); }} />}
-      </Section>
-      <Section icon="bolt" title="Then">
-        <Target body={body} patch={patch} refs={refs} types={["flow", "realtime"]} />
-        <Enabled body={body} patch={patch} />
-      </Section>
-    </>
-  );
-}
-
-// ── webhooks ──────────────────────────────────────────────────────────────
-
-function WebhookForm({ body, patch, refs, isNew }) {
-  return (
-    <>
-      <Identity body={body} patch={patch} isNew={isNew} namePlaceholder="crm" />
-      <Section icon="send" title="Delivery">
-        <Field label="Endpoint URL"><input className="font-mono text-ui-sm" type="url" placeholder="https://example.com/hooks/pawabase" {...text(body, "url", patch)} /></Field>
-        <Field label="Events" hint="* sends everything.">
-          <TagInput value={body.events || []} onChange={(events) => patch({ events })} suggestions={["*", "user.*", ...refs.resources.map((r) => `${r}.*`)]} />
-        </Field>
-        <Field label="Extra headers" optional>
-          <KeyValue value={body.headers || {}} onChange={(headers) => patch({ headers })} keyLabel="Header" valueLabel="Value" addLabel="Add header" />
-        </Field>
-      </Section>
-      <Section icon="refresh" title="Reliability & signing">
-        <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-          <Field label="Attempts" hint="Retries back off exponentially.">
-            <input type="number" min="1" max="10" value={body.max_attempts ?? 5} onChange={(e) => patch({ max_attempts: Number(e.target.value) })} />
-          </Field>
-          <Field label="Signing secret" optional hint={isNew ? "Leave empty to generate one; it is shown once." : "Leave empty to keep the current secret."}>
-            <input type="password" autoComplete="new-password" placeholder="At least 16 characters" value={body.secret || ""} onChange={(e) => patch({ secret: e.target.value || undefined })} />
-          </Field>
-        </div>
-        <Enabled body={body} patch={patch} />
-      </Section>
-    </>
-  );
-}
-
-// ── inbound hooks ─────────────────────────────────────────────────────────
-
-const VERIFY = [
-  ["hmac-sha256", "HMAC-SHA256", "The signature most providers send."],
-  ["hmac-sha512", "HMAC-SHA512", "The same, with a longer hash."],
-  ["hmac-sha256-ts", "HMAC-SHA256 with timestamp", "Signs the time too, so replayed requests are refused."],
-  ["pawabase", "Pawabase signature", "The signed format Pawabase's own webhooks send."],
-  ["token", "Shared token", "A secret value sent in a header."],
-  ["none", "None", "Accept every request. Not recommended."],
-];
-
-function InboundForm({ body, patch, refs, isNew, env }) {
-  const verification = body.verification || "hmac-sha256";
-  return (
-    <>
-      <Identity body={body} patch={patch} isNew={isNew} nameKey="slug" namePlaceholder="stripe" nameHint={`Received at /hooks/v1/${env}/${body.slug || "<slug>"}`}>
-        <Field label="Display name" optional><input placeholder="Stripe" {...text(body, "name", patch)} /></Field>
-      </Identity>
-      <Section icon="policies" title="Verification" description="Requests that fail verification are refused before anything runs.">
-        <Choices label="Verification" options={VERIFY} value={verification} onChange={(v) => patch({ verification: v })} />
-        {verification !== "none" && (
-          <div className="form-grid grid grid-cols-2 gap-[14px_16px] [&_.span]:col-span-full max-navigation:grid-cols-1">
-            {verification !== "pawabase" && (
-              <Field label="Signature header"><input className="font-mono text-ui-sm" placeholder="x-signature" {...text(body, "signature_header", patch)} /></Field>
-            )}
-            <Field label="Secret" optional hint={isNew ? "Leave empty to generate one." : "Leave empty to keep the current secret."}>
-              <input type="password" autoComplete="new-password" value={body.secret || ""} onChange={(e) => patch({ secret: e.target.value || undefined })} />
-            </Field>
-          </div>
-        )}
-        {verification === "none" && <Alert tone="warn">Anyone who knows the URL can trigger this hook.</Alert>}
-      </Section>
-      <Section icon="bolt" title="Then">
-        <Target body={body} patch={patch} refs={refs} types={["event", "flow"]} />
-        <Enabled body={body} patch={patch} />
-      </Section>
-    </>
-  );
-}
-
-// ── schedules ─────────────────────────────────────────────────────────────
-
-const CRON_PRESETS = [
-  ["* * * * *", "Every minute"],
-  ["*/15 * * * *", "Every 15 minutes"],
-  ["0 * * * *", "Hourly"],
-  ["0 3 * * *", "Daily at 03:00"],
-  ["0 9 * * 1", "Mondays at 09:00"],
-  ["0 0 1 * *", "Monthly on the 1st"],
-];
-const UNITS = [[1, "seconds"], [60, "minutes"], [3600, "hours"], [86400, "days"]];
-
-function ScheduleForm({ body, patch, refs, isNew }) {
-  const mode = body.interval_seconds ? "interval" : "cron";
-  const seconds = body.interval_seconds || 0;
-  const [unit, setUnit] = useState(() => [...UNITS].reverse().find(([u]) => seconds && seconds % u === 0)?.[0] || 60);
-  const preset = CRON_PRESETS.find(([c]) => c === body.cron);
-  return (
-    <>
-      <Identity body={body} patch={patch} isNew={isNew} namePlaceholder="nightly_cleanup" />
-      <Section icon="schedules" title="When" description={body.cron ? `Cron times are read in ${body.timezone || "UTC"}.` : "Runs on a fixed interval."}>
-        <Segmented options={[["cron", "On a schedule"], ["interval", "Every…"]]} value={mode} onChange={(m) => patch(m === "cron" ? { cron: body.cron || "0 3 * * *", interval_seconds: null } : { cron: null, interval_seconds: 3600 })} />
-        {mode === "cron" ? (
-          <>
-            <div className=" flex flex-wrap gap-1.5">
-              {CRON_PRESETS.map(([c, label]) => <button type="button" key={c} className={` border border-line bg-none text-muted rounded-xs p-[3px_11px] font-inherit text-xs cursor-pointer [&:hover]:border-brand [&:hover]:text-brand-fg [&.on]:border-solid [&.on]:border-brand [&.on]:bg-brand-soft [&.on]:text-brand-fg font-semibold [&.active]:bg-fg [&.active]:text-surface [&.active]:border-fg ${body.cron === c ? "on" : ""}`} onClick={() => patch({ cron: c })}>{label}</button>)}
-            </div>
-            <Field label="Cron expression" hint={preset ? preset[1] : "minute hour day-of-month month day-of-week"}>
-              <input className="font-mono text-ui-sm" value={body.cron || ""} placeholder="0 3 * * *" onChange={(e) => patch({ cron: e.target.value })} />
-            </Field>
-          </>
-        ) : (
-          <Field label="Interval" hint="At least 10 seconds.">
-            <div className="input-group flex items-stretch [&_>_*]:rounded-none [&_>_:first-child]:rounded-[var(--radius-control)_0_0_var(--radius-control)] [&_>_:last-child]:rounded-[0_var(--radius-control)_var(--radius-control)_0] [&_>_:not(:first-child)]:ml-[-1px] [&_>_[data-popover]]:w-auto [&_>_[data-popover]]:shrink-0 [&_.addon]:grid [&_.addon]:place-items-center [&_.addon]:p-[0_12px] [&_.addon]:bg-raised [&_.addon]:border [&_.addon]:border-line-strong [&_.addon]:text-muted [&_.addon]:text-ui-sm [&_.addon]:whitespace-nowrap [&_.addon]:border-line-strong" style={{ maxWidth: 320 }}>
-              <input type="number" min="1" value={seconds / unit || ""} onChange={(e) => patch({ interval_seconds: Math.round(Number(e.target.value) * unit) || null })} />
-              <Select value={unit} onChange={(e) => { const u = Number(e.target.value); setUnit(u); patch({ interval_seconds: Math.round((seconds / unit) * u) }); }}>
-                {UNITS.map(([u, label]) => <option key={u} value={u}>{label}</option>)}
-              </Select>
-            </div>
-          </Field>
-        )}
-      </Section>
-      <Section icon="bolt" title="Then">
-        <Target body={body} patch={patch} refs={refs} types={["flow", "event"]} />
-        <Field label="Payload" optional hint="Free-form JSON passed as the input.">
-          <JsonInput value={body.payload ?? undefined} rows={4} onChange={(payload) => patch({ payload })} />
-        </Field>
-        <Enabled body={body} patch={patch} />
-      </Section>
-      <Section icon="settings" title="Behaviour" description="What happens when a run is still going, or when a run was missed.">
-        {mode === "cron" && (
-          <Field label="Time zone" optional hint="An IANA zone such as Africa/Lagos or Europe/Berlin. Empty is UTC.">
-            <input className="font-mono text-ui-sm" value={body.timezone || ""} placeholder="UTC" onChange={(e) => patch({ timezone: e.target.value || null })} />
-          </Field>
-        )}
-        <Field label="If the previous run is still going">
-          <Segmented options={[["allow", "Run anyway"], ["skip", "Skip this run"]]} value={body.overlap || "allow"} onChange={(overlap) => patch({ overlap })} />
-        </Field>
-        {mode === "cron" && (
-          <label className="cursor-pointer [&_input]:size-3.5 [&_input]:accent-brand [label&]:flex [label&]:items-center [label&]:gap-2 [label&]:text-fg [label&]:text-ui"><input type="checkbox" checked={Boolean(body.catch_up)} onChange={(e) => patch({ catch_up: e.target.checked })} /> Catch up once on a run missed while the scheduler was down</label>
-        )}
-      </Section>
-    </>
-  );
-}
 
 // ── buckets ───────────────────────────────────────────────────────────────
 
@@ -556,24 +312,13 @@ export const FORMS = {
   schemas: SchemaForm,
   policies: PolicyForm,
   resources: ResourceForm,
-  routes: RouteForm,
-  subscriptions: SubscriptionForm,
-  webhooks: WebhookForm,
-  "inbound-hooks": InboundForm,
-  schedules: ScheduleForm,
   buckets: BucketForm,
 };
 
 /** A reason the body cannot be saved yet, or null. */
 export function problem(kind, body) {
-  const key = kind === "inbound-hooks" ? "slug" : kind === "routes" ? "path" : "name";
-  if (!body[key]) return `Add a ${key}.`;
-  if (kind === "routes" && !body.handler) return "Choose a handler.";
-  if ((kind === "subscriptions" || kind === "inbound-hooks" || kind === "schedules") && !body.target && body.target_type !== "realtime") return "Choose what to run.";
-  if (kind === "subscriptions" && !body.event) return "Choose an event.";
-  if (kind === "webhooks" && !/^https?:\/\//.test(body.url || "")) return "Add an http(s) URL.";
-  if (kind === "schedules" && !body.cron && !body.interval_seconds) return "Set when it runs.";
+  if (!body.name) return "Add a name.";
   const unnamed = (fields = []) => fields.some((f) => !f.name || (f.type === "object" && unnamed(f.fields)));
-  if (unnamed(body.fields) || unnamed(body.input_fields || [])) return "Every field needs a name.";
+  if (unnamed(body.fields)) return "Every field needs a name.";
   return null;
 }

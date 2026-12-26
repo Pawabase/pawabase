@@ -126,7 +126,7 @@ const NO_FILTERS = [];
  * and no `render`, or a `sort(row)` function. `framed` puts it in its own bordered container, for a page's main list; otherwise it
  * fills the Card it is in.
  *
- * `search="flows"` (what the rows are, in the plural) puts the filters over it: a search box, a menu per `filters` entry
+ * `search="functions"` (what the rows are, in the plural) puts the filters over it: a search box, a menu per `filters` entry
  * (`{ any: "Any status", of: (row) => value or values, options? }`), `tools` (filters the server applies) and `actions` on the right.
  * They stay when the list is empty. `text(row)` narrows what the search looks through. `state` (a useApi result) shows loading and
  * errors under the filters. `empty` is a line, or an <EmptyState>.

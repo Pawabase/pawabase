@@ -6,7 +6,7 @@ service, a migration tool, a person in the SQL editor) is invisible to it. Turni
 * **Triggers** on the table write one row per insert, update or delete to an **outbox** table (``pb_changes``) in the same
   transaction as the change, so a rolled-back change is never announced and a committed one never missed.
 * A **poller** (:class:`ChangeCapture`) claims outbox rows in batches and delivers each one as the same events and realtime
-  messages the API produces: ``<resource>.created|updated|deleted`` events (flows, webhooks, subscriptions) and the
+  messages the API produces: ``<resource>.created|updated|deleted`` events (functions and webhooks) and the
   ``resource:<name>`` channel, whose per-subscriber read policy still decides who sees what. Cached reads are invalidated too.
 
 Delivery is at least once: a claim that is not finished within :data:`CLAIM_SECONDS` (a process died mid-batch) is taken again,

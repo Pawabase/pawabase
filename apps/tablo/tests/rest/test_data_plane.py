@@ -175,12 +175,12 @@ async def test_requests_outside_the_startup_context(acme):
 
 
 async def test_store_applies_declared_defaults(acme):
-    """Flows and functions write through the store, not the compiled model,
+    """Other callers write through the store, not the compiled model,
     and still get the resource's defaults."""
     api = acme
     state = await api.platform.state()
     store = await state.store("posts")
-    row = await store.create({"title": "from a flow", "owner_id": "1"})
+    row = await store.create({"title": "from elsewhere", "owner_id": "1"})
     assert (row["status"], row["views"]) == ("draft", 0)
 
 

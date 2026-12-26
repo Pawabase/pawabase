@@ -46,16 +46,16 @@ const EVENTS = [
 ];
 
 const BUILT_IN = [
-  ["Payment endpoints", "POST /rest/v1/bachs/payments and GET /rest/v1/bachs/payments/{reference}", "Served by Pawabase for your app. They do not appear under Routes."],
-  ["Webhook", "/hooks/v1/{env}/bachs", "Signature checked, each event handled once, then confirmed with Bachs. It does not appear under Webhooks."],
-  ["Settling", "Asks Bachs before marking anything paid", "The only thing that changes a payment's status. It is not a flow, so it cannot be edited or skipped."],
+  ["Payment endpoints", "POST /rest/v1/bachs/payments and GET /rest/v1/bachs/payments/{reference}", "Served by Pawabase for your app. Not something to edit."],
+  ["Webhook", "/hooks/v1/bachs", "Signature checked, each event handled once, then confirmed with Bachs. "],
+  ["Settling", "Asks Bachs before marking anything paid", "The only thing that changes a payment's status. It cannot be edited or skipped."],
 ];
 
 const OWN = [
   ["Tables", "tables", "bachs_payments and bachs_events: yours to read, query and build on"],
   ["Settings", null, "Currencies, limits, redirect hosts, expiry, buyer email (the Settings tab)"],
-  ["Before-start flow", "flows", "One of your flows, asked about each payment first (the Settings tab)"],
-  ["Events", "subscriptions", "Flows of yours that start on the events above"],
+  ["Before-start function", "functions", "One of your functions, asked about each payment first (the Settings tab)"],
+  ["Events", "events", "Functions of yours that start on the events above"],
 ];
 
 /** How to call it from an app, what to build on, and what is built in versus yours. */
@@ -70,10 +70,10 @@ export default function Build({ env }) {
         <CodeBlock code={RESPONSE} label="Bachs payment response" language="json" />
         <p className="m-0 text-ui-sm text-muted"><b className="font-semibold text-fg">Always send an idempotency key</b> (the <code>Idempotency-Key</code> header, or <code>idempotency_key</code> in the body): a double click or a retry after a lost response then finds the payment the first request made, instead of starting another. Sent again, you get the same payment back with status <code>200</code>, an <code>Idempotent-Replayed: true</code> header and <code>"replayed": true</code>. A different payment under the same key is refused with <code>409</code>.</p>
       </Card>
-      <Card flush title="Events to build on" description="Start a flow with a trigger.event block on any of these to fulfil an order, send a receipt or grant access. Each carries reference, payment_id, user_id, email, amount, currency, status and your metadata.">
+      <Card flush title="Events to build on" description="Run a function on any of these to fulfil an order, send a receipt or grant access. Each carries reference, payment_id, user_id, email, amount, currency, status and your metadata.">
         <Table rows={EVENTS} pageSize={10} columns={[{ label: "Event", render: (r) => <code>{r[0]}</code> }, { label: "When", render: (r) => r[1] }]} />
       </Card>
-      <Card flush title="Built in" description="Pawabase runs these. They are not flows, routes or hooks, so nothing in your project can change or delete them.">
+      <Card flush title="Built in" description="Pawabase runs these. Nothing in your project can change or delete them.">
         <Table rows={BUILT_IN} pageSize={10} columns={[
           { label: "What", render: (r) => <b>{r[0]}</b> },
           { label: "Where", render: (r) => <code className="text-ui-sm">{r[1]}</code> },

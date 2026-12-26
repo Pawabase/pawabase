@@ -7,11 +7,8 @@ services:
     profiles: ["mail"]   # a profile nobody asks for: bin/pawabase and lib.sh only ask when Mail is wanted
   tablo:
     environment:
-      TABLO_OFF: mail   # what Studio is told
-  flowrun:
-    environment:
-      FLOWRUN_MAIL_URL: ""
+      TABLO_OFF: ${PAWABASE_OFF:-mail}   # what Studio is told
   control:
     environment:
       CONTROL_MAIL_URL: ""
-      CONTROL_OFF: mail
+      CONTROL_OFF: ${PAWABASE_OFF:-mail}

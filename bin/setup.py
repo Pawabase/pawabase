@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime", "mail")
+SERVICES = ("idhub", "tablo", "storage_api", "control", "realtime", "mail")
 #: Services that keep nothing in the database: a key to call the others with, and no password.
 KEYED = (*SERVICES, "functions")
 ROLES = ("anon", "authenticated", "service_role")
@@ -43,6 +43,7 @@ def sign(seed: str, kid: str, role: str, ttl: int = TEN_YEARS, sub: str = "") ->
 
 
 def make() -> dict[str, str]:
+    """A new instance."""
     token = secrets.token_urlsafe
     private = Ed25519PrivateKey.generate()
     seed = b64(private.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()))

@@ -2,7 +2,7 @@
 
 Every step can be run again: users are matched by email, rows and files by key, and new keys are a pure function of the
 old ones (``keys.py``), so a second run fills in what the first didn't reach and changes nothing else. Rows are written
-straight to the table (no events, webhooks or flows fire for history being moved in).
+straight to the table (no events or webhooks fire for history being moved in).
 """
 
 from __future__ import annotations

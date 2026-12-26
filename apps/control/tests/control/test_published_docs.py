@@ -1,6 +1,5 @@
 """The published API reference: off until switched on, only the data API, the owner's options, and an optional password."""
 
-import json
 
 import pytest
 
@@ -24,7 +23,7 @@ async def test_nothing_is_published_until_it_is_switched_on(shop):  # noqa: F811
     assert body["api_url"]
     assert body["sections"] == list(published.DEFAULT_SECTIONS)
     paths = body["document"]["paths"]
-    assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" in paths
+    assert "/rest/v1/items" in paths
     # the whole user-facing API: every sign-in, storage and realtime endpoint, never the management or admin API
     assert {
         "/auth/v1/signup",
@@ -41,7 +40,7 @@ async def test_nothing_is_published_until_it_is_switched_on(shop):  # noqa: F811
         for op in item.values()
         if isinstance(op, dict)
     }
-    assert kinds == {"tables", "routes", "auth", "storage", "realtime"}
+    assert kinds == {"tables", "auth", "storage", "realtime"}
 
 
 async def test_the_owner_chooses_the_title_the_parts_and_what_is_left_out(shop):  # noqa: F811
@@ -59,14 +58,13 @@ async def test_the_owner_chooses_the_title_the_parts_and_what_is_left_out(shop):
     assert body["title"] == "Shop API" and body["intro"] == "Hello."
     assert body["sections"] == ["tables", "auth"]
     assert not any(p.startswith("/storage/") for p in body["document"]["paths"])
-    assert "/rest/v1/items/{id}/card" not in body["document"]["paths"]  # routes are not shown
     await settings(shop, api_docs={"hidden": ["items"]})
     assert "/rest/v1/items" not in (await shop.http.get(REFERENCE)).json()["document"]["paths"]
-    await settings(shop, api_docs={"hidden": ["GET /items/{id}/card"]})
-    paths = (await shop.http.get(REFERENCE)).json()["document"]["paths"]
-    assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" not in paths
-    openapi = (await shop.http.get("/docs/v1/openapi.json")).json()
-    assert "/rest/v1/items/{id}/card" not in openapi["paths"]
+    assert "/rest/v1/items" not in (await shop.http.get("/docs/v1/openapi.json")).json()["paths"]
+    # A choice stored before custom routes and flows went away still reads.
+    await settings(shop, api_docs={"title": "Kept", "sections": ["tables", "routes", "flows"]})
+    body = (await shop.http.get(REFERENCE)).json()
+    assert body["title"] == "Kept" and body["sections"] == ["tables"]
 
 
 async def test_a_password_locks_it_and_is_stored_only_as_a_hash(shop):  # noqa: F811
@@ -112,11 +110,7 @@ async def test_studio_sees_what_it_can_choose_from(shop):  # noqa: F811
     await settings(shop, api_docs_password="open sesame")
     answer = await shop.studio.get(f"{ENV}/api-docs")
     assert answer["published"] is False and answer["protected"] is True
-    assert answer["outline"] == {
-        "tables": ["items"],
-        "routes": ["GET /items/{id}/card"],
-        "flows": [],
-    }
+    assert answer["outline"] == {"tables": ["items"]}
 
 
 async def test_studio_reads_the_whole_reference_published_or_not(shop):  # noqa: F811
@@ -125,137 +119,12 @@ async def test_studio_reads_the_whole_reference_published_or_not(shop):  # noqa:
     assert whole["published"] is False and whole["title"] == "Shop API"
     assert whole["sections"] == list(published.SECTIONS)
     paths = whole["document"]["paths"]
-    assert "/rest/v1/items" in paths and "/rest/v1/items/{id}/card" in paths and "/auth/v1/token" in paths
+    assert "/rest/v1/items" in paths and "/auth/v1/token" in paths
     readers = await shop.studio.get(f"{ENV}/api-docs/reference", params={"as": "readers"})
     assert readers["sections"] == ["tables"] and "/rest/v1/items" not in readers["document"]["paths"]
     assert (await shop.http.get(REFERENCE)).status_code == 404  # still not public
     with pytest.raises(ServiceError):
         await shop.studio.get(f"{ENV}/api-docs/reference", params={"version": "latest"})
-
-
-QUOTE = {
-    "name": "quote",
-    "description": "Price a basket.",
-    "definition": {
-        "nodes": [
-            {
-                "id": "start",
-                "data": {"block": "trigger.http", "config": {"policy": "public"}},
-                "position": {"x": 0, "y": 0},
-            },
-            {
-                "id": "reply",
-                "data": {
-                    "block": "response.return",
-                    "config": {
-                        "status": 200,
-                        "body": {"sku": "{{ input.sku }}", "n": "{{ input.qty }}"},
-                    },
-                },
-                "position": {"x": 0, "y": 0},
-            },
-        ],
-        "edges": [{"id": "start-reply", "source": "start", "target": "reply"}],
-    },
-}
-
-
-async def test_flows_with_a_direct_http_trigger_are_listed_with_what_they_read(shop):  # noqa: F811
-    await shop.studio.post(f"{ENV}/flows", json=QUOTE)
-    await settings(shop, public_docs=True)
-    body = (await shop.http.get(REFERENCE)).json()
-    names = [f["name"] for f in body["flows"]]
-    assert (
-        "quote" in names and "item-card" not in names
-    )  # a flow behind a route is a route, not a flow endpoint
-    quote = next(f for f in body["flows"] if f["name"] == "quote")
-    assert quote == {
-        "name": "quote",
-        "description": "Price a basket.",
-        "method": "POST",
-        "path": "/flows/v1/quote",
-        "policy": "public",
-        "input": ["qty", "sku"],
-    }
-    await settings(shop, api_docs={"hidden": ["flow:quote"]})
-    assert (await shop.http.get(REFERENCE)).json()["flows"] == []
-    outline = await shop.studio.get(f"{ENV}/api-docs")
-    assert "quote" in outline["outline"]["flows"] and "js-sdk" in outline["languages"]
-
-
-async def test_readers_ask_with_their_own_key_which_is_used_once_and_never_kept(
-    shop,  # noqa: F811
-    monkeypatch,
-    caplog,
-):  # noqa: F811
-    from control.control.apidocs import assistant
-
-    key = "sk-reader-secret-123"
-    monkeypatch.setattr(assistant, "_asked", {})
-    ask, models = "/docs/v1/ask", "/docs/v1/ask/models"
-    question = {
-        "question": "how do I list items?",
-        "provider": "openai",
-        "key": key,
-        "model": "chat-1",
-    }
-    await settings(shop, public_docs=True)
-    assert (
-        await shop.http.post(ask, json=question)
-    ).status_code == 404  # the owner hasn't switched it on
-    await settings(
-        shop, api_docs={"ai": {"enabled": True, "per_hour": 3}}, api_docs_password="open sesame"
-    )
-    unlocked = {"x-docs-password": "open sesame"}
-    reference = (await shop.http.get(REFERENCE, headers=unlocked)).json()
-    assert reference["assistant"] is True
-    assert (
-        await shop.http.post(ask, json=question)
-    ).status_code == 401  # the password still applies
-
-    offered = (await shop.http.get("/docs/v1/ask/providers", headers=unlocked)).json()[
-        "data"
-    ]
-    assert [p["id"] for p in offered] == list(assistant.READER_PROVIDERS)
-    listed = await shop.http.post(models, json={"provider": "openai", "key": key}, headers=unlocked)
-    assert listed.json()["data"] == [{"id": "chat-1", "label": "Chat one"}]  # chat models only
-    wrong = await shop.http.post(
-        models, json={"provider": "openai", "key": "sk-wrong"}, headers=unlocked
-    )
-    assert (
-        wrong.status_code == 401 and "sk-wrong" not in wrong.text and "didn't accept" in wrong.text
-    )
-    odd = await shop.http.post(
-        models, json={"provider": "openai_compatible", "key": key}, headers=unlocked
-    )
-    assert odd.status_code == 422  # no reader-chosen addresses
-
-    answered = await shop.http.post(ask, json=question, headers=unlocked)
-    assert answered.status_code == 200, answered.text
-    assert "perPage" in answered.json()["answer"]
-    chat = next(call for call in reversed(shop.fake.reader) if call["path"].endswith("/chat"))
-    seen = {
-        "kind": chat.get("kind"),
-        "model": chat.get("model"),
-        "key": chat.get("key"),
-        "custom": chat.get("custom_address") or "",
-        "prompt": f"{chat.get('instructions') or ''}{chat.get('prompt') or ''}",
-    }
-    assert (
-        seen["kind"] == "openai"
-        and seen["model"] == "chat-1"
-        and seen["key"] == key
-        and seen["custom"] == ""
-    )
-    assert "/rest/v1/items" in seen["prompt"] and key not in seen["prompt"]
-    assert key not in caplog.text and "sk-wrong" not in caplog.text  # never logged
-
-    stored = (await shop.studio.get(ENV))["settings"]
-    assert key not in json.dumps(stored)  # never stored
-    for _ in range(2):  # three answers an hour in all
-        assert (await shop.http.post(ask, json=question, headers=unlocked)).status_code == 200
-    capped = await shop.http.post(ask, json=question, headers=unlocked)
-    assert capped.status_code == 429  # the owner's hourly cap
 
 
 def test_options_keep_their_shape():
@@ -272,68 +141,3 @@ def test_options_keep_their_shape():
     for bad in ({"default_language": "cobol"}, {"notes": {"x": 1}}):
         with pytest.raises(ValueError):
             clean_options(bad)
-
-
-def test_a_route_without_declared_input_shows_what_its_flow_reads():
-    from types import SimpleNamespace
-
-    from control.control.apidocs.published import route_inputs
-
-    flow = SimpleNamespace(
-        definition={
-            "nodes": [
-                {
-                    "data": {
-                        "config": {"stars": "{{ input.body.stars }}", "c": "$input.body.comment"}
-                    }
-                }
-            ]
-        }
-    )
-    declared = SimpleNamespace(
-        method="post", path="/a", input_fields=[{"name": "x"}], handler="rate", handler_type="flow"
-    )
-    bare = SimpleNamespace(
-        method="post",
-        path="/tickets/{id}/rating",
-        input_fields=None,
-        input_schema=None,
-        handler="rate",
-        handler_type="flow",
-    )
-    assert route_inputs([declared, bare], {"rate": flow}) == {
-        "POST /tickets/{id}/rating": ["comment", "stars"]
-    }
-
-
-def test_routes_are_routes_whatever_their_tags_and_never_made_up_tables():
-    from types import SimpleNamespace
-
-    from control.control.apidocs.published import Shape, clean_options, published_document
-
-    tagged = SimpleNamespace(
-        method="GET", path="/shop/{store}/orders", name="shop.orders", tags=["shop"], enabled=True
-    )
-    named = SimpleNamespace(method="POST", path="/pos/sale", name="pos.sale", tags=[], enabled=True)
-    document = {
-        "paths": {
-            "/rest/v1/shop/{store}/orders": {"get": {"tags": ["shop"]}},
-            "/rest/v1/pos/sale": {"post": {"tags": ["pos"]}},
-            "/rest/v1/items": {"get": {"tags": ["items"]}},
-            "/rest/v1/legacy/thing": {"get": {"tags": ["legacy"]}},
-        }
-    }
-    shaped = published_document(
-        document, clean_options({}), "/rest/v1", Shape([tagged, named], {"items"})
-    )["paths"]
-    kinds = {path: op["x-pawabase-kind"] for path, item in shaped.items() for op in item.values()}
-    groups = {
-        path: op.get("x-pawabase-group") for path, item in shaped.items() for op in item.values()
-    }
-    assert kinds == {
-        "/rest/v1/shop/{store}/orders": "routes",
-        "/rest/v1/pos/sale": "routes",
-        "/rest/v1/items": "tables",
-        "/rest/v1/legacy/thing": "routes",  # not a table, so not made into one
-    }
-    assert groups["/rest/v1/shop/{store}/orders"] == "shop" and groups["/rest/v1/pos/sale"] == "pos"

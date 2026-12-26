@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /*
- * The place in Studio's page header where the open page's own actions go (Create table, New flow, Configure, …). The header
+ * The place in Studio's page header where the open page's own actions go (Create table, New function, Configure, …). The header
  * registers the element; a page's head (PageHead) puts its actions there when it exists, and keeps them in place when it does not
  * (the dashboard, a test).
  */
