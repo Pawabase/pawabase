@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from functions.settings import Settings
+from functions.turns import Turns
 
 logger = logging.getLogger("functions")
 
@@ -105,6 +106,7 @@ class Runtime:
         self.transport = transport
         self.places = settings.places()
         self.room = asyncio.Semaphore(self.places)
+        self.turns = Turns()
         self.ports = itertools.cycle(range(PORT, PORT + 8))
         self.current: Spin | None = Spin(PORT, None, self._http(PORT)) if transport is not None else None
         self.up = asyncio.Event()
@@ -222,7 +224,8 @@ class Runtime:
     async def run(self, head: dict[str, Any], body: bytes, *, patient: bool = False) -> Answer:
         """Run one call. *head* is what the runner reads: ``code``, ``env``, ``user``, ``method``, ``url``, ``path``, ``headers`` and what started it."""
         try:
-            await asyncio.wait_for(self.room.acquire(), None if patient else WAIT_SECONDS)
+            async with asyncio.timeout(None if patient else WAIT_SECONDS):
+                await self._place()
         except TimeoutError:
             return refused(503, "busy", "Too many functions are running. Try again in a moment.")
         try:
@@ -233,7 +236,17 @@ class Runtime:
             return await self._call(spin, head, body)
         finally:
             self.used = time.monotonic()
+            self.turns.done()
             self.room.release()
+
+    async def _place(self) -> None:
+        """Memory for one more, then a processor for it."""
+        await self.room.acquire()
+        try:
+            await self.turns.take()
+        except asyncio.CancelledError:
+            self.room.release()
+            raise
 
     async def _call(self, spin: Spin, head: dict[str, Any], body: bytes) -> Answer:
         spin.calls += 1
