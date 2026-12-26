@@ -1,4 +1,4 @@
-"""What the service remembers, in one SQLite file: the functions, the values they are given, and their latest runs."""
+"""What the service remembers, in one SQLite file: functions, what starts them, values, webhooks, events, queued work and the latest runs."""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ import base64
 import json
 import sqlite3
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from sillo.helpers.crypto import decrypt, derive_key, encrypt
-
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS functions (name TEXT PRIMARY KEY, source TEXT NOT NULL, code TEXT NOT NULL, access TEXT NOT NULL DEFAULT 'key',
@@ -21,7 +22,28 @@ CREATE TABLE IF NOT EXISTS vals (name TEXT PRIMARY KEY, sealed TEXT NOT NULL, up
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, function TEXT NOT NULL, at TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
     status INTEGER NOT NULL, failed INTEGER NOT NULL, ms REAL NOT NULL, logs TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_by_function ON runs (function, id);
+CREATE TABLE IF NOT EXISTS triggers (id INTEGER PRIMARY KEY AUTOINCREMENT, function TEXT NOT NULL, kind TEXT NOT NULL, event TEXT, cron TEXT, every INTEGER,
+    timezone TEXT NOT NULL DEFAULT 'UTC', data TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1, next_at REAL, last_at REAL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS webhooks (name TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, sealed TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, source TEXT NOT NULL, actor TEXT, subject TEXT,
+    at TEXT NOT NULL, data TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL, started_by TEXT NOT NULL, trigger_id INTEGER, event_id TEXT,
+    event_type TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
+    due REAL NOT NULL, created_at TEXT NOT NULL, finished_at TEXT, status INTEGER, error TEXT, ms REAL);
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs (due) WHERE state = 'waiting';
+CREATE INDEX IF NOT EXISTS jobs_by_target ON jobs (kind, target, id);
+CREATE INDEX IF NOT EXISTS jobs_by_event ON jobs (event_id);
+CREATE INDEX IF NOT EXISTS jobs_by_trigger ON jobs (trigger_id) WHERE state IN ('waiting', 'running');
 """
+#: Columns that came after a table was first made.
+ADDED = {
+    "functions": {"packages": "TEXT NOT NULL DEFAULT '{}'", "lock": "TEXT NOT NULL DEFAULT '{}'", "roles": "TEXT NOT NULL DEFAULT '[]'",
+                  "admin": "INTEGER NOT NULL DEFAULT 0", "sql": "INTEGER NOT NULL DEFAULT 0"},
+    "runs": {"started_by": "TEXT NOT NULL DEFAULT 'call'"},
+}  # fmt: skip
+#: What a function in the database holds as JSON, and what as yes or no.
+WRITTEN, YES_NO = ("packages", "lock", "roles"), ("admin", "sql")
+DATA_KEPT = 16_000
 
 
 def now() -> str:
@@ -29,19 +51,26 @@ def now() -> str:
 
 
 class Store:
-    def __init__(self, folder: str, secret: str, *, keep_runs: int) -> None:
+    def __init__(self, folder: str, secret: str, *, keep_runs: int, keep_events: int = 5000) -> None:
         Path(folder).mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(Path(folder) / "functions.db", check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA cache_size=-4000")
         self.db.executescript(SCHEMA)
+        for table, columns in ADDED.items():
+            there = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
+            for column, kind in columns.items():
+                if column not in there:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.lock = threading.Lock()
         self.key = base64.urlsafe_b64encode(derive_key(secret, salt=b"pawabase:functions:v1", iterations=200_000)[0])
-        self.keep_runs = keep_runs
-        #: The values, opened. Read on every call, so kept in memory; only this process writes them.
+        self.keep_runs, self.keep_events = keep_runs, keep_events
+        #: Read on every call or event, so kept in memory; only this process writes them.
         self._values: dict[str, str] | None = None
         self._deployed: dict[str, dict[str, Any]] = {}
+        self._listeners: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None
 
     def _run(self, sql: str, args: tuple[Any, ...]) -> list[dict[str, Any]]:
         with self.lock:
@@ -50,19 +79,45 @@ class Store:
     async def sql(self, sql: str, *args: Any) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._run, sql, args)
 
+    def _together(self, work: Callable[[sqlite3.Connection], Any]) -> Any:
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                made = work(self.db)
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+            self.db.execute("COMMIT")
+            return made
+
+    async def together(self, work: Callable[[sqlite3.Connection], Any]) -> Any:
+        """Run *work* in one transaction."""
+        return await asyncio.to_thread(self._together, work)
+
     def close(self) -> None:
         with self.lock:
             self.db.close()
+
+    def seal(self, value: str) -> str:
+        return encrypt(value, self.key)
+
+    def open(self, sealed: str) -> str:
+        return decrypt(sealed, self.key)
 
     # ── functions ──
 
     async def functions(self) -> list[dict[str, Any]]:
         since = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="milliseconds")
-        return await self.sql(
-            "SELECT f.name, f.access, f.version, f.created_at, f.deployed_at, count(r.id) AS calls, coalesce(sum(r.failed), 0) AS failures, avg(r.ms) AS ms, "
-            "(SELECT max(at) FROM runs WHERE function = f.name) AS last_run "
+        rows = await self.sql(
+            "SELECT f.name, f.access, f.roles, f.version, f.created_at, f.deployed_at, count(r.id) AS calls, coalesce(sum(r.failed), 0) AS failures, avg(r.ms) AS ms, "
+            "(SELECT max(at) FROM runs WHERE function = f.name) AS last_run, (SELECT count(*) FROM triggers t WHERE t.function = f.name AND t.kind = 'event') AS events, "
+            "(SELECT count(*) FROM triggers t WHERE t.function = f.name AND t.kind = 'schedule') AS schedules "
             "FROM functions f LEFT JOIN runs r ON r.function = f.name AND r.at > ? GROUP BY f.name ORDER BY f.name", since,
         )  # fmt: skip
+        return [{**row, "roles": json.loads(row["roles"])} for row in rows]
+
+    async def any(self) -> bool:
+        return bool(await self.sql("SELECT 1 FROM functions LIMIT 1"))
 
     async def function(self, name: str) -> dict[str, Any] | None:
         """One function as it is deployed. Kept in memory until it changes."""
@@ -70,35 +125,47 @@ class Store:
             rows = await self.sql("SELECT * FROM functions WHERE name = ?", name)
             if not rows:
                 return None
-            self._deployed[name] = rows[0]
+            row = rows[0]
+            self._deployed[name] = {**row, **{key: json.loads(row[key]) for key in WRITTEN}, **{key: bool(row[key]) for key in YES_NO}}
         return self._deployed[name]
 
-    async def create(self, name: str, source: str, code: str, access: str) -> bool:
+    async def create(self, name: str, source: str, code: str, packages: dict[str, str], lock: dict[str, str], access: str) -> bool:
         """False when the name is taken."""
         made = await self.sql(
-            "INSERT INTO functions (name, source, code, access, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING name",
-            name, source, code, access, now(), now(),
+            "INSERT INTO functions (name, source, code, packages, lock, access, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING name",
+            name, source, code, json.dumps(packages), json.dumps(lock), access, now(), now(),
         )  # fmt: skip
         return bool(made)
 
-    async def deploy(self, name: str, source: str, code: str) -> None:
-        await self.sql("UPDATE functions SET source = ?, code = ?, version = version + 1, deployed_at = ? WHERE name = ?", source, code, now(), name)
+    async def deploy(self, name: str, source: str, code: str, packages: dict[str, str], lock: dict[str, str]) -> None:
+        await self.sql("UPDATE functions SET source = ?, code = ?, packages = ?, lock = ?, version = version + 1, deployed_at = ? WHERE name = ?",
+                       source, code, json.dumps(packages), json.dumps(lock), now(), name)  # fmt: skip
         self._deployed.pop(name, None)
 
-    async def allow(self, name: str, access: str) -> None:
-        await self.sql("UPDATE functions SET access = ? WHERE name = ?", access, name)
+    async def allow(self, name: str, changes: dict[str, Any]) -> None:
+        """Who may call it (``access``, ``roles``) and what it may do (``admin``, ``sql``)."""
+        for column in ("access", "roles", "admin", "sql"):
+            if column in changes:
+                value = changes[column]
+                await self.sql(f"UPDATE functions SET {column} = ? WHERE name = ?", json.dumps(value) if column == "roles" else value, name)
         self._deployed.pop(name, None)
 
     async def delete(self, name: str) -> None:
-        await self.sql("DELETE FROM functions WHERE name = ?", name)
-        await self.sql("DELETE FROM runs WHERE function = ?", name)
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("DELETE FROM functions WHERE name = ?", (name,))
+            db.execute("DELETE FROM runs WHERE function = ?", (name,))
+            db.execute("DELETE FROM triggers WHERE function = ?", (name,))
+            db.execute("DELETE FROM jobs WHERE kind = 'function' AND target = ?", (name,))
+
+        await self.together(work)
         self._deployed.pop(name, None)
+        self._listeners = None
 
     # ── values ──
 
     async def values(self) -> dict[str, str]:
         if self._values is None:
-            self._values = {row["name"]: decrypt(row["sealed"], self.key) for row in await self.sql("SELECT name, sealed FROM vals")}
+            self._values = {row["name"]: self.open(row["sealed"]) for row in await self.sql("SELECT name, sealed FROM vals")}
         return self._values
 
     async def value_names(self) -> list[dict[str, Any]]:
@@ -106,19 +173,170 @@ class Store:
 
     async def set_value(self, name: str, value: str) -> None:
         await self.sql("INSERT INTO vals VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed, updated_at = excluded.updated_at",
-                       name, encrypt(value, self.key), now())  # fmt: skip
+                       name, self.seal(value), now())  # fmt: skip
         self._values = None
 
     async def delete_value(self, name: str) -> None:
         await self.sql("DELETE FROM vals WHERE name = ?", name)
         self._values = None
 
+    # ── what starts functions ──
+
+    async def triggers(self, function: str | None = None) -> list[dict[str, Any]]:
+        rows = await self.sql("SELECT * FROM triggers WHERE ? IS NULL OR function = ? ORDER BY id", function, function)
+        return [{**row, "enabled": bool(row["enabled"]), "data": json.loads(row["data"])} for row in rows]
+
+    async def save_trigger(self, row: dict[str, Any], id_: int | None = None) -> int:
+        row = {**row, "data": json.dumps(row.get("data") or {}), "enabled": int(row["enabled"])}
+        columns = ("function", "kind", "event", "cron", "every", "timezone", "data", "enabled", "next_at")
+        values = [row.get(column) for column in columns]
+        if id_ is None:
+            made = await self.sql(f"INSERT INTO triggers ({', '.join(columns)}, created_at) VALUES ({', '.join('?' * len(columns))}, ?) RETURNING id", *values, now())
+            id_ = made[0]["id"]
+        else:
+            await self.sql(f"UPDATE triggers SET {', '.join(f'{column} = ?' for column in columns)} WHERE id = ?", *values, id_)
+        self._listeners = None
+        return id_
+
+    async def delete_trigger(self, id_: int) -> None:
+        await self.sql("DELETE FROM triggers WHERE id = ?", id_)
+        self._listeners = None
+
+    # ── webhooks ──
+
+    async def webhooks(self) -> list[dict[str, Any]]:
+        rows = await self.sql(
+            "SELECT w.*, (SELECT state FROM jobs WHERE kind = 'webhook' AND target = w.name ORDER BY id DESC LIMIT 1) AS last_state, "
+            "(SELECT created_at FROM jobs WHERE kind = 'webhook' AND target = w.name ORDER BY id DESC LIMIT 1) AS last_at FROM webhooks w ORDER BY name"
+        )
+        return [{**row, "events": json.loads(row["events"]), "enabled": bool(row["enabled"])} for row in rows]
+
+    async def save_webhook(self, name: str, url: str, events: list[str], sealed: str, enabled: bool) -> None:
+        await self.sql(
+            "INSERT INTO webhooks VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET url = excluded.url, events = excluded.events, sealed = excluded.sealed, enabled = excluded.enabled",
+            name, url, json.dumps(events), sealed, int(enabled), now(),
+        )  # fmt: skip
+        self._listeners = None
+
+    async def delete_webhook(self, name: str) -> None:
+        await self.sql("DELETE FROM webhooks WHERE name = ?", name)
+        await self.sql("DELETE FROM jobs WHERE kind = 'webhook' AND target = ?", name)
+        self._listeners = None
+
+    async def listeners(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The event triggers and webhooks that are on."""
+        if self._listeners is None:
+            self._listeners = ([t for t in await self.triggers() if t["enabled"] and t["kind"] == "event"], [w for w in await self.webhooks() if w["enabled"]])
+        return self._listeners
+
+    # ── events and queued work ──
+
+    async def took(self, event: dict[str, Any], work: list[dict[str, Any]], note: str | None) -> bool:
+        """Write down *event* and the *work* it starts, together. False when it was here before."""
+
+        def write(db: sqlite3.Connection) -> bool:
+            data = json.dumps(event.get("data"), default=str)
+            made = db.execute(
+                "INSERT INTO events (id, type, source, actor, subject, at, data, started, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING n",
+                (event["id"], event["type"], str(event.get("source") or ""), event.get("actor"), event.get("subject"), event.get("time") or now(),
+                 data if len(data) <= DATA_KEPT else json.dumps({"cut": data[:DATA_KEPT]}), len(work), note),
+            ).fetchone()  # fmt: skip
+            if made is None:
+                return False
+            for job in work:
+                self._queue(db, job)
+            if made["n"] % 200 == 0:
+                db.execute("DELETE FROM events WHERE n <= ?", (made["n"] - self.keep_events,))
+            return True
+
+        return await self.together(write)
+
+    def _queue(self, db: sqlite3.Connection, job: dict[str, Any]) -> int:
+        made = db.execute(
+            "INSERT INTO jobs (kind, target, started_by, trigger_id, event_id, event_type, body, depth, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            (job["kind"], job["target"], job["started_by"], job.get("trigger_id"), job.get("event_id"), job.get("event_type") or "", json.dumps(job["body"], default=str),
+             job.get("depth", 0), job.get("due") or time.time(), now()),
+        ).fetchone()  # fmt: skip
+        if made["id"] % 200 == 0:
+            db.execute("DELETE FROM jobs WHERE id <= ? AND state IN ('done', 'failed')", (made["id"] - self.keep_events,))
+        return made["id"]
+
+    async def queue(self, job: dict[str, Any]) -> int:
+        return await self.together(lambda db: self._queue(db, job))
+
+    async def fire(self, trigger: dict[str, Any], job: dict[str, Any] | None, next_at: float | None) -> bool:
+        """A schedule's time has come: queue *job* and write down when it is next. False when its last run is still going, so this one is skipped."""
+
+        def write(db: sqlite3.Connection) -> bool:
+            busy = db.execute("SELECT 1 FROM jobs WHERE trigger_id = ? AND state IN ('waiting', 'running') LIMIT 1", (trigger["id"],)).fetchone()
+            queued = job is not None and not busy
+            db.execute("UPDATE triggers SET next_at = ?, last_at = CASE WHEN ? THEN ? ELSE last_at END WHERE id = ?", (next_at, queued, time.time(), trigger["id"]))
+            if queued:
+                self._queue(db, job)
+            return queued
+
+        return await self.together(write)
+
+    async def due_schedules(self) -> list[dict[str, Any]]:
+        rows = await self.sql("SELECT * FROM triggers WHERE kind = 'schedule' AND enabled = 1 AND next_at <= ?", time.time())
+        return [{**row, "data": json.loads(row["data"])} for row in rows]
+
+    async def next_due(self) -> float | None:
+        """When there is something to do next: queued work, or a schedule."""
+        rows = await self.sql("SELECT min(at) AS at FROM (SELECT min(due) AS at FROM jobs WHERE state = 'waiting' UNION ALL SELECT min(next_at) FROM triggers WHERE kind = 'schedule' AND enabled = 1)")
+        return rows[0]["at"]
+
+    async def take(self, kind: str, count: int) -> list[dict[str, Any]]:
+        """Up to *count* pieces of queued work that are due, now marked as running."""
+        if count < 1:
+            return []
+        rows = await self.sql(
+            "UPDATE jobs SET state = 'running', attempts = attempts + 1 WHERE id IN (SELECT id FROM jobs WHERE state = 'waiting' AND due <= ? AND kind = ? ORDER BY due LIMIT ?) RETURNING *",
+            time.time(), kind, count,
+        )  # fmt: skip
+        return [{**row, "body": json.loads(row["body"])} for row in rows]
+
+    async def finish(self, id_: int, *, state: str, status: int | None, error: str | None, ms: float, due: float | None = None) -> None:
+        await self.sql("UPDATE jobs SET state = ?, status = ?, error = ?, ms = ?, finished_at = ?, due = coalesce(?, due) WHERE id = ?",
+                       state, status, (error or "")[:2000] or None, round(ms, 1), None if state == "waiting" else now(), due, id_)  # fmt: skip
+
+    async def recover(self) -> int:
+        """Work that was running when the service stopped is done again."""
+        return len(await self.sql("UPDATE jobs SET state = 'waiting', due = ? WHERE state = 'running' RETURNING id", time.time()))
+
+    async def again(self, id_: int) -> bool:
+        return bool(await self.sql("UPDATE jobs SET state = 'waiting', attempts = 0, due = ?, error = NULL, status = NULL, finished_at = NULL "
+                                   "WHERE id = ? AND state IN ('done', 'failed') RETURNING id", time.time(), id_))  # fmt: skip
+
+    async def jobs(self, *, limit: int, **only: Any) -> list[dict[str, Any]]:
+        asked = {column: value for column, value in only.items() if value is not None}
+        where = " AND ".join(f"{column} = ?" for column in asked) or "1"
+        rows = await self.sql(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", *asked.values(), limit)
+        return [{**row, "body": json.loads(row["body"])} for row in rows]
+
+    async def waiting(self) -> int:
+        return (await self.sql("SELECT count(*) AS n FROM jobs WHERE state = 'waiting'"))[0]["n"]
+
+    async def events(self, *, like: str | None, started: bool | None, limit: int) -> list[dict[str, Any]]:
+        where, args = ["1"], []
+        if like:
+            where.append("type GLOB ?")
+            args.append(like)
+        if started is not None:
+            where.append("started > 0" if started else "started = 0")
+        rows = await self.sql(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY n DESC LIMIT ?", *args, limit)
+        return [{**row, "data": json.loads(row["data"])} for row in rows]
+
+    async def event(self, id_: str) -> dict[str, Any] | None:
+        rows = await self.sql("SELECT * FROM events WHERE id = ?", id_)
+        return {**rows[0], "data": json.loads(rows[0]["data"])} if rows else None
+
     # ── runs ──
 
-    async def record(self, function: str, method: str, path: str, status: int, failed: bool, ms: float, logs: list[list[str]]) -> None:
+    async def record(self, function: str, method: str, path: str, status: int, failed: bool, ms: float, logs: list[list[str]], started_by: str = "call") -> None:
         made = await self.sql(
-            "INSERT INTO runs (function, at, method, path, status, failed, ms, logs) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-            function, now(), method, path[:500], status, int(failed), round(ms, 1), json.dumps(logs),
+            "INSERT INTO runs (function, at, method, path, status, failed, ms, logs, started_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            function, now(), method, path[:500], status, int(failed), round(ms, 1), json.dumps(logs), started_by,
         )  # fmt: skip
         if made[0]["id"] % 100 == 0:
             await self.sql("DELETE FROM runs WHERE id <= ?", made[0]["id"] - self.keep_runs)

@@ -30,6 +30,11 @@ logger = logging.getLogger("functions")
 
 PORT = 47213
 WAIT_SECONDS = 5.0
+#: Spin is up in a second or two. The very first time on a new kind of processor it has to compile the runner again, which takes longer than anyone waits.
+START_SECONDS = 15.0
+#: Networks a function may not reach. This machine itself is let through, on the one port :meth:`Runtime.hosts` allows.
+PRIVATE = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/3",
+           "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "fc00::/7", "fe80::/10"]  # fmt: skip
 #: A header is about one hop, or is worked out again on the way.
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "upgrade", "te", "trailer", "proxy-authenticate", "proxy-authorization", "date"}
 LOGS, FAILED = "x-pawabase-logs", "x-pawabase-failed"
@@ -62,6 +67,13 @@ def refused(status: int, code: str, message: str, ms: float = 0.0) -> Answer:
     return Answer(status, [("content-type", "application/json")], body, [["error", message]], True, ms)
 
 
+def packed(head: dict[str, Any], body: bytes) -> bytes:
+    """A call as the runner reads it (runner/src/index.js). The code goes as it is: as JSON, a large one would take the sandbox twice as long to read."""
+    code = head["code"].encode()
+    rest = json.dumps({key: value for key, value in head.items() if key != "code"}, default=str).encode()
+    return b"".join((len(rest).to_bytes(4, "big"), len(code).to_bytes(4, "big"), rest, code, body))
+
+
 class Spin:
     """One running Spin, on a port of its own."""
 
@@ -91,20 +103,24 @@ class Runtime:
     def __init__(self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
         self.transport = transport
-        self.room = asyncio.Semaphore(settings.at_once)
+        self.places = settings.places()
+        self.room = asyncio.Semaphore(self.places)
         self.ports = itertools.cycle(range(PORT, PORT + 8))
         self.current: Spin | None = Spin(PORT, None, self._http(PORT)) if transport is not None else None
+        self.up = asyncio.Event()
+        self.used = time.monotonic()
         self.task: asyncio.Task[None] | None = None
         self.ending: set[asyncio.Task[None]] = set()
 
     def _http(self, port: int) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=self.settings.timeout, transport=self.transport,
-                                 limits=httpx.Limits(max_connections=self.settings.at_once))  # fmt: skip
+                                 limits=httpx.Limits(max_connections=self.places))  # fmt: skip
 
     def hosts(self) -> list[str]:
-        """Where functions may connect: any https address, and the project's own. Not the instance's other services, nor a cloud's metadata."""
+        """Where functions may connect: any https address, the project's own, and this service, their way into the project."""
         own = urlsplit(self.settings.project_url)
-        return ["https://*:443"] + ([f"{own.scheme}://{own.hostname}:{own.port or (443 if own.scheme == 'https' else 80)}"] if own.hostname else [])
+        project = [f"{own.scheme}://{own.hostname}:{own.port or (443 if own.scheme == 'https' else 80)}"] if own.hostname else []
+        return ["https://*:443", f"http://127.0.0.1:{self.settings.port}", *project]
 
     def outside_only(self) -> bool:
         """Whether private addresses are refused, whatever name leads to them. Not on a project that is itself at one, such as localhost."""
@@ -115,7 +131,9 @@ class Runtime:
             return host != "localhost" and not host.endswith((".localhost", ".local", ".test", ".internal"))
 
     def start(self) -> None:
-        self.task = asyncio.create_task(self._keep())
+        if self.task is None or self.task.done():
+            self.used = time.monotonic()
+            self.task = asyncio.create_task(self._keep())
 
     async def _launch(self, folder: Path) -> Spin:
         port = next(self.ports)
@@ -124,33 +142,56 @@ class Runtime:
             "--max-instance-memory", str(self.settings.memory_mb * 1024 * 1024), "--log-dir", str(folder / "logs"),
             # a call that never pauses holds a thread: with one for each call the others carry on
             env={"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "/tmp"), "RAYON_NUM_THREADS": "1",
-                 "TOKIO_WORKER_THREADS": str(self.settings.at_once + 2)}, cwd=folder, start_new_session=True,
+                 "TOKIO_WORKER_THREADS": str(self.places + 2)}, cwd=folder, start_new_session=True, stdout=asyncio.subprocess.DEVNULL,
         )  # fmt: skip
         spin = Spin(port, process, self._http(port))
-        while process.returncode is None and not await spin.listening():
-            await asyncio.sleep(0.05)
+        try:
+            while process.returncode is None and not await spin.listening():
+                await asyncio.sleep(0.05)
+        except asyncio.CancelledError:
+            await spin.end()
+            raise
         return spin
 
     async def _keep(self) -> None:
-        """Keep one Spin answering: another takes its place when it ends, or when a call in it ran out of time."""
+        """Keep one Spin answering, until nobody has called for a while: another takes its place when it ends, or when a call in it ran out of time."""
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)
             (folder / "spin.toml").write_text(MANIFEST.format(source=json.dumps(self.settings.runner), hosts=json.dumps(self.hosts())))
-            (folder / "config.toml").write_text('[outbound_networking]\nblock_networks = ["private"]\n' if self.outside_only() else "")
+            (folder / "config.toml").write_text(f"[outbound_networking]\nblock_networks = {json.dumps(PRIVATE)}\n" if self.outside_only() else "")
             while True:
-                old, self.current = self.current, await self._launch(folder)
+                spin = await self._launch(folder)
+                old, self.current = self.current, spin
                 if old is not None:
                     task = asyncio.create_task(self._retire(old))
                     self.ending.add(task)
                     task.add_done_callback(self.ending.discard)
-                ended, worn = asyncio.create_task(self.current.process.wait()), asyncio.create_task(self.current.worn.wait())
-                try:
-                    await asyncio.wait({ended, worn}, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    ended.cancel(), worn.cancel()
-                if self.current.process.returncode is not None:
-                    logger.warning("the function runtime ended with %s; starting it again", self.current.process.returncode)
+                if spin.process.returncode is None:
+                    self.up.set()
+                if await self._watch(spin):
+                    return
+                if spin.process.returncode is not None:
+                    self.up.clear()
+                    self.current = None
+                    await spin.end()
+                    logger.warning("the function runtime ended with %s; starting it again", spin.process.returncode)
                     await asyncio.sleep(1)
+
+    async def _watch(self, spin: Spin) -> bool:
+        """Until *spin* has to be replaced. True when it was stopped because nobody called."""
+        ended, worn = asyncio.create_task(spin.process.wait()), asyncio.create_task(spin.worn.wait())
+        idle = self.settings.sleep_after
+        try:
+            while not (await asyncio.wait({ended, worn}, return_when=asyncio.FIRST_COMPLETED, timeout=min(5, idle) if idle else None))[0]:
+                if not spin.calls and time.monotonic() - self.used > idle:
+                    self.up.clear()
+                    self.current = None  # from here on a call starts another one
+                    self.task = None
+                    await spin.end()
+                    return True
+        finally:
+            ended.cancel(), worn.cancel()
+        return False
 
     async def _retire(self, spin: Spin) -> None:
         until = time.monotonic() + self.settings.timeout + 1
@@ -168,24 +209,38 @@ class Runtime:
             await self.current.end()
 
     async def ready(self) -> bool:
-        return self.current is not None and await self.current.listening()
+        """Whether a call would be answered. Asleep counts: the call wakes it."""
+        return self.task is None or (self.current is not None and await self.current.listening())
 
-    async def run(self, head: dict[str, Any], body: bytes) -> Answer:
-        """Run one call. *head* is what the runner reads: ``code``, ``env``, ``user``, ``method``, ``url``, ``path`` and ``headers``."""
+    async def _awake(self) -> None:
+        self.used = time.monotonic()
+        if self.current is None:
+            self.start()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.up.wait(), START_SECONDS)
+
+    async def run(self, head: dict[str, Any], body: bytes, *, patient: bool = False) -> Answer:
+        """Run one call. *head* is what the runner reads: ``code``, ``env``, ``user``, ``method``, ``url``, ``path``, ``headers`` and what started it."""
         try:
-            await asyncio.wait_for(self.room.acquire(), WAIT_SECONDS)
+            await asyncio.wait_for(self.room.acquire(), None if patient else WAIT_SECONDS)
         except TimeoutError:
             return refused(503, "busy", "Too many functions are running. Try again in a moment.")
-        spin = self.current
-        if spin is None:
+        try:
+            await self._awake()
+            spin = self.current
+            if spin is None:
+                return refused(503, "starting", "Functions are starting. Try again in a moment.")
+            return await self._call(spin, head, body)
+        finally:
+            self.used = time.monotonic()
             self.room.release()
-            return refused(503, "starting", "Functions are starting. Try again in a moment.")
+
+    async def _call(self, spin: Spin, head: dict[str, Any], body: bytes) -> Answer:
         spin.calls += 1
         started = time.perf_counter()
         spent = lambda: (time.perf_counter() - started) * 1000  # noqa: E731
         try:
-            packed = json.dumps(head).encode()
-            reply = await asyncio.wait_for(spin.http.post("/", content=len(packed).to_bytes(4, "big") + packed + body, headers={"accept-encoding": "identity"}), self.settings.timeout)
+            reply = await asyncio.wait_for(spin.http.post("/", content=packed(head, body), headers={"accept-encoding": "identity"}), self.settings.timeout)
         except (TimeoutError, httpx.TimeoutException):
             spin.worn.set()
             return refused(504, "timed_out", f"The function took longer than {self.settings.timeout} seconds.", spent())
@@ -193,7 +248,6 @@ class Runtime:
             return refused(503, "starting", "Functions are starting. Try again in a moment.", spent())
         finally:
             spin.calls -= 1
-            self.room.release()
         if LOGS not in reply.headers:  # the sandbox was ended before the runner could answer
             return refused(500, "function_stopped", f"The function was stopped. It may have used more than {self.settings.memory_mb} MB of memory.", spent())
         logs = json.loads(base64.b64decode(reply.headers[LOGS]))

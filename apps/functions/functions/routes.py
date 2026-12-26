@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any, Literal
 
 from gatekit import current_context, manage, principal_of, public, require_context, require_principal
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, created, json, no_content
 from sillo.core.http.response import BaseResponse
 
-from functions.build import BuildFailed, build
+from functions.build import BuildFailed, Built, build
 from functions.runtime import HOP, Answer
 from functions.service import Functions, service_of
 
@@ -39,7 +40,14 @@ class NewFunction(BaseModel):
 
 class Change(BaseModel):
     source: str | None = None
+    #: Versions to use instead of the ones it has: ``{"zod": "3.23.8"}``, or ``latest``. Deploys again.
+    packages: dict[str, str] | None = None
     access: Access | None = None
+    #: With ``access: user``: only people with one of these roles.
+    roles: list[str] | None = Field(default=None, max_length=50)
+    #: Whether the code gets ``admin`` (the project's data past every policy) and ``sql``.
+    admin: bool | None = None
+    sql: bool | None = None
 
 
 class Try(BaseModel):
@@ -55,9 +63,11 @@ class Value(BaseModel):
     value: str = Field(max_length=32_000)
 
 
-async def built(f: Functions, source: str) -> str:
+async def built(f: Functions, source: str, before: dict[str, Any] | None = None, chosen: dict[str, str] | None = None) -> Built:
+    """Build *source* with the package versions the function had *before*, except those *chosen* now."""
+    before = before or {"packages": {}, "lock": {}}
     try:
-        return await build(source, f.settings)
+        return await build(source, f.settings, f.packages, pins={**before["packages"], **(chosen or {})}, lock=before["lock"])
     except BuildFailed as exc:
         raise PawabaseError(str(exc), status=422, code="build_failed", details=exc.problems) from exc
 
@@ -70,7 +80,7 @@ async def found(f: Functions, name: str) -> dict[str, Any]:
 
 
 def shown(function: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in function.items() if key != "code"}
+    return {key: value for key, value in function.items() if key not in ("code", "lock")}
 
 
 def register(r: Router) -> None:
@@ -84,7 +94,8 @@ def register(r: Router) -> None:
     async def make(ctx: HttpContext, payload: NewFunction):
         manage(ctx)
         f = service_of(ctx)
-        if payload.name in TAKEN or not await f.store.create(payload.name, payload.source, await built(f, payload.source), payload.access):
+        made = await built(f, payload.source)
+        if payload.name in TAKEN or not await f.store.create(payload.name, payload.source, made.code, made.packages, made.lock, payload.access):
             raise PawabaseError(f"The name {payload.name} is taken.", status=409, code="taken")
         return created(shown(await found(f, payload.name)))
 
@@ -97,11 +108,12 @@ def register(r: Router) -> None:
     async def change(ctx: HttpContext, name: str, payload: Change):
         manage(ctx)
         f = service_of(ctx)
-        await found(f, name)
-        if payload.source is not None:
-            await f.store.deploy(name, payload.source, await built(f, payload.source))
-        if payload.access is not None:
-            await f.store.allow(name, payload.access)
+        before = await found(f, name)
+        if payload.source is not None or payload.packages:
+            source = before["source"] if payload.source is None else payload.source
+            made = await built(f, source, before, payload.packages)
+            await f.store.deploy(name, source, made.code, made.packages, made.lock)
+        await f.store.allow(name, payload.model_dump(include={"access", "roles", "admin", "sql"}, exclude_none=True))
         return shown(await found(f, name))
 
     @r.delete("/functions/{name}", tags=["functions"], summary="Delete a function and its history")
@@ -117,13 +129,13 @@ def register(r: Router) -> None:
         manage(ctx)
         f = service_of(ctx)
         function = await found(f, name)
-        code = function["code"] if payload.source is None else await built(f, payload.source)
-        path = "/" + payload.path.lstrip("/") if payload.path else ""
+        code = function["code"] if payload.source is None else (await built(f, payload.source, function)).code
+        path, _, query = payload.path.lstrip("/").partition("?")
         headers = {key.lower(): value for key, value in payload.headers.items()}
         if payload.body:
             headers.setdefault("content-type", "application/json")
         body = b"" if payload.method == "GET" else payload.body.encode()
-        answer = await f.runtime.run(await f.head(code, payload.method, f"{f.address(name)}{path}", path, headers, None), body)
+        answer = await f.run(function, code=code, method=payload.method, headers=headers, body=body, path=f"/{path}" if path else "", query=query)
         return {"status": answer.status, "headers": dict(answer.headers), "body": answer.body[:200_000].decode("utf-8", "replace"),
                 "logs": answer.logs, "failed": answer.failed, "ms": round(answer.ms, 1)}  # fmt: skip
 
@@ -155,18 +167,15 @@ def register(r: Router) -> None:
         return no_content()
 
 
-def caller(ctx: HttpContext) -> dict[str, Any] | None:
-    person = principal_of(ctx)
-    return {"id": person.identity, "email": person.email} if person is not None else None
-
-
-def allowed(ctx: HttpContext, access: str) -> None:
+def allowed(ctx: HttpContext, function: dict[str, Any]) -> None:
     """The edge lets a call through without a key, because some functions are public; the others are refused here."""
-    if access == "public":
+    if function["access"] == "public":
         return
     require_context(ctx)
-    if access == "user" and not current_context(ctx).is_service:
-        require_principal(ctx)
+    if function["access"] == "user" and not current_context(ctx).is_service:
+        person = require_principal(ctx)
+        if function["roles"] and not any(person.has_role(role) for role in function["roles"]):
+            raise PawabaseError("You are not allowed to call this function.", status=403, code="wrong_role")
 
 
 def respond(answer: Answer) -> BaseResponse:
@@ -181,7 +190,7 @@ def respond(answer: Answer) -> BaseResponse:
 async def call(ctx: HttpContext, name: str, rest: str = ""):
     f = service_of(ctx)
     function = await found(f, name)
-    allowed(ctx, function["access"])
+    allowed(ctx, function)
     body = await ctx.body
     if len(body) > MAX_BODY:
         return json({"error": "too_large", "message": "A function takes at most 6 MB."}, status_code=413)
@@ -190,15 +199,15 @@ async def call(ctx: HttpContext, name: str, rest: str = ""):
         headers.pop("apikey", None)  # a secret key opens the whole project: code that logs its headers must not have it
     path = f"/{rest}" if rest else ""
     query = ctx.scope.get("query_string", b"").decode("latin-1")
-    url = f"{f.address(name)}{path}" + (f"?{query}" if query else "")
-    answer = await f.runtime.run(await f.head(function["code"], ctx.method, url, path, headers, caller(ctx)), body)
+    answer = await f.run(function, method=ctx.method, headers=headers, body=body, path=path, query=query, principal=principal_of(ctx))
     f.later(f.store.record(name, ctx.method, path or "/", answer.status, answer.failed, answer.ms, answer.logs))
     return respond(answer)
 
 
-def mount(app: SilloApp) -> None:
+def mount(app: SilloApp, *more: Callable[[Router], None]) -> None:
     managed = Router(prefix="/functions/v1/manage")
-    register(managed)
+    for registering in (register, *more):
+        registering(managed)
     app.mount_router(managed)
 
     @public
