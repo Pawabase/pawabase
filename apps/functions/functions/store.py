@@ -267,6 +267,8 @@ class Store:
                 return False
             for job in work:
                 self._queue(db, job)
+                if job.get("trigger_id"):
+                    db.execute("UPDATE triggers SET last_at = ? WHERE id = ?", (time.time(), job["trigger_id"]))
             if made["n"] % 200 == 0:
                 db.execute("DELETE FROM events WHERE n <= ?", (made["n"] - self.keep_events,))
             return True

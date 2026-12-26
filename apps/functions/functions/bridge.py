@@ -63,7 +63,8 @@ class Calls:
 
     def __init__(self) -> None:
         self.running: dict[str, Call] = {}
-        self.causes: OrderedDict[str, int] = OrderedDict()
+        #: By the word that went with a change: how deep the call was, and whose it was.
+        self.causes: OrderedDict[str, tuple[int, str]] = OrderedDict()
 
     def of(self, ctx: HttpContext) -> Call:
         call = self.running.get(ctx.headers.get("x-call") or "")
@@ -73,16 +74,16 @@ class Calls:
 
     def caused(self, call: Call) -> dict[str, str]:
         """The header for a request that may change something."""
-        self.causes[call.cause] = call.depth
+        self.causes[call.cause] = (call.depth, call.function)
         self.causes.move_to_end(call.cause)
         while len(self.causes) > 20_000:
             self.causes.popitem(last=False)
         return {CAUSE_HEADER: call.cause}
 
-    def depth(self, event: dict[str, Any]) -> int:
-        """The depth of what *event* starts: 0 unless a function caused it."""
-        made_at = self.causes.get(event.get("cause") or "")
-        return 0 if made_at is None else made_at + 1
+    def behind(self, event: dict[str, Any]) -> tuple[int, str | None]:
+        """The depth of what *event* starts, and the function that caused it: 0 and nobody unless one did."""
+        depth, function = self.causes.get(event.get("cause") or "", (-1, None))
+        return depth + 1, function
 
 
 class Can(BaseModel):

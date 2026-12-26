@@ -86,7 +86,8 @@ class Worker:
         if type_ in IGNORED or (isinstance(data, dict) and data.get("resource") and data.get("events") is False):
             return
         triggers, webhooks = await self.f.store.listeners()
-        depth, note = self.f.calls.depth(event), None
+        (depth, function), note = self.f.calls.behind(event), None
+        event = {**event, "actor": event.get("actor") or (f"function:{function}" if function else None)}
         told = {key: event.get(key) for key in ("id", "type", "time", "actor", "subject", "data")}
         shared = {"event_id": event["id"], "event_type": type_, "body": told, "depth": depth}
         matching = [t for t in triggers if fnmatchcase(type_, t["event"])]

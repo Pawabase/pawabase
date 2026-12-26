@@ -140,8 +140,11 @@ async def test_a_function_that_sets_itself_off_is_stopped(api):
     await service.worker.handle(event())
     for n in range(2, 20):
         await service.worker.drain()
-        await service.worker.handle(event(id=f"e{n}", cause=said[-1]))
+        await service.worker.handle(event(id=f"e{n}", cause=said[-1], actor=None))
     assert len(api.runner.asked) == MAX_DEPTH + 1
+    (newest,) = await service.store.events(like=None, started=None, limit=1)
+    assert newest["actor"] == "function:hello"
+    assert (await service.store.triggers())[0]["last_at"]
     assert "set each other off" in (await api.manage("GET", "/function-events")).json()["data"][0]["note"]
 
 

@@ -53,7 +53,7 @@ async def test_the_caller_is_passed_on_and_admin_is_only_for_who_may(api, callin
     ask = calling(admin=True, authorization="Bearer hers")
     await ask("admin/rest/v1/orders", json={"a": 1})
     assert api.outside.asked[1].headers["apikey"] == "service" and "authorization" not in api.outside.asked[1].headers
-    assert api.service.calls.causes[api.outside.asked[1].headers["x-pawabase-cause"]] == 0
+    assert api.service.calls.causes[api.outside.asked[1].headers["x-pawabase-cause"]][0] == 0
 
 
 @pytest.mark.parametrize("path", ["rest/v1/manage/resources", "platform/v1/keys", "internal/v1/sql", "rest/v1/../manage/x", "auth/v1/manage/settings", "functions/v1/manage/functions", "rest/v1/x/%2e%2e/manage"])

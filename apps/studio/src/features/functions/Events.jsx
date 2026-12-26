@@ -6,6 +6,9 @@ import { EventField, useEventNames } from "@/features/functions/Triggers";
 const STATES = { waiting: ["Waiting", "neutral"], running: ["Running", "info"], done: ["Done", "ok"], failed: ["Failed", "danger"] };
 const KINDS = { function: "Function", webhook: "Webhook" };
 
+/** Who an event is because of: a person's email, a function by its name, or one of the project's keys. */
+const causedBy = (actor) => (!actor ? "" : actor.startsWith("key:") ? "An API key" : actor.replace(/^function:/, ""));
+
 export function State({ job }) {
   const [label, tone] = STATES[job.state] || [job.state, "neutral"];
   return job.state === "waiting" && job.attempts > 0 ? <Badge tone="warn">Trying again</Badge> : <Badge tone={tone}>{label}</Badge>;
@@ -31,7 +34,7 @@ function Happened({ tabs }) {
       state={events}
       rows={events.data?.data}
       search="events"
-      text={(e) => `${e.type} ${e.actor || ""} ${e.subject || ""}`}
+      text={(e) => `${e.type} ${causedBy(e.actor)} ${e.subject || ""}`}
       filters={[{ any: "Any event", of: (e) => e.type }]}
       tools={<div className="w-[170px]"><Select aria-label="What it started" value={started} onChange={(e) => setStarted(e.target.value)}><option value="">Any result</option><option value="yes">Started something</option><option value="no">Started nothing</option></Select></div>}
       actions={tabs}
@@ -39,7 +42,7 @@ function Happened({ tabs }) {
       empty={<EmptyState title="No events yet">Every row that is added, changed or deleted shows here, with everyone who signs up.</EmptyState>}
       columns={[
         { label: "Event", sort: (e) => e.type, render: (e) => <span className="font-medium-plus">{e.type}</span> },
-        { label: "Caused by", sort: (e) => e.actor || "", render: (e) => <span className="block max-w-[260px] truncate text-muted">{e.actor || "—"}</span> },
+        { label: "Caused by", sort: (e) => causedBy(e.actor), render: (e) => <span className="block max-w-[260px] truncate text-muted">{causedBy(e.actor) || "—"}</span> },
         { label: "Started", sort: (e) => e.started, align: "right", render: (e) => <span className={e.started ? "" : "text-faint"}>{e.started}</span> },
         { label: "When", sort: (e) => e.at, render: (e) => when(e.at) },
       ]}
