@@ -12,6 +12,7 @@ PREFIX = {
     "realtime": "/realtime/v1/manage",
     "flowrun": "/flows/v1/manage",
     "mail": "/mail/v1/manage",
+    "functions": "/functions/v1/manage",
     "idhub": "/auth/v1/manage",
 }
 _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings", "plan"}
@@ -27,6 +28,7 @@ AREAS = {
         "events-graph", "jobs", "failed-jobs", "queues", "retry-policies", "blocks", "workers",
     ),
     "mail": ("mail", "mail-templates"),
+    "functions": ("functions", "function-values"),
 }  # fmt: skip
 _OWNER = {segment: service for service, segments in AREAS.items() for segment in segments}
 
@@ -75,7 +77,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/realtime/v1", "realtime"), ("/internal/v1/publish", "realtime"), ("/internal/v1/realtime", "realtime"), ("/push/v1", "realtime"),
     ("/flows/v1", "flowrun"), ("/hooks/v1", "flowrun"), ("/internal/v1/jobs", "flowrun"), ("/internal/v1/hook-secrets", "flowrun"),
     ("/mail/v1/send", "mail"), ("/mail/v1/templates", "mail"), ("/mail/v1/hooks", "mail"), ("/mail/v1/manage/mail", "mail"), ("/mail/v1/manage/mail-templates", "mail"),
-    ("/internal/v1/mail", "mail"),
+    ("/internal/v1/mail", "mail"), ("/functions/v1", "functions"),
 )  # fmt: skip
 
 def owner(path: str) -> str:
