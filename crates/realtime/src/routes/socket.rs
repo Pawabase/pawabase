@@ -5,7 +5,6 @@ use axum::{
     http::{Extensions, HeaderMap, Uri},
     response::Response,
 };
-use futures::SinkExt;
 use kernel::{Credential, Open, access::Refused};
 
 use crate::{
