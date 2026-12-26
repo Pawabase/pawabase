@@ -16,6 +16,8 @@ const CHANNEL: &str = "pb_config";
 pub struct App {
     pub settings: Settings,
     pub pool: Pool,
+    /// For SQL someone wrote, in Studio or a function: the project's own tables and nothing of ours.
+    pub sql: Pool,
     pub seal: Seal,
     pub limits: Limits,
     pub events: Events,
@@ -43,10 +45,12 @@ impl App {
         Keys::first(&client, &seal, &settings).await?;
         let (keys, catalog) = (Keys::load(&client, &seal).await?, Catalog::load(&client).await?);
         drop(client);
+        let sql = db::sql_pool(&settings)?;
+        db::open_sql(&pool, &sql, &settings).await?;
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Pawabase/1").build()?;
         // half the connections are always left for requests
         let at_once = (settings.functions.at_once / 2).max(2);
-        Ok(Arc::new(Self { pool, seal, http, limits: Limits::default(), events: Events::default(), jobs: Jobs::new(at_once), keys: ArcSwap::from_pointee(keys), catalog: ArcSwap::from_pointee(catalog), router: OnceLock::new(), news: broadcast::channel(256).0, shared: RwLock::default(), settings }))
+        Ok(Arc::new(Self { pool, sql, seal, http, limits: Limits::default(), events: Events::default(), jobs: Jobs::new(at_once), keys: ArcSwap::from_pointee(keys), catalog: ArcSwap::from_pointee(catalog), router: OnceLock::new(), news: broadcast::channel(256).0, shared: RwLock::default(), settings }))
     }
     pub async fn db(&self) -> crate::Result<Object> { let client = self.pool.get().await?; db::tidy(&client); Ok(client) }
     pub fn keys(&self) -> Arc<Keys> { self.keys.load_full() }

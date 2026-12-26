@@ -33,6 +33,31 @@ pub fn pool(settings: &Settings) -> Result<Pool> {
         timeouts: Timeouts { wait: Some(Duration::from_secs(10)), create: Some(Duration::from_secs(8)), recycle: Some(Duration::from_secs(5)) }, ..Default::default()
     }).runtime(Runtime::Tokio1).build()?)
 }
+/// Connections for SQL someone wrote. They sign in as a role of their own: one that was only switched to could be switched back from.
+pub fn sql_pool(settings: &Settings) -> Result<Pool> {
+    let mut config = config(settings, Some(Duration::from_secs(30)))?;
+    config.user(SQL_ROLE).password(sql_password(settings)).application_name("pawabase sql");
+    // everything a query set is put back before the next one
+    let how = ManagerConfig { recycling_method: RecyclingMethod::Clean };
+    let manager = if config.get_ssl_mode() == SslMode::Require { Manager::from_config(config, tls(), how) } else { Manager::from_config(config, NoTls, how) };
+    Ok(Pool::builder(manager).config(PoolConfig {
+        max_size: (settings.database_connections / 2).max(2),
+        timeouts: Timeouts { wait: Some(Duration::from_secs(10)), create: Some(Duration::from_secs(8)), recycle: Some(Duration::from_secs(5)) }, ..Default::default()
+    }).runtime(Runtime::Tokio1).build()?)
+}
+pub const SQL_ROLE: &str = "pawabase_sql";
+fn sql_password(settings: &Settings) -> String { crate::crypto::sha256(&format!("sql role\n{}", settings.secret)) }
+/// Lets the SQL role sign in, when it cannot yet.
+pub async fn open_sql(owner: &Pool, sql: &Pool, settings: &Settings) -> Result<()> {
+    let mut tries = 0;
+    while sql.get().await.is_err() {
+        tries += 1;
+        if tries > 5 { anyhow::bail!("the role {SQL_ROLE} cannot sign in to the database"); }
+        // two servers starting together may meet here
+        if let Err(error) = owner.get().await?.batch_execute(&format!("ALTER ROLE {SQL_ROLE} LOGIN PASSWORD '{}'", sql_password(settings))).await { tracing::debug!(%error, "setting the SQL role up"); tokio::time::sleep(Duration::from_millis(200)).await; }
+    }
+    Ok(())
+}
 /// Run before preparing SQL whose shape came from a request.
 pub fn tidy(client: &Object) { if client.statement_cache.size() > MOST_STATEMENTS { client.statement_cache.clear(); } }
 

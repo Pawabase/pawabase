@@ -14,6 +14,8 @@ CREATE TABLE pb.signing_keys (kid text PRIMARY KEY, public text NOT NULL, sealed
 CREATE TABLE pb.revoked (session text PRIMARY KEY, until timestamptz NOT NULL);
 
 CREATE TABLE pb.policies (name text PRIMARY KEY, condition jsonb NOT NULL, description text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+-- Where parts other than Tablo use a policy (`files:avatars.read`): each keeps its own rows. A policy in use is not deleted.
+CREATE TABLE pb.policy_uses (place text NOT NULL, policy text NOT NULL, PRIMARY KEY (place, policy));
 -- A table without a row here is not in the API
 CREATE TABLE pb.tables (name text PRIMARY KEY, settings jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 
@@ -59,7 +61,7 @@ BEGIN
 END $$;
 
 -- What SQL written in Studio or by a function runs as: the project's own tables, nothing of ours
-DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pawabase_sql') THEN CREATE ROLE pawabase_sql NOLOGIN; END IF; END $$;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pawabase_sql') THEN CREATE ROLE pawabase_sql NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; END IF; END $$;
 GRANT pawabase_sql TO CURRENT_USER;
 GRANT USAGE, CREATE ON SCHEMA public TO pawabase_sql;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO pawabase_sql;
