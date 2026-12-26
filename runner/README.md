@@ -6,11 +6,15 @@ context, and answers with a web `Response`. Nobody's function is ever built into
 
 | File | What |
 |---|---|
-| `src/first.js` | loaded before everything else: what the engine lacks |
+| `src/setup.js` | loaded before everything else: what the engine lacks |
 | `src/index.js` | takes a call apart, runs it, sends back the answer, the logs and errors |
 | `src/context.js` | the second argument of a function: `env`, `user`, `pawabase`, `admin`, `can`, `sql`, `cache`, `emit`, `queue` |
-| `src/crypto.js` | WebCrypto that the engine lacks, on `@noble/hashes` |
-| `src/node.js` | the few Node modules npm packages expect |
+| `src/logs.js` | gathers what a function writes with `console` |
+| `src/node/index.js` | every Node module a function may import, by name |
+| `src/node/crypto.js` | hashing, signing and random values of `node:crypto`, on `@noble/hashes` |
+| `src/node/process.js`, `async-hooks.js` | the few of Node's modules written here |
+| `src/node/polyfill.js` | what the browser versions of Node's modules lack |
+| `src/node/missing.js` | stand-ins for what a sandbox cannot do, such as files and sockets |
 
 What the context asks for goes to `http://pawabase.internal`, which the sandbox answers itself (`sandbox::Host`); it is never on a network.
 
