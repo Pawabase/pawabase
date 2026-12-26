@@ -33,6 +33,7 @@ describe("a project without Mail", () => {
     expect(hasMail(without)).toBe(false);
     expect(hasPage("mail", without)).toBe(false);
     for (const page of ["data", "users", "flowrun", "flows", "integrations", "secrets"]) expect(hasPage(page, without)).toBe(true);
+    expect(hasPage("functions", { ...EVERYTHING, off: ["functions"] })).toBe(false);
     expect(pageGap("mail", without).title).toBe("Mail is turned off");
   });
   it("still opens pages of parts that are off for another reason", () => {

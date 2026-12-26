@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import Layout from "@/app/shell/Layout";
 import { Icon } from "@/shared/components/icons";
-import { Badge, Button, cn, CopyText, Empty, ErrorNote, Field, Input, PageTabs, Segmented, Select, Skeleton, Table, Textarea, useAction, useToast, when } from "@/shared/components/ui";
+import { Badge, Button, cn, CopyText, Empty, ErrorNote, Field, Input, PageTabs, Segmented, Select, Skeleton, Switch, Table, TagInput, Textarea, useAction, useToast, when } from "@/shared/components/ui";
 import { del, patch, post, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
+import Triggers from "@/features/functions/Triggers";
 
 export const ACCESS = [
   ["key", "Your apps", "Any call with one of this project's keys."],
   ["user", "Signed-in users", "Only someone signed in to your app. The code gets who they are."],
   ["public", "Anyone", "No key needed, so other services can call it. Check who is calling in the code."],
 ];
-const TABS = [{ value: "code", label: "Code" }, { value: "runs", label: "Runs" }, { value: "settings", label: "Settings" }];
+const TABS = [{ value: "code", label: "Code" }, { value: "triggers", label: "Triggers" }, { value: "runs", label: "Runs" }, { value: "settings", label: "Settings" }];
 const METHODS = ["POST", "GET", "PUT", "PATCH", "DELETE"];
 
 /** One function: its code with a place to try it, its runs, and who may call it. */
@@ -21,6 +22,7 @@ export default function FunctionView({ name, onBack }) {
   const [source, setSource] = useState(null); // as edited; null until something is typed
   const [problems, setProblems] = useState(null);
   const [busy, setBusy] = useState("");
+  const [adding, setAdding] = useState(false);
   const toast = useToast();
   const deployed = loaded.data;
   const edited = source !== null && source !== deployed?.source;
@@ -64,6 +66,7 @@ export default function FunctionView({ name, onBack }) {
           <CopyText text={url} label="address" className="min-w-0 text-ui-sm text-muted max-phone:hidden" />
           <div className="ml-auto flex items-center gap-2">
             {edited && <span className="text-ui-sm text-muted">Not deployed</span>}
+            {tab === "triggers" && <Button onClick={() => setAdding(true)}>New trigger</Button>}
             <Button variant="primary" busy={busy === "deploy"} disabled={!edited || Boolean(busy)} onClick={deploy} title="Deploy (⌘S)">Deploy</Button>
           </div>
         </header>
@@ -81,8 +84,11 @@ export default function FunctionView({ name, onBack }) {
             </div>
             <Try name={name} url={url} source={edited ? source : undefined} attempt={attempt} busy={busy} />
           </div>
+          {tab === "triggers" && <div className="min-h-0 flex-1 overflow-auto p-4">
+            <Triggers name={name} adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />
+          </div>}
           {tab === "runs" && <Runs name={name} />}
-          {tab === "settings" && <Settings fn={deployed} reload={loaded.reload} onDeleted={onBack} />}
+          {tab === "settings" && <Settings fn={deployed} reload={loaded.reload} onDeleted={onBack} attempt={attempt} />}
         </>}
       </div>
     </Layout>
@@ -154,14 +160,13 @@ function Runs({ name }) {
           rows={rows}
           search="runs"
           text={(r) => `${r.path} ${r.status} ${r.logs.map((l) => l[1]).join(" ")}`}
-          filters={[{ any: "Any method", of: (r) => r.method }]}
+          filters={[{ any: "Any start", of: (r) => (r.started_by === "call" ? "Call" : r.started_by === "schedule" ? "Schedule" : r.started_by) }]}
           tools={<div className="w-[150px]"><Select aria-label="Result" value={result} onChange={(e) => setResult(e.target.value)}><option value="">Any result</option><option value="failed">Failed</option><option value="ok">Worked</option></Select></div>}
           onRowClick={(r) => setOpen(r.id === open ? null : r.id)}
           empty={<EmptyRuns result={result} />}
           columns={[
             { label: "When", sort: (r) => r.id, render: (r) => when(r.at) },
-            { label: "Method", key: "method" },
-            { label: "Path", render: (r) => <code>{r.path}</code> },
+            { label: "Started by", sort: (r) => r.started_by, render: (r) => (r.started_by === "call" ? <code>{r.method} {r.path}</code> : r.started_by === "schedule" ? "Schedule" : r.started_by) },
             { label: "Status", sort: (r) => r.status, render: (r) => <span className={r.failed || r.status >= 500 ? "text-danger" : ""}>{r.status}</span> },
             { label: "Time", sort: (r) => r.ms, align: "right", render: (r) => `${r.ms < 10 ? r.ms : Math.round(r.ms)} ms` },
             { label: "Last line logged", render: (r) => <span className="block max-w-[320px] truncate text-muted">{r.logs.at(-1)?.[1] || ""}</span> },
@@ -180,23 +185,62 @@ function Runs({ name }) {
 
 const EmptyRuns = ({ result }) => <Empty>{result ? "No runs like that." : "It hasn't been called yet."}</Empty>;
 
-function Settings({ fn, reload, onDeleted }) {
+function Settings({ fn, reload, onDeleted, attempt }) {
   const [run, busy] = useAction();
   const access = ACCESS.find(([key]) => key === fn.access);
+  const save = async (change, said = "Saved") => { if (await run(() => patch(`/functions/${fn.name}`, change), said)) reload(); };
   return (
     <div className="min-h-0 flex-1 overflow-auto p-4">
       <div className="flex max-w-[560px] flex-col gap-6">
         <Field label="Who can call it" hint={access?.[2]}>
-          <Select disabled={busy} value={fn.access} onChange={async (e) => { const next = e.target.value; if (await run(() => patch(`/functions/${fn.name}`, { access: next }), "Saved")) reload(); }}>
+          <Select disabled={busy} value={fn.access} onChange={(e) => save({ access: e.target.value })}>
             {ACCESS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </Select>
         </Field>
-        <p className="m-0 text-ui-sm text-muted">Version {fn.version}, deployed {when(fn.deployed_at)}.</p>
+        {fn.access === "user" && <Field label="Only people with one of these roles" hint="Leave it empty for everyone who is signed in."><TagInput value={fn.roles} onChange={(roles) => save({ roles })} placeholder="manager" /></Field>}
+        <div className="flex flex-col gap-4 border-t border-line pt-5">
+          <Switch disabled={busy} checked={fn.admin} onChange={(admin) => save({ admin })} label="Full access to data" hint="The code gets admin, which reads and writes every table past its policies." />
+          <Switch disabled={busy} checked={fn.sql} onChange={(sql) => save({ sql })} label="SQL" hint="The code gets sql, which runs queries on your tables." />
+        </div>
+        <Packages fn={fn} reload={reload} attempt={attempt} />
         <div className="flex items-center justify-between gap-4 border-t border-line pt-5">
-          <span className="text-ui text-muted">Deletes the code and its runs.</span>
-          <Button variant="danger" disabled={busy} onClick={async () => { if (confirm(`Delete ${fn.name}? Its code and runs go with it, and this cannot be undone.`) && await run(() => del(`/functions/${fn.name}`), "Deleted")) onDeleted(); }}>Delete function</Button>
+          <span className="text-ui text-muted">Version {fn.version}, deployed {when(fn.deployed_at)}.</span>
+          <Button variant="danger" disabled={busy} onClick={async () => { if (confirm(`Delete ${fn.name}? Its code, triggers and runs go with it, and this cannot be undone.`) && await run(() => del(`/functions/${fn.name}`), "Deleted")) onDeleted(); }}>Delete function</Button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** The npm packages the code imports. They are found in the code; here their versions are changed. */
+function Packages({ fn, reload, attempt }) {
+  const [changing, setChanging] = useState(null);
+  const [version, setVersion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const packages = Object.entries(fn.packages);
+  const save = async (name, wanted) => {
+    setBusy(true);
+    if (await attempt("packages", () => patch(`/functions/${fn.name}`, { packages: { [name]: wanted } }))) { setChanging(null); reload(); }
+    setBusy(false);
+  };
+  return (
+    <Field label="Packages" hint="Import any npm package in the code, and it is here after the next deploy.">
+      {packages.length === 0 ? <Empty>It uses none.</Empty> : <div className="rounded-lg border border-line">
+        {packages.map(([name, now]) => (
+          <div key={name} className="flex min-h-11 items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0">
+            <span className="min-w-0 flex-1 truncate text-ui font-medium-plus">{name}</span>
+            {changing === name ? <>
+              <Input autoFocus aria-label={`Version of ${name}`} className="w-[120px] font-mono" value={version} onChange={(e) => setVersion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && version.trim()) save(name, version.trim()); }} />
+              <Button size="sm" onClick={() => setChanging(null)}>Cancel</Button>
+              <Button size="sm" variant="primary" busy={busy} disabled={!version.trim() || busy} onClick={() => save(name, version.trim())}>Use it</Button>
+            </> : <>
+              <code className="text-ui-sm text-muted">{now}</code>
+              <Button size="sm" disabled={busy} onClick={() => { setChanging(name); setVersion(now); }}>Change</Button>
+              <Button size="sm" disabled={busy} onClick={() => save(name, "latest")}>Update</Button>
+            </>}
+          </div>
+        ))}
+      </div>}
+    </Field>
   );
 }

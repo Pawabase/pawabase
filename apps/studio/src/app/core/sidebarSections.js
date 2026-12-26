@@ -25,6 +25,9 @@ export const FLOW_SECTIONS = [["flows", "Flows", "flows"], ["runs", "Runs", "eve
 /** Traffic's views: the numbers. What happened, one line at a time, is the Logs page. */
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
 
+/** Functions' views. The address names them in ``?view=``. */
+export const FUNCTION_SECTIONS = [["schedules", "Schedules", "schedules"], ["events", "Events", "events"], ["webhooks", "Webhooks", "webhooks"], ["values", "Values", "keys"]];
+
 /** Analytics' views: how the running project is doing, service by service. */
 export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "FLOWRUN", "bolt"], ["mail", "Mail", "mail"]];
 
@@ -49,6 +52,7 @@ export function sectionDestinations({ authGroups = [], authPages = [], dataPages
     ...authPages.map((item) => [item.page, null, item.label, "users", "Users & sign-in"]),
     ...dataPages.map(([key, label, icon]) => [key, null, label, icon, "Database"]),
     ...flowrunPages.map(([key, label]) => [key, null, label, key, "FLOWRUN"]),
+    ...of("functions", "Functions", FUNCTION_SECTIONS),
     ...of("traffic", "Traffic", TRAFFIC_SECTIONS),
     ...of("analytics", "Analytics", ANALYTICS_SECTIONS),
     ...of("mail", "Mail", MAIL_SECTIONS),
@@ -63,6 +67,7 @@ export function sectionDestinations({ authGroups = [], authPages = [], dataPages
 export function sectionAddress(page, key, path) {
   if (!key) return path(page);
   const spec = PAGES[page];
+  if (page === "functions") return `${path(page)}?view=${key}`;
   if (page === "users") return `${path(page)}?section=${encodeURIComponent(key)}`;
   if (!spec || key === spec.first) return path(page);
   return spec.hash ? `${path(page)}#${key}` : `${path(page)}?section=${encodeURIComponent(key)}`;
