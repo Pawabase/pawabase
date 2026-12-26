@@ -37,7 +37,8 @@ const KIND = {
   triggers: ["schedules", "trigger"],
   schemas: ["schemas", "schema"],
   functions: ["functions", "function"],
-  "function-webhooks": ["webhooks", "webhook"],
+  webhooks: ["webhooks", "webhook"],
+  "incoming-webhooks": ["inbound-hooks", "incoming webhook"],
 };
 const VERB = { create: "Add", update: "Change", delete: "Remove" };
 const DONE = { create: "Added", update: "Changed", delete: "Removed" };

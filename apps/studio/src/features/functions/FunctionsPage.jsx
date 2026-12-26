@@ -6,10 +6,9 @@ import { del, post, put, useApi } from "@/app/core/api";
 import Events from "@/features/functions/Events";
 import FunctionView, { ACCESS } from "@/features/functions/FunctionView";
 import Triggers from "@/features/functions/Triggers";
-import Webhooks from "@/features/functions/Webhooks";
 
 // Each view with what its button makes
-const VIEWS = [["functions", "Functions", "New function"], ["schedules", "Schedules", "New schedule"], ["events", "Events", "Send an event"], ["webhooks", "Webhooks", "New webhook"], ["values", "Values", "New value"]];
+const VIEWS = [["functions", "Functions", "New function"], ["schedules", "Schedules", "New schedule"], ["events", "Events", "Send an event"], ["values", "Values", "New value"]];
 
 const address = () => new URLSearchParams(window.location.search);
 
@@ -60,7 +59,6 @@ function Everything({ view, go }) {
       {functions.data && !functions.data.ready && <Alert className="mb-4">Functions is starting. Calls work in a moment.</Alert>}
       {view === "schedules" && <Triggers adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
       {view === "events" && <Events sending={adding} onSent={() => setAdding(false)} />}
-      {view === "webhooks" && <Webhooks adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
       {view === "values" && <Values adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
       {view === "functions" && <>
         <Table

@@ -8,6 +8,7 @@ export const AREAS = [
   ["functions", "Functions"],
   ["realtime", "Realtime"],
   ["ai", "AI"],
+  ["webhooks", "Webhooks"],
   ["hooks", "Payment webhooks"],
   ["management", "Management API"],
   ["connect", "Connectors"],

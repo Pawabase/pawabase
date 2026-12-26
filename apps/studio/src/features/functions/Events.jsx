@@ -4,12 +4,13 @@ import { post, useApi } from "@/app/core/api";
 import { EventField, useEventNames } from "@/features/functions/Triggers";
 
 const STATES = { waiting: ["Waiting", "neutral"], running: ["Running", "info"], done: ["Done", "ok"], failed: ["Failed", "danger"] };
-const KINDS = { function: "Function", webhook: "Webhook" };
+/** What started a piece of work: an event by its name, or the webhook that came in. */
+export const causeOf = (job) => job.started_by.replace(/^webhook:/, "Webhook ").replace(/^(schedule|queue)$/, (word) => word[0].toUpperCase() + word.slice(1));
 
 /** Who an event is because of: a person's email, a function by its name, or one of the project's keys. */
 const causedBy = (actor) => (!actor ? "" : actor.startsWith("key:") ? "An API key" : actor.replace(/^function:/, ""));
 
-export function State({ job }) {
+function State({ job }) {
   const [label, tone] = STATES[job.state] || [job.state, "neutral"];
   return job.state === "waiting" && job.attempts > 0 ? <Badge tone="warn">Trying again</Badge> : <Badge tone={tone}>{label}</Badge>;
 }
@@ -81,24 +82,24 @@ function Again({ job, reload }) {
   return <Button size="sm" busy={busy} onClick={async (e) => { e.stopPropagation(); if (await run(() => post(`/function-jobs/${job.id}/again`), "Started again")) reload(); }}>Run again</Button>;
 }
 
-/** Everything that ran, or waits to run, without being called. *target* narrows it to one webhook. */
-export function Work({ tabs, kind, target }) {
+/** Everything that ran, or waits to run, without being called. */
+function Work({ tabs }) {
   const [state, setState] = useState("");
-  const jobs = useApi("/function-jobs", { params: { state, kind, target, limit: 500 }, interval: 5_000 });
+  const jobs = useApi("/function-jobs", { params: { state, kind: "function", limit: 500 }, interval: 5_000 });
   return (
     <Table
       framed
       state={jobs}
       rows={jobs.data?.data}
-      search={target ? "deliveries" : "work"}
+      search="work"
       text={(j) => `${j.target} ${j.started_by} ${j.error || ""}`}
-      filters={target ? [{ any: "Any event", of: (j) => j.started_by }] : [{ any: "Any kind", of: (j) => j.kind, options: Object.entries(KINDS) }, { any: "Any cause", of: (j) => j.started_by }]}
+      filters={[{ any: "Any function", of: (j) => j.target }, { any: "Any cause", of: causeOf }]}
       tools={<div className="w-[150px]"><Select aria-label="State" value={state} onChange={(e) => setState(e.target.value)}><option value="">Any state</option>{Object.entries(STATES).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</Select></div>}
       actions={tabs}
-      empty={<EmptyState title={target ? "Nothing sent yet" : "No work yet"}>{target ? "Each event it is told about shows here, with the answer." : "What events, schedules and your code's queue start shows here."}</EmptyState>}
+      empty={<EmptyState title="No work yet">What events, schedules, webhooks and your code's queue start shows here.</EmptyState>}
       columns={[
-        ...(target ? [] : [{ label: "Runs", sort: (j) => j.target, render: (j) => <span className="font-medium-plus">{j.target}</span> }, { label: "Kind", sort: (j) => j.kind, render: (j) => KINDS[j.kind] }]),
-        { label: target ? "Event" : "Started by", sort: (j) => j.started_by, render: (j) => j.started_by },
+        { label: "Function", sort: (j) => j.target, render: (j) => <span className="font-medium-plus">{j.target}</span> },
+        { label: "Started by", sort: causeOf, render: causeOf },
         { label: "State", sort: (j) => j.state, render: (j) => <State job={j} /> },
         { label: "Tries", sort: (j) => j.attempts, align: "right", render: (j) => j.attempts },
         { label: "What went wrong", render: (j) => <span className="block max-w-[260px] truncate text-muted" title={j.error || ""}>{j.error || ""}</span> },

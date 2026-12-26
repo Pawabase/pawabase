@@ -5,6 +5,7 @@ import { Badge, Button, cn, CopyText, Empty, ErrorNote, Field, Input, PageTabs, 
 import { del, patch, post, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
+import { causeOf } from "@/features/functions/Events";
 import Triggers from "@/features/functions/Triggers";
 
 export const ACCESS = [
@@ -160,13 +161,13 @@ function Runs({ name }) {
           rows={rows}
           search="runs"
           text={(r) => `${r.path} ${r.status} ${r.logs.map((l) => l[1]).join(" ")}`}
-          filters={[{ any: "Any start", of: (r) => (r.started_by === "call" ? "Call" : r.started_by === "schedule" ? "Schedule" : r.started_by) }]}
+          filters={[{ any: "Any start", of: (r) => (r.started_by === "call" ? "Call" : causeOf(r)) }]}
           tools={<div className="w-[150px]"><Select aria-label="Result" value={result} onChange={(e) => setResult(e.target.value)}><option value="">Any result</option><option value="failed">Failed</option><option value="ok">Worked</option></Select></div>}
           onRowClick={(r) => setOpen(r.id === open ? null : r.id)}
           empty={<EmptyRuns result={result} />}
           columns={[
             { label: "When", sort: (r) => r.id, render: (r) => when(r.at) },
-            { label: "Started by", sort: (r) => r.started_by, render: (r) => (r.started_by === "call" ? <code>{r.method} {r.path}</code> : r.started_by === "schedule" ? "Schedule" : r.started_by) },
+            { label: "Started by", sort: (r) => r.started_by, render: (r) => (r.started_by === "call" ? <code>{r.method} {r.path}</code> : causeOf(r)) },
             { label: "Status", sort: (r) => r.status, render: (r) => <span className={r.failed || r.status >= 500 ? "text-danger" : ""}>{r.status}</span> },
             { label: "Time", sort: (r) => r.ms, align: "right", render: (r) => `${r.ms < 10 ? r.ms : Math.round(r.ms)} ms` },
             { label: "Last line logged", render: (r) => <span className="block max-w-[320px] truncate text-muted">{r.logs.at(-1)?.[1] || ""}</span> },

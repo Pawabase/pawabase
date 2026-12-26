@@ -45,7 +45,7 @@ export const STEPS = [
   { path: "automate", icon: "functions", title: "Functions", body: "Your own JavaScript or TypeScript, running beside your data. Each one has its own address, can install packages, and reads and writes your tables.", target: "nav-functions", section: "functions", place: "right" },
   { path: "automate", icon: "events", title: "Events", body: "Run a function when something happens, such as a record being created or a person signing up.", target: "nav-functions", section: "events", place: "right" },
   { path: "automate", icon: "schedules", title: "Schedules", body: "Run a function every night, every five minutes or on a cron expression.", target: "nav-functions", section: "schedules", place: "right" },
-  { path: "automate", icon: "webhooks", title: "Webhooks", body: "Tell other systems when something happens. Failed deliveries are tried again.", target: "nav-functions", section: "webhooks", place: "right" },
+  { path: "automate", icon: "webhooks", title: "Webhooks", body: "Tell other systems when something happens here, and run a function when one of them tells you something. Every message is kept and tried again when it fails.", target: "nav-webhooks", section: "webhooks", place: "right" },
   { path: "automate", icon: "keys", title: "Values", body: "What your functions need to know, such as a payment provider's key. They are stored encrypted and never shown again. You find them on the Functions page.", target: "nav-functions", section: "functions", place: "right" },
   wrapUp("automate", "Ready to run your code", "Start with one function. You can try it before you deploy it.", { next: "operate", cta: { label: "Open Functions", section: "functions" } }),
 

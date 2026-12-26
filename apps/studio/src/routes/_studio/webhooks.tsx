@@ -1,8 +1,8 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { SectionPage } from "@/app/routing/section-page";
+import Page from "@/features/webhooks/WebhooksPage";
 
-/** An old address, sent on to where the page lives now. */
 export const Route = createFileRoute("/_studio/webhooks")({
-  beforeLoad: () => {
-    throw redirect({ href: "/functions?view=webhooks" });
-  },
+  staticData: { section: "webhooks" },
+  component: () => <SectionPage Page={Page} />,
 });

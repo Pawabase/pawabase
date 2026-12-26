@@ -20,7 +20,7 @@ export function movedAddress(key, path) {
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
 
 /** Functions' views. The address names them in ``?view=``. */
-export const FUNCTION_SECTIONS = [["schedules", "Schedules", "schedules"], ["events", "Events", "events"], ["webhooks", "Webhooks", "webhooks"], ["values", "Values", "keys"]];
+export const FUNCTION_SECTIONS = [["schedules", "Schedules", "schedules"], ["events", "Events", "events"], ["values", "Values", "keys"]];
 
 /** Analytics' views: how the running project is doing, service by service. */
 export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["mail", "Mail", "mail"]];
