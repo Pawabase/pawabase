@@ -30,6 +30,19 @@ FROM ${REGISTRY}/gateway:${GATEWAY_VERSION} AS gateway
 FROM ${REGISTRY}/studio:${STUDIO_VERSION} AS studio
 FROM gcr.io/distroless/nodejs22-debian12 AS node
 
+# The services' own code, without the libraries each part brings: here they all use the one set in apps/together.
+FROM python:3.12-slim AS code
+COPY --from=idhub /srv/apps/idhub /srv/apps/idhub
+COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
+COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
+COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
+COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
+COPY --from=mail /srv/apps/mail /srv/apps/mail
+COPY --from=functions /srv/apps/functions /srv/apps/functions
+COPY --from=control /srv/apps/control /srv/apps/control
+COPY --from=logs /srv/apps/logs /srv/apps/logs
+RUN rm -rf /srv/apps/*/.venv && for s in /srv/apps/*; do ln -s ../together/.venv "$s/.venv"; done
+
 # The same base the Python parts were built on, so their virtual environments find their interpreter where they left it.
 FROM python:3.12-slim
 ARG VERSION=dev
@@ -38,28 +51,21 @@ LABEL org.opencontainers.image.title="Pawabase (all in one)" \
       org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.source="https://github.com/Pawabase/pawabase"
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql postgresql-contrib postgresql-17-pgvector redis-server supervisor ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/* /etc/redis/redis.conf
+    && rm -rf /var/lib/apt/lists/* /etc/redis/redis.conf \
+    && cd /usr/lib/postgresql/17/lib && rm -rf llvmjit* bitcode /usr/lib/*/libLLVM.so* /usr/lib/*/libz3.so*   # Postgres's compiler for long queries: 160 MB. It runs without
 ENV PYTHONUNBUFFERED=1 PGBIN=/usr/lib/postgresql/17/bin
 
 COPY packages/gatekit /srv/packages/gatekit
-COPY --from=idhub /srv/apps/idhub /srv/apps/idhub
-COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
-COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
-COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
-COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
-COPY --from=mail /srv/apps/mail /srv/apps/mail
-COPY --from=functions /srv/apps/functions /srv/apps/functions
+COPY --from=code /srv/apps /srv/apps
 COPY --from=functions /srv/runner.wasm /srv/runner.wasm
 COPY --from=functions /usr/local/bin/spin /usr/local/bin/esbuild /usr/local/bin/
-COPY --from=control /srv/apps/control /srv/apps/control
-COPY --from=logs /srv/apps/logs /srv/apps/logs
 COPY --from=gateway /usr/local/bin/traefik /usr/local/bin/traefik
 COPY --from=gateway /plugins-local /plugins-local
 COPY --from=gateway /gateway /gateway
 COPY --from=node /nodejs /nodejs
 COPY --from=studio /app /srv/studio
 
-# The services in one process, for small sizes: their code from the parts above, on one set of libraries.
+# One set of libraries for every service, in one process or each in its own.
 COPY apps/together/pyproject.toml apps/together/uv.lock /srv/apps/together/
 RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
     && UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --compile-bytecode --no-cache && pip uninstall -qy uv
