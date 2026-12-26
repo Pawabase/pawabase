@@ -81,9 +81,9 @@ class Postgres:
             file.unlink()
 
     def keep(self) -> dt.datetime:
-        """Send everything written so far. Returns the moment that is now safe."""
+        """Send everything written so far. Returns the moment that is now safe, rounded up: going back to it must miss nothing that was sent."""
         self._receiving()
-        moment = parse(self.sql("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"))
+        moment = parse(self.sql("SELECT to_char((clock_timestamp() + interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"))
         last = self.sql("SELECT pg_walfile_name(pg_switch_wal())")
         until = time.monotonic() + 45
         while True:

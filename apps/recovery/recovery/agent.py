@@ -66,20 +66,19 @@ class Agent:
             self.start()
         history = self.book.open
         assert history and self.sqlite
-        moment = now()
         self.sqlite.follow(self.settings.sqlite_files())
         self.sqlite.keep()
         for file in self.sqlite.following:
             history.files.setdefault(file.stem, iso(now() + dt.timedelta(seconds=1)))
+        moment = now() + dt.timedelta(seconds=1)  # rounded up: going back to it must miss nothing that was sent
         if self.postgres:
-            moment = min(moment, self.postgres.keep())
+            moment = self.postgres.keep()
             self._copy_when_due(history)
             if history.copied and not history.since:
                 if moment <= parse(history.copied):
                     return
                 history.since = history.copied
         elif not history.since and self.sqlite.following:
-            moment = now() + dt.timedelta(seconds=1)
             history.since = iso(moment)
         if history.since:
             history.until = iso(max(moment, parse(history.since)))

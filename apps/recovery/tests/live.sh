@@ -45,14 +45,14 @@ sql "DELETE FROM notes" >/dev/null; sql "INSERT INTO notes VALUES ('a mistake')"
 say "back to $good"
 began=$SECONDS; until rec rebuild "$good"; do sleep 2; [ $((SECONDS - began)) -lt 40 ]; done; say "rebuilt"
 same "$(sql 'SELECT title FROM notes')" "a mistake"   # the project went on
-end="$(rec end)"; say "$end"; away=$SECONDS; stopped; rec swap; started; rec tidy; rec begin; say "in place, away for $((SECONDS - away)) s"
+sql "INSERT INTO notes VALUES ('at the last second')" >/dev/null; end="$(rec end)"; say "$end"; away=$SECONDS; stopped; rec swap; started; rec tidy; rec begin; say "in place, away for $((SECONDS - away)) s"
 same "$(sql 'SELECT title FROM notes ORDER BY 1' | tr '\n' ',')" "before the first copy,kept,"
 same "$(files "import sqlite3; c = sqlite3.connect('$FUNCTIONS/functions.db'); print(c.execute('SELECT name FROM functions').fetchall(), c.execute('SELECT state FROM jobs').fetchall())")" "[('hello',)] [('done',)]"
 sql "INSERT INTO notes VALUES ('after')" >/dev/null
 until [ "$(rec status | grep -o '"from"' | wc -l)" -ge 2 ]; do sleep 1; done; say "$(rec status)"
 undo="$(echo "$end" | sed 's/.*"until": "\([^"]*\)".*/\1/')"; say "and undone: back to $undo"
 rec rebuild "$undo"; rec end >/dev/null; stopped; rec swap; started
-same "$(sql 'SELECT title FROM notes')" "a mistake"
+same "$(sql 'SELECT title FROM notes ORDER BY 1' | tr '\n' ',')" "a mistake,at the last second,"
 say "a restore that does not work out is put back"
 stopped; rec undo; started; rec begin
 same "$(sql 'SELECT title FROM notes ORDER BY 1' | tr '\n' ',')" "after,before the first copy,kept,"
