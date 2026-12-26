@@ -8,7 +8,7 @@ RUN npm run build
 # functions are bundled with this when they are deployed
 RUN --mount=type=cache,target=/root/.npm mkdir /esbuild && cd /esbuild && npm init -y >/dev/null && npm install --no-audit --no-fund esbuild@0.25.10 && cp node_modules/@esbuild/linux-*/bin/esbuild /usr/local/bin/esbuild
 
-FROM rust:1.94-bookworm AS build
+FROM rust:1-bookworm AS build
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends clang cmake protobuf-compiler >/dev/null
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -19,7 +19,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
     cargo build --release --locked -j $JOBS -p pawabase && cp target/release/pawabase /pawabase && /pawabase version
 
 FROM debian:bookworm-slim
-RUN useradd --system --uid 10001 --home /data pawabase && install -d -o pawabase -g pawabase /data
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home /data pawabase && install -d -o pawabase -g pawabase /data
 COPY --from=web /usr/local/bin/esbuild /usr/local/bin/esbuild
 COPY --from=build /src/runner/runner.wasm /app/runner.wasm
 COPY --from=web /studio/dist /app/studio

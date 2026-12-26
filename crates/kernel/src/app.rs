@@ -47,7 +47,7 @@ impl App {
         drop(client);
         let sql = db::sql_pool(&settings)?;
         db::open_sql(&pool, &sql, &settings).await?;
-        let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Pawabase/1").build()?;
+        let http = reqwest::Client::builder().use_rustls_tls().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Pawabase/1").build()?;
         // half the connections are always left for requests
         let at_once = (settings.functions.at_once / 2).max(2);
         Ok(Arc::new(Self { pool, sql, seal, http, limits: Limits::default(), events: Events::default(), jobs: Jobs::new(at_once), keys: ArcSwap::from_pointee(keys), catalog: ArcSwap::from_pointee(catalog), router: OnceLock::new(), news: broadcast::channel(256).0, shared: RwLock::default(), settings }))
