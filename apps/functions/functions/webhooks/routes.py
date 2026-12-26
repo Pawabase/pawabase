@@ -140,7 +140,7 @@ def register(r: Router) -> None:
         return {**shown(row), "headers": sorted(f.webhooks.headers(row))}  # the names only
 
     def incoming(f: Functions, row: dict[str, Any]) -> dict[str, Any]:
-        return {**shown(row), "url": f"{(f.settings.project_url or 'http://localhost').rstrip('/')}/webhooks/v1/{row['name']}"}
+        return {**shown(row), "has_secret": bool(f.store.open(row["sealed"])), "url": f"{(f.settings.project_url or 'http://localhost').rstrip('/')}/webhooks/v1/{row['name']}"}
 
     def before(ctx: HttpContext) -> int | None:
         said = str(ctx.query_params.get("before") or "")
@@ -162,6 +162,12 @@ def register(r: Router) -> None:
         if not await f.webhooks.add(payload.name, payload.url, payload.events, secret, payload.headers, payload.enabled):
             raise refuse(f"The name {payload.name} is taken.", "taken", 409)
         return created({**outgoing(f, await webhook_of(f, payload.name)), "secret": secret})
+
+    @r.get("/webhooks/{name}", tags=["webhooks"], summary="One webhook")
+    async def one_webhook(ctx: HttpContext, name: str):
+        manage(ctx)
+        f = service_of(ctx)
+        return outgoing(f, await webhook_of(f, name))
 
     @r.patch("/webhooks/{name}", tags=["webhooks"], request_model=ChangeWebhook, summary="Change a webhook, or turn it on or off")
     async def change_webhook(ctx: HttpContext, name: str, payload: ChangeWebhook):
@@ -235,15 +241,21 @@ def register(r: Router) -> None:
         f = service_of(ctx)
         return {"data": [incoming(f, row) for row in await f.webhooks.sources()]}
 
-    @r.post("/incoming-webhooks", tags=["webhooks"], request_model=NewSource, summary="Make an address another service can send to")
+    @r.post("/incoming-webhooks", tags=["webhooks"], request_model=NewSource, summary="Make an address another service can send to. It needs its secret once it is on")
     async def new_source(ctx: HttpContext, payload: NewSource):
         manage(ctx)
         f, options = service_of(ctx), payload.options.model_dump()
         if await f.webhooks.source(payload.name) is not None:
             raise refuse(f"The name {payload.name} is taken.", "taken", 409)
-        await fits(f, payload.kind, options, payload.function, secret=bool(payload.secret))
+        await fits(f, payload.kind, options, payload.function, secret=bool(payload.secret) or not payload.enabled)
         await f.webhooks.save_source(payload.name, payload.kind, payload.secret or "", options, payload.function or None, payload.enabled)
         return created(incoming(f, await source_of(f, payload.name)))
+
+    @r.get("/incoming-webhooks/{name}", tags=["webhooks"], summary="One address")
+    async def one_source(ctx: HttpContext, name: str):
+        manage(ctx)
+        f = service_of(ctx)
+        return incoming(f, await source_of(f, name))
 
     @r.patch("/incoming-webhooks/{name}", tags=["webhooks"], request_model=ChangeSource, summary="Change who sends to it, its secret, or what it runs")
     async def change_source(ctx: HttpContext, name: str, payload: ChangeSource):
@@ -256,8 +268,8 @@ def register(r: Router) -> None:
             row["options"] = payload.options.model_dump()
         if "function" in asked:
             row["function"] = asked["function"] or None
-        if "function" in asked or "kind" in asked or payload.options is not None:
-            await fits(f, row["kind"], row["options"], asked.get("function"), secret=bool(payload.secret or f.store.open(row["sealed"])))
+        if payload.enabled or "function" in asked or "kind" in asked or payload.options is not None:
+            await fits(f, row["kind"], row["options"], asked.get("function"), secret=bool(payload.secret or f.store.open(row["sealed"])) or not row["enabled"])
         await f.webhooks.save_source(name, row["kind"], payload.secret or None, row["options"], row["function"], row["enabled"])
         return incoming(f, await source_of(f, name))
 

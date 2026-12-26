@@ -222,6 +222,15 @@ async def test_only_the_latest_messages_are_kept_and_never_one_that_waits(api, m
     assert [row["id"] for row in (await hooks(api, "GET", "/received-webhooks")).json()["data"]] == [5, 4, 1]
 
 
+async def test_one_made_without_its_secret_stays_off_until_it_has_one(api):
+    made = (await hooks(api, "POST", "/incoming-webhooks", 201, json={"name": "in", "kind": "paystack", "enabled": False})).json()
+    assert not made["has_secret"]
+    await hooks(api, "PATCH", "/incoming-webhooks/in", 422, json={"enabled": True})
+    await hooks(api, "PATCH", "/incoming-webhooks/in", 200, json={"secret": "s3cret"})
+    on = (await hooks(api, "PATCH", "/incoming-webhooks/in", 200, json={"enabled": True})).json()
+    assert on["has_secret"] and on["enabled"] and on == (await hooks(api, "GET", "/incoming-webhooks/in", 200)).json()
+
+
 async def test_only_a_secret_key_manages_webhooks(api):
     for path in ("/webhooks", "/webhook-deliveries", "/incoming-webhooks", "/received-webhooks"):
         assert (await api.http.get(f"/webhooks/v1/manage{path}", headers=api.idhub.headers())).status_code == 401

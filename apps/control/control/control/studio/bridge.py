@@ -39,6 +39,7 @@ BRIDGE: dict[str, str] = {
 #: ``/admin`` or ``/internal``: those are management, and this request carries no operator.
 PUBLIC_PREFIXES = (
     "/functions/v1/",
+    "/webhooks/v1/",
     "/auth/v1/",
     "/storage/v1/",
     "/files/v1/",

@@ -98,6 +98,16 @@ def function(suffix: str, table: str) -> None:
     check("let it write", answer[0] in range(200, 300), answer)
     answer = call("POST", f"/functions/v1/{name}", {}, key=PUBLIC)
     check("call it", answer == (200, {"by": "call"}), answer)
+    answer = call("POST", "/webhooks/v1/manage/incoming-webhooks", {"name": name, "kind": "none"})
+    check("receive a webhook at an address", answer[0] == 201, answer)
+    for _ in range(40):  # the gateway hears of a route without a key a little after the services start
+        answer = call("POST", f"/webhooks/v1/{name}", {"type": "test"}, key="")
+        if answer[0] == 200:
+            break
+        time.sleep(3)
+    check("send to it without a key", answer == (200, {"received": True}), answer)
+    answer = call("GET", f"/webhooks/v1/manage/received-webhooks?source={name}")
+    check("it was kept", [row["type"] for row in rows(answer)] == ["test"], answer)
     answer = call("POST", f"/functions/v1/manage/functions/{name}/triggers", {"kind": "event", "event": f"{table}.created"})
     check("run it when a row is added", answer[0] == 201, answer)
     answer = call("POST", f"/rest/v1/{table}", {"title": "first"})

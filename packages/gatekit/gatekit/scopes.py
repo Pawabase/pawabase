@@ -25,6 +25,7 @@ REALTIME_MANAGE = "/realtime/v1/manage/"
 OPS_MANAGE = "/ops/v1/manage/"
 MAIL_MANAGE = "/mail/v1/manage/"
 FUNCTIONS_MANAGE = "/functions/v1/manage/"
+WEBHOOKS_MANAGE = "/webhooks/v1/manage/"
 STUDIO_MANAGE = "/studio/v1/manage/"
 AGENT_MANAGE = "/agent/manage/"
 
@@ -182,11 +183,11 @@ FAMILIES: tuple[Family, ...] = (
         "webhooks",
         "Automation",
         "Webhooks",
-        "The webhooks sent when something happens.",
-        _under(FUNCTIONS_MANAGE, "function-webhooks"),
+        "The webhooks sent when something happens, and those received from other services.",
+        _under(WEBHOOKS_MANAGE, "webhooks", "webhook-deliveries", "incoming-webhooks", "received-webhooks"),
         True,
-        "List webhooks",
-        "Create, change and delete webhooks",
+        "List webhooks and what was sent and received",
+        "Create, change and delete webhooks, and send again",
     ),
     Family(
         "events",
@@ -212,8 +213,8 @@ FAMILIES: tuple[Family, ...] = (
         "functions",
         "Automation",
         "Functions",
-        "Your own code: writing and deploying it, its values, what starts it, the webhooks sent, and what it logged. Calling a function needs no scope.",
-        _under(FUNCTIONS_MANAGE, "functions", "function-values", "triggers", "function-events", "function-jobs", "function-webhooks"),
+        "Your own code: writing and deploying it, its values, what starts it, and what it logged. Calling a function needs no scope.",
+        _under(FUNCTIONS_MANAGE, "functions", "function-values", "triggers", "function-events", "function-jobs"),
         True,
         "Read functions and their runs",
         "Write, deploy, try and delete functions",
@@ -325,6 +326,7 @@ FAMILIES: tuple[Family, ...] = (
             "/ops/v1/manage/*",
             "/mail/v1/manage/*",
             "/functions/v1/manage/*",
+            "/webhooks/v1/manage/*",
             "/studio/v1/manage/*",
             "/agent/manage/*",
         ),

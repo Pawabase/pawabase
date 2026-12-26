@@ -115,7 +115,7 @@ http:
       service: mail
       middlewares: [health]
     functions:
-      rule: "PathPrefix(`/functions/v1`)"
+      rule: "PathPrefix(`/functions/v1`) || PathPrefix(`/webhooks/v1`)"
       service: functions
       middlewares: [gateway]
     functions-health:

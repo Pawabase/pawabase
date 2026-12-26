@@ -130,7 +130,7 @@ async def _system(n: Control, minutes: int, window: str) -> list[dict[str, str]]
     for webhook in report["webhooks"]:
         if webhook["total"] >= 3 and _rate(webhook["failed"], webhook["total"]) >= 0.5:
             message = f"{webhook['name']} failed {webhook['failed']:,} of {webhook['total']:,} deliveries in {window}."
-            found.append(_finding("warning", "webhooks", "A webhook is not being delivered", message, "functions"))
+            found.append(_finding("warning", "webhooks", "A webhook is not being delivered", message, "webhooks"))
     since = datetime.now(UTC) - timedelta(minutes=minutes)
     try:
         sent = (await mail.summary(n, since)).by_status

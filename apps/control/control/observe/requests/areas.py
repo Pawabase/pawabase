@@ -15,6 +15,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/schemas/v1/", "data"),
     ("/storage/v1/", "storage"),
     ("/functions/v1/", "functions"),
+    ("/webhooks/v1/", "webhooks"),
     ("/hooks/v1/", "hooks"),
     ("/docs/v1/", "docs"),
     ("/health/v1/", "health"),

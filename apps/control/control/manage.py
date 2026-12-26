@@ -16,6 +16,9 @@ PREFIX = {
 }
 _IDHUB_PLATFORM = {"keys", "key-scopes", "policies", "settings", "plan"}
 
+#: Functions serves these too, at an address of their own.
+WEBHOOKS = ("webhooks", "webhook-deliveries", "incoming-webhooks", "received-webhooks")
+
 #: The first segment of an area -> the service that serves it. Anything else is control's.
 AREAS = {
     "idhub": ("keys", "key-scopes", "policies", "settings", "plan", "auth"),
@@ -23,7 +26,7 @@ AREAS = {
     "storage_api": ("buckets", "storage-insights", "storage-used"),
     "realtime": ("realtime-channels", "push"),
     "mail": ("mail", "mail-templates"),
-    "functions": ("functions", "function-values", "triggers", "function-events", "function-jobs", "function-webhooks"),
+    "functions": ("functions", "function-values", "triggers", "function-events", "function-jobs", *WEBHOOKS),
 }  # fmt: skip
 _OWNER = {segment: service for service, segments in AREAS.items() for segment in segments}
 
@@ -61,6 +64,8 @@ def real_path(service: str, path: str) -> str:
         return PREFIX["idhub"] + rest
     if service == "control":
         return CONTROL_AREAS.get(first[0] if first else "", PREFIX.get("control", "/studio/v1/manage")) + rest
+    if first and first[0] in WEBHOOKS:
+        return "/webhooks/v1/manage" + rest
     return PREFIX[service] + rest
 
 
@@ -71,7 +76,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/storage/v1", "storage_api"), ("/files/v1", "storage_api"),
     ("/realtime/v1", "realtime"), ("/internal/v1/publish", "realtime"), ("/internal/v1/realtime", "realtime"), ("/push/v1", "realtime"),
     ("/mail/v1/send", "mail"), ("/mail/v1/templates", "mail"), ("/mail/v1/hooks", "mail"), ("/mail/v1/manage/mail", "mail"), ("/mail/v1/manage/mail-templates", "mail"),
-    ("/internal/v1/mail", "mail"), ("/functions/v1", "functions"),
+    ("/internal/v1/mail", "mail"), ("/functions/v1", "functions"), ("/webhooks/v1", "functions"),
 )  # fmt: skip
 
 def owner(path: str) -> str:
