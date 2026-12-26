@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -14,6 +15,14 @@ MAX_BODY = 64 * 1024
 
 class OutboundRefused(ValueError):
     """The target is not allowed: not http(s), or at a private address."""
+
+
+@dataclass
+class Reply:
+    status: int
+    headers: httpx.Headers
+    #: The start of the answer.
+    text: str
 
 
 async def _address(host: str, port: int) -> str:
@@ -27,8 +36,8 @@ async def _address(host: str, port: int) -> str:
     return str(addresses[0])
 
 
-async def post(http: httpx.AsyncClient, url: str, *, content: bytes, headers: dict[str, str], timeout: float, allow_private: bool = False) -> tuple[int, str]:
-    """POST *content* and return the status and the start of the answer. Redirects are not followed: they could lead anywhere."""
+async def send(http: httpx.AsyncClient, url: str, *, content: bytes, headers: dict[str, str], timeout: float, allow_private: bool = False) -> Reply:
+    """POST *content*. Redirects are not followed: they could lead anywhere."""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise OutboundRefused("only http and https addresses are allowed")
@@ -46,4 +55,4 @@ async def post(http: httpx.AsyncClient, url: str, *, content: bytes, headers: di
             body += chunk
             if len(body) >= MAX_BODY:
                 break
-    return reply.status_code, body[:MAX_BODY].decode("utf-8", "replace")
+    return Reply(reply.status_code, reply.headers, body[:MAX_BODY].decode("utf-8", "replace"))

@@ -1,12 +1,9 @@
-"""Studio's side of what runs on its own: triggers and schedules, events and the work they start, and webhooks."""
+"""Studio's side of what runs on its own: triggers and schedules, events and the work they start."""
 
 from __future__ import annotations
 
-import re
-import secrets
 import time
 from typing import Any, Literal
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -15,11 +12,12 @@ from gatekit.errors import PawabaseError
 from pydantic import BaseModel, Field, model_validator
 from sillo import HttpContext, Router, accepted, created, no_content
 
+from functions import history
+from functions.history import asked_again, limit_of, told
 from functions.service import Functions, service_of
 from functions.work import next_time
 
 PATTERN = r"^[a-z*][a-zA-Z0-9_*.-]{0,127}$"
-NAME = r"^[a-z0-9][a-z0-9-]{0,62}$"
 
 
 class NewTrigger(BaseModel):
@@ -60,39 +58,9 @@ class ChangeTrigger(BaseModel):
     enabled: bool | None = None
 
 
-class NewWebhook(BaseModel):
-    name: str = Field(pattern=NAME)
-    url: str = Field(max_length=2000)
-    events: list[str] = Field(min_length=1, max_length=50)
-    enabled: bool = True
-
-
-class ChangeWebhook(BaseModel):
-    url: str | None = Field(default=None, max_length=2000)
-    events: list[str] | None = Field(default=None, min_length=1, max_length=50)
-    enabled: bool | None = None
-
-
 class NewEvent(BaseModel):
     type: str = Field(pattern=r"^[a-z][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*$", max_length=128)
     data: Any = None
-
-
-def limit_of(ctx: HttpContext, usual: int = 100) -> int:
-    asked = str(ctx.query_params.get("limit") or "")
-    return min(500, max(1, int(asked))) if asked.isdigit() else usual
-
-
-def checked(url: str, events: list[str]) -> None:
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise PawabaseError("The address has to begin with https:// or http://.", status=422, code="invalid_url")
-    if wrong := next((event for event in events if not re.match(PATTERN, event)), None):
-        raise PawabaseError(f'"{wrong}" is not an event. They look like orders.created or orders.*.', status=422, code="invalid_event")
-
-
-def told(job: dict[str, Any]) -> dict[str, Any]:
-    return {**job, "due": None if job["state"] != "waiting" else job["due"]}
 
 
 def register(r: Router) -> None:
@@ -102,18 +70,21 @@ def register(r: Router) -> None:
             raise PawabaseError("There is no such trigger.", status=404, code="not_found")
         return row
 
-    async def webhook_of(f: Functions, name: str) -> dict[str, Any]:
-        row = next((w for w in await f.store.webhooks() if w["name"] == name), None)
-        if row is None:
-            raise PawabaseError(f"There is no webhook called {name}.", status=404, code="not_found")
-        return row
-
     # ── triggers ──
 
     @r.get("/triggers", tags=["triggers"], summary="What starts functions: events and schedules")
     async def triggers(ctx: HttpContext):
         manage(ctx)
         return {"data": await service_of(ctx).store.triggers(ctx.query_params.get("function") or None)}
+
+    @r.get("/triggers/{id:int}", tags=["triggers"], summary="One trigger, with the next times of a schedule")
+    async def trigger(ctx: HttpContext, id: int):
+        manage(ctx)
+        row = await trigger_of(service_of(ctx), id)
+        times = [row["next_at"]] if row["enabled"] and row["next_at"] else []
+        while times and len(times) < 5:
+            times.append(next_time(row, times[-1]))
+        return {**row, "upcoming": times}
 
     @r.post("/functions/{name}/triggers", tags=["triggers"], request_model=NewTrigger, summary="Start a function when something happens, or by the clock")
     async def add(ctx: HttpContext, name: str, payload: NewTrigger):
@@ -152,14 +123,15 @@ def register(r: Router) -> None:
         await service_of(ctx).store.delete_trigger(id)
         return no_content()
 
-    @r.post("/triggers/{id:int}/run", tags=["triggers"], summary="Run a schedule now")
+    @r.post("/triggers/{id:int}/run", tags=["triggers"], summary="Run a schedule now, with its own data or other data")
     async def run_now(ctx: HttpContext, id: int):
         manage(ctx)
-        f = service_of(ctx)
+        f, payload = service_of(ctx), await asked_again(ctx)
         row = await trigger_of(f, id)
         if row["kind"] != "schedule":
             raise PawabaseError("Only a schedule can be run by hand. Send its event instead.", status=409, code="not_a_schedule")
-        return accepted({"id": await f.enqueue({"kind": "function", "target": row["function"], "started_by": "schedule", "body": row["data"]})})
+        return accepted({"id": await f.enqueue({"kind": "function", "target": row["function"], "started_by": "schedule", "trigger_id": id, "by_hand": True,
+                                             "body": payload.data if "data" in payload.model_fields_set else row["data"]})})  # fmt: skip
 
     # ── events, and what they started ──
 
@@ -187,67 +159,4 @@ def register(r: Router) -> None:
         await f.publish(made)
         return accepted({"id": made["id"]})
 
-    @r.get("/function-jobs", tags=["events"], summary="Work that runs on its own: waiting, running, done and failed")
-    async def jobs(ctx: HttpContext):
-        manage(ctx)
-        query, store = ctx.query_params, service_of(ctx).store
-        only = {name: query.get(name) or None for name in ("state", "kind", "target")}
-        return {"data": [told(job) for job in await store.jobs(limit=limit_of(ctx), **only)], "waiting": await store.waiting()}
-
-    @r.post("/function-jobs/{id:int}/again", tags=["events"], summary="Do finished or failed work again")
-    async def again(ctx: HttpContext, id: int):
-        manage(ctx)
-        f = service_of(ctx)
-        if not await f.store.again(id):
-            raise PawabaseError("It is still waiting or running.", status=409, code="not_finished")
-        f.worker.wake.set()
-        return accepted({"id": id})
-
-    # ── webhooks ──
-
-    @r.get("/function-webhooks", tags=["webhooks"], summary="Addresses that are told about events")
-    async def webhooks(ctx: HttpContext):
-        manage(ctx)
-        return {"data": [{key: value for key, value in row.items() if key != "sealed"} for row in await service_of(ctx).store.webhooks()]}
-
-    @r.post("/function-webhooks", tags=["webhooks"], request_model=NewWebhook, summary="Tell an address about events. The signing secret is only shown here")
-    async def new_webhook(ctx: HttpContext, payload: NewWebhook):
-        manage(ctx)
-        f = service_of(ctx)
-        checked(payload.url, payload.events)
-        if any(row["name"] == payload.name for row in await f.store.webhooks()):
-            raise PawabaseError(f"The name {payload.name} is taken.", status=409, code="taken")
-        secret = "whsec_" + secrets.token_urlsafe(32)
-        await f.store.save_webhook(payload.name, payload.url, payload.events, f.store.seal(secret), payload.enabled)
-        return created({**payload.model_dump(), "secret": secret})
-
-    @r.patch("/function-webhooks/{name}", tags=["webhooks"], request_model=ChangeWebhook, summary="Change a webhook, or turn it off")
-    async def change_webhook(ctx: HttpContext, name: str, payload: ChangeWebhook):
-        manage(ctx)
-        f = service_of(ctx)
-        row = {**await webhook_of(f, name), **payload.model_dump(exclude_none=True)}
-        checked(row["url"], row["events"])
-        await f.store.save_webhook(name, row["url"], row["events"], row["sealed"], row["enabled"])
-        return {key: row[key] for key in ("name", "url", "events", "enabled")}
-
-    @r.post("/function-webhooks/{name}/secret", tags=["webhooks"], summary="Make a new signing secret. The old one stops working")
-    async def new_secret(ctx: HttpContext, name: str):
-        manage(ctx)
-        f = service_of(ctx)
-        row, secret = await webhook_of(f, name), "whsec_" + secrets.token_urlsafe(32)
-        await f.store.save_webhook(name, row["url"], row["events"], f.store.seal(secret), row["enabled"])
-        return {"secret": secret}
-
-    @r.post("/function-webhooks/{name}/test", tags=["webhooks"], summary="Send it a test event")
-    async def test_webhook(ctx: HttpContext, name: str):
-        manage(ctx)
-        f = service_of(ctx)
-        await webhook_of(f, name)
-        body = {"id": secrets.token_hex(13), "type": "webhook.test", "data": {"hello": "world"}}
-        return accepted({"id": await f.enqueue({"kind": "webhook", "target": name, "started_by": "webhook.test", "event_type": "webhook.test", "body": body})})
-
-    @r.delete("/function-webhooks/{name}", tags=["webhooks"], summary="Delete a webhook and its history")
-    async def remove_webhook(ctx: HttpContext, name: str):
-        manage(ctx)
-        await service_of(ctx).store.delete_webhook(name)
-        return no_content()
+    history.register(r, "/function-jobs", "function", "events", "target")

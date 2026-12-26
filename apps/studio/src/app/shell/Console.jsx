@@ -15,7 +15,7 @@ const READ_COMMANDS = [
   ["resources", "List table definitions", "resources"], ["schemas", "List schemas", "schemas"],
   ["policies", "List policies", "policies"],
   ["functions", "List functions", "functions"], ["triggers", "List what runs functions: events and schedules", "triggers"],
-  ["webhooks", "List webhooks", "function-webhooks"], ["events", "List recent events", "function-events"], ["jobs", "List background work", "function-jobs"],
+  ["webhooks", "List outgoing webhooks", "webhooks"], ["webhooks incoming", "List incoming webhooks", "incoming-webhooks"], ["events", "List recent events", "function-events"], ["jobs", "List background work", "function-jobs"],
   ["mail-templates", "List mail templates", "mail-templates"], ["storage", "List storage buckets", "buckets"],
   ["keys", "List API keys", "keys"], ["secrets", "List secret names", "secrets"], ["versions", "List API versions", "versions"],
 ];

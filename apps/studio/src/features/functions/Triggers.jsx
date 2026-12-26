@@ -29,8 +29,8 @@ export function useEventNames() {
   return ["user.created", "user.updated", "user.deleted", "session.created", ...(tables.data?.data || []).flatMap(({ name }) => [`${name}.created`, `${name}.updated`, `${name}.deleted`, `${name}.*`])];
 }
 
-/** What starts functions: every schedule of the project, or everything that starts *name*. */
-export default function Triggers({ name, adding, onAdd, onAdded }) {
+/** What starts functions: every schedule of the project, or everything that starts *name*. `onOpen(id)` opens a schedule on a page of its own. */
+export default function Triggers({ name, adding, onAdd, onAdded, onOpen }) {
   const triggers = useApi("/triggers", { params: name ? { function: name } : undefined, interval: 30_000 });
   const [editing, setEditing] = useState(null);
   const [run, busy] = useAction();
@@ -45,7 +45,7 @@ export default function Triggers({ name, adding, onAdd, onAdded }) {
       rows={rows}
       search={what}
       text={(t) => `${t.function} ${wordsOf(t)}`}
-      onRowClick={setEditing}
+      onRowClick={(t) => (onOpen && t.kind === "schedule" ? onOpen(t.id) : setEditing(t))}
       filters={[
         name ? { any: "Any kind", of: (t) => t.kind, options: [["event", "Events"], ["schedule", "Schedules"]] } : { any: "Any function", of: (t) => t.function },
         { any: "On and off", of: (t) => (t.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] },
@@ -65,7 +65,7 @@ export default function Triggers({ name, adding, onAdd, onAdded }) {
   </>;
 }
 
-function TriggerForm({ name, trigger, onClose, onSaved }) {
+export function TriggerForm({ name, trigger, onClose, onSaved }) {
   const functions = useApi(name || trigger ? null : "/functions");
   const events = useEventNames();
   const [run, busy] = useAction();
@@ -90,7 +90,7 @@ function TriggerForm({ name, trigger, onClose, onSaved }) {
       onClose={onClose}
       footer={<>
         {trigger && <Button variant="danger" className="mr-auto" disabled={busy} onClick={async () => { if (confirm("Remove this? The function stays.") && await run(() => del(`/triggers/${trigger.id}`), "Removed")) onSaved(); }}>Remove</Button>}
-        {trigger && scheduled && <Button disabled={busy} onClick={() => run(() => post(`/triggers/${trigger.id}/run`), "Started")}>Run now</Button>}
+        {trigger && scheduled && name && <Button disabled={busy} onClick={() => run(() => post(`/triggers/${trigger.id}/run`), "Started")}>Run now</Button>}
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={!ready || busy} onClick={save}>Save</Button>
       </>}

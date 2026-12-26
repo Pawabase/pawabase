@@ -9,6 +9,7 @@ from functions import automation, bridge
 from functions.routes import mount
 from functions.service import STATE_KEY, Functions
 from functions.settings import Settings
+from functions.webhooks import routes as webhooks
 
 VERSION = "1.1.0"
 
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None, *, functions: Functions | None 
     app.state[STATE_KEY] = f
     wire(app, service="functions", kit=f.kit, redis=f.redis)
     mount(app, automation.register)
+    webhooks.mount(app)
     bridge.mount(app, f)
     app.on_startup(f.start)
     app.on_shutdown(f.close)

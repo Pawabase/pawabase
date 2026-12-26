@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT 
 CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL, started_by TEXT NOT NULL, trigger_id INTEGER, event_id TEXT,
     event_type TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
     due REAL NOT NULL, created_at TEXT NOT NULL, finished_at TEXT, status INTEGER, error TEXT, ms REAL);
+CREATE TABLE IF NOT EXISTS tries (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, at TEXT NOT NULL, status INTEGER, error TEXT, answer TEXT NOT NULL, ms REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS tries_by_job ON tries (job_id);
+CREATE TABLE IF NOT EXISTS incoming (name TEXT PRIMARY KEY, kind TEXT NOT NULL, sealed TEXT NOT NULL, options TEXT NOT NULL DEFAULT '{}', function TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS received (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, key TEXT, type TEXT NOT NULL, at TEXT NOT NULL, headers TEXT NOT NULL, body BLOB NOT NULL,
+    refused TEXT, repeats INTEGER NOT NULL DEFAULT 0, UNIQUE (source, key));
+CREATE INDEX IF NOT EXISTS received_by_source ON received (source, id);
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs (due) WHERE state = 'waiting';
 CREATE INDEX IF NOT EXISTS jobs_by_target ON jobs (kind, target, id);
 CREATE INDEX IF NOT EXISTS jobs_by_event ON jobs (event_id);
@@ -39,12 +46,22 @@ CREATE INDEX IF NOT EXISTS jobs_by_trigger ON jobs (trigger_id) WHERE state IN (
 ADDED = {
     "functions": {"packages": "TEXT NOT NULL DEFAULT '{}'", "lock": "TEXT NOT NULL DEFAULT '{}'", "roles": "TEXT NOT NULL DEFAULT '[]'",
                   "admin": "INTEGER NOT NULL DEFAULT 0", "sql": "INTEGER NOT NULL DEFAULT 0"},
-    "runs": {"started_by": "TEXT NOT NULL DEFAULT 'call'"},
+    "runs": {"started_by": "TEXT NOT NULL DEFAULT 'call'", "job_id": "INTEGER"},
+    "webhooks": {"headers": "TEXT NOT NULL DEFAULT ''", "old_sealed": "TEXT", "old_until": "REAL", "failing_since": "REAL", "failures": "INTEGER NOT NULL DEFAULT 0", "off_reason": "TEXT"},
+    "jobs": {"received_id": "INTEGER", "again_of": "INTEGER", "by_hand": "INTEGER NOT NULL DEFAULT 0"},
 }  # fmt: skip
+#: On the columns above, so made after them.
+INDEXES = """
+CREATE INDEX IF NOT EXISTS jobs_by_received ON jobs (received_id) WHERE received_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_again ON jobs (again_of) WHERE again_of IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_of_trigger ON jobs (trigger_id, id) WHERE trigger_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS runs_by_job ON runs (job_id) WHERE job_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_ready ON jobs (kind, target, due) WHERE state = 'waiting';
+"""
 #: What a function in the database holds as JSON, and what as yes or no.
 WRITTEN, YES_NO = ("packages", "lock", "roles"), ("admin", "sql")
 DATA_KEPT = 16_000
-COPIED = ("functions", "vals", "triggers", "webhooks")
+COPIED = ("functions", "vals", "triggers", "webhooks", "incoming")
 
 
 def now() -> str:
@@ -65,6 +82,7 @@ class Store:
             for column, kind in columns.items():
                 if column not in there:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self.db.executescript(INDEXES)
         self.lock = threading.Lock()
         self.key = base64.urlsafe_b64encode(derive_key(secret, salt=b"pawabase:functions:v1", iterations=200_000)[0])
         self.keep_runs, self.keep_events = keep_runs, keep_events
@@ -220,35 +238,19 @@ class Store:
         self._listeners = None
         return id_
 
+    def changed(self) -> None:
+        """What events start is read again at the next one."""
+        self._listeners = None
+
     async def delete_trigger(self, id_: int) -> None:
         await self.sql("DELETE FROM triggers WHERE id = ?", id_)
-        self._listeners = None
-
-    # ── webhooks ──
-
-    async def webhooks(self) -> list[dict[str, Any]]:
-        rows = await self.sql(
-            "SELECT w.*, (SELECT state FROM jobs WHERE kind = 'webhook' AND target = w.name ORDER BY id DESC LIMIT 1) AS last_state, "
-            "(SELECT created_at FROM jobs WHERE kind = 'webhook' AND target = w.name ORDER BY id DESC LIMIT 1) AS last_at FROM webhooks w ORDER BY name"
-        )
-        return [{**row, "events": json.loads(row["events"]), "enabled": bool(row["enabled"])} for row in rows]
-
-    async def save_webhook(self, name: str, url: str, events: list[str], sealed: str, enabled: bool) -> None:
-        await self.sql(
-            "INSERT INTO webhooks VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET url = excluded.url, events = excluded.events, sealed = excluded.sealed, enabled = excluded.enabled",
-            name, url, json.dumps(events), sealed, int(enabled), now(),
-        )  # fmt: skip
-        self._listeners = None
-
-    async def delete_webhook(self, name: str) -> None:
-        await self.sql("DELETE FROM webhooks WHERE name = ?", name)
-        await self.sql("DELETE FROM jobs WHERE kind = 'webhook' AND target = ?", name)
         self._listeners = None
 
     async def listeners(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """The event triggers and webhooks that are on."""
         if self._listeners is None:
-            self._listeners = ([t for t in await self.triggers() if t["enabled"] and t["kind"] == "event"], [w for w in await self.webhooks() if w["enabled"]])
+            webhooks = await self.sql("SELECT name, events FROM webhooks WHERE enabled = 1")
+            self._listeners = ([t for t in await self.triggers() if t["enabled"] and t["kind"] == "event"], [{**w, "events": json.loads(w["events"])} for w in webhooks])
         return self._listeners
 
     # ── events and queued work ──
@@ -277,19 +279,22 @@ class Store:
 
     def _queue(self, db: sqlite3.Connection, job: dict[str, Any]) -> int:
         made = db.execute(
-            "INSERT INTO jobs (kind, target, started_by, trigger_id, event_id, event_type, body, depth, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO jobs (kind, target, started_by, trigger_id, event_id, event_type, body, depth, due, received_id, again_of, by_hand, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (job["kind"], job["target"], job["started_by"], job.get("trigger_id"), job.get("event_id"), job.get("event_type") or "", json.dumps(job["body"], default=str),
-             job.get("depth", 0), job.get("due") or time.time(), now()),
+             job.get("depth", 0), job.get("due") or time.time(), job.get("received_id"), job.get("again_of"), int(job.get("by_hand", False)), now()),
         ).fetchone()  # fmt: skip
         if made["id"] % 200 == 0:
-            db.execute("DELETE FROM jobs WHERE id <= ? AND state IN ('done', 'failed')", (made["id"] - self.keep_events,))
+            db.execute("DELETE FROM jobs WHERE id <= ? AND state NOT IN ('waiting', 'running')", (made["id"] - self.keep_events,))
+            db.execute("DELETE FROM tries WHERE job_id NOT IN (SELECT id FROM jobs)")
         return made["id"]
 
     async def queue(self, job: dict[str, Any]) -> int:
         return await self.together(lambda db: self._queue(db, job))
 
     async def fire(self, trigger: dict[str, Any], job: dict[str, Any] | None, next_at: float | None) -> bool:
-        """A schedule's time has come: queue *job* and write down when it is next. False when its last run is still going, so this one is skipped."""
+        """A schedule's time has come: queue *job* and write down when it is next. False when it is skipped, because it is too late (no *job*) or its last run is
+        still going; that is written down as well."""
 
         def write(db: sqlite3.Connection) -> bool:
             busy = db.execute("SELECT 1 FROM jobs WHERE trigger_id = ? AND state IN ('waiting', 'running') LIMIT 1", (trigger["id"],)).fetchone()
@@ -297,6 +302,10 @@ class Store:
             db.execute("UPDATE triggers SET next_at = ?, last_at = CASE WHEN ? THEN ? ELSE last_at END WHERE id = ?", (next_at, queued, time.time(), trigger["id"]))
             if queued:
                 self._queue(db, job)
+            else:
+                why = "Its last run was still going." if busy else "Functions was not running when it was due."
+                id_ = self._queue(db, {"kind": "function", "target": trigger["function"], "started_by": "schedule", "trigger_id": trigger["id"], "body": trigger["data"]})
+                db.execute("UPDATE jobs SET state = 'skipped', error = ?, finished_at = ? WHERE id = ?", (why, now(), id_))
             return queued
 
         return await self.together(write)
@@ -310,13 +319,15 @@ class Store:
         rows = await self.sql("SELECT min(at) AS at FROM (SELECT min(due) AS at FROM jobs WHERE state = 'waiting' UNION ALL SELECT min(next_at) FROM triggers WHERE kind = 'schedule' AND enabled = 1)")
         return rows[0]["at"]
 
-    async def take(self, kind: str, count: int) -> list[dict[str, Any]]:
-        """Up to *count* pieces of queued work that are due, now marked as running."""
+    async def take(self, kind: str, count: int, each: int = 1000) -> list[dict[str, Any]]:
+        """Up to *count* pieces of queued work that are due, now marked as running. No more than *each* run for one target, so one that is slow keeps no other waiting."""
         if count < 1:
             return []
         rows = await self.sql(
-            "UPDATE jobs SET state = 'running', attempts = attempts + 1 WHERE id IN (SELECT id FROM jobs WHERE state = 'waiting' AND due <= ? AND kind = ? ORDER BY due LIMIT ?) RETURNING *",
-            time.time(), kind, count,
+            "UPDATE jobs SET state = 'running', attempts = attempts + 1 WHERE id IN (SELECT id FROM (SELECT id, due, row_number() OVER (PARTITION BY target ORDER BY due) "
+            "+ (SELECT count(*) FROM jobs r WHERE r.kind = j.kind AND r.target = j.target AND r.state = 'running') AS n FROM jobs j WHERE state = 'waiting' AND kind = ? AND due <= ?) "
+            "WHERE n <= ? ORDER BY due LIMIT ?) RETURNING *",
+            kind, time.time(), each, count,
         )  # fmt: skip
         return [{**row, "body": json.loads(row["body"])} for row in rows]
 
@@ -328,18 +339,14 @@ class Store:
         """Work that was running when the service stopped is done again."""
         return len(await self.sql("UPDATE jobs SET state = 'waiting', due = ? WHERE state = 'running' RETURNING id", time.time()))
 
-    async def again(self, id_: int) -> bool:
-        return bool(await self.sql("UPDATE jobs SET state = 'waiting', attempts = 0, due = ?, error = NULL, status = NULL, finished_at = NULL "
-                                   "WHERE id = ? AND state IN ('done', 'failed') RETURNING id", time.time(), id_))  # fmt: skip
-
-    async def jobs(self, *, limit: int, **only: Any) -> list[dict[str, Any]]:
-        asked = {column: value for column, value in only.items() if value is not None}
-        where = " AND ".join(f"{column} = ?" for column in asked) or "1"
+    async def jobs(self, *, limit: int, before: int | None = None, **only: Any) -> list[dict[str, Any]]:
+        asked = {column: value for column, value in {**only, "id <": before}.items() if value is not None}
+        where = " AND ".join(f"{column} ?" if column.endswith("<") else f"{column} = ?" for column in asked) or "1"
         rows = await self.sql(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", *asked.values(), limit)
         return [{**row, "body": json.loads(row["body"])} for row in rows]
 
-    async def waiting(self) -> int:
-        return (await self.sql("SELECT count(*) AS n FROM jobs WHERE state = 'waiting'"))[0]["n"]
+    async def waiting(self, kind: str | None = None) -> int:
+        return (await self.sql("SELECT count(*) AS n FROM jobs WHERE state = 'waiting' AND (? IS NULL OR kind = ?)", kind, kind))[0]["n"]
 
     async def events(self, *, like: str | None, started: bool | None, limit: int) -> list[dict[str, Any]]:
         where, args = ["1"], []
@@ -357,10 +364,11 @@ class Store:
 
     # ── runs ──
 
-    async def record(self, function: str, method: str, path: str, status: int, failed: bool, ms: float, logs: list[list[str]], started_by: str = "call") -> None:
+    async def record(self, function: str, method: str, path: str, status: int, failed: bool, ms: float, logs: list[list[str]], started_by: str = "call",
+                     job_id: int | None = None) -> None:
         made = await self.sql(
-            "INSERT INTO runs (function, at, method, path, status, failed, ms, logs, started_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-            function, now(), method, path[:500], status, int(failed), round(ms, 1), json.dumps(logs), started_by,
+            "INSERT INTO runs (function, at, method, path, status, failed, ms, logs, started_by, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            function, now(), method, path[:500], status, int(failed), round(ms, 1), json.dumps(logs), started_by, job_id,
         )  # fmt: skip
         if made[0]["id"] % 100 == 0:
             await self.sql("DELETE FROM runs WHERE id <= ?", made[0]["id"] - self.keep_runs)
@@ -392,6 +400,6 @@ class Store:
             "failing_schedules": [row["function"] for row in await self.sql(
                 "SELECT DISTINCT t.function FROM triggers t WHERE t.kind = 'schedule' AND t.enabled = 1 AND "
                 "(SELECT state FROM jobs WHERE trigger_id = t.id AND state IN ('done', 'failed') ORDER BY id DESC LIMIT 1) = 'failed' ORDER BY 1")],
-            "counts": (await self.sql("SELECT (SELECT count(*) FROM functions) AS functions, (SELECT count(*) FROM webhooks) AS webhooks, "
+            "counts": (await self.sql("SELECT (SELECT count(*) FROM functions) AS functions, (SELECT count(*) FROM webhooks) AS webhooks, (SELECT count(*) FROM incoming) AS incoming, "
                                       "(SELECT count(*) FROM triggers WHERE kind = 'schedule') AS schedules, (SELECT count(*) FROM triggers WHERE kind = 'event') AS events"))[0],
         }  # fmt: skip

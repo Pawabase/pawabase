@@ -17,7 +17,7 @@ TIMES = ("created_at", "updated_at", "started_at", "finished_at", "available_at"
 #: How the functions are doing when the project has none.
 NOTHING: dict[str, Any] = {
     "runs": {"total": 0, "failed": 0, "buckets": []}, "top": [], "failures": [], "work": {"finished": 0, "failed": 0, "waiting": 0},
-    "deliveries": {"finished": 0, "failed": 0}, "webhooks": [], "failing_schedules": [], "counts": {"functions": 0, "webhooks": 0, "schedules": 0, "events": 0},
+    "deliveries": {"finished": 0, "failed": 0}, "webhooks": [], "failing_schedules": [], "counts": {"functions": 0, "webhooks": 0, "incoming": 0, "schedules": 0, "events": 0},
 }  # fmt: skip
 
 
