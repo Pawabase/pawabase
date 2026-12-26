@@ -5,3 +5,39 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kernel.workspace = true
+sandbox.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+croner = "3"
+deadpool-postgres.workspace = true
+flate2 = "1"
+futures.workspace = true
+hex.workspace = true
+hmac.workspace = true
+http.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest = { workspace = true, features = ["gzip"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+tar = "0.4"
+tokio.workspace = true
+tokio-postgres.workspace = true
+tower = { workspace = true, features = ["util"] }
+tracing.workspace = true
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["testing"] }
+tracing-subscriber.workspace = true
+
+[[test]]
+name = "functions"
+path = "tests/functions/main.rs"
