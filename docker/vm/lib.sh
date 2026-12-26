@@ -61,8 +61,9 @@ recovery_up() {
   docker rm -fv pawabase-recovery >/dev/null 2>&1 || true
   if single; then where=(-e RECOVERY_ENGINE=sqlite -v pawabase-data:/data --memory 256m)
   else where=(-e RECOVERY_ENGINE=postgres --network pawabase-instance_default -v pawabase-instance_db:/var/lib/postgresql/data -v pawabase-instance_functions:/functions --memory 512m); fi
-  POSTGRES_PASSWORD="$(env_value POSTGRES_PASSWORD)" docker run -d --name pawabase-recovery --restart unless-stopped --init --security-opt no-new-privileges:true \
-    --log-opt max-size=10m --log-opt max-file=2 --cpu-shares 256 --env-file recovery.env -e POSTGRES_PASSWORD -v pawabase-recovery:/state "${where[@]}" "$image" >/dev/null
+  # it signs in to the store with the token this project has for its files
+  POSTGRES_PASSWORD="$(env_value POSTGRES_PASSWORD)" RECOVERY_TOKEN="$(env_value FILES_TOKEN)" docker run -d --name pawabase-recovery --restart unless-stopped --init --security-opt no-new-privileges:true \
+    --log-opt max-size=10m --log-opt max-file=2 --cpu-shares 256 --env-file recovery.env -e POSTGRES_PASSWORD -e RECOVERY_TOKEN -v pawabase-recovery:/state "${where[@]}" "$image" >/dev/null
 }
 # Around anything that replaces the database's files. Trouble here never stops what the caller does: the history just begins again.
 recovery_pause() { ! recovery_on || recovery "${1:-forget}" >/dev/null 2>&1 || true; }

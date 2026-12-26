@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Point in time recovery: every change of this project's database is kept in the store, so the project can go back to a moment.
 #
-#   recovery.sh on < settings      keeps the history from now on: RECOVERY_BUCKET, _PREFIX, _REGION, _DAYS, and _ROLE_ARN with _TOKEN (docker/vm keeps
-#                                  no key of the store). Asked again with other settings, it goes on with those
+#   recovery.sh on < settings      keeps the history from now on: RECOVERY_BUCKET, _PREFIX, _REGION, _DAYS and _ROLE_ARN. No key of the
+#                                  store: the project's FILES_TOKEN is what it signs in with. Asked again with other settings, it goes on with those
 #   recovery.sh off                stops, and forgets what is on this server. What is in the store is Cloud's to delete
 #   recovery.sh status             two lines of JSON: what the project can go back to, and how the last restore went
 #   recovery.sh restore <moment>   2026-12-26T10:00:00Z. Begins, and returns at once: it goes on by itself, also when the caller is gone

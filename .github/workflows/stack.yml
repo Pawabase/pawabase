@@ -125,6 +125,21 @@ jobs:
           cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
           docker build -q -f apps/recovery/Dockerfile -t "pawabase/recovery:$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" .
           [ "$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" = "$(jq -r .version apps/recovery/release.json)" ]
+          if [ "${{ matrix.engine }}" = postgres ]; then   # a part that is not out yet is built from here
+            for part in $(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json); do
+              image="pawabase/$part:$(jq -r ".parts.$part" docker/aio/release.json)"
+              docker manifest inspect "$image" >/dev/null 2>&1 || { echo "building $image"; docker build -q -f "apps/$part/Dockerfile" -t "$image" .; docker tag "$image" "localhost:5000/${image#*/}"; missing=yes; }
+            done
+            if [ -n "${missing:-}" ]; then   # start.sh pulls everything: from a registry of this machine's own, then
+              docker run -d -p 5000:5000 registry:2 >/dev/null; sleep 2
+              for part in $(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json); do
+                tag="$part:$(jq -r ".parts.$part" docker/aio/release.json)"
+                docker image inspect "pawabase/$tag" >/dev/null 2>&1 || docker pull -q "pawabase/$tag"; docker tag "pawabase/$tag" "localhost:5000/$tag"; docker push -q "localhost:5000/$tag"
+              done
+              recovery="recovery:$(jq -r .version apps/recovery/release.json)"; docker tag "pawabase/$recovery" "localhost:5000/$recovery"
+              echo DOCKERHUB_ORG=localhost:5000 >> /opt/pawabase/.env
+            fi
+          fi
           bash /opt/pawabase/docker/vm/start.sh
           python3 docker/check/smoke.py make functions
       - name: A store
