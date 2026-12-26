@@ -1,0 +1,9 @@
+{
+  "name": "pawabase-functions-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node build.mjs"},
+  "dependencies": {"@spinframework/wasi-http-proxy": "2.0.0"},
+  "devDependencies": {"@bytecodealliance/jco": "1.36.1", "@spinframework/build-tools": "2.1.4", "esbuild": "0.25.8"}
+}
