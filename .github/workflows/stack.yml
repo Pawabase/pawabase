@@ -65,7 +65,7 @@ jobs:
           python3 docker/check/smoke.py make functions
           image="pawabase/pawabase:$(jq -r .version docker/aio/release.json)"
           { echo "FROM $image"; echo "COPY apps/tablo/tablo /srv/apps/tablo/tablo"; echo "COPY packages/gatekit/gatekit /srv/packages/gatekit/gatekit"
-            for app in idhub tablo storage_api realtime flowrun mail functions control logs together; do echo "COPY packages/gatekit/gatekit /srv/apps/$app/.venv/lib/python3.12/site-packages/gatekit"; done
+            echo "COPY packages/gatekit/gatekit /srv/apps/together/.venv/lib/python3.12/site-packages/gatekit"   # every service uses these libraries
             echo "COPY docker/aio/entrypoint.sh docker/aio/database.sh docker/aio/release.json /aio/"; } > /tmp/Dockerfile
           docker build -q -f /tmp/Dockerfile -t "$image" .
           cd /opt/pawabase && bash -c '. docker/vm/lib.sh && run_single'
