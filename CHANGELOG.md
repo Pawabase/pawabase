@@ -4,6 +4,8 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+- **Functions: write JavaScript or TypeScript and run it in your project.** A new service, `functions`, that is off unless asked for: `PAWABASE_STACKS=functions bin/pawabase up`. Each call runs in a sandbox of its own, at `/functions/v1/<name>`, for your apps, for signed-in users or for anyone. In Studio, Functions has an editor, a place to try code before deploying it, runs with their logs, and values for keys. The all-in-one image does not have it yet.
+
 ## 1.5.0: sign-in email through Cloud (2026-12-26)
 
 `pawabase` 1.5.0; `idhub` 1.4.0. The other parts did not change.

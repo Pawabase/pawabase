@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [idhub, tablo, storage_api, realtime, flowrun, mail, control, logs, gateway, studio, pawabase]
+        image: [idhub, tablo, storage_api, realtime, flowrun, mail, functions, control, logs, gateway, studio, pawabase]
     steps:
       - uses: actions/checkout@v4
       - id: short

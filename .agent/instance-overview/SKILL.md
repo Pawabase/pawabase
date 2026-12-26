@@ -16,6 +16,7 @@ One instance = one project = one environment. No `{env}` in any path. Nothing is
 | storage_api | 35219 | buckets, rules, links; files local or S3 |
 | realtime | 41827 | record changes, channels, presence |
 | flowrun | 46093 | flows, jobs, schedules, webhooks |
+| functions | 37619 | your own JavaScript and TypeScript, sandboxed; optional (`docker/compose/functions.yml`), keeps its data in one SQLite file |
 | mail | 33917 | `/mail/v1`: sending, templates, the mail log. Optional: nothing may need it |
 | control | 31748 | `/ops/v1`, secrets, domains, integrations, `/studio/v1`, `/status`, AI gateway, MCP |
 | logs | 44219 | logs and metrics, reads Postgres and PgBouncer |

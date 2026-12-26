@@ -64,6 +64,13 @@ target "mail" {
   tags       = ["${REGISTRY}/mail:${TAG}${SUFFIX}"]
 }
 
+// Optional (docker/compose/functions.yml), so not in the default group.
+target "functions" {
+  inherits   = ["_base"]
+  dockerfile = "apps/functions/Dockerfile"
+  tags       = ["${REGISTRY}/functions:${TAG}${SUFFIX}"]
+}
+
 target "control" {
   inherits   = ["_base"]
   dockerfile = "apps/control/Dockerfile"

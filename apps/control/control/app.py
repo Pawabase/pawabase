@@ -23,7 +23,7 @@ from control.settings import Settings
 
 VERSION = "1.0.0"
 DOMAINS = (observe, delivery, control)
-SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail")
+SERVICES = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail", "functions")
 
 
 def create_app(settings: Settings | None = None, *, control: Control | None = None) -> SilloApp:

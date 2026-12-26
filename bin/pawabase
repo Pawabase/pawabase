@@ -19,7 +19,7 @@
 #   bin/pawabase clean            stop and DELETE this instance's data (asks first)
 #
 # Settings, from the environment:
-#   PAWABASE_STACKS   comma list of variants from docker/compose/ to add: dev, prod, scale, public, backup, monitoring, s3, ci, without-mail
+#   PAWABASE_STACKS   comma list of variants from docker/compose/ to add: dev, prod, scale, public, backup, monitoring, s3, ci, without-mail, functions
 #   PAWABASE_STUDIO   1 (default) includes Studio; 0 leaves it out
 #   PAWABASE_ENV_FILE the env file (default .env)
 #   PAWABASE_PROJECT  the Docker Compose project name (default pawabase-instance)

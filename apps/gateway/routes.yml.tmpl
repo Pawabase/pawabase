@@ -127,6 +127,14 @@ http:
       rule: "Path(`/healthz/mail`)"
       service: mail
       middlewares: [health]
+    functions:
+      rule: "PathPrefix(`/functions/v1`)"
+      service: functions
+      middlewares: [gateway]
+    functions-health:
+      rule: "Path(`/healthz/functions`)"
+      service: functions
+      middlewares: [health]
     control-health:
       rule: "Path(`/healthz/control`)"
       service: control
@@ -139,4 +147,5 @@ http:
     flowrun: {loadBalancer: {servers: [{url: "http://flowrun:46093"}]}}
     control: {loadBalancer: {servers: [{url: "http://control:31748"}]}}
     mail: {loadBalancer: {servers: [{url: "http://mail:33917"}]}}
+    functions: {loadBalancer: {servers: [{url: "http://functions:37619"}]}}
     logs: {loadBalancer: {servers: [{url: "http://logs:44219"}]}}

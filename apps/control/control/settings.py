@@ -25,6 +25,8 @@ class Settings(Config):
     logs_url: str = "http://logs:44219"
     #: Empty when the project has no Mail; nothing here needs it.
     mail_url: str = ""
+    #: Empty when the project has no Functions, which it only has when asked for (docker/compose/functions.yml).
+    functions_url: str = ""
     #: Background loops (event readers, schedulers). Off in tests, which call them directly.
     run_workers: bool = True
     debug: bool = False

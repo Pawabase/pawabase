@@ -1,0 +1,39 @@
+# Functions: your own code, run in this project by a service of its own. Off unless asked for.
+#   docker compose -f compose.yml -f docker/compose/functions.yml up -d     (or PAWABASE_STACKS=functions bin/pawabase up)
+name: pawabase-instance
+
+services:
+  functions:
+    build: {context: ., dockerfile: apps/functions/Dockerfile}
+    image: ${PAWABASE_REGISTRY:-pawabase}/functions:${FUNCTIONS_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      idhub: {condition: service_healthy}
+    environment:
+      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
+      LOGS_URL: http://logs:44219
+      LOGS_TOKEN: ${LOGS_TOKEN:?}
+      LOGS_PROJECT: ${PROJECT_REF:-local}
+      FUNCTIONS_IDHUB_URL: http://idhub:38471
+      FUNCTIONS_SERVICE_KEY: ${FUNCTIONS_SERVICE_KEY:-}
+      FUNCTIONS_SECRET: ${INSTANCE_SECRET:?}   # seals the values
+      # what a function finds in env: the project's address as the internet sees it (a function cannot reach the private network) and its publishable key
+      FUNCTIONS_PROJECT_URL: ${PUBLIC_URL:-http://localhost}
+      FUNCTIONS_PUBLISHABLE_KEY: ${PUBLISHABLE_KEY:-}
+      FUNCTIONS_PROJECT_REF: ${PROJECT_REF:-local}
+      FUNCTIONS_TIMEOUT: ${FUNCTIONS_TIMEOUT:-30}
+      FUNCTIONS_MEMORY_MB: ${FUNCTIONS_MEMORY_MB:-64}   # the most one call may use
+      FUNCTIONS_AT_ONCE: ${FUNCTIONS_AT_ONCE:-10}
+    volumes: ["functions:/data"]
+    init: true   # a runtime that was replaced is collected
+    mem_limit: ${PAWABASE_MEM_FUNCTIONS:-512m}
+    cpu_shares: 512   # gives way to the other services when the server is busy. A hard limit (cpus) makes calls that run together several times slower
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  control:
+    environment:
+      CONTROL_FUNCTIONS_URL: http://functions:37619
+
+volumes:
+  functions:

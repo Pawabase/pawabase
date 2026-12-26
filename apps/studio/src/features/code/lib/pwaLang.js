@@ -85,7 +85,7 @@ export const pwaLanguage = StreamLanguage.define({
   },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: t.keyword, color: "var(--color-brand-fg)", fontWeight: "500" },
   { tag: t.string, color: "var(--color-ok)" },
   { tag: t.number, color: "var(--color-info)" },
@@ -101,6 +101,7 @@ const highlight = HighlightStyle.define([
 
 export const pwaTheme = EditorView.theme({
   "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--color-screen)", color: "var(--color-fg)" },
+  "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { caretColor: "var(--color-brand)", padding: "10px 0" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--color-brand)", borderLeftWidth: "2px" },
