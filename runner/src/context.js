@@ -1,5 +1,5 @@
-// The second argument a function gets: who asked, what started it, and its ways into the project. All of them go to the functions service,
-// which knows this call by a word that stops working when the call ends. The code never holds a key or a password.
+// The second argument a function gets: who asked, what started it, and its ways into the project. All of them go to Core over http://pawabase.internal,
+// an address only the sandbox knows. Core knows this call by a word that stops working when the call ends. The code never holds a key or a password.
 import { createClient } from "@pawabase/client";
 
 const own = globalThis.fetch;
@@ -17,7 +17,7 @@ export function context(head) {
     fetch: (address, init = {}) => {
       const asked = new Request(address, init), to = new URL(asked.url), headers = new Headers(asked.headers);
       headers.delete("apikey");
-      headers.delete("authorization"); // the service knows who called, and adds what is needed
+      headers.delete("authorization"); // Core knows who called, and adds what is needed
       headers.set("x-call", word);
       return own(`${url}/${as}${to.pathname}${to.search}`, { ...init, headers });
     },
@@ -44,6 +44,7 @@ export function context(head) {
       increment: async (key, { by = 1, ttl } = {}) => (await ask("cache", { do: "increment", key, by, ttl })).value,
     },
     emit: async (type, data = {}) => (await ask("emit", { type, data })).id,
-    queue: async (name, data = {}, { delay = 0 } = {}) => (await ask("queue", { name, data, delay })).id,
+    /** Runs a function later, on its own. `delay` in seconds; `key`: with the same key it is queued once. */
+    queue: async (name, data = {}, { delay = 0, retries, key } = {}) => (await ask("queue", { name, data, delay, retries, key })).id,
   };
 }

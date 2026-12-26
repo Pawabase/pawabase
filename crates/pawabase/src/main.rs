@@ -2,6 +2,7 @@
 
 mod control;
 mod edge;
+mod hooks;
 mod log;
 mod serve;
 mod studio;
@@ -23,6 +24,8 @@ fn main() -> anyhow::Result<()> {
     let work = async {
         match std::env::args().nth(1).as_deref() {
             None | Some("serve") => serve::run(Settings::from_env()?).await,
+            // started by Core, never by hand
+            Some("functions") => functions::process::main(functions::process::Settings::read()?).await,
             Some("health") => serve::health(&Settings::from_env()?).await,
             Some("version") => { println!("{}", env!("CARGO_PKG_VERSION")); Ok(()) }
             Some(other) => anyhow::bail!("there is no command \"{other}\": serve, health or version"),
@@ -31,7 +34,10 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(work)
 }
 /// The parts' changes to the database, in the order they run.
-const MIGRATIONS: &[kernel::db::Migrations] = &[control::MIGRATIONS, tablo::MIGRATIONS, realtime::MIGRATIONS, files::MIGRATIONS];
+const MIGRATIONS: &[kernel::db::Migrations] = &[control::MIGRATIONS, tablo::MIGRATIONS, realtime::MIGRATIONS, files::MIGRATIONS, auth::MIGRATIONS, functions::MIGRATIONS];
 async fn parts(app: &std::sync::Arc<App>) -> anyhow::Result<axum::Router<std::sync::Arc<App>>> {
-    Ok(axum::Router::new().merge(control::routes()).merge(tablo::install(app).await?).merge(realtime::install(app).await?).merge(files::install(app).await?))
+    let functions = functions::install(app).await?;
+    hooks::connect(app);
+    Ok(axum::Router::new().merge(control::routes()).merge(tablo::install(app).await?).merge(realtime::install(app).await?).merge(files::install(app).await?)
+        .merge(auth::install(app).await?).merge(functions))
 }
