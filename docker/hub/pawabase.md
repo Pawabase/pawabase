@@ -30,7 +30,8 @@ Make an API key: `docker exec pawabase /srv/apps/control/.venv/bin/python /aio/b
 - `AUTH_SMTP_HOST`, `AUTH_SMTP_PORT` (587), `AUTH_SMTP_USERNAME`, `AUTH_SMTP_PASSWORD`, or `AUTH_SENDLY_KEY`: what sign-in email is sent with, from `AUTH_MAIL_FROM`. `AUTH_MAIL_PER_HOUR` and `AUTH_MAIL_PER_MONTH` limit it. It can also be set in Studio, under Users & sign-in, Email.
 - `PAWABASE_PROFILE`: `tiny`, `small` or `standard`. Normally left out: see Sizes.
 - `PAWABASE_DB`: `postgres` (the default) or `sqlite`: see On SQLite.
-- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs`, `flowrun` and `mail` (for example `studio,realtime`). Without `flowrun` there are no flows, events, schedules, webhooks or custom routes. Without `mail` your apps and flows cannot send email; sign-in email still works.
+- `PAWABASE_OFF`: optional parts to leave out, from `studio`, `realtime`, `logs`, `functions`, `flowrun` and `mail` (for example `studio,realtime`). A new project starts without `flowrun` (flows and custom routes); functions have events, schedules and webhooks of their own.
+- `PAWABASE_ON`: parts to run although they are left out (`-e PAWABASE_ON=flowrun`). Without `mail` your apps and flows cannot send email; sign-in email still works.
 - `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT` (587), `MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`, or `MAIL_SENDLY_KEY` with `MAIL_SENDLY_FROM`: what your apps' email is sent with, from `MAIL_SENDER`. It can also be set in Studio, under Mail, Setup.
 - `PAWABASE_SHARED`: how many processes run all the services together, or `0` to give each service its own. Up to 4 CPUs it starts with one per CPU (fewer if memory is short), above that with `0`. If a service stops, the others in its process restart with it; with two or more processes the rest keep answering meanwhile. On SQLite it is always one.
 - `AIO_WORKERS`: processes per service when each has its own, instead of the profile's number.

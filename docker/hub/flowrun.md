@@ -14,6 +14,8 @@ bin/pawabase setup
 bin/pawabase up
 ```
 
+New projects start without it. To run it, take `flowrun` out of `PAWABASE_OFF` in `.env`, then `bin/pawabase up` again.
+
 Compose picks the version of this image from `FLOWRUN_VERSION` (default `latest`). On Pawabase Cloud, updates are applied for you, one service at a time, without stopping traffic.
 
 ## Tags
