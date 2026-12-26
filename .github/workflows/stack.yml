@@ -43,6 +43,7 @@ jobs:
           else
             # before Mail and Functions, which have keys of their own
             grep -v -e '^EDGE_SEED=' -e '^MAIL_' -e '^FUNCTIONS_' -e '^PAWABASE_OFF=' .env > /opt/pawabase/.env; git show "$OLD_PARTS:docker/aio/release.json" | versions >> /opt/pawabase/.env
+            echo "FLOWRUN_DB_PASSWORD=$(openssl rand -hex 16)" >> /opt/pawabase/.env   # and with Flowrun, which the update takes away
             curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/deploy-v$OLD_DEPLOY/bundle.tgz" | tar -xz -C /opt/pawabase
           fi
           echo "DEPLOY=$version" >> "$GITHUB_ENV"
@@ -59,6 +60,7 @@ jobs:
           for part in $(jq -r '.parts | keys[] | select(. != "studio" and . != "mail" and . != "functions")' docker/aio/release.json); do
             bash /opt/pawabase/docker/vm/rollout.sh "$part" "$(jq -r ".parts.$part" docker/aio/release.json)"
           done
+          [ -z "$(docker ps -aqf name=flowrun)" ]
       - if: matrix.from == 'moved'
         name: Use it, then move it to Postgres
         run: |
