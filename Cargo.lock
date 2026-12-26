@@ -3914,6 +3914,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "openssl",
+ "pawabase-kernel",
  "serde_json",
  "spin-app",
  "spin-core",

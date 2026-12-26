@@ -36,6 +36,7 @@ fn kept() -> PathBuf {
 async fn load(limits: Limits) -> Sandbox {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
+    kernel::crypto::choose_tls();
     Sandbox::load(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../runner/runner.wasm").as_ref(),
         &kept(),

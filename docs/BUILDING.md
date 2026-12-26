@@ -2,16 +2,26 @@
 
 One Rust program beside Postgres. Started as `pawabase` it is Core; it starts itself again as `pawabase functions`, which holds Spin.
 
-| crate | what |
+How the parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md). This page is how to change them.
+
+## Where things go
+
+Every crate under `crates/` is laid out the same way. `crates/tablo` is the one to copy.
+
+| folder or file | what is in it |
 | --- | --- |
-| `kernel` | settings, database, keys and tokens, who is calling, policies, the list of tables, events, jobs. Everything uses it; it uses nothing of ours |
-| `tablo` | `/rest/v1`: the data API, tables, policies, SQL |
-| `auth` | `/auth/v1`: people, sessions, sign-in; Studio's own sign-in |
-| `functions` | `/functions/v1`, `/webhooks/v1`: deploying and calling functions, schedules, event triggers, webhooks both ways, the jobs' history |
-| `sandbox` | Spin, run inside our program |
-| `realtime` | `/realtime/v1` |
-| `files` | `/storage/v1` |
-| `pawabase` | the program: puts the parts together, HTTPS, starts and watches the functions process |
+| `lib.rs` | what the crate gives to the program: `install`, `MIGRATIONS`, and nothing that does work |
+| `routes/mod.rs` | every address of the crate, in one table |
+| `routes/<resource>.rs` | the handlers of one resource: read the request, ask the modules beside it, shape the answer |
+| `routes/manage/` | the same for what only Studio and secret keys may do |
+| a folder for each part of the work | such as `query`, `deploy`, `webhooks`: the logic, with no addresses in it |
+| `store/` | SQL that more than one handler needs |
+| `jobs/` | what runs by itself: sweeping, writing down, the clock |
+
+To add an address: write the handler in the resource's file, add one line to the table in `routes/mod.rs`, and note it in [API.md](API.md).
+
+A file does one thing and says it in its first lines (`//!`). Everything another file uses has a `///` that says what the code cannot: why, and what to watch for. Most files stay
+under 250 lines. `cargo fmt` before every commit.
 
 ## Rules
 
@@ -29,10 +39,22 @@ One Rust program beside Postgres. Started as `pawabase` it is Core; it starts it
 - Every change under `manage` calls `kernel::app::audit(...)`.
 - Addresses and JSON stay what the TypeScript client (`~/sillo.build/_split/js/src`) sends and reads, except where it is about flows.
 - What a request asks for has a limit: size, time, count. Nothing in memory grows without one.
-- Code: small files named for what they do, comments only for a why, plain words. No `unwrap` on anything a request can influence. No dead code.
+- Code: small files named for what they do, plain words. No `unwrap` on anything a request can influence. No dead code.
 - Outgoing requests to addresses someone gave (webhooks, OAuth, avatars) must not reach private networks: use `kernel::net::public_client()` (it refuses private addresses at connect time).
+
+- Every program calls `kernel::crypto::choose_tls()` first. Our dependencies bring two TLS libraries, and without a choice the first connection ends the program.
 
 ## Tests
 
-`DATABASE_URL` for tests is `postgres://postgres:postgres@127.0.0.1:15440/<name>`; `kernel::testing::app("name", &[MIGRATIONS])` makes a fresh database of that name and opens an `App`; `kernel::testing::Client`
-sends requests to a router in memory. `cargo test -p pawabase-<crate>`. Test what could go wrong for a user or let someone in who should not be, not what cannot fail.
+`docs/test-db.sh` starts a Postgres for them on port 15440 (`TEST_POSTGRES` names another). Functions also need esbuild: set `ESBUILD` to it.
+
+```sh
+cargo test --workspace                     # everything, from one build
+cargo test --workspace -- webhooks         # what has "webhooks" in its name
+cd studio && npm test && npm run typecheck
+```
+
+Keep to `--workspace`: with `-p` cargo picks other features for our dependencies and builds them all again.
+
+`kernel::testing::app("name", &[MIGRATIONS])` makes a fresh database of that name and opens an `App`; `kernel::testing::Client` sends requests to a router in memory. Test what could
+go wrong for a user or let someone in who should not be, not what cannot fail.

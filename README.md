@@ -38,4 +38,11 @@ On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED
 
 ## Work on it
 
-`cargo test` needs a Postgres: `docs/test-db.sh`. How the code is laid out and its rules: [docs/BUILDING.md](docs/BUILDING.md). Every address: [docs/API.md](docs/API.md).
+```sh
+docs/test-db.sh          # a Postgres for the tests
+cargo test --workspace
+```
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, and what happens to a request
+- [docs/BUILDING.md](docs/BUILDING.md): where code goes, and the rules it keeps to
+- [docs/API.md](docs/API.md): every address

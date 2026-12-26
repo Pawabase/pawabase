@@ -28,6 +28,7 @@ spin-factor-outbound-http.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+kernel.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 # Spin's tracing asks for the system's OpenSSL; built in, the program needs nothing beside it

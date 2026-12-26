@@ -44,6 +44,13 @@ What apps use follows the TypeScript client exactly (`~/sillo.build/_split/js/sr
 ## Files `/storage/v1`
 - As `files.ts`; A `GET|POST /storage/v1/manage/buckets` `{name, public, policies: {read, write, delete, list}, max_size, types}`, `PATCH|DELETE .../buckets/{name}`, `GET .../buckets/{name}/objects?prefix&page`, `GET .../manage/stats`
 
+## Mail `/mail/v1`
+- `POST /mail/v1/send` sends an email; `POST /mail/v1/hooks/sendly` and `.../sendly/own` hear from Sendly what became of one
+- A `GET /mail/v1/manage/mail/config`, `GET|PUT|DELETE .../mail/provider`, `POST .../mail/connection` (tries the provider), `POST .../mail/test`, `POST .../mail/send`
+- A `GET .../mail/log`, `GET .../mail/log/{id}`, `POST .../mail/log/{id}/retry|cancel`, `GET .../mail/insights`
+- A `GET|POST .../mail-templates`, `GET|PUT|DELETE .../mail-templates/{name}`, `POST .../{name}/publish|rename`, `GET .../{name}/versions`, `GET .../versions/{number}`,
+  `POST .../versions/{number}/restore`; `POST .../mail/render` (a preview), `GET|PUT .../mail/kit` (colours and logo), `GET .../mail/templates/usage`
+
 ## What Studio reads and sends, beyond the above
 Names that are not spelled out above, as `studio/src/api` uses them.
 - Project: a key in the list is `{id, name, kind, shown, created_at, created_by}`; settings are `{name, allowed_origins, public_url}` (`public_url` is read only, no origins means any website); a log line also has `request` and `agent`, `level` is `warning` or `error`, `status` also takes `4xx`; the audit is `{id, at, actor, action, target, details, ip}` and `action` also takes the first part (`table`, `policy`, `function`)
