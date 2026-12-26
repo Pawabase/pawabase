@@ -161,4 +161,4 @@ jobs:
         name: What ran
         run: |
           cd /opt/pawabase; cat recovery.json recovery.log 2>/dev/null | tail -60 || true
-          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'; docker logs --tail 60 pawabase-recovery 2>&1
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'; docker logs --tail 60 pawabase-recovery 2>&1 || true   # gone once it is turned off
