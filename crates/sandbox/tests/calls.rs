@@ -84,8 +84,8 @@ async fn the_private_network_cannot_be_reached() {
     let port = listener.local_addr().unwrap().port();
     let reached = Arc::new(Mutex::new(0));
     { let reached = reached.clone(); tokio::spawn(async move { loop { let (mut line, _) = listener.accept().await.unwrap(); *reached.lock().unwrap() += 1;
-        use tokio::io::AsyncWriteExt; let _ = line.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nin").await; } }); }
-    let code = |url: &str| format!("module.exports = async () => {{ try {{ return 'reached ' + await (await fetch({url:?})).text(); }} catch (error) {{ return 'refused'; }} }}");
+        use tokio::io::{AsyncReadExt, AsyncWriteExt}; let _ = line.read(&mut [0; 4096]).await; /* closing with something unread resets the line */ let _ = line.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nin").await; } }); }
+    let code = |url: &str| format!("module.exports = async () => {{ try {{ return 'reached ' + await (await fetch({url:?})).text(); }} catch (error) {{ console.log(String(error), String(error && error.cause)); return 'refused'; }} }}");
     let sandbox = load(limits()).await;
     for host in ["127.0.0.1", "localhost", "[::1]", "[::ffff:127.0.0.1]", "2130706433", "0.0.0.0"] {
         assert_eq!(call(&sandbox, &code(&format!("http://{host}:{port}/")), 8.0).await.unwrap().1, "refused", "{host}");
@@ -98,7 +98,8 @@ async fn the_private_network_cannot_be_reached() {
     assert_eq!(*reached.lock().unwrap(), 0);
     // the same address, when it is allowed: the test would notice a sandbox without any network
     let open = load(Limits { private_network: true, ..limits() }).await;
-    assert_eq!(call(&open, &code(&format!("http://127.0.0.1:{port}/")), 8.0).await.unwrap().1, "reached in");
+    let (_, answer, logs) = call(&open, &code(&format!("http://127.0.0.1:{port}/")), 8.0).await.unwrap();
+    assert_eq!(answer, "reached in", "{logs} (connections: {})", reached.lock().unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]
