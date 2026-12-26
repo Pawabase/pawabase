@@ -65,13 +65,20 @@ pub fn address(headers: &HeaderMap, peer: Option<IpAddr>, proxies: usize) -> Str
     if proxies > 0 && let Some(ip) = given.len().checked_sub(proxies).and_then(|i| given.get(i)).or(given.first()).and_then(|v| v.parse::<IpAddr>().ok()) { return ip.to_string(); }
     peer.map(|ip| ip.to_canonical().to_string()).unwrap_or_default()
 }
+const SOCKET: &str = "/realtime/v1/socket";
+/// Why a WebSocket's key or token was refused. A browser never sees the status of a refused handshake, only a close code, so realtime opens the socket and closes it with one.
+#[derive(Clone, Debug)] pub struct Refused { pub code: &'static str, pub message: String }
 #[derive(Deserialize)] struct StudioToken { sub: String, email: String }
 
 /// The first thing that happens to every request.
 pub async fn identify(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
     // from inside: whoever called was worked out already
     if request.extensions().get::<Ctx>().is_none() {
-        match read(&app, &request) { Ok(ctx) => { request.extensions_mut().insert(ctx); } Err(error) => return error.into_response() }
+        match read(&app, &request) {
+            Ok(ctx) => { request.extensions_mut().insert(ctx); }
+            Err(error) if request.uri().path() == SOCKET => { request.extensions_mut().insert(Refused { code: error.code, message: error.message }); }
+            Err(error) => return error.into_response(),
+        }
     }
     let ctx = request.extensions().get::<Ctx>().cloned();
     let mut response = next.run(request).await;
@@ -91,7 +98,7 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
     };
     let keys = app.keys();
     let key = header(headers, "apikey").map(str::to_owned).or_else(|| query("apikey"));
-    let token = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.split_once(' ')).filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim().to_owned()).or_else(|| query("access_token"));
+    let token = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.split_once(' ')).filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim().to_owned()).or_else(|| query("access_token")).or_else(|| query("token"));
     let mut ctx = Ctx { ip, agent: header(headers, "user-agent").map(|a| a.chars().take(300).collect()), method: request.method().to_string(), path: request.uri().path().to_owned(), ..Default::default() };
     if let Some(key) = &key { ctx.credential = keys.credential(key)?; }
     if let Some(token) = token.filter(|t| Some(t) != key.as_ref()) {

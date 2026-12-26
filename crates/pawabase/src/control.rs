@@ -32,6 +32,7 @@ async fn count(client: &deadpool_postgres::Object, table: &str, what: &str) -> R
     if there { Ok(client.query_one(&format!("SELECT ({what})::bigint FROM {table}"), &[]).await?.get(0)) } else { Ok(0) }
 }
 async fn overview(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+    let (files, bytes) = files::totals(&app).await?;
     let client = app.db().await?;
     let db = client.query_one("SELECT pg_database_size(current_database())::bigint, (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())::bigint", &[]).await?;
     let jobs = client.query_one("SELECT count(*) FILTER (WHERE state = 'waiting'), count(*) FILTER (WHERE state = 'running'), (SELECT count(*) FROM pb.jobs WHERE finished_at >= date_trunc('day', now()) AND state = 'failed') FROM pb.jobs WHERE state IN ('waiting', 'running')", &[]).await?;
@@ -40,7 +41,7 @@ async fn overview(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> 
         "version": VERSION, "name": project(&app).await?.name,
         "database": {"bytes": db.get::<_, i64>(0), "connections": db.get::<_, i64>(1), "tables": app.catalog().tables.len()},
         "users": count(&client, "auth.users", "count(*)").await?, "functions": count(&client, "fn.functions", "count(*)").await?,
-        "files": {"count": count(&client, "files.objects", "count(*)").await?, "bytes": count(&client, "files.objects", "coalesce(sum(size), 0)").await?},
+        "files": {"count": files, "bytes": bytes},
         "jobs": {"waiting": jobs.get::<_, i64>(0), "running": jobs.get::<_, i64>(1), "failed_today": jobs.get::<_, i64>(2)},
         "requests": minutes.iter().map(|r| json!({"minute": r.get::<_, DateTime<Utc>>(0), "count": r.get::<_, i64>(1), "errors": r.get::<_, i64>(2), "ms": r.get::<_, i64>(3)})).collect::<Vec<_>>(),
     })))

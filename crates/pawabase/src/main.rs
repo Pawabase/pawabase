@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(work)
 }
 /// The parts' changes to the database, in the order they run.
-const MIGRATIONS: &[kernel::db::Migrations] = &[control::MIGRATIONS, tablo::MIGRATIONS];
+const MIGRATIONS: &[kernel::db::Migrations] = &[control::MIGRATIONS, tablo::MIGRATIONS, realtime::MIGRATIONS, files::MIGRATIONS];
 async fn parts(app: &std::sync::Arc<App>) -> anyhow::Result<axum::Router<std::sync::Arc<App>>> {
-    Ok(axum::Router::new().merge(control::routes()).merge(tablo::install(app).await?))
+    Ok(axum::Router::new().merge(control::routes()).merge(tablo::install(app).await?).merge(realtime::install(app).await?).merge(files::install(app).await?))
 }

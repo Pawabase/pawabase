@@ -41,7 +41,10 @@ pub async fn around(app: &Arc<App>, log: &Arc<Log>, router: Router) -> Result<Ro
     let own = app.settings.public_url.clone();
     let cors = CorsLayer::new().allow_origin(AllowOrigin::predicate(move |origin, _| origin.to_str().is_ok_and(|o| origins.allow(o, &own))))
         .allow_methods(tower_http::cors::AllowMethods::mirror_request()).allow_headers(tower_http::cors::AllowHeaders::mirror_request()).expose_headers(ExposeHeaders::any()).max_age(Duration::from_secs(86_400));
-    let compress = CompressionLayer::new().gzip(true).quality(tower_http::CompressionLevel::Fastest).compress_when(SizeAbove::new(1024).and(DefaultPredicate::new()));
+    let compress = CompressionLayer::new().gzip(true).quality(tower_http::CompressionLevel::Fastest).compress_when(SizeAbove::new(1024).and(DefaultPredicate::new()).and(|_: http::StatusCode, _: http::Version, _: &http::HeaderMap, about: &http::Extensions| {
+        // a file is sent as it is, or in the part that was asked for
+        about.get::<Ctx>().is_none_or(|c| !c.path.starts_with("/storage/"))
+    }));
     // the last one here is the first to see a request
     Ok(router.layer(DefaultBodyLimit::max(app.settings.max_body)).layer(compress).layer(cors).layer(from_fn_with_state(log.clone(), watch)))
 }

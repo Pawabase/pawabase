@@ -13,7 +13,7 @@ const path = (key: string) => key.split("/").map(part).join("/");
 export const buckets = queryOptions({ queryKey: ["buckets"], queryFn: () => get<{ data: Bucket[] }>("/storage/v1/manage/buckets", { per_page: 200 }).then((answer) => answer.data) });
 export const createBucket = (body: Bucket) => post("/storage/v1/manage/buckets", body);
 export const changeBucket = (name: string, body: Partial<Bucket>) => patch(`/storage/v1/manage/buckets/${part(name)}`, body);
-export const deleteBucket = (name: string) => remove(`/storage/v1/manage/buckets/${part(name)}`);
+export const deleteBucket = (name: string) => remove(`/storage/v1/manage/buckets/${part(name)}?files=delete`);
 export const listFiles = (bucket: string, prefix: string, cursor?: string) => get<Listing>(`/storage/v1/list/${part(bucket)}`, { prefix, cursor, limit: 100 });
 export const upload = (bucket: string, key: string, file: File) => send("PUT", `/storage/v1/object/${part(bucket)}/${path(key)}`, { body: file, headers: { "content-type": file.type || "application/octet-stream" } }).then(async (response) => { if (!response.ok) throw await failure(response); });
 export const download = (bucket: string, key: string) => send("GET", `/storage/v1/object/${part(bucket)}/${path(key)}`).then(async (response) => { if (!response.ok) throw await failure(response); return response.blob(); });
