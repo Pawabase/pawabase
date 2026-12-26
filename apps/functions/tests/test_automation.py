@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from functions.work import MAX_DEPTH, next_time, signature
+from functions.work import MAX_DEPTH, next_time
 
 
 def event(type_="orders.created", id="e1", **more):
@@ -149,36 +149,8 @@ async def test_a_function_that_sets_itself_off_is_stopped(api):
     assert "set each other off" in (await api.manage("GET", "/function-events")).json()["data"][0]["note"]
 
 
-async def test_webhooks_are_signed_retried_and_sent_only_what_they_asked_for(api):
-    made = (await api.manage("POST", "/function-webhooks", json={"name": "crm", "url": "https://crm.test/in", "events": ["orders.*"]})).json()
-    assert "secret" not in (await api.manage("GET", "/function-webhooks")).text and made["secret"].startswith("whsec_")
-    api.outside.answer = lambda request: httpx.Response(503, text="down")
-    worker = api.service.worker
-    await worker.handle(event())
-    await worker.handle(event("users.created", "e2"))
-    await worker.drain()
-    (sent,) = api.outside.asked
-    at = int(sent.headers["pawabase-signature"].split(",")[0][2:])
-    assert sent.headers["pawabase-signature"] == signature(made["secret"], sent.content, at) and json.loads(sent.content)["event"] == "orders.created"
-    (job,) = await jobs(api, kind="webhook")
-    assert (job["state"], job["status"], job["error"]) == ("waiting", 503, "It answered 503. down")
-    api.outside.answer = lambda request: httpx.Response(204)
-    await api.service.store.sql("UPDATE jobs SET due = 0")
-    await worker.drain()
-    assert (await jobs(api))[0]["state"] == "done"
-
-
-async def test_webhooks_do_not_reach_private_addresses(api):
-    api.service.settings.private_webhooks = False
-    await api.manage("POST", "/function-webhooks", json={"name": "inside", "url": "http://127.0.0.1:38471/x", "events": ["*"]})
-    await api.manage("POST", "/function-webhooks/inside/test")
-    await api.service.worker.drain()
-    (job,) = await jobs(api)
-    assert job["state"] == "failed" and "private address" in job["error"] and api.outside.asked == []
-
-
 async def test_only_a_secret_key_sees_any_of_it(api):
-    for method, path in (("GET", "/triggers"), ("GET", "/function-events"), ("POST", "/function-events"), ("GET", "/function-jobs"), ("GET", "/function-webhooks")):
+    for method, path in (("GET", "/triggers"), ("GET", "/function-events"), ("POST", "/function-events"), ("GET", "/function-jobs")):
         assert (await api.http.request(method, f"/functions/v1/manage{path}", headers=api.idhub.headers(), json={"type": "a.b"})).status_code == 401, path
 
 
@@ -196,7 +168,7 @@ async def test_the_summary_counts_runs_work_and_deliveries(api):
     told = (await api.http.get("/internal/v1/summary", params={"since": since, "step": "300"}, headers=api.idhub.headers(secret=True))).json()
     assert (told["runs"]["total"], told["runs"]["failed"], told["top"], len(told["failures"])) == (2, 1, [{"name": "hello", "count": 2}], 1)
     assert told["work"] == {"finished": 2, "failed": 1, "waiting": 1} and told["failing_schedules"] == ["hello"]
-    assert told["counts"] == {"functions": 1, "webhooks": 0, "schedules": 1, "events": 0} and told["deliveries"] == {"finished": 0, "failed": 0}
+    assert told["counts"] == {"functions": 1, "webhooks": 0, "incoming": 0, "schedules": 1, "events": 0} and told["deliveries"] == {"finished": 0, "failed": 0}
 
 
 async def test_a_copy_puts_back_the_functions_values_schedules_and_webhooks_of_that_moment(api):

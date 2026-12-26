@@ -17,6 +17,7 @@ from functions.packages import Packages
 from functions.runtime import Answer, Runtime
 from functions.settings import Settings
 from functions.store import Store
+from functions.webhooks.store import Webhooks
 from functions.work import Worker
 
 STATE_KEY = "functions"
@@ -38,6 +39,7 @@ class Functions:
         self.redis = redis if redis is not None else (Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None)
         self.kit = kit or Kit(GateSettings(settings.idhub_url, settings.service_key), redis=self.redis)
         self.store = Store(settings.data, settings.secret, keep_runs=settings.keep_runs, keep_events=settings.keep_events)
+        self.webhooks = Webhooks(self.store)
         self.runtime = Runtime(settings, transport=runner)
         self.packages = Packages(settings.data, settings.registry, transport=outside)
         self.http = httpx.AsyncClient(timeout=settings.timeout, transport=outside)
