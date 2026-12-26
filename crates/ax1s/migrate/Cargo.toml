@@ -1,0 +1,13 @@
+[package]
+name = "ax1s-migrate"
+description = "Changes to the database, built into your program and run in order"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ax1s-core.workspace = true
+
+[lints]
+workspace = true

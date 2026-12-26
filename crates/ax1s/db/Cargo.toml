@@ -1,0 +1,13 @@
+[package]
+name = "ax1s-db"
+description = "Postgres, MySQL and SQLite behind one clean interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ax1s-core.workspace = true
+
+[lints]
+workspace = true

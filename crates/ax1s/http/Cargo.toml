@@ -1,0 +1,13 @@
+[package]
+name = "ax1s-http"
+description = "A small, fast HTTP server: routes, extractors and answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ax1s-core.workspace = true
+
+[lints]
+workspace = true

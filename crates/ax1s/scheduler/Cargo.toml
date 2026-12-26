@@ -1,0 +1,13 @@
+[package]
+name = "ax1s-scheduler"
+description = "Cron and intervals, with time zones, across one server or many"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ax1s-core.workspace = true
+
+[lints]
+workspace = true
