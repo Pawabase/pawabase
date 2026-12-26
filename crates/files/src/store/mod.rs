@@ -50,9 +50,9 @@ pub trait Store: Send + Sync {
 /// The bucket in the settings, or a folder beside the database.
 pub async fn open(settings: &Settings) -> anyhow::Result<Arc<dyn Store>> {
     match &settings.storage.bucket {
-        Some(_) => Ok(Arc::new(s3::S3::open(&settings.storage)?)),
+        Some(_) => Ok(Arc::new(s3::S3Store::open(&settings.storage)?)),
         None => Ok(Arc::new(
-            local::Folder::open(settings.data.join("files/blobs")).await?,
+            local::FolderStore::open(settings.data.join("files/blobs")).await?,
         )),
     }
 }

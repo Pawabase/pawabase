@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Instant};
 
 use axum::{Json, extract::State, http::StatusCode};
 use kernel::{Admin, App, Error, Result, app::audit};
-use lettre::{AsyncTransport, message::Mailbox};
+use lettre::message::Mailbox;
 use serde_json::{Value, json};
 
 use crate::{

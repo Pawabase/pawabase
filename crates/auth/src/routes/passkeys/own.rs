@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential};
 
 use crate::{
+    users,
     codes::{self, spent},
     history::{self, Entry},
     passkeys::{COLUMNS, MOST, owner, refused, view, webauthn},

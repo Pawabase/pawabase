@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{config::Provider, sendly::Sendly};
+use super::config::Provider;
 
 /// Settings that are never shown again once they are saved.
 const HIDDEN: [&str; 3] = ["password", "api_key", "webhook_secret"];

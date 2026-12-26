@@ -10,7 +10,7 @@ use axum::{
 use kernel::{Admin, App, Error, Result};
 use serde_json::{Value, json};
 
-use crate::templates::{Body, Preview, Publish, ROW, Rename, fill, find, gone, name, note, old};
+use crate::templates::{Body, Preview, Publish, ROW, Rename, fill, find, gone, name, note};
 
 /// `POST /mail/v1/manage/mail/render`: what parts look like with some data.
 pub async fn preview(_: Admin, Json(p): Json<Preview>) -> Result<Json<Value>> {

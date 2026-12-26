@@ -7,7 +7,7 @@ use serde_json::json;
 use super::{
     config::{Provider, Way},
     parcel::{Parcel, Taken},
-    smtp::{server, why, write},
+    smtp::{why, write},
 };
 
 impl Provider {

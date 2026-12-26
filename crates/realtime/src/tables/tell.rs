@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 
 use crate::{
     channels::message::Message,
-    connections::identity::Identity,
     state::Realtime,
     tables::visible::{TABLE_CHANNEL_PREFIX, change_message, read_condition, without_hidden},
 };
