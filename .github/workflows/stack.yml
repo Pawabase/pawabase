@@ -119,8 +119,10 @@ jobs:
           python3 bin/setup.py >/dev/null
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
+          # each part as this code has it: the last whole release may name older ones, which do not know each other yet
+          PARTS="$(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json)"
           { grep -v '^EDGE_SEED=' .env
-            python3 -c 'import json; [print(f"{k.upper()}_VERSION={v}") for k, v in json.load(open("docker/aio/release.json"))["parts"].items() if k != "studio"]'
+            for part in $PARTS; do echo "${part^^}_VERSION=$(jq -r .version "apps/$part/release.json")"; done
             if [ "${{ matrix.engine }}" = sqlite ]; then
               echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
               for name in FLOWRUN_DB_PASSWORD FLOWRUN_SERVICE_KEY; do echo "$name=$(openssl rand -hex 16)"; done   # 1.5.0 and older do not start without
@@ -129,14 +131,14 @@ jobs:
           docker build -q -f apps/recovery/Dockerfile -t "pawabase/recovery:$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" .
           [ "$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" = "$(jq -r .version apps/recovery/release.json)" ]
           if [ "${{ matrix.engine }}" = postgres ]; then   # a part that is not out yet is built from here
-            for part in $(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json); do
-              image="pawabase/$part:$(jq -r ".parts.$part" docker/aio/release.json)"
+            for part in $PARTS; do
+              image="pawabase/$part:$(jq -r .version "apps/$part/release.json")"
               docker manifest inspect "$image" >/dev/null 2>&1 || { echo "building $image"; docker build -q -f "apps/$part/Dockerfile" -t "$image" .; docker tag "$image" "localhost:5000/${image#*/}"; missing=yes; }
             done
             if [ -n "${missing:-}" ]; then   # start.sh pulls everything: from a registry of this machine's own, then
               docker run -d -p 5000:5000 registry:2 >/dev/null; sleep 2
-              for part in $(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json); do
-                tag="$part:$(jq -r ".parts.$part" docker/aio/release.json)"
+              for part in $PARTS; do
+                tag="$part:$(jq -r .version "apps/$part/release.json")"
                 docker image inspect "pawabase/$tag" >/dev/null 2>&1 || docker pull -q "pawabase/$tag"; docker tag "pawabase/$tag" "localhost:5000/$tag"; docker push -q "localhost:5000/$tag"
               done
               recovery="recovery:$(jq -r .version apps/recovery/release.json)"; docker tag "pawabase/$recovery" "localhost:5000/$recovery"
