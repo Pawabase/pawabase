@@ -102,6 +102,8 @@ def validate_fields(fields: Sequence[Mapping[str, Any]], *, path: str = "fields"
         if kind not in FIELD_TYPES:
             raise SchemaError(f"{where}: unknown type {kind!r}")
         if kind == "array" and "items" in spec:
+            if not isinstance(spec["items"], dict):
+                raise SchemaError(f'{where}: items says what the array holds, such as {{"type": "string"}}')
             validate_fields([{**spec["items"], "name": "item"}], path=f"{where}.items")
         if kind == "object":
             validate_fields(spec.get("fields", []), path=f"{where}.fields")
