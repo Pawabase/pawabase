@@ -5,13 +5,20 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+readme = "README.md"
 
 [features]
 default = []
 redis = ["dep:redis"]
+# Any database of ax1s-db, with the engines that your own ax1s-db has.
+db = ["dep:ax1s-db"]
+postgres = ["db", "ax1s-db/postgres"]
+mysql = ["db", "ax1s-db/mysql"]
+sqlite = ["db", "ax1s-db/sqlite"]
 
 [dependencies]
 ax1s-core.workspace = true
+ax1s-db = { workspace = true, optional = true }
 chrono.workspace = true
 chrono-tz.workspace = true
 croner.workspace = true
@@ -25,6 +32,10 @@ tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+
+[[example]]
+name = "across"
+required-features = ["sqlite"]
 
 [lints]
 workspace = true
