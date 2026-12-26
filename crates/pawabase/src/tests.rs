@@ -1,0 +1,40 @@
+use axum::http::Method;
+use kernel::testing::{Client, PUBLISHABLE, SECRET, app};
+use serde_json::{Value, json};
+
+macro_rules! ok { ($a:expr, $s:expr) => {{ let a = $a; assert_eq!(a.status.as_u16(), $s, "{}", String::from_utf8_lossy(&a.body)); a.json() }} }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_settings_and_the_log() {
+    let app = app("control", crate::MIGRATIONS).await;
+    let log = crate::log::Log::start(&app);
+    let router = crate::parts(&app).await.unwrap().fallback(crate::edge::nothing);
+    let admin = Client::new(&app, router, SECRET);
+    let app_key = admin.with(PUBLISHABLE, None);
+    ok!(admin.with("", None).get("/healthz").await, 200);
+    for path in ["overview", "logs", "keys", "audit", "events", "settings"] {
+        ok!(admin.get(&format!("/control/v1/{path}")).await, 200);
+        ok!(app_key.get(&format!("/control/v1/{path}")).await, 403);
+        ok!(admin.with("", None).get(&format!("/control/v1/{path}")).await, 401);
+    }
+    // a key works at once, and stops at once
+    let made = ok!(admin.post("/control/v1/keys", json!({"name": "server", "kind": "secret"})).await, 201);
+    let key = made["key"].as_str().unwrap();
+    assert!(!made["shown"].as_str().unwrap().contains(key) && !ok!(admin.get("/control/v1/keys").await, 200).to_string().contains(key));
+    ok!(admin.with(key, None).get("/control/v1/keys").await, 200);
+    ok!(admin.ask(Method::DELETE.as_str(), &format!("/control/v1/keys/{}", made["id"].as_str().unwrap()), Value::Null).await, 204);
+    ok!(admin.with(key, None).get("/control/v1/keys").await, 401);
+    ok!(admin.ask("PATCH", "/control/v1/settings", json!({"name": "Shop", "allowed_origins": ["https://shop.example/"]})).await, 200);
+    assert_eq!(ok!(admin.get("/control/v1/settings").await, 200)["allowed_origins"], json!(["https://shop.example"]));
+    for bad in ["shop.example", "https://shop.example/page", "javascript:alert(1)"] { ok!(admin.ask("PATCH", "/control/v1/settings", json!({"allowed_origins": [bad]})).await, 400); }
+    let audits = ok!(admin.get("/control/v1/audit?action=key.").await, 200);
+    assert_eq!((audits["total"].as_i64(), audits["data"][0]["action"].as_str()), (Some(2), Some("key.revoked")));
+    for n in 0..3 { log.write(crate::log::Line { at: chrono::Utc::now(), id: format!("r{n}"), service: "data", method: "GET".into(), path: "/rest/v1/x".into(), status: 200 + n * 150, ms: 4, ip: "203.0.113.7".into(), actor: None, agent: None, error: None }); }
+    log.finish(&app).await;
+    let first = ok!(admin.get("/control/v1/logs?limit=2").await, 200);
+    assert_eq!((first["data"][0]["request"].as_str(), first["data"].as_array().unwrap().len()), (Some("r2"), 2));
+    assert_eq!(ok!(admin.get(&format!("/control/v1/logs?limit=2&before={}", first["next"].as_str().unwrap())).await, 200)["data"].as_array().unwrap().len(), 1);
+    assert_eq!(ok!(admin.get("/control/v1/logs?status=5xx").await, 200)["data"].as_array().unwrap().len(), 1);
+    let last = ok!(admin.get("/control/v1/overview").await, 200)["requests"].as_array().unwrap().iter().map(|m| m["count"].as_i64().unwrap()).sum::<i64>();
+    assert_eq!(last, 3);
+}

@@ -5,6 +5,7 @@ mod edge;
 mod log;
 mod serve;
 mod studio;
+#[cfg(test)] mod tests;
 
 use kernel::{App, settings::Settings};
 use tracing_subscriber::EnvFilter;
