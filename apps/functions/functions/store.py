@@ -369,3 +369,29 @@ class Store:
         only = "" if failed is None else f" AND failed = {int(failed)}"
         rows = await self.sql(f"SELECT * FROM runs WHERE function = ?{only} ORDER BY id DESC LIMIT ?", function, limit)
         return [{**row, "failed": bool(row["failed"]), "logs": json.loads(row["logs"])} for row in rows]
+
+    # ── what the rest of the project asks: how the work is going ──
+
+    async def summary(self, since: str, start: str, step: int) -> dict[str, Any]:
+        """Runs and queued work from *since* on, the runs also per *step* seconds; the busiest functions and latest failures from *start* on."""
+        buckets = await self.sql(
+            "SELECT CAST(strftime('%s', at) AS INTEGER) / ? * ? AS t, count(*) AS runs, sum(failed) AS failed FROM runs WHERE at >= ? GROUP BY 1 ORDER BY 1", step, step, since
+        )
+        jobs = {row["kind"]: row for row in await self.sql(
+            "SELECT kind, count(*) AS finished, sum(state = 'failed') AS failed FROM jobs WHERE state IN ('done', 'failed') AND created_at >= ? GROUP BY kind", since
+        )}  # fmt: skip
+        none = {"finished": 0, "failed": 0}
+        return {
+            "runs": {"total": sum(row["runs"] for row in buckets), "failed": sum(row["failed"] for row in buckets), "buckets": buckets},
+            "top": await self.sql("SELECT function AS name, count(*) AS count FROM runs WHERE at >= ? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 6", start),
+            "failures": await self.sql("SELECT id, function, status, at FROM runs WHERE failed = 1 AND at >= ? ORDER BY id DESC LIMIT 5", start),
+            "work": {**{key: jobs.get("function", none)[key] for key in none}, "waiting": await self.waiting()},
+            "deliveries": {key: jobs.get("webhook", none)[key] for key in none},
+            "webhooks": await self.sql("SELECT target AS name, count(*) AS total, sum(state = 'failed') AS failed FROM jobs "
+                                       "WHERE kind = 'webhook' AND state IN ('done', 'failed') AND created_at >= ? GROUP BY 1", since),
+            "failing_schedules": [row["function"] for row in await self.sql(
+                "SELECT DISTINCT t.function FROM triggers t WHERE t.kind = 'schedule' AND t.enabled = 1 AND "
+                "(SELECT state FROM jobs WHERE trigger_id = t.id AND state IN ('done', 'failed') ORDER BY id DESC LIMIT 1) = 'failed' ORDER BY 1")],
+            "counts": (await self.sql("SELECT (SELECT count(*) FROM functions) AS functions, (SELECT count(*) FROM webhooks) AS webhooks, "
+                                      "(SELECT count(*) FROM triggers WHERE kind = 'schedule') AS schedules, (SELECT count(*) FROM triggers WHERE kind = 'event') AS events"))[0],
+        }  # fmt: skip

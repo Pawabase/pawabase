@@ -12,6 +12,7 @@ import secrets
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 #: The project's API as the gateway divides it. What manages the project (tables, keys, settings) is not a function's to change.
 SERVICES = (
     ("/rest/v1/", "http://tablo:29653"), ("/auth/v1/", "http://idhub:38471"), ("/storage/v1/", "http://storage_api:35219"),
-    ("/realtime/v1/", "http://realtime:41827"), ("/push/v1/", "http://realtime:41827"), ("/mail/v1/", "http://mail:33917"), ("/flows/v1/", "http://flowrun:46093"),
+    ("/realtime/v1/", "http://realtime:41827"), ("/push/v1/", "http://realtime:41827"), ("/mail/v1/", "http://mail:33917"),
 )  # fmt: skip
 SQL = "http://tablo:29653/internal/v1/sql"
 #: The one part of managing an app's own code often does: its users.
@@ -153,6 +154,12 @@ async def forward(f: Functions, ctx: HttpContext, path: str, *, admin: bool) -> 
     return answer
 
 
+def moment(text: str | None) -> str:
+    """An ISO time as the store writes them; an hour ago when there is none."""
+    at = datetime.fromisoformat(text) if text else datetime.now(UTC) - timedelta(hours=1)
+    return at.astimezone(UTC).isoformat(timespec="milliseconds")
+
+
 def mount(app: SilloApp, f: Functions) -> None:
     r = Router(prefix="/bridge")
 
@@ -171,7 +178,15 @@ def mount(app: SilloApp, f: Functions) -> None:
             return {"ok": True}
         return await f.store.copy()
 
+    async def summary(ctx: HttpContext):
+        """How the functions, the queued work and the webhooks are doing, for the overview, alarms and advice (control)."""
+        manage(ctx)
+        query = ctx.query_params
+        since, start = (moment(query.get(name) or query.get("since")) for name in ("since", "start"))
+        return await f.store.summary(since, start, max(60, int(query.get("step") or 3600)))
+
     internal = Router(prefix="/internal/v1")
+    internal.route("/summary", methods=["GET"], handler=summary, exclude_from_schema=True)
     internal.route("/copy", methods=["GET", "PUT"], handler=copy, exclude_from_schema=True)
     app.mount_router(internal)
 
