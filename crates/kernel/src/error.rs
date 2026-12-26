@@ -59,6 +59,9 @@ impl From<tokio_postgres::Error> for Error {
             "23514" | "22P02" | "22003" | "22007" | "22008" | "22001" | "22023" | "42804" => field(Self::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed", db.message())),
             "57014" => Self::new(StatusCode::GATEWAY_TIMEOUT, "too_slow", "The query took too long."),
             "40001" | "40P01" => Self::conflict("Two changes met. Try again.").code("try_again"),
+            // someone's own SQL, or a change to a table, that Postgres would not do
+            "42501" => Self::forbidden(db.message()),
+            code if code.starts_with("42") || code.starts_with("0A") || code.starts_with("2BP") || code.starts_with("2200") => Self::invalid(db.message()).code("sql_error"),
             // raised by our own SQL: pb.deny()
             "PB403" => Self::forbidden("You may not do that."),
             _ => Self::internal(e),
