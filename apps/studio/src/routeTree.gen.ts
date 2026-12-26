@@ -30,11 +30,10 @@ import { Route as StudioDashboardsRouteImport } from './routes/_studio/dashboard
 import { Route as StudioDatabaseRouteImport } from './routes/_studio/database'
 import { Route as StudioEventsRouteImport } from './routes/_studio/events'
 import { Route as StudioExplorerRouteImport } from './routes/_studio/explorer'
+import { Route as StudioFlowsRouteImport } from './routes/_studio/flows'
 import { Route as StudioFunctionsRouteImport } from './routes/_studio/functions'
 import { Route as StudioHistoryRouteImport } from './routes/_studio/history'
 import { Route as StudioImportRouteImport } from './routes/_studio/import'
-import { Route as StudioInboundCallsRouteImport } from './routes/_studio/inbound-calls'
-import { Route as StudioInboundHooksRouteImport } from './routes/_studio/inbound-hooks'
 import { Route as StudioJobsRouteImport } from './routes/_studio/jobs'
 import { Route as StudioKeysRouteImport } from './routes/_studio/keys'
 import { Route as StudioLogsRouteImport } from './routes/_studio/logs'
@@ -46,7 +45,6 @@ import { Route as StudioPawaRouteImport } from './routes/_studio/pawa'
 import { Route as StudioPoliciesRouteImport } from './routes/_studio/policies'
 import { Route as StudioProjectSettingsRouteImport } from './routes/_studio/project-settings'
 import { Route as StudioRealtimeRouteImport } from './routes/_studio/realtime'
-import { Route as StudioRoutesRouteImport } from './routes/_studio/routes'
 import { Route as StudioSchedulesRouteImport } from './routes/_studio/schedules'
 import { Route as StudioSchemasRouteImport } from './routes/_studio/schemas'
 import { Route as StudioSecretsRouteImport } from './routes/_studio/secrets'
@@ -64,8 +62,6 @@ import { Route as StudioUsersRouteImport } from './routes/_studio/users'
 import { Route as StudioWebhookDeliveriesRouteImport } from './routes/_studio/webhook-deliveries'
 import { Route as StudioWebhooksRouteImport } from './routes/_studio/webhooks'
 import { Route as StudioCallRouteImport } from './routes/studio.$call'
-import { Route as StudioFlowsIndexRouteImport } from './routes/_studio/flows/index'
-import { Route as StudioFlowsNameRouteImport } from './routes/_studio/flows/$name'
 import { Route as StudioIntegrationsIndexRouteImport } from './routes/_studio/integrations/index'
 import { Route as StudioIntegrationsNameRouteImport } from './routes/_studio/integrations/$name'
 import { Route as LogsV1SplatRouteImport } from './routes/logs.v1.$'
@@ -176,6 +172,11 @@ const StudioExplorerRoute = StudioExplorerRouteImport.update({
   path: '/explorer',
   getParentRoute: () => StudioRoute,
 } as any)
+const StudioFlowsRoute = StudioFlowsRouteImport.update({
+  id: '/flows',
+  path: '/flows',
+  getParentRoute: () => StudioRoute,
+} as any)
 const StudioFunctionsRoute = StudioFunctionsRouteImport.update({
   id: '/functions',
   path: '/functions',
@@ -189,16 +190,6 @@ const StudioHistoryRoute = StudioHistoryRouteImport.update({
 const StudioImportRoute = StudioImportRouteImport.update({
   id: '/import',
   path: '/import',
-  getParentRoute: () => StudioRoute,
-} as any)
-const StudioInboundCallsRoute = StudioInboundCallsRouteImport.update({
-  id: '/inbound-calls',
-  path: '/inbound-calls',
-  getParentRoute: () => StudioRoute,
-} as any)
-const StudioInboundHooksRoute = StudioInboundHooksRouteImport.update({
-  id: '/inbound-hooks',
-  path: '/inbound-hooks',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioJobsRoute = StudioJobsRouteImport.update({
@@ -254,11 +245,6 @@ const StudioProjectSettingsRoute = StudioProjectSettingsRouteImport.update({
 const StudioRealtimeRoute = StudioRealtimeRouteImport.update({
   id: '/realtime',
   path: '/realtime',
-  getParentRoute: () => StudioRoute,
-} as any)
-const StudioRoutesRoute = StudioRoutesRouteImport.update({
-  id: '/routes',
-  path: '/routes',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioSchedulesRoute = StudioSchedulesRouteImport.update({
@@ -346,16 +332,6 @@ const StudioCallRoute = StudioCallRouteImport.update({
   path: '/studio/$call',
   getParentRoute: () => rootRouteImport,
 } as any)
-const StudioFlowsIndexRoute = StudioFlowsIndexRouteImport.update({
-  id: '/flows/',
-  path: '/flows/',
-  getParentRoute: () => StudioRoute,
-} as any)
-const StudioFlowsNameRoute = StudioFlowsNameRouteImport.update({
-  id: '/flows/$name',
-  path: '/flows/$name',
-  getParentRoute: () => StudioRoute,
-} as any)
 const StudioIntegrationsIndexRoute = StudioIntegrationsIndexRouteImport.update({
   id: '/integrations/',
   path: '/integrations/',
@@ -403,11 +379,10 @@ export interface FileRoutesByFullPath {
   '/database': typeof StudioDatabaseRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
+  '/flows': typeof StudioFlowsRoute
   '/functions': typeof StudioFunctionsRoute
   '/history': typeof StudioHistoryRoute
   '/import': typeof StudioImportRoute
-  '/inbound-calls': typeof StudioInboundCallsRoute
-  '/inbound-hooks': typeof StudioInboundHooksRoute
   '/jobs': typeof StudioJobsRoute
   '/keys': typeof StudioKeysRoute
   '/logs': typeof StudioLogsRoute
@@ -419,7 +394,6 @@ export interface FileRoutesByFullPath {
   '/policies': typeof StudioPoliciesRoute
   '/project-settings': typeof StudioProjectSettingsRoute
   '/realtime': typeof StudioRealtimeRoute
-  '/routes': typeof StudioRoutesRoute
   '/schedules': typeof StudioSchedulesRoute
   '/schemas': typeof StudioSchemasRoute
   '/secrets': typeof StudioSecretsRoute
@@ -437,12 +411,10 @@ export interface FileRoutesByFullPath {
   '/webhook-deliveries': typeof StudioWebhookDeliveriesRoute
   '/webhooks': typeof StudioWebhooksRoute
   '/studio/$call': typeof StudioCallRoute
-  '/flows/$name': typeof StudioFlowsNameRoute
   '/integrations/$name': typeof StudioIntegrationsNameRoute
   '/logs/v1/$': typeof LogsV1SplatRoute
   '/studio/api/$': typeof StudioApiSplatRoute
   '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
-  '/flows/': typeof StudioFlowsIndexRoute
   '/integrations/': typeof StudioIntegrationsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -465,11 +437,10 @@ export interface FileRoutesByTo {
   '/database': typeof StudioDatabaseRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
+  '/flows': typeof StudioFlowsRoute
   '/functions': typeof StudioFunctionsRoute
   '/history': typeof StudioHistoryRoute
   '/import': typeof StudioImportRoute
-  '/inbound-calls': typeof StudioInboundCallsRoute
-  '/inbound-hooks': typeof StudioInboundHooksRoute
   '/jobs': typeof StudioJobsRoute
   '/keys': typeof StudioKeysRoute
   '/logs': typeof StudioLogsRoute
@@ -481,7 +452,6 @@ export interface FileRoutesByTo {
   '/policies': typeof StudioPoliciesRoute
   '/project-settings': typeof StudioProjectSettingsRoute
   '/realtime': typeof StudioRealtimeRoute
-  '/routes': typeof StudioRoutesRoute
   '/schedules': typeof StudioSchedulesRoute
   '/schemas': typeof StudioSchemasRoute
   '/secrets': typeof StudioSecretsRoute
@@ -500,12 +470,10 @@ export interface FileRoutesByTo {
   '/webhooks': typeof StudioWebhooksRoute
   '/studio/$call': typeof StudioCallRoute
   '/': typeof StudioIndexRoute
-  '/flows/$name': typeof StudioFlowsNameRoute
   '/integrations/$name': typeof StudioIntegrationsNameRoute
   '/logs/v1/$': typeof LogsV1SplatRoute
   '/studio/api/$': typeof StudioApiSplatRoute
   '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
-  '/flows': typeof StudioFlowsIndexRoute
   '/integrations': typeof StudioIntegrationsIndexRoute
 }
 export interface FileRoutesById {
@@ -530,11 +498,10 @@ export interface FileRoutesById {
   '/_studio/database': typeof StudioDatabaseRoute
   '/_studio/events': typeof StudioEventsRoute
   '/_studio/explorer': typeof StudioExplorerRoute
+  '/_studio/flows': typeof StudioFlowsRoute
   '/_studio/functions': typeof StudioFunctionsRoute
   '/_studio/history': typeof StudioHistoryRoute
   '/_studio/import': typeof StudioImportRoute
-  '/_studio/inbound-calls': typeof StudioInboundCallsRoute
-  '/_studio/inbound-hooks': typeof StudioInboundHooksRoute
   '/_studio/jobs': typeof StudioJobsRoute
   '/_studio/keys': typeof StudioKeysRoute
   '/_studio/logs': typeof StudioLogsRoute
@@ -546,7 +513,6 @@ export interface FileRoutesById {
   '/_studio/policies': typeof StudioPoliciesRoute
   '/_studio/project-settings': typeof StudioProjectSettingsRoute
   '/_studio/realtime': typeof StudioRealtimeRoute
-  '/_studio/routes': typeof StudioRoutesRoute
   '/_studio/schedules': typeof StudioSchedulesRoute
   '/_studio/schemas': typeof StudioSchemasRoute
   '/_studio/secrets': typeof StudioSecretsRoute
@@ -565,12 +531,10 @@ export interface FileRoutesById {
   '/_studio/webhooks': typeof StudioWebhooksRoute
   '/studio/$call': typeof StudioCallRoute
   '/_studio/': typeof StudioIndexRoute
-  '/_studio/flows/$name': typeof StudioFlowsNameRoute
   '/_studio/integrations/$name': typeof StudioIntegrationsNameRoute
   '/logs/v1/$': typeof LogsV1SplatRoute
   '/studio/api/$': typeof StudioApiSplatRoute
   '/studio/realtime/ticket': typeof StudioRealtimeTicketRoute
-  '/_studio/flows/': typeof StudioFlowsIndexRoute
   '/_studio/integrations/': typeof StudioIntegrationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -596,11 +560,10 @@ export interface FileRouteTypes {
     | '/database'
     | '/events'
     | '/explorer'
+    | '/flows'
     | '/functions'
     | '/history'
     | '/import'
-    | '/inbound-calls'
-    | '/inbound-hooks'
     | '/jobs'
     | '/keys'
     | '/logs'
@@ -612,7 +575,6 @@ export interface FileRouteTypes {
     | '/policies'
     | '/project-settings'
     | '/realtime'
-    | '/routes'
     | '/schedules'
     | '/schemas'
     | '/secrets'
@@ -630,12 +592,10 @@ export interface FileRouteTypes {
     | '/webhook-deliveries'
     | '/webhooks'
     | '/studio/$call'
-    | '/flows/$name'
     | '/integrations/$name'
     | '/logs/v1/$'
     | '/studio/api/$'
     | '/studio/realtime/ticket'
-    | '/flows/'
     | '/integrations/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -658,11 +618,10 @@ export interface FileRouteTypes {
     | '/database'
     | '/events'
     | '/explorer'
+    | '/flows'
     | '/functions'
     | '/history'
     | '/import'
-    | '/inbound-calls'
-    | '/inbound-hooks'
     | '/jobs'
     | '/keys'
     | '/logs'
@@ -674,7 +633,6 @@ export interface FileRouteTypes {
     | '/policies'
     | '/project-settings'
     | '/realtime'
-    | '/routes'
     | '/schedules'
     | '/schemas'
     | '/secrets'
@@ -693,12 +651,10 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/studio/$call'
     | '/'
-    | '/flows/$name'
     | '/integrations/$name'
     | '/logs/v1/$'
     | '/studio/api/$'
     | '/studio/realtime/ticket'
-    | '/flows'
     | '/integrations'
   id:
     | '__root__'
@@ -722,11 +678,10 @@ export interface FileRouteTypes {
     | '/_studio/database'
     | '/_studio/events'
     | '/_studio/explorer'
+    | '/_studio/flows'
     | '/_studio/functions'
     | '/_studio/history'
     | '/_studio/import'
-    | '/_studio/inbound-calls'
-    | '/_studio/inbound-hooks'
     | '/_studio/jobs'
     | '/_studio/keys'
     | '/_studio/logs'
@@ -738,7 +693,6 @@ export interface FileRouteTypes {
     | '/_studio/policies'
     | '/_studio/project-settings'
     | '/_studio/realtime'
-    | '/_studio/routes'
     | '/_studio/schedules'
     | '/_studio/schemas'
     | '/_studio/secrets'
@@ -757,12 +711,10 @@ export interface FileRouteTypes {
     | '/_studio/webhooks'
     | '/studio/$call'
     | '/_studio/'
-    | '/_studio/flows/$name'
     | '/_studio/integrations/$name'
     | '/logs/v1/$'
     | '/studio/api/$'
     | '/studio/realtime/ticket'
-    | '/_studio/flows/'
     | '/_studio/integrations/'
   fileRoutesById: FileRoutesById
 }
@@ -927,6 +879,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StudioExplorerRouteImport
       parentRoute: typeof StudioRoute
     }
+    '/_studio/flows': {
+      id: '/_studio/flows'
+      path: '/flows'
+      fullPath: '/flows'
+      preLoaderRoute: typeof StudioFlowsRouteImport
+      parentRoute: typeof StudioRoute
+    }
     '/_studio/functions': {
       id: '/_studio/functions'
       path: '/functions'
@@ -946,20 +905,6 @@ declare module '@tanstack/react-router' {
       path: '/import'
       fullPath: '/import'
       preLoaderRoute: typeof StudioImportRouteImport
-      parentRoute: typeof StudioRoute
-    }
-    '/_studio/inbound-calls': {
-      id: '/_studio/inbound-calls'
-      path: '/inbound-calls'
-      fullPath: '/inbound-calls'
-      preLoaderRoute: typeof StudioInboundCallsRouteImport
-      parentRoute: typeof StudioRoute
-    }
-    '/_studio/inbound-hooks': {
-      id: '/_studio/inbound-hooks'
-      path: '/inbound-hooks'
-      fullPath: '/inbound-hooks'
-      preLoaderRoute: typeof StudioInboundHooksRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/jobs': {
@@ -1037,13 +982,6 @@ declare module '@tanstack/react-router' {
       path: '/realtime'
       fullPath: '/realtime'
       preLoaderRoute: typeof StudioRealtimeRouteImport
-      parentRoute: typeof StudioRoute
-    }
-    '/_studio/routes': {
-      id: '/_studio/routes'
-      path: '/routes'
-      fullPath: '/routes'
-      preLoaderRoute: typeof StudioRoutesRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/schedules': {
@@ -1165,20 +1103,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StudioCallRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_studio/flows/': {
-      id: '/_studio/flows/'
-      path: '/flows'
-      fullPath: '/flows/'
-      preLoaderRoute: typeof StudioFlowsIndexRouteImport
-      parentRoute: typeof StudioRoute
-    }
-    '/_studio/flows/$name': {
-      id: '/_studio/flows/$name'
-      path: '/flows/$name'
-      fullPath: '/flows/$name'
-      preLoaderRoute: typeof StudioFlowsNameRouteImport
-      parentRoute: typeof StudioRoute
-    }
     '/_studio/integrations/': {
       id: '/_studio/integrations/'
       path: '/integrations'
@@ -1233,11 +1157,10 @@ interface StudioRouteChildren {
   StudioDatabaseRoute: typeof StudioDatabaseRoute
   StudioEventsRoute: typeof StudioEventsRoute
   StudioExplorerRoute: typeof StudioExplorerRoute
+  StudioFlowsRoute: typeof StudioFlowsRoute
   StudioFunctionsRoute: typeof StudioFunctionsRoute
   StudioHistoryRoute: typeof StudioHistoryRoute
   StudioImportRoute: typeof StudioImportRoute
-  StudioInboundCallsRoute: typeof StudioInboundCallsRoute
-  StudioInboundHooksRoute: typeof StudioInboundHooksRoute
   StudioJobsRoute: typeof StudioJobsRoute
   StudioKeysRoute: typeof StudioKeysRoute
   StudioLogsRoute: typeof StudioLogsRoute
@@ -1249,7 +1172,6 @@ interface StudioRouteChildren {
   StudioPoliciesRoute: typeof StudioPoliciesRoute
   StudioProjectSettingsRoute: typeof StudioProjectSettingsRoute
   StudioRealtimeRoute: typeof StudioRealtimeRoute
-  StudioRoutesRoute: typeof StudioRoutesRoute
   StudioSchedulesRoute: typeof StudioSchedulesRoute
   StudioSchemasRoute: typeof StudioSchemasRoute
   StudioSecretsRoute: typeof StudioSecretsRoute
@@ -1267,9 +1189,7 @@ interface StudioRouteChildren {
   StudioWebhookDeliveriesRoute: typeof StudioWebhookDeliveriesRoute
   StudioWebhooksRoute: typeof StudioWebhooksRoute
   StudioIndexRoute: typeof StudioIndexRoute
-  StudioFlowsNameRoute: typeof StudioFlowsNameRoute
   StudioIntegrationsNameRoute: typeof StudioIntegrationsNameRoute
-  StudioFlowsIndexRoute: typeof StudioFlowsIndexRoute
   StudioIntegrationsIndexRoute: typeof StudioIntegrationsIndexRoute
 }
 
@@ -1289,11 +1209,10 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioDatabaseRoute: StudioDatabaseRoute,
   StudioEventsRoute: StudioEventsRoute,
   StudioExplorerRoute: StudioExplorerRoute,
+  StudioFlowsRoute: StudioFlowsRoute,
   StudioFunctionsRoute: StudioFunctionsRoute,
   StudioHistoryRoute: StudioHistoryRoute,
   StudioImportRoute: StudioImportRoute,
-  StudioInboundCallsRoute: StudioInboundCallsRoute,
-  StudioInboundHooksRoute: StudioInboundHooksRoute,
   StudioJobsRoute: StudioJobsRoute,
   StudioKeysRoute: StudioKeysRoute,
   StudioLogsRoute: StudioLogsRoute,
@@ -1305,7 +1224,6 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioPoliciesRoute: StudioPoliciesRoute,
   StudioProjectSettingsRoute: StudioProjectSettingsRoute,
   StudioRealtimeRoute: StudioRealtimeRoute,
-  StudioRoutesRoute: StudioRoutesRoute,
   StudioSchedulesRoute: StudioSchedulesRoute,
   StudioSchemasRoute: StudioSchemasRoute,
   StudioSecretsRoute: StudioSecretsRoute,
@@ -1323,9 +1241,7 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioWebhookDeliveriesRoute: StudioWebhookDeliveriesRoute,
   StudioWebhooksRoute: StudioWebhooksRoute,
   StudioIndexRoute: StudioIndexRoute,
-  StudioFlowsNameRoute: StudioFlowsNameRoute,
   StudioIntegrationsNameRoute: StudioIntegrationsNameRoute,
-  StudioFlowsIndexRoute: StudioFlowsIndexRoute,
   StudioIntegrationsIndexRoute: StudioIntegrationsIndexRoute,
 }
 

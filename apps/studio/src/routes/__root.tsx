@@ -3,7 +3,6 @@ import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-r
 import { QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "@xyflow/react/dist/style.css";
 import appCss from "@/styles/index.css?url";
 import { queryClient } from "@/app/core/query";
 import { useEffect } from "react";

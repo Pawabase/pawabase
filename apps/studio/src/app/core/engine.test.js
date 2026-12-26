@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EVERYTHING, needsPostgres, pageGap, sectionGap } from "./engine";
 
-const sqlite = { engine: "sqlite", needs_postgres: ["vector", "capture", "engine_metrics"], off: ["flowrun"] };
+const sqlite = { engine: "sqlite", needs_postgres: ["vector", "capture", "engine_metrics"], off: ["functions"] };
 
 describe("what a project's database leaves out", () => {
   it("shows every page on Postgres, and before the engine is known", () => {
-    for (const page of ["logs", "analytics", "flows", "realtime", "tables"]) {
+    for (const page of ["logs", "analytics", "functions", "realtime", "tables"]) {
       expect(pageGap(page, EVERYTHING)).toBeNull();
       expect(pageGap(page, undefined)).toBeNull();
     }

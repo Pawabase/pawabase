@@ -8,19 +8,13 @@ export const MAIL_SECTIONS = [["overview", "Overview", "pulse"], ["templates", "
  * What used to sit under Activity and now lives with its own feature: the old section → ``[page, section]``. Activity keeps only
  * what spans the whole app; old links and the findings on its overview are sent on with this.
  */
-export const MOVED_FROM_ACTIVITY = { events: ["subscriptions", ""], "event-log": ["subscriptions", ""], "event-map": ["subscriptions", "map"], flows: ["flows", "insights"], webhooks: ["webhook-deliveries", "insights"], mail: ["mail", "overview"], realtime: ["realtime", "overview"], audit: ["audit", ""], bandwidth: ["traffic", "bandwidth"], locations: ["traffic", "locations"], requests: ["logs", ""], routes: ["logs", ""], errors: ["logs", ""], issues: ["logs", ""], logs: ["logs", ""] };
+export const MOVED_FROM_ACTIVITY = { events: ["events", ""], "event-log": ["events", ""], "event-map": ["events", ""], flows: ["functions", ""], webhooks: ["webhooks", ""], mail: ["mail", "overview"], realtime: ["realtime", "overview"], audit: ["audit", ""], bandwidth: ["traffic", "bandwidth"], locations: ["traffic", "locations"], requests: ["logs", ""], routes: ["logs", ""], errors: ["logs", ""], issues: ["logs", ""], logs: ["logs", ""] };
 
 /** Where a section that left Activity is now, as a Studio address built by *path*. */
 export function movedAddress(key, path) {
   const [page, section] = MOVED_FROM_ACTIVITY[key] || [];
   return page ? `${path(page)}${section ? `?section=${section}` : ""}` : null;
 }
-
-/** The Events page's views: what was emitted, who listens, and how events connect to what they start. */
-export const EVENT_SECTIONS = [["events", "Event log", "events"], ["subscriptions", "Subscriptions", "subscriptions"], ["map", "Event map", "gitBranch"], ["insights", "Insights", "usage"]];
-
-/** Flows' views: the flows, their runs, and how the runs have been going. */
-export const FLOW_SECTIONS = [["flows", "Flows", "flows"], ["runs", "Runs", "events"], ["insights", "Insights", "usage"]];
 
 /** Traffic's views: the numbers. What happened, one line at a time, is the Logs page. */
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
@@ -29,10 +23,8 @@ export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwid
 export const FUNCTION_SECTIONS = [["schedules", "Schedules", "schedules"], ["events", "Events", "events"], ["webhooks", "Webhooks", "webhooks"], ["values", "Values", "keys"]];
 
 /** Analytics' views: how the running project is doing, service by service. */
-export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["svc:flowrun", "FLOWRUN", "bolt"], ["mail", "Mail", "mail"]];
+export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["mail", "Mail", "mail"]];
 
-/** Settings' sections. */
-/** The published API reference's settings (Develop → API docs). */
 /** The published docs' settings: the API reference's Publish panel (an old /api-docs?section= address still opens it there). */
 export const API_DOCS_SECTIONS = [["general", "Publishing", "book"], ["content", "Content", "layers"], ["access", "Access", "keys"], ["assistant", "AI assistant", "sparkle"]];
 
@@ -45,19 +37,16 @@ export const REALTIME_SECTIONS = [["playground", "Workbench", "terminal"], ["ove
  * Every section that lives inside a page, for ⌘K: ``[page, key, label, icon, where]``. The sidebar keeps one row per page, so this
  * is how a deep section (Multi-factor, SQL editor, Audit log) is found by name. *where* is the page's name, shown beside the result.
  */
-export function sectionDestinations({ authGroups = [], authPages = [], dataPages = [], flowrunPages = [] } = {}) {
+export function sectionDestinations({ authGroups = [], authPages = [], dataPages = [] } = {}) {
   const of = (page, where, list) => list.map(([key, label, icon]) => [page, key, label, icon, where]);
   return [
     ...authGroups.flatMap((group) => of("users", "Users & sign-in", group.items)),
     ...authPages.map((item) => [item.page, null, item.label, "users", "Users & sign-in"]),
     ...dataPages.map(([key, label, icon]) => [key, null, label, icon, "Database"]),
-    ...flowrunPages.map(([key, label]) => [key, null, label, key, "FLOWRUN"]),
     ...of("functions", "Functions", FUNCTION_SECTIONS),
     ...of("traffic", "Traffic", TRAFFIC_SECTIONS),
     ...of("analytics", "Analytics", ANALYTICS_SECTIONS),
     ...of("mail", "Mail", MAIL_SECTIONS),
-    ...of("flows", "Flows", FLOW_SECTIONS),
-    ...of("subscriptions", "Events", EVENT_SECTIONS),
     ...of("settings", "Settings", SETTINGS_SECTIONS),
     ...of("api-docs", "API reference · Publish", API_DOCS_SECTIONS),
   ];
@@ -78,8 +67,6 @@ const PAGES = {
   mail: { title: "Mail", sections: MAIL_SECTIONS, first: "overview" },
   traffic: { title: "Traffic", sections: TRAFFIC_SECTIONS, first: "overview" },
   analytics: { title: "Analytics", sections: ANALYTICS_SECTIONS, first: "overview" },
-  flows: { title: "Flows", sections: FLOW_SECTIONS, first: "flows" },
-  subscriptions: { title: "Events", sections: EVENT_SECTIONS, first: "events" },
   settings: { title: "Settings", sections: SETTINGS_SECTIONS, first: "project" },
   "api-docs": { title: "API docs", sections: API_DOCS_SECTIONS, first: "general" },
 };

@@ -6,30 +6,27 @@ import { runHttp } from "@/app/core/httpcommand";
 import { startTour } from "@/app/core/tour";
 
 const SECTIONS = [
-  "overview", "database", "tables", "schemas", "policies", "routes", "explorer",
-  "flows", "subscriptions", "schedules", "webhooks", "inbound-hooks", "mail-templates",
-  "users", "storage", "realtime", "versions", "traffic", "logs", "audit", "jobs", "events", "observability", "keys", "secrets", "settings",
+  "overview", "database", "tables", "schemas", "policies", "explorer",
+  "functions", "schedules", "webhooks", "events", "mail",
+  "users", "storage", "realtime", "versions", "traffic", "logs", "audit", "observability", "keys", "secrets", "settings",
 ];
 
 const READ_COMMANDS = [
   ["resources", "List table definitions", "resources"], ["schemas", "List schemas", "schemas"],
   ["policies", "List policies", "policies"],
-  ["routes", "List custom routes", "routes"],
-  ["subscriptions", "List event subscriptions", "subscriptions"], ["schedules", "List schedules", "schedules"],
-  ["webhooks", "List webhooks", "webhooks"], ["inbound-hooks", "List inbound hooks", "inbound-hooks"],
+  ["functions", "List functions", "functions"], ["triggers", "List what runs functions: events and schedules", "triggers"],
+  ["webhooks", "List webhooks", "function-webhooks"], ["events", "List recent events", "function-events"], ["jobs", "List background work", "function-jobs"],
   ["mail-templates", "List mail templates", "mail-templates"], ["storage", "List storage buckets", "buckets"],
   ["keys", "List API keys", "keys"], ["secrets", "List secret names", "secrets"], ["versions", "List API versions", "versions"],
 ];
 
 const COMMANDS = [
   ["help", "Show every command and example"], ["clear", "Clear console output"], ["close", "Close the console"],
-  ["status", "Show the current environment"], ["tour", "Open the Studio guide"], ["blocks", "List available Flow blocks"],
-  ["flows", "List flows"], ["flows run <name> [json] --confirm", "Run a Flow now"], ["flows runs [name]", "List recent Flow runs"],
+  ["status", "Show the current environment"], ["tour", "Open the Studio guide"], ["functions runs <name>", "List a function's latest runs"],
   ["data list <resource> [limit]", "List resource records"], ["data get <resource> <id>", "Read one record"],
   ["data create <resource> <json> --confirm", "Create a record"], ["data update <resource> <id> <json> --confirm", "Update a record"],
-  ["data delete <resource> <id> --confirm", "Delete a record"], ["events", "List recent events"],
-  ["events emit <name> <json> --confirm", "Emit a platform event"], ["jobs", "List jobs"],
-  ["jobs retry <id> --confirm", "Retry a failed job"], ...SECTIONS.map((section) => [`open ${section}`, `Open ${section.replaceAll("-", " ")}`]),
+  ["data delete <resource> <id> --confirm", "Delete a record"],
+  ["events send <name> <json> --confirm", "Send an event"], ["jobs retry <id> --confirm", "Run failed work again"], ...SECTIONS.map((section) => [`open ${section}`, `Open ${section.replaceAll("-", " ")}`]),
   ...READ_COMMANDS.map(([name, description]) => [name, description]), ["users [search]", "List application users"],
   ["roles", "List application roles"], ["organizations", "List application organizations"],
   ["http get <path> [key==value] [--headers {…}]", "Call your API like curl: --as anon|user, --expect 200, --save <name>"],
@@ -159,21 +156,15 @@ export default function Console({ env }) {
       if (first === "open" && SECTIONS.includes(second)) {
         router.visit(second === "overview" ? "/" : `/${second}`);
         output = { opened: second };
-      } else if (clean === "blocks") output = await get("/blocks");
-      else if (READ_COMMANDS.some(([name]) => name === clean)) {
+      } else if (READ_COMMANDS.some(([name]) => name === clean)) {
         const [, , path] = READ_COMMANDS.find(([name]) => name === clean);
         output = await get(`${base}/${path}`);
       } else if (first === "users") output = await get(`/users`, { service: "auth", params: second ? { search: second } : {} });
       else if (clean === "roles") output = await get(`/roles`, { service: "auth" });
       else if (clean === "organizations") output = await get(`/orgs`, { service: "auth" });
       else if (first === "realtime" && ["channels", "connections", "activity"].includes(second || "activity")) output = await get(`/${second || "activity"}`, { service: "realtime" });
-      else if (clean === "flows") output = await get(`${base}/flows`);
-      else if (first === "flows" && second === "runs") output = await get(`${base}/flow-runs`, { params: third ? { flow: third } : {} });
-      else if (first === "flows" && second === "run") {
-        requireConfirmation(trimmed);
-        const rest = clean.replace(/^flows\s+run\s+/, ""); const space = rest.indexOf(" ");
-        output = await post(`${base}/flows/${space < 0 ? rest : rest.slice(0, space)}/run`, { input: parseJson(space < 0 ? "" : rest.slice(space + 1)) });
-      } else if (first === "data" && second === "list") {
+      else if (first === "functions" && second === "runs" && third) output = await get(`${base}/functions/${third}/runs`);
+      else if (first === "data" && second === "list") {
         const [resource, limit] = clean.replace(/^data\s+list\s+/, "").split(/\s+/, 2);
         output = await get(`${base}/resources/${resource}/records`, { params: { per_page: limit || 50 } });
       } else if (first === "data" && second === "get") {
@@ -184,12 +175,10 @@ export default function Console({ env }) {
         if (second === "create") output = await post(`${base}/resources/${resource}/records`, parseJson([id, ...json].join(" ")));
         if (second === "update") output = await patch(`${base}/resources/${resource}/records/${id}`, parseJson(json.join(" ")));
         if (second === "delete") output = await del(`${base}/resources/${resource}/records/${id}`);
-      } else if (clean === "events") output = await get(`${base}/events`);
-      else if (first === "events" && second === "emit") {
-        requireConfirmation(trimmed); const rest = clean.replace(/^events\s+emit\s+/, ""); const space = rest.indexOf(" ");
-        output = await post(`${base}/events`, { name: space < 0 ? rest : rest.slice(0, space), payload: parseJson(space < 0 ? "" : rest.slice(space + 1)) });
-      } else if (clean === "jobs") output = await get(`${base}/jobs`);
-      else if (first === "jobs" && second === "retry") { requireConfirmation(trimmed); output = await post(`${base}/jobs/${third}/retry`); }
+      } else if (first === "events" && second === "send") {
+        requireConfirmation(trimmed); const rest = clean.replace(/^events\s+send\s+/, ""); const space = rest.indexOf(" ");
+        output = await post(`${base}/function-events`, { type: space < 0 ? rest : rest.slice(0, space), data: parseJson(space < 0 ? "" : rest.slice(space + 1)) });
+      } else if (first === "jobs" && second === "retry") { requireConfirmation(trimmed); output = await post(`${base}/function-jobs/${third}/again`); }
       else throw new Error("Unknown command. Run help to see available commands.");
       append(trimmed, output ?? { ok: true });
     } catch (error) { append(trimmed, error.message || String(error), true); } finally { patchTab(id, () => ({ busy: false })); }

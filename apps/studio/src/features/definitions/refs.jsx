@@ -1,4 +1,4 @@
-// Names of the things a definition can point at — policies, flows,
+// Names of the things a definition can point at — policies,
 // schemas, resources — loaded once per open editor so pickers
 // offer real choices instead of free text.
 import { useEffect, useState } from "react";
@@ -7,13 +7,12 @@ import { Select } from "@/shared/components/ui";
 
 const SOURCES = {
   policies: "/policies",
-  flows: "/flows",
   schemas: "/schemas",
   resources: "/resources",
 };
 
 export function useRefs(env) {
-  const [refs, setRefs] = useState({ loaded: false, policies: [], flows: [], schemas: [], resources: [], fields: {}, idTypes: {} });
+  const [refs, setRefs] = useState({ loaded: false, policies: [], schemas: [], resources: [], fields: {}, idTypes: {} });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
