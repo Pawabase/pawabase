@@ -115,18 +115,6 @@ class Webhooks:
             self.store.changed()
         return off
 
-    async def deliveries(self, *, limit: int, webhook: str | None, state: str | None, before: int | None) -> list[dict[str, Any]]:
-        return await self.store.jobs(limit=limit, before=before, kind="webhook", target=webhook, state=state)
-
-    async def delivery(self, id_: int) -> dict[str, Any] | None:
-        rows = await self.store.jobs(limit=1, kind="webhook", id=id_)
-        return {**rows[0], "tries": await self.store.sql("SELECT at, status, error, answer, ms FROM tries WHERE job_id = ? ORDER BY id", id_)} if rows else None
-
-    async def retry(self, name: str, since: str) -> int:
-        """Send everything that failed since then again."""
-        return len(await self.store.sql("UPDATE jobs SET state = 'waiting', attempts = 0, due = ?, error = NULL, status = NULL, finished_at = NULL "
-                                        "WHERE kind = 'webhook' AND target = ? AND state = 'failed' AND created_at >= ? RETURNING id", time.time(), name, since))  # fmt: skip
-
     # ── received ──
 
     async def sources(self) -> list[dict[str, Any]]:
@@ -176,8 +164,10 @@ class Webhooks:
 
         return await self.store.together(work)
 
-    def _start(self, db: sqlite3.Connection, source: str, function: str, id_: int) -> int:
-        return self.store._queue(db, {"kind": "function", "target": function, "started_by": f"webhook:{source}", "body": None, "received_id": id_})
+    def _start(self, db: sqlite3.Connection, source: str, function: str, id_: int, data: Any = None, *, again: bool = False) -> int:
+        """*data* is what it says instead of what came in."""
+        before = db.execute("SELECT max(id) AS id FROM jobs WHERE received_id = ?", (id_,)).fetchone()["id"] if again else None
+        return self.store._queue(db, {"kind": "function", "target": function, "started_by": f"webhook:{source}", "body": data, "received_id": id_, "again_of": before, "by_hand": again})
 
     @staticmethod
     def _prune(db: sqlite3.Connection) -> None:
@@ -222,5 +212,26 @@ class Webhooks:
         raw, headers = bytes(row.pop("body")) if not isinstance(row["body"], str) else row.pop("body").encode(), json.loads(row["headers"])
         return {**row, "headers": headers, "raw": raw, "data": contents(raw, headers) if raw else None}
 
-    async def run_again(self, id_: int, source: str, function: str) -> int:
-        return await self.store.together(lambda db: self._start(db, source, function, id_))
+    async def run_again(self, id_: int, source: str, function: str, data: Any = None) -> int:
+        return await self.store.together(lambda db: self._start(db, source, function, id_, data, again=True))
+
+    async def replay(self, ids: list[int] | None, source: str | None, since: str) -> int:
+        """Run functions with messages again: with *ids*, or with every one since then whose last run failed."""
+        which = f"r.id IN ({', '.join('?' * len(ids))}) AND (j.state IS NULL OR j.state NOT IN ('waiting', 'running'))" if ids else "j.state = 'failed' AND r.at >= ?"
+
+        def work(db: sqlite3.Connection) -> int:
+            rows = db.execute("SELECT r.id, i.name, i.function FROM received r JOIN incoming i ON i.name = r.source AND i.function IS NOT NULL "
+                              "LEFT JOIN jobs j ON j.id = (SELECT max(id) FROM jobs WHERE received_id = r.id) "
+                              f"WHERE r.refused IS NULL AND (? IS NULL OR r.source = ?) AND {which} ORDER BY r.id LIMIT 500", (source, source, *(ids or [since]))).fetchall()  # fmt: skip
+            for row in rows:
+                self._start(db, row["name"], row["function"], row["id"], again=True)
+            return len(rows)
+
+        return await self.store.together(work)
+
+    async def timeline(self, source: str | None, since: str, step: int) -> list[dict[str, Any]]:
+        return await self.store.sql(
+            "SELECT CAST(strftime('%s', r.at) AS INTEGER) / ? * ? AS t, count(*) AS total, sum(r.refused IS NOT NULL OR coalesce(j.state, '') = 'failed') AS failed "
+            "FROM received r LEFT JOIN jobs j ON j.id = (SELECT max(id) FROM jobs WHERE received_id = r.id) WHERE r.at >= ? AND (? IS NULL OR r.source = ?) GROUP BY 1 ORDER BY 1",
+            step, step, since, source, source,
+        )  # fmt: skip

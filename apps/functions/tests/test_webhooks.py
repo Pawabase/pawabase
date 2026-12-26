@@ -74,7 +74,7 @@ async def test_an_address_that_has_been_dead_for_days_is_turned_off(api, monkeyp
     assert (await hooks(api, "GET", "/webhook-deliveries")).json()["data"][0]["state"] == "failed"
     await hooks(api, "PATCH", "/webhooks/crm", 200, json={"enabled": True})
     api.outside.answer = lambda request: httpx.Response(200)
-    assert (await hooks(api, "POST", "/webhooks/crm/retry", 202, json={})).json() == {"count": 1}
+    assert (await hooks(api, "POST", "/webhook-deliveries/replay", 202, json={"failed": True, "target": "crm"})).json() == {"count": 1}
     await api.service.worker.drain()
     assert (await hooks(api, "GET", "/webhook-deliveries")).json()["data"][0]["state"] == "done"
 
@@ -208,6 +208,13 @@ async def test_one_that_is_off_asks_to_be_sent_again_and_a_run_can_be_done_again
     await hooks(api, "POST", f"/received-webhooks/{row['id']}/again", 202)
     await api.service.worker.drain()
     assert len(api.runner.asked) == 3 and api.runner.asked[-1][0]["event"]["data"] == {"a": "1", "b": "2"}
+    await hooks(api, "POST", f"/received-webhooks/{row['id']}/again", 202, json={"data": {"a": 3}})
+    await api.service.worker.drain()
+    assert api.runner.asked[-1][0]["event"]["data"] == {"a": 3}
+    whole = (await hooks(api, "GET", f"/received-webhooks/{row['id']}")).json()
+    assert [(len(r["tries"]), r["by_hand"]) for r in whole["runs"]] == [(1, True), (1, True), (2, False)] and whole["data"] == {"a": "1", "b": "2"}
+    assert (await hooks(api, "POST", "/received-webhooks/replay", 202, json={"ids": [row["id"]]})).json() == {"count": 1}
+    assert (await hooks(api, "GET", "/received-webhooks/timeline")).json()["data"][0]["total"] == 1
 
 
 async def test_only_the_latest_messages_are_kept_and_never_one_that_waits(api, monkeypatch):

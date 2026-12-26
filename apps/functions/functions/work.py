@@ -159,11 +159,14 @@ class Worker:
             got = await self.f.webhooks.message(job["received_id"])
             if got is None:
                 return None, "The message is no longer kept.", False
-            headers, body = got["headers"], got["raw"]
+            headers, body, data, id_ = got["headers"], got["raw"], got["data"], got["key"] or str(got["id"])
+            if job["body"] is not None:  # run again with other data
+                headers, body, data, id_ = {**headers, "content-type": "application/json"}, json.dumps(job["body"]).encode(), job["body"], f"replay-{job['id']}"
+                headers.pop("content-length", None)
             trigger |= {"kind": "webhook", "name": got["source"]}
-            event = {"id": got["key"] or str(got["id"]), "type": got["type"], "time": got["at"], "source": got["source"], "data": got["data"]}
+            event = {"id": id_, "type": got["type"], "time": got["at"], "source": got["source"], "data": data}
         answer = await self.f.run(function, method="POST", headers=headers, body=body, depth=job["depth"], patient=True, trigger=trigger, event=event)
-        await self.f.store.record(name, "POST", "/", answer.status, answer.failed, answer.ms, answer.logs, job["started_by"])
+        await self.f.store.record(name, "POST", "/", answer.status, answer.failed, answer.ms, answer.logs, job["started_by"], job["id"])
         if not answer.failed and answer.status < 400:
             return answer.status, None, False
         said = next((text for level, text in reversed(answer.logs) if level == "error"), None) or answer.body[:500].decode("utf-8", "replace")

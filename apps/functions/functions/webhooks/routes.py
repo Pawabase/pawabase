@@ -14,8 +14,10 @@ from gatekit.errors import PawabaseError
 from pydantic import BaseModel, Field, model_validator
 from sillo import HttpContext, Router, SilloApp, accepted, created, json, no_content
 
-from functions.automation import PATTERN, limit_of, told
+from functions import history
+from functions.automation import PATTERN
 from functions.bridge import MAX_WAITING
+from functions.history import MANY, asked_again, limit_of, number, span_of
 from functions.runtime import HOP
 from functions.service import Functions, service_of
 from functions.webhooks.verify import CHECKS, UNSIGNED, Refused, contents
@@ -50,7 +52,11 @@ class NewSecret(BaseModel):
     keep_old: bool = True
 
 
-class Retry(BaseModel):
+class ReplayReceived(BaseModel):
+    """These messages, or without *ids* every one whose function failed in the last *hours*."""
+
+    ids: list[int] | None = Field(default=None, min_length=1, max_length=MANY)
+    source: str | None = None
     hours: int = Field(default=24, ge=1, le=24 * 30)
 
 
@@ -142,10 +148,6 @@ def register(r: Router) -> None:
     def incoming(f: Functions, row: dict[str, Any]) -> dict[str, Any]:
         return {**shown(row), "has_secret": bool(f.store.open(row["sealed"])), "url": f"{(f.settings.project_url or 'http://localhost').rstrip('/')}/webhooks/v1/{row['name']}"}
 
-    def before(ctx: HttpContext) -> int | None:
-        said = str(ctx.query_params.get("before") or "")
-        return int(said) if said.isdigit() else None
-
     # ── sent ──
 
     @r.get("/webhooks", tags=["webhooks"], summary="Addresses that are told about events, with their last day")
@@ -199,39 +201,7 @@ def register(r: Router) -> None:
         body = {"id": secrets.token_hex(13), "type": "webhook.test", "time": datetime.now(UTC).isoformat(), "data": {"hello": "world"}}
         return accepted({"id": await f.enqueue({"kind": "webhook", "target": name, "started_by": "webhook.test", "event_type": "webhook.test", "body": body})})
 
-    @r.post("/webhooks/{name}/retry", tags=["webhooks"], request_model=Retry, summary="Send everything that failed lately again")
-    async def retry_all(ctx: HttpContext, name: str, payload: Retry):
-        manage(ctx)
-        f = service_of(ctx)
-        await webhook_of(f, name)
-        count = await f.webhooks.retry(name, (datetime.now(UTC) - timedelta(hours=payload.hours)).isoformat(timespec="milliseconds"))
-        f.worker.wake.set()
-        return accepted({"count": count})
-
-    @r.get("/webhook-deliveries", tags=["webhooks"], summary="What was sent, newest first. `before` continues after the last id")
-    async def deliveries(ctx: HttpContext):
-        manage(ctx)
-        query = ctx.query_params
-        rows = await service_of(ctx).webhooks.deliveries(limit=limit_of(ctx), webhook=query.get("webhook") or None, state=query.get("state") or None, before=before(ctx))
-        return {"data": [{key: value for key, value in told(row).items() if key != "body"} for row in rows]}
-
-    @r.get("/webhook-deliveries/{id:int}", tags=["webhooks"], summary="One message with every try and what was answered")
-    async def delivery(ctx: HttpContext, id: int):
-        manage(ctx)
-        if (row := await service_of(ctx).webhooks.delivery(id)) is None:
-            raise refuse("There is no such message. Only the latest are kept.", "not_found", 404)
-        return told(row)
-
-    @r.post("/webhook-deliveries/{id:int}/again", tags=["webhooks"], summary="Send one again, with the same id")
-    async def again(ctx: HttpContext, id: int):
-        manage(ctx)
-        f = service_of(ctx)
-        if await f.webhooks.delivery(id) is None:
-            raise refuse("There is no such message. Only the latest are kept.", "not_found", 404)
-        if not await f.store.again(id):
-            raise refuse("It is still waiting or being sent.", "not_finished", 409)
-        f.worker.wake.set()
-        return accepted({"id": id})
+    history.register(r, "/webhook-deliveries", "webhook", "webhooks", "webhook")
 
     # ── received ──
 
@@ -283,19 +253,35 @@ def register(r: Router) -> None:
     async def received(ctx: HttpContext):
         manage(ctx)
         query = ctx.query_params
-        return {"data": await service_of(ctx).webhooks.received(limit=limit_of(ctx), source=query.get("source") or None, result=query.get("result") or None, before=before(ctx))}
+        return {"data": await service_of(ctx).webhooks.received(limit=limit_of(ctx), source=query.get("source") or None, result=query.get("result") or None, before=number(ctx, "before"))}
 
-    @r.get("/received-webhooks/{id:int}", tags=["webhooks"], summary="One message as it came")
-    async def message(ctx: HttpContext, id: int):
+    @r.get("/received-webhooks/timeline", tags=["webhooks"], summary="How many came in, and were refused or failed, over the last `hours`")
+    async def received_over_time(ctx: HttpContext):
         manage(ctx)
-        if (row := await service_of(ctx).webhooks.message(id)) is None:
-            raise refuse("There is no such message. Only the latest are kept.", "not_found", 404)
-        return {key: value for key, value in row.items() if key != "raw"}
+        since, step = span_of(ctx)
+        return {"step": step, "data": await service_of(ctx).webhooks.timeline(ctx.query_params.get("source") or None, since, step)}
 
-    @r.post("/received-webhooks/{id:int}/again", tags=["webhooks"], summary="Run its function with it again")
-    async def run_again(ctx: HttpContext, id: int):
+    @r.post("/received-webhooks/replay", tags=["webhooks"], request_model=ReplayReceived, summary="Run the function with several messages again: these, or all that failed lately")
+    async def replay_received(ctx: HttpContext, payload: ReplayReceived):
         manage(ctx)
         f = service_of(ctx)
+        count = await f.webhooks.replay(payload.ids, payload.source, (datetime.now(UTC) - timedelta(hours=payload.hours)).isoformat(timespec="milliseconds"))
+        f.worker.wake.set()
+        return accepted({"count": count})
+
+    @r.get("/received-webhooks/{id:int}", tags=["webhooks"], summary="One message as it came, and every run of its function with it")
+    async def message(ctx: HttpContext, id: int):
+        manage(ctx)
+        f = service_of(ctx)
+        if (row := await f.webhooks.message(id)) is None:
+            raise refuse("There is no such message. Only the latest are kept.", "not_found", 404)
+        runs = [await history.whole(f.store, job["id"], "function") for job in await f.store.jobs(limit=20, received_id=id)]
+        return {**{key: value for key, value in row.items() if key != "raw"}, "runs": [run for run in runs if run]}
+
+    @r.post("/received-webhooks/{id:int}/again", tags=["webhooks"], summary="Run its function with it again, as it came or with other data")
+    async def run_again(ctx: HttpContext, id: int):
+        manage(ctx)
+        f, payload = service_of(ctx), await asked_again(ctx)
         row = await f.webhooks.message(id)
         if row is None or row["refused"]:
             raise refuse("There is no such message, or it was refused.", "not_found", 404)
@@ -304,7 +290,7 @@ def register(r: Router) -> None:
         source = await source_of(f, row["source"])
         if not source["function"]:
             raise refuse("Choose a function for this webhook first.", "no_function", 409)
-        made = await f.webhooks.run_again(id, source["name"], source["function"])
+        made = await f.webhooks.run_again(id, source["name"], source["function"], payload.data)
         f.worker.wake.set()
         return accepted({"id": made})
 

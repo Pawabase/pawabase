@@ -12,6 +12,8 @@ from gatekit.errors import PawabaseError
 from pydantic import BaseModel, Field, model_validator
 from sillo import HttpContext, Router, accepted, created, no_content
 
+from functions import history
+from functions.history import asked_again, limit_of, told
 from functions.service import Functions, service_of
 from functions.work import next_time
 
@@ -61,15 +63,6 @@ class NewEvent(BaseModel):
     data: Any = None
 
 
-def limit_of(ctx: HttpContext, usual: int = 100) -> int:
-    asked = str(ctx.query_params.get("limit") or "")
-    return min(500, max(1, int(asked))) if asked.isdigit() else usual
-
-
-def told(job: dict[str, Any]) -> dict[str, Any]:
-    return {**job, "due": None if job["state"] != "waiting" else job["due"]}
-
-
 def register(r: Router) -> None:
     async def trigger_of(f: Functions, id_: int) -> dict[str, Any]:
         row = next((t for t in await f.store.triggers() if t["id"] == id_), None)
@@ -83,6 +76,15 @@ def register(r: Router) -> None:
     async def triggers(ctx: HttpContext):
         manage(ctx)
         return {"data": await service_of(ctx).store.triggers(ctx.query_params.get("function") or None)}
+
+    @r.get("/triggers/{id:int}", tags=["triggers"], summary="One trigger, with the next times of a schedule")
+    async def trigger(ctx: HttpContext, id: int):
+        manage(ctx)
+        row = await trigger_of(service_of(ctx), id)
+        times = [row["next_at"]] if row["enabled"] and row["next_at"] else []
+        while times and len(times) < 5:
+            times.append(next_time(row, times[-1]))
+        return {**row, "upcoming": times}
 
     @r.post("/functions/{name}/triggers", tags=["triggers"], request_model=NewTrigger, summary="Start a function when something happens, or by the clock")
     async def add(ctx: HttpContext, name: str, payload: NewTrigger):
@@ -121,14 +123,15 @@ def register(r: Router) -> None:
         await service_of(ctx).store.delete_trigger(id)
         return no_content()
 
-    @r.post("/triggers/{id:int}/run", tags=["triggers"], summary="Run a schedule now")
+    @r.post("/triggers/{id:int}/run", tags=["triggers"], summary="Run a schedule now, with its own data or other data")
     async def run_now(ctx: HttpContext, id: int):
         manage(ctx)
-        f = service_of(ctx)
+        f, payload = service_of(ctx), await asked_again(ctx)
         row = await trigger_of(f, id)
         if row["kind"] != "schedule":
             raise PawabaseError("Only a schedule can be run by hand. Send its event instead.", status=409, code="not_a_schedule")
-        return accepted({"id": await f.enqueue({"kind": "function", "target": row["function"], "started_by": "schedule", "body": row["data"]})})
+        return accepted({"id": await f.enqueue({"kind": "function", "target": row["function"], "started_by": "schedule", "trigger_id": id, "by_hand": True,
+                                             "body": payload.data if "data" in payload.model_fields_set else row["data"]})})  # fmt: skip
 
     # ── events, and what they started ──
 
@@ -156,18 +159,4 @@ def register(r: Router) -> None:
         await f.publish(made)
         return accepted({"id": made["id"]})
 
-    @r.get("/function-jobs", tags=["events"], summary="Work that runs on its own: waiting, running, done and failed")
-    async def jobs(ctx: HttpContext):
-        manage(ctx)
-        query, store = ctx.query_params, service_of(ctx).store
-        only = {name: query.get(name) or None for name in ("state", "kind", "target")}
-        return {"data": [told(job) for job in await store.jobs(limit=limit_of(ctx), **only)], "waiting": await store.waiting()}
-
-    @r.post("/function-jobs/{id:int}/again", tags=["events"], summary="Do finished or failed work again")
-    async def again(ctx: HttpContext, id: int):
-        manage(ctx)
-        f = service_of(ctx)
-        if not await f.store.again(id):
-            raise PawabaseError("It is still waiting or running.", status=409, code="not_finished")
-        f.worker.wake.set()
-        return accepted({"id": id})
+    history.register(r, "/function-jobs", "function", "events", "target")
