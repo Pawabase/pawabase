@@ -4,6 +4,7 @@ from tablo.definitions.fields import (
     SchemaError,
     compile_model,
     compile_schemas,
+    validate_fields,
     validate_payload,
 )
 from tablo.definitions.transformers import (
@@ -61,6 +62,11 @@ def test_refs_and_errors():
         compile_model("Bad", [{"name": "a", "type": "string"}, {"name": "a", "type": "string"}])
     with pytest.raises(SchemaError):
         compile_model("Bad", [{"name": "a", "type": "ref", "schema": "Missing"}])
+
+
+def test_what_an_array_holds_is_described_not_named():
+    with pytest.raises(SchemaError, match="items says what the array holds"):
+        validate_fields([{"name": "tags", "type": "array", "items": "string"}])
 
 
 def test_templates():

@@ -90,7 +90,8 @@ def register(r: Router, tablo: Tablo) -> None:
                 await cdc.apply(tablo)
         else:
             count = len(found)
-        rows = [{name: decode_value(None, value) for name, value in dict(row).items()} for row in found]
+        kinds = await _documents(confined, payload.sql, found)
+        rows = [{name: decode_value(kinds.get(name), value) for name, value in dict(row).items()} for row in found]
         return {"columns": list(rows[0]) if rows else [], "rows": rows, "row_count": count}
 
     @r.post("/search", auth=SERVICE, tags=["internal"], request_model=SearchBody, summary="Search a resource by text or by vector")
@@ -181,6 +182,15 @@ def register(r: Router, tablo: Tablo) -> None:
         state = await tablo.state()
         removed = await tablo.cache_invalidate(state, payload.tags)
         return {"removed": removed}
+
+
+async def _documents(source: Any, sql: str, rows: list[Any]) -> dict[str, dict[str, str]]:
+    """Which columns hold JSON, so they are given back as lists and objects. The driver gives them as text; the statement knows their types."""
+    if source.dialect != "postgres" or not any(isinstance(value, str) and value[:1] in "{[" for row in rows for value in dict(row).values()):
+        return {}
+    async with source.transaction() as transaction:
+        columns = (await transaction._connection.prepare(sql)).get_attributes()
+    return {column.name: {"type": "json"} for column in columns if column.type.name in ("json", "jsonb")}
 
 
 async def _write(source: Any, sql: str, params: list[Any]) -> tuple[int, list[Any]]:
