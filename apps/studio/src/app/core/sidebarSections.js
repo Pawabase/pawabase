@@ -19,8 +19,13 @@ export function movedAddress(key, path) {
 /** Traffic's views: the numbers. What happened, one line at a time, is the Logs page. */
 export const TRAFFIC_SECTIONS = [["overview", "Overview", "overview"], ["bandwidth", "Bandwidth", "usage"], ["locations", "Locations", "globe"]];
 
-/** Functions' views. The address names them in ``?view=``. */
-export const FUNCTION_SECTIONS = [["schedules", "Schedules", "schedules"], ["events", "Events", "events"], ["values", "Values", "keys"]];
+/** Functions' views, as its sidebar groups them. The address names them in ``?view=``. */
+export const FUNCTION_GROUPS = [
+  { title: "Build", items: [["functions", "Functions", "functions"], ["values", "Variables", "keys"]] },
+  { title: "Automate", items: [["schedules", "Schedules", "schedules"], ["events", "Events", "events"]] },
+  { title: "Monitor", items: [["runs", "Runs", "pulse"]] },
+];
+export const FUNCTION_SECTIONS = FUNCTION_GROUPS.flatMap((group) => group.items).filter(([key]) => key !== "functions");
 
 /** Analytics' views: how the running project is doing, service by service. */
 export const ANALYTICS_SECTIONS = [["overview", "Overview", "overview"], ["queries", "Query performance", "database"], ["network", "Network", "usage"], ["svc:tablo", "Data API", "tables"], ["svc:idhub", "Sign-in", "users"], ["svc:storage_api", "Storage", "layers"], ["svc:realtime", "Realtime", "layers"], ["mail", "Mail", "mail"]];

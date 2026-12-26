@@ -4,7 +4,7 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
-- **Functions are part of every project.** Write JavaScript or TypeScript and it runs in your project, each call in a sandbox of its own, at `/functions/v1/<name>` for your apps, for signed-in people (with a role, if you say so) or for anyone. In Studio, Functions has an editor, a place to try code before deploying it, runs with their logs, and values for keys.
+- **Functions are part of every project.** Write JavaScript or TypeScript and it runs in your project, each call in a sandbox of its own, at `/functions/v1/<name>` for your apps, for signed-in people (with a role, if you say so) or for anyone. In Studio, Functions has an editor, a place to try code before deploying it, runs with their logs, and variables for keys. Each function has an overview with how to call it, and its last 30 versions are kept: any of them can be read and deployed again.
   - **Packages from npm**, installed when you deploy, from the code's imports. Versions stay the same until you change them.
   - **Events**: a function runs when a row is added, changed or deleted, when someone signs up, or on an event your code sends. **Schedules**: by a cron expression, or every so many seconds. Work that fails is tried again, and kept with its error if it never succeeds. A function cannot start itself for ever.
   - **The project from inside a function**: `user`, `pawabase` (the client as whoever called, under their policies), `can()` to ask a policy, and `cache`, `emit()` and `queue()`. `admin` (past every policy) and `sql` are off until you allow them for the function. The code never holds a key.

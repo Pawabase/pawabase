@@ -66,8 +66,8 @@ export function WithChanges({ title = "Replay with changes", action = "Replay", 
 const BARS = 48;
 export const SPANS = [["24", "24 hours"], ["168", "7 days"], ["720", "30 days"]];
 
-/** How many ran and failed, a bar for each stretch of time. */
-export function Timeline({ path, params, hours, onHours }) {
+/** How many ran and failed, a bar for each stretch of time, and how long they took where that is known. */
+export function Timeline({ path, params, hours, onHours, spans = SPANS, className = "mb-4" }) {
   const got = useApi(`${path}/timeline`, { params: { ...params, hours }, interval: 15_000 });
   const step = got.data?.step || 1800;
   const at = Object.fromEntries((got.data?.data || []).map((bar) => [bar.t, bar]));
@@ -77,15 +77,17 @@ export function Timeline({ path, params, hours, onHours }) {
   const most = Math.max(1, ...bars.map((bar) => bar.total));
   const failed = sum("failed");
   return (
-    <div className="mb-4 rounded-lg border border-line px-4 pt-3 pb-3.5">
-      <div className="mb-3 flex items-center gap-4 text-ui tabular-nums">
+    <div className={cn("rounded-lg border border-line px-4 pt-3 pb-3.5", className)}>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-ui tabular-nums">
         <span>{sum("total").toLocaleString()} <span className="text-muted">runs</span></span>
         <span className={failed ? "text-danger" : ""}>{failed.toLocaleString()} <span className={failed ? "" : "text-muted"}>failed</span></span>
-        <div className="ml-auto"><Segmented value={hours} onChange={onHours } options={SPANS} /></div>
+        {got.data?.middle != null && <span>{timeOf(got.data.middle)} <span className="text-muted">typical</span></span>}
+        {got.data?.slow != null && <span>{timeOf(got.data.slow)} <span className="text-muted">slowest 5%</span></span>}
+        <div className="ml-auto"><Segmented value={hours} onChange={onHours } options={spans} /></div>
       </div>
-      <div className="flex h-14 items-end gap-[3px]" role="img" aria-label={`${sum("total")} $runs, ${failed} failed`}>
+      <div className="flex h-14 items-end gap-[3px]" role="img" aria-label={`${sum("total")} runs, ${failed} failed`}>
         {bars.map((bar) => (
-          <div key={bar.t} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${new Date(bar.t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${bar.total} $runs${bar.failed ? `, ${bar.failed} failed` : ""}`}>
+          <div key={bar.t} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${new Date(bar.t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${bar.total} runs${bar.failed ? `, ${bar.failed} failed` : ""}`}>
             {bar.total === 0 ? <span className="h-0.5 rounded-full bg-line" /> : <span className="flex min-h-1 flex-col overflow-hidden rounded-[2px] bg-line-strong" style={{ height: `${(bar.total / most) * 100}%` }}>
               {bar.failed > 0 && <span className="min-h-0.5 bg-danger" style={{ height: `${(bar.failed / bar.total) * 100}%` }} />}
             </span>}
