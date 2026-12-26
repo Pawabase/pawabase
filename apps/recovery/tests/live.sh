@@ -3,7 +3,7 @@
 #   apps/recovery/tests/live.sh postgres | sqlite      IMAGE=pawabase/recovery:dev
 set -euo pipefail
 ENGINE="$1"; IMAGE="${IMAGE:-pawabase/recovery:dev}"; R="recovery-live-$ENGINE"
-clean() { docker rm -fv "$R-store" "$R-db" "$R" >/dev/null 2>&1 || true; docker volume rm "$R-data" "$R-functions" "$R-state" >/dev/null 2>&1 || true; docker network rm "$R" >/dev/null 2>&1 || true; }
+clean() { docker rm -fv "$R-sts" "$R-store" "$R-db" "$R" >/dev/null 2>&1 || true; docker volume rm "$R-data" "$R-functions" "$R-state" >/dev/null 2>&1 || true; docker network rm "$R" >/dev/null 2>&1 || true; }
 trap 'code=$?; [ $code = 0 ] || docker logs --tail 40 "$R" 2>&1; clean; exit $code' EXIT
 clean; docker network create "$R" >/dev/null
 say() { printf '%s %s\n' "$(date -u +%T)" "$*"; }
@@ -13,8 +13,9 @@ same() { [ "$1" = "$2" ] || { echo "expected '$2', found '$1'"; exit 1; }; }
 
 docker run -d --name "$R-store" --network "$R" --entrypoint sh chrislusf/seaweedfs:latest -c \
   'echo "{\"identities\":[{\"name\":\"t\",\"credentials\":[{\"accessKey\":\"test\",\"secretKey\":\"testtest\"}],\"actions\":[\"Admin\",\"Read\",\"Write\",\"List\"]}]}" > /s3.json; exec weed server -dir=/tmp -s3 -s3.config=/s3.json -ip.bind=0.0.0.0' >/dev/null
-settings=(-e "RECOVERY_ENGINE=$ENGINE" -e RECOVERY_DAYS=7 -e RECOVERY_BUCKET=past -e RECOVERY_PREFIX=one -e "RECOVERY_ENDPOINT=http://$R-store:8333" -e RECOVERY_ACCESS_KEY=test
-  -e RECOVERY_SECRET_KEY=testtest -e RECOVERY_TICK="${TICK:-4}" -e POSTGRES_PASSWORD=secret -e "RECOVERY_DB_HOST=$R-db" -v "$R-state:/state" -v "$R-functions:/functions" --memory 512m)
+docker run -d --name "$R-sts" --network "$R" -v "$(cd "$(dirname "$0")" && pwd)/sts.py:/sts.py:ro" --entrypoint python3 "$IMAGE" -u /sts.py >/dev/null
+settings=(-e "RECOVERY_ENGINE=$ENGINE" -e RECOVERY_DAYS=7 -e RECOVERY_BUCKET=past -e RECOVERY_PREFIX=one -e "RECOVERY_ENDPOINT=http://$R-store:8333" -e RECOVERY_ROLE_ARN=arn:aws:iam::1:role/past
+  -e RECOVERY_TOKEN=the-projects-token -e "RECOVERY_STS_ENDPOINT=http://$R-sts" -e RECOVERY_TICK="${TICK:-4}" -e POSTGRES_PASSWORD=secret -e "RECOVERY_DB_HOST=$R-db" -v "$R-state:/state" -v "$R-functions:/functions" --memory 512m)
 files() { docker run --rm -i -v "$R-data:/data" -v "$R-functions:/functions" --entrypoint python3 "$IMAGE" -c "$1"; }
 make_functions() { files "
 import sqlite3, os
@@ -56,4 +57,5 @@ same "$(sql 'SELECT title FROM notes ORDER BY 1' | tr '\n' ',')" "a mistake,at t
 say "a restore that does not work out is put back"
 stopped; rec undo; started; rec begin
 same "$(sql 'SELECT title FROM notes ORDER BY 1' | tr '\n' ',')" "after,before the first copy,kept,"
+given="$(docker logs "$R-sts" 2>&1 | grep -c "key given")"; say "$given keys given"; [ "$given" -ge 2 ]; [ -z "$(docker logs "$R-sts" 2>&1 | grep refused)" ]
 docker stats --no-stream --format 'memory {{.MemUsage}}' "$R"; say "all good"
