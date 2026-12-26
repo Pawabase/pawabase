@@ -16,7 +16,7 @@ curl -fsSL --retry 5 --retry-all-errors "https://github.com/$REPO/releases/downl
 SAVE="$(mktemp -d)"; cp -a compose.yml docker "$SAVE/"; [ -f RELEASE ] && cp RELEASE "$SAVE/" || true
 put() { rm -rf compose.yml docker; cp -a "$WORK/compose.yml" "$WORK/docker" .; [ -f "$WORK/RELEASE" ] && cp "$WORK/RELEASE" RELEASE || echo "$VERSION" > RELEASE; }
 put
-if single; then . docker/vm/lib.sh; run_single && { echo "deploy $OLD -> $VERSION"; exit 0; }; fi   # started again with the new scripts
+if single; then . docker/vm/lib.sh; run_single && { bash docker/vm/recovery.sh up || true; echo "deploy $OLD -> $VERSION"; exit 0; }; fi   # started again with the new scripts
 if single || ! . docker/vm/lib.sh || ! $COMPOSE config --quiet || ! database_up || ! $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 300; then
   echo "deploy-v$VERSION did not come up; putting $OLD back" >&2
   rm -rf compose.yml docker; cp -a "$SAVE/compose.yml" "$SAVE/docker" .; [ -f "$SAVE/RELEASE" ] && cp "$SAVE/RELEASE" RELEASE
@@ -24,5 +24,6 @@ if single || ! . docker/vm/lib.sh || ! $COMPOSE config --quiet || ! database_up 
   if single; then run_single || true; else $COMPOSE up -d --no-build --wait --wait-timeout 300 || true; fi
   exit 1
 fi
+bash docker/vm/recovery.sh up || true
 cp versions.env .versions.good
 echo "deploy $OLD -> $VERSION"
