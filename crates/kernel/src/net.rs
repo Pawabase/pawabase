@@ -42,6 +42,6 @@ pub fn check(url: &str, private: bool) -> crate::Result<reqwest::Url> {
 }
 /// A client that only connects to the open internet and follows no redirects. Call [`check`] on the address first. `private` allows this machine too, for development.
 pub fn public_client(private: bool, timeout: Duration) -> reqwest::Client {
-    let builder = reqwest::Client::builder().timeout(timeout).connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).no_proxy().user_agent("Pawabase/1");
+    let builder = reqwest::Client::builder().use_rustls_tls().timeout(timeout).connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).no_proxy().user_agent("Pawabase/1");
     if private { builder } else { builder.dns_resolver(Arc::new(Public)) }.build().expect("a client")
 }

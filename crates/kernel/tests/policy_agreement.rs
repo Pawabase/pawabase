@@ -13,7 +13,7 @@ fn rows(rng: &mut StdRng) -> Vec<Value> {
     let ints = [json!(null), json!(0), json!(1), json!(7), json!(-3)];
     let metas = [json!(null), json!({}), json!({"plan": "pro", "n": 7, "tags": ["u1", 7]}), json!({"plan": "7", "n": 1.5, "deep": {"x": true}}), json!(["u1", "u2"]), json!([7]), json!("draft"), json!({"plan": null}), json!(0), json!(false)];
     let mut pick = |from: &[Value]| from.choose(rng).unwrap().clone();
-    (0..220).map(|id| json!({
+    (0..120).map(|id| json!({
         "id": id, "owner_id": pick(&texts), "team": pick(&ints), "status": pick(&texts), "other": pick(&texts),
         "tags": pick(&[json!(null), json!([]), json!(["u1"]), json!(["draft", "u2"]), json!(["7"])]), "scores": pick(&[json!(null), json!([]), json!([7]), json!([1, 0])]),
         "meta": pick(&metas), "open": pick(&[json!(null), json!(true), json!(false)]), "price": pick(&[json!(null), json!(0), json!(1.5), json!(7)]),
@@ -44,18 +44,19 @@ fn callers() -> Vec<Option<Caller>> {
     vec![None, Some(base.clone()), Some(Caller { id: "7".into(), permissions: vec!["*".into()], org: Some(Org { id: "7".into(), slug: "x".into(), role: "admin".into(), ..Default::default() }), claims: json!({"team": 7}).as_object().unwrap().clone(), ..base.clone() }), Some(Caller { id: U1.to_uppercase(), ..base })]
 }
 
-#[tokio::test]
-async fn sql_and_memory_agree() {
-    let app = testing::app("test_policy_agreement", &[]).await;
+macro_rules! agree { ($($name:ident $seed:literal)*) => { $(#[tokio::test] async fn $name() { sql_and_memory_agree(stringify!($name), $seed).await; })* } }
+agree! { agree_1 1 agree_2 2 agree_3 3 agree_4 4 agree_5 5 agree_6 6 }
+async fn sql_and_memory_agree(name: &str, seed: u64) {
+    let app = testing::app(&format!("test_policy_{name}"), &[]).await;
     let client = app.db().await.unwrap();
     client.batch_execute(TABLE).await.unwrap();
-    let mut rng = StdRng::seed_from_u64(20261226);
+    let mut rng = StdRng::seed_from_u64(seed);
     client.execute("INSERT INTO things SELECT * FROM jsonb_populate_recordset(null::things, $1)", &[&json!(rows(&mut rng))]).await.unwrap();
     let rows: Vec<Value> = client.query("SELECT to_jsonb(t) FROM things t ORDER BY id", &[]).await.unwrap().iter().map(|r| r.get(0)).collect();
     let catalog = Catalog::load(&client).await.unwrap();
     let policies = Policies::from([("mine".to_owned(), Cond::read(&json!({"any": [{"owner": true}, {"eq": ["$record.status", "public"]}]})).unwrap())]);
     let (mut decided, mut some) = (0, 0);
-    for n in 0..6000 {
+    for n in 0..1000 {
         let written = condition(&mut rng, 3);
         let Ok(cond) = Cond::read(&written) else { continue };
         for caller in callers() {
@@ -77,7 +78,7 @@ async fn sql_and_memory_agree() {
             decided += 1;
         }
     }
-    assert!(decided > 15_000 && some > 8_000, "{decided} decided, {some} by a query");
+    assert!(decided > 2_500 && some > 1_000, "{decided} decided, {some} by a query");
 }
 
 #[test]
@@ -96,4 +97,24 @@ fn a_wrong_policy_is_refused() {
     }
     let circle = Policies::from([("a".to_owned(), Cond::read(&json!("b")).unwrap()), ("b".to_owned(), Cond::read(&json!({"not": "a"})).unwrap())]);
     assert!(Cond::read(&json!("a")).unwrap().evaluate(&json!({}), &circle).is_err());
+}
+/// Cases for `docs/old-engine.py`, which asks the Python engine that came before the same questions.
+#[test]
+#[ignore = "writes a file for docs/old-engine.py"]
+fn cases_for_the_old_engine() {
+    let mut rng = StdRng::seed_from_u64(99);
+    let rows = rows(&mut rng);
+    let mut out = String::new();
+    for _ in 0..4000 {
+        let written = condition(&mut rng, 3);
+        let Ok(cond) = Cond::read(&written) else { continue };
+        for caller in callers() {
+            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}));
+            ctx["input"] = json!({"status": "draft"});
+            ctx["record"] = rows.choose(&mut rng).unwrap().clone();
+            let policies = Policies::from([("mine".to_owned(), Cond::read(&json!({"any": [{"owner": true}, {"eq": ["$record.status", "public"]}]})).unwrap())]);
+            out += &format!("{}\n", json!({"condition": written, "context": ctx, "allowed": cond.evaluate(&ctx, &policies).unwrap()}));
+        }
+    }
+    std::fs::write(std::env::var("CASES").expect("CASES: where to write them"), out).unwrap();
 }

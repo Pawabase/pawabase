@@ -15,7 +15,7 @@ pub fn settings(name: &str) -> Settings {
     Settings {
         database_url: format!("{server}/{name}"), database_connections: 8, statement_timeout: Duration::from_secs(10), listen: (Ipv4Addr::LOCALHOST, 0).into(), tls_listen: None, tls_cert: None, tls_key: None, tls_domains: vec![],
         public_url: "http://localhost:8000".into(), data: std::env::temp_dir().join(format!("pawabase-{name}-{}", crate::id())), secret: "a secret only used by the tests, long enough".into(),
-        publishable_key: Some(PUBLISHABLE.into()), secret_key: Some(SECRET.into()), admin_email: None, admin_password: None, allowed_origins: vec![], trusted_proxies: 1, rate_per_minute: 0, max_body: 10 << 20,
+        publishable_key: Some(PUBLISHABLE.into()), secret_key: Some(SECRET.into()), admin_email: None, admin_password: None, allowed_origins: vec![], trusted_proxies: 1, rate_per_minute: 0, max_body: 10 << 20, studio: "studio/dist".into(),
         functions: Functions { on: true, memory: 64 << 20, time: Duration::from_secs(10), at_once: 8, private_network: true, runner: concat!(env!("CARGO_MANIFEST_DIR"), "/../../runner/runner.wasm").into(), esbuild: std::env::var("ESBUILD").unwrap_or_else(|_| "esbuild".into()).into() },
         storage: Storage::default(), smtp_url: None, mail_from: None,
     }

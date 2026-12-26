@@ -25,3 +25,7 @@ spin-factor-wasi.workspace = true
 spin-factor-variables.workspace = true
 spin-factor-outbound-networking.workspace = true
 spin-factor-outbound-http.workspace = true
+
+# Spin's tracing asks for the system's OpenSSL; built in, the program needs nothing beside it
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }

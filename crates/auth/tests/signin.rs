@@ -138,7 +138,7 @@ impl pawabase_auth::Hooks for Say {
         Ok(match function {
             "choosy" => json!({"allow": !payload["email"].as_str().unwrap_or_default().starts_with("bad"), "message": "Not you."}),
             "vague" => json!({"ok": true}),
-            "slow" => { tokio::time::sleep(std::time::Duration::from_secs(5)).await; json!({"allow": true}) }
+            "slow" => { tokio::time::sleep(std::time::Duration::from_secs(30)).await; json!({"allow": true}) }
             "adds" => json!({"claims": {"plan": "gold", "roles": ["boss"], "sub": "someone"}, "roles": ["boss"], "sub": "someone", "org": "x"}),
             _ => anyhow::bail!("no such function"),
         })
