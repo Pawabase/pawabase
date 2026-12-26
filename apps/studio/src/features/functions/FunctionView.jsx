@@ -5,6 +5,7 @@ import { Badge, Button, cn, CopyText, Empty, ErrorNote, Field, Input, PageTabs, 
 import { del, patch, post, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
+import { formatted } from "@/features/functions/format";
 import { causeOf } from "@/features/runs/Runs";
 import { Logs } from "@/features/runs/parts";
 import Triggers from "@/features/functions/Triggers";
@@ -26,8 +27,17 @@ export default function FunctionView({ name, onBack }) {
   const [busy, setBusy] = useState("");
   const [adding, setAdding] = useState(false);
   const toast = useToast();
+  const tools = useRef(null);
+  const [laid, setLaid] = useState(null); // the deployed code, laid out to be read: that alone is not a change
   const deployed = loaded.data;
-  const edited = source !== null && source !== deployed?.source;
+  const text = deployed?.source;
+  useEffect(() => {
+    if (text === undefined) return undefined;
+    let here = true;
+    formatted(text).then((made) => { if (here) setLaid(made?.code ?? text); }, () => { if (here) setLaid(text); });
+    return () => { here = false; };
+  }, [text]);
+  const edited = source !== null && source !== text && source !== laid;
   const url = `${connectionNow()?.apiUrl || ""}/functions/v1/${name}`;
 
   useEffect(() => {
@@ -55,7 +65,7 @@ export default function FunctionView({ name, onBack }) {
   };
   const deploy = async () => {
     if (!edited) return;
-    if (await attempt("deploy", () => patch(`/functions/${name}`, { source }))) { toast("Deployed"); loaded.reload(); }
+    if (await attempt("deploy", async () => patch(`/functions/${name}`, { source: await tools.current.format() }))) { toast("Deployed"); loaded.reload(); }
   };
   const leave = () => { if (!edited || confirm("Leave without deploying your changes?")) onBack(); };
 
@@ -73,11 +83,11 @@ export default function FunctionView({ name, onBack }) {
           </div>
         </header>
         <PageTabs tabs={TABS} value={tab} onChange={setTab} className="px-4" inset="none" />
-        {loaded.error ? <div className="p-4"><ErrorNote error={loaded.error} /></div> : !deployed ? <div className="p-4"><Skeleton /></div> : <>
+        {loaded.error ? <div className="p-4"><ErrorNote error={loaded.error} /></div> : !deployed || laid === null ? <div className="p-4"><Skeleton /></div> : <>
           {/* the editor stays there under the other tabs, so what was typed and its undo history are kept */}
           <div className={cn("flex min-h-0 flex-1 max-tablet:flex-col", tab !== "code" && "hidden")}>
             <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
-              <div className="relative min-h-0 flex-1"><Editor value={deployed.source} onChange={setSource} onSave={deploy} problems={problems} /></div>
+              <div className="relative min-h-0 flex-1"><Editor tools={tools} value={laid} onChange={setSource} onSave={deploy} problems={problems} /></div>
               {problems?.length > 0 && (
                 <ul className="m-0 max-h-32 flex-none list-none overflow-auto border-t border-line px-4 py-2 text-ui-sm text-danger">
                   {problems.map((p, i) => <li key={i}>{p.line ? `Line ${p.line}: ` : ""}{p.message}</li>)}

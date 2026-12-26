@@ -8,6 +8,7 @@ import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { useTheme } from "@/app/core/theme";
+import { formatted } from "@/features/functions/format";
 import { find } from "@/features/functions/find";
 import { vsColours, vscode } from "@/features/functions/vscode";
 
@@ -19,8 +20,18 @@ function placed(doc, problem) {
   return { from, to: Math.max(from, line.to) };
 }
 
-/** A function's code. `problems` are what stopped the last deploy; ⌘S calls `onSave`. */
-export default function Editor({ value, onChange, onSave, problems }) {
+/** Lay the code out, keeping the cursor where it was. What was typed meanwhile wins. Gives the code as it now stands. */
+async function tidy(editor) {
+  const before = editor.state.doc.toString();
+  const made = await formatted(before, editor.state.selection.main.head);
+  if (made && made.code !== before && editor.state.doc.toString() === before) {
+    editor.dispatch({ changes: { from: 0, to: before.length, insert: made.code }, selection: { anchor: Math.min(made.cursor, made.code.length) }, scrollIntoView: true });
+  }
+  return editor.state.doc.toString();
+}
+
+/** A function's code. `problems` are what stopped the last deploy; ⌘S calls `onSave`. `tools` is given `format()`. */
+export default function Editor({ value, onChange, onSave, problems, tools }) {
   const host = useRef(null);
   const view = useRef(null);
   const said = useRef({});
@@ -37,6 +48,7 @@ export default function Editor({ value, onChange, onSave, problems }) {
           highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), find, EditorState.tabSize.of(2),
           javascript({ typescript: true }), vscode,
           keymap.of([
+            { key: "Shift-Alt-f", preventDefault: true, run: (editor) => { tidy(editor); return true; } },
             { key: "Mod-s", preventDefault: true, run: () => { said.current.onSave(); return true; } },
             ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab,
           ]),
@@ -52,6 +64,7 @@ export default function Editor({ value, onChange, onSave, problems }) {
         ],
       }),
     });
+    tools.current = { format: () => tidy(view.current) };
     return () => view.current.destroy();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the editor owns the text once it is open
 
@@ -66,6 +79,7 @@ export default function Editor({ value, onChange, onSave, problems }) {
       <div className="flex h-[22px] flex-none items-center justify-end gap-4 border-t border-(--vs-barEdge) bg-(--vs-bar) px-3 text-2xs text-(--vs-text) tabular-nums">
         {problems?.length > 0 && <span className="mr-auto">{problems.length} {problems.length === 1 ? "problem" : "problems"}</span>}
         <span>Ln {at.line}, Col {at.column}{at.picked > 0 && ` (${at.picked} selected)`}</span>
+        <button type="button" title="Format (⇧⌥F)" className="cursor-pointer border-0 bg-transparent p-0 text-inherit hover:underline" onClick={() => tidy(view.current)}>Format</button>
         <span>Spaces: 2</span>
         <span>TypeScript</span>
       </div>
