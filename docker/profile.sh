@@ -62,7 +62,8 @@ default TABLO_WORKERS "${AIO_WORKERS:-$(atleast "$(workers 4)" $least)}"
 for part in IDHUB REALTIME; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
 for part in CONTROL STORAGE_API MAIL LOGS; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
 # How many functions run at the same time; more wait their turn. Each may use 64 MB, few do.
-case "$PAWABASE_PROFILE" in tiny) default FUNCTIONS_AT_ONCE 2 ;; small) default FUNCTIONS_AT_ONCE 4 ;; *) default FUNCTIONS_AT_ONCE "$(atmost "$(atleast $(( MEM_MB / 400 )) 4)" 50)" ;; esac
+# Memory only: how many use the processors at once is seen to by the service. One that waits takes 3 MB, with large packages 15, at most 64.
+case "$PAWABASE_PROFILE" in tiny) default FUNCTIONS_AT_ONCE 4 ;; small) default FUNCTIONS_AT_ONCE 12 ;; *) default FUNCTIONS_AT_ONCE "$(atmost "$(atleast $(( MEM_MB / 200 )) 12)" 50)" ;; esac
 PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS + 1 ))   # and functions, always one
 
 # PAWABASE_SHARED: how many processes run all the services together, or 0 to give each service its own. One uses about 220 MB; together they may take

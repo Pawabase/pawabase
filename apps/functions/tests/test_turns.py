@@ -15,7 +15,7 @@ async def test_no_more_start_than_there_are_processors_while_those_are_busy():
     await turns.take()
     await turns.take()
     third = asyncio.create_task(turns.take())
-    await asyncio.sleep(0.1)
+    await asyncio.sleep(0.25)
     assert not third.done()
     turns.done()
     await asyncio.wait_for(third, 0.1)
