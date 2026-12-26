@@ -38,3 +38,19 @@ async fn keys_settings_and_the_log() {
     let last = ok!(admin.get("/control/v1/overview").await, 200)["requests"].as_array().unwrap().iter().map(|m| m["count"].as_i64().unwrap()).sum::<i64>();
     assert_eq!(last, 3);
 }
+
+/// Pages people's files and functions make are kept apart from Studio; sign-in's own pages must still be able to send their form.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_other_peoples_pages_are_kept_apart() {
+    use axum::{Router, response::Html, routing::get};
+    use tower::ServiceExt;
+    let app = app("edge", crate::MIGRATIONS).await;
+    let log = crate::log::Log::start(&app);
+    let page = || async { Html("<p>hi") };
+    let router = crate::edge::around(&app, &log, Router::new().route("/auth/v1/authorize/google", get(page)).route("/functions/v1/page", get(page))).await.unwrap();
+    for (path, apart) in [("/auth/v1/authorize/google", false), ("/functions/v1/page", true)] {
+        let answer = router.clone().oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
+        let rules: Vec<_> = answer.headers().get_all("content-security-policy").iter().filter_map(|v| v.to_str().ok()).collect();
+        assert_eq!(rules.iter().any(|r| r.contains("sandbox")), apart, "{path}");
+    }
+}

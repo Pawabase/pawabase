@@ -62,7 +62,8 @@ async fn watch(State(log): State<Arc<Log>>, request: Request, next: Next) -> Res
     let studio = path == "/" || path.starts_with("/studio");
     if !studio {
         let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
-        if ["html", "svg", "xml"].iter().any(|k| kind.contains(k)) { headers.append(header::CONTENT_SECURITY_POLICY, APART); }
+        // sign-in's own pages have stricter rules, and the button on one must come from our origin
+        if !path.starts_with("/auth/") && ["html", "svg", "xml"].iter().any(|k| kind.contains(k)) { headers.append(header::CONTENT_SECURITY_POLICY, APART); }
         let ctx = response.extensions().get::<Ctx>();
         log.write(Line { at: chrono::Utc::now(), id, service: service(&path), method, status: response.status().as_u16(), ms: began.elapsed().as_millis().min(i32::MAX as u128) as i32, agent,
             ip: ctx.map(|c| c.ip.clone()).unwrap_or_default(), actor: ctx.and_then(|c| c.actor()).map(str::to_owned), error: response.extensions().get::<Said>().map(|s| format!("{}: {}", s.code, s.message)), path });

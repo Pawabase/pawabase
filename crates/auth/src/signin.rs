@@ -223,17 +223,20 @@ async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<Json<
     let mut hash = None;
     if let Some(password) = &sent.password {
         settings.password_policy.check(password, user.email.as_deref().unwrap_or_default())?;
-        if user.password.is_some() {
-            let about = user.email.as_deref().unwrap_or(&user.id);
-            locked_out(&svc, &settings, about)?;
-            if !svc.passwords.check(sent.current_password.as_deref().unwrap_or_default(), user.password.as_deref()).await? {
-                history::note(&svc.app.db().await?, &ctx, false, Entry::of("password_changed", "account", &user).because("wrong current password")).await?;
-                return Err(Error::invalid("The current password is not right.").code("wrong_password"));
-            }
-            svc.forgive("password", about);
-        }
-        hash = Some(svc.passwords.hash(password).await?);
     }
+    // either one takes the account over, so a token by itself is not enough
+    if (sent.password.is_some() || new_email.is_some()) && user.password.is_some() {
+        let about = user.email.as_deref().unwrap_or(&user.id);
+        let current = sent.current_password.as_deref().filter(|p| !p.is_empty()).ok_or_else(|| Error::invalid("Send current_password too: a new email address or password needs it.").code("current_password_needed"))?;
+        locked_out(&svc, &settings, about)?;
+        if !svc.passwords.check(current, user.password.as_deref()).await? {
+            let what = if sent.password.is_some() { "password_changed" } else { "email_changed" };
+            history::note(&svc.app.db().await?, &ctx, false, Entry::of(what, "account", &user).because("wrong current password")).await?;
+            return Err(Error::invalid("The current password is not right.").code("wrong_password"));
+        }
+        svc.forgive("password", about);
+    }
+    if let Some(password) = &sent.password { hash = Some(svc.passwords.hash(password).await?); }
     let mut changed = Vec::new();
     for (yes, what) in [(name.is_some(), "name"), (avatar.is_some(), "avatar_url"), (username.is_some(), "username"), (sent.data.is_some(), "user_metadata"), (hash.is_some(), "password"), (new_email.is_some(), "email (pending confirmation)")] { if yes { changed.push(what); } }
     let mut client = svc.app.db().await?;

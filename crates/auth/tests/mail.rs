@@ -123,7 +123,12 @@ async fn a_new_address_is_confirmed_first() {
     let p = with_mail("auth_mail_change").await;
     let (_, ada) = p.person("ada@example.com").await;
     p.person("bob@example.com").await;
-    let change = async |email: &str| { let a = ada.ask("PATCH", "/auth/v1/user", json!({"email": email})).await; assert_eq!(a.status, 200); assert_eq!(a.json()["email"], "ada@example.com"); };
+    let change = async |email: &str| { let a = ada.ask("PATCH", "/auth/v1/user", json!({"email": email, "current_password": PASSWORD})).await; assert_eq!(a.status, 200); assert_eq!(a.json()["email"], "ada@example.com"); };
+    // a token someone copied is not enough to take the account
+    for (body, code) in [(json!({"email": "thief@example.com"}), "current_password_needed"), (json!({"email": "thief@example.com", "current_password": "a guess"}), "wrong_password")] {
+        let a = ada.ask("PATCH", "/auth/v1/user", body).await;
+        assert_eq!((a.status.as_u16(), common::code(&a)), (400, code.to_owned()));
+    }
     change("bob@example.com").await;
     assert!(p.mail.wait("bob@example.com", Duration::from_secs(2)).await.is_none(), "it may not say who has an account, nor write to them");
     change("new@example.com").await;
