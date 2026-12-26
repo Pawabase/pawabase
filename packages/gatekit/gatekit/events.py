@@ -14,6 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
+from gatekit.context import CAUSE
 from gatekit.kit import decode_event
 from gatekit.ship import action
 
@@ -44,6 +45,7 @@ class EventBus:
             "datacontenttype": "application/json",
             "actor": actor,
             "data": data,
+            **({"cause": cause} if (cause := CAUSE.get()) else {}),
         }
 
     async def send(self, event: dict[str, Any]) -> dict[str, Any]:

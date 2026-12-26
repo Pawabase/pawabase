@@ -1,6 +1,7 @@
 """What every service of an instance checks before a route runs. The contract it speaks is in ``CONTRACTS.md``."""
 
 from gatekit.context import (
+    CAUSE_HEADER,
     PlatformContext,
     actor,
     client_ip,
@@ -23,7 +24,7 @@ from gatekit.setup import wire
 from gatekit.telemetry import note, span
 
 __all__ = [
-    "EventBus", "GateMiddleware", "GateSettings", "KeyRejected", "Kit", "PawabaseError", "PlatformContext", "Principal", "TokenRejected",
+    "CAUSE_HEADER", "EventBus", "GateMiddleware", "GateSettings", "KeyRejected", "Kit", "PawabaseError", "PlatformContext", "Principal", "TokenRejected",
     "Unavailable", "actor", "client_ip", "consume", "credential_context", "current_context", "install_errors", "manage", "note", "open_routes", "public", "policy_auth",
     "policy_context", "principal_of", "require_context", "require_principal", "require_service",
     "span", "wire",

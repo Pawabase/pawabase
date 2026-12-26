@@ -12,7 +12,7 @@ from typing import Any
 
 from gatekit import rules
 from gatekit.clientip import TrustedProxies, parse_address
-from gatekit.context import IP_KEY, PRINCIPAL_KEY, SCOPE_KEY, PlatformContext
+from gatekit.context import CAUSE, CAUSE_HEADER, IP_KEY, PRINCIPAL_KEY, SCOPE_KEY, PlatformContext
 from gatekit.kit import KeyRejected, Kit, TokenRejected, Unavailable
 from gatekit.refusals import WS_UNAUTHORIZED, Refusal, close_websocket, respond
 from gatekit.request import Request, plausible_key
@@ -48,6 +48,7 @@ class GateMiddleware:
 
     async def _admit(self, scope: dict[str, Any], request: Request) -> Refusal | None:
         scope[IP_KEY] = request.client_ip
+        CAUSE.set(request.headers.get(CAUSE_HEADER, "")[:64])
         raw = request.api_key()
         if raw is None:
             return None
