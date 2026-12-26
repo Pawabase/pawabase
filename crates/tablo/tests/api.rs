@@ -127,6 +127,7 @@ async fn tables_change_shape() {
     assert_eq!(ok!(admin.get(t).await, 200)["settings"]["search"], json!(["title"]));
     ok!(admin.post("/rest/v1/notes", json!({"title": "found me", "author": "x"})).await, 201);
     assert_eq!(ok!(admin.get("/rest/v1/notes?q=found").await, 200)["data"].as_array().unwrap().len(), 1);
+    assert!(ok!(admin.get(&format!("{t}/indexes")).await, 200)["data"].as_array().unwrap().iter().any(|i| i["columns"] == json!(["author"])), "whose a row is, is looked up all the time");
     let index = ok!(admin.post(&format!("{t}/indexes"), json!({"columns": ["author", "stars"]})).await, 201);
     assert!(ok!(admin.get(&format!("{t}/indexes")).await, 200)["data"].as_array().unwrap().iter().any(|i| i["name"] == index["name"] && i["columns"] == json!(["author", "stars"])));
     ok!(admin.ask("DELETE", &format!("{t}/indexes/{}", index["name"].as_str().unwrap()), Value::Null).await, 204);

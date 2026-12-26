@@ -88,7 +88,8 @@ pub fn list(asking: &mut Asking, table: &Table, ask: &Ask) -> Result<String> {
     let sorted: Vec<String> = order.iter().map(|(n, down)| format!("t.{}{}", ident(n), if *down { " DESC" } else { "" })).collect();
     let sorted = if sorted.is_empty() { String::new() } else { format!(" ORDER BY {}", sorted.join(", ")) };
     let row = asking.row(table, "t", ask.select.as_deref(), &ask.expand)?;
-    Ok(format!("SELECT coalesce(json_agg(r.j), '[]'::json)::text, count(*), {counted}, (array_agg(r.k))[count(*)::int] FROM (SELECT {row} AS j, {place} AS k FROM public.{} t{}{sorted} LIMIT {}{offset}) r", ident(&table.name), clause(&wheres), ask.per_page))
+    // the page is picked first: Postgres would otherwise make JSON of every row it sorts
+    Ok(format!("SELECT coalesce(json_agg(r.j), '[]'::json)::text, count(*), {counted}, (array_agg(r.k))[count(*)::int] FROM (SELECT {row} AS j, {place} AS k FROM (SELECT t.* FROM public.{} t{}{sorted} LIMIT {}{offset}) t) r", ident(&table.name), clause(&wheres), ask.per_page))
 }
 pub fn clause(wheres: &[String]) -> String { if wheres.is_empty() { String::new() } else { format!(" WHERE {}", wheres.join(" AND ")) } }
 

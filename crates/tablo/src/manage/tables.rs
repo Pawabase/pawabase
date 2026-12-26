@@ -86,6 +86,11 @@ async fn keep(app: &App, table: &Table, given: Option<TableSettings>) -> Result<
         tx.batch_execute(&format!("DROP INDEX IF EXISTS public.{index}")).await?;
         if let Some(looked_in) = crate::ask::searched(&new, "") { tx.batch_execute(&format!("CREATE INDEX {index} ON public.{name} USING gin (({looked_in}))")).await?; }
     }
+    // "my own rows" is asked all the time: without an index each time reads the whole table
+    if let Some(owner) = s.owner_field.as_ref().filter(|_| s.owner_field != table.settings.owner_field) {
+        let has: bool = tx.query_one("SELECT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] WHERE i.indrelid = ('public.' || quote_ident($1))::regclass AND i.indpred IS NULL AND a.attname = $2::text)", &[&table.name, owner]).await?.get(0);
+        if !has { tx.batch_execute(&format!("CREATE INDEX ON public.{name} ({})", ident(owner))).await?; }
+    }
     tx.execute("INSERT INTO pb.tables (name, settings) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET settings = excluded.settings, updated_at = now()", &[&table.name, &serde_json::to_value(&s).map_err(Error::internal)?]).await?;
     tx.commit().await?;
     Ok(())
