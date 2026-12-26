@@ -21,6 +21,8 @@ pub struct Rule {
     pub pattern: String, pub subscribe: Value, pub publish: Value, pub presence: Option<Value>, pub history: Option<Value>,
     /// How many messages are kept, and for how long.
     pub keep: i32, pub keep_seconds: i32, pub description: String,
+    /// Listeners at once, messages a second from one sender, and bytes in one message. 0: no limit of its own.
+    pub most: i32, pub rate: i32, pub max_bytes: i32,
     #[serde(skip)] conds: [Cond; 4],
 }
 impl Rule {
@@ -28,12 +30,26 @@ impl Rule {
         let first = Cond::read(&subscribe)?;
         let or_first = |given: &Option<Value>| given.as_ref().map_or_else(|| Ok(first.clone()), Cond::read);
         let conds = [first.clone(), Cond::read(&publish)?, or_first(&presence)?, or_first(&history)?];
-        Ok(Self { pattern, subscribe, publish, presence, history, keep, keep_seconds, description, conds })
+        Ok(Self { pattern, subscribe, publish, presence, history, keep, keep_seconds, description, most: 0, rate: 0, max_bytes: 0, conds })
     }
-    fn matches(&self, channel: &str) -> bool { matches(&self.pattern, channel) }
+    pub fn limits(mut self, most: i32, rate: i32, max_bytes: i32) -> Self { (self.most, self.rate, self.max_bytes) = (most, rate, max_bytes); self }
+    /// `inbox:{{ auth.user_id }}` is each person's own channel. Someone else's is covered by it too, and closed to them.
+    fn matches(&self, channel: &str) -> bool { matches(&open(&self.pattern, "*"), channel) }
+    pub fn is_theirs(&self, channel: &str, who: &Who) -> bool {
+        let caller = who.ctx.caller.as_ref();
+        let org = caller.and_then(|c| c.org.as_ref());
+        let mut pattern = self.pattern.clone();
+        for (var, theirs) in VARS.iter().zip([caller.map(|c| &c.id), org.map(|o| &o.slug), org.map(|o| &o.id)]) {
+            if pattern.contains(var) { match theirs { Some(v) if !v.contains('*') => pattern = pattern.replace(var, v), _ => return false } }
+        }
+        matches(&pattern, channel)
+    }
     /// The more of a name is written out, the more a pattern knows about it.
-    fn exactness(&self) -> (bool, usize) { (!self.pattern.contains('*'), self.pattern.chars().filter(|c| *c != '*').count()) }
+    fn exactness(&self) -> (bool, usize) { (!open(&self.pattern, "*").contains('*'), open(&self.pattern, "").chars().filter(|c| *c != '*').count()) }
 }
+/// What a pattern may say of whoever asks: their id, and their organization's name and id.
+const VARS: [&str; 3] = ["{{ auth.user_id }}", "{{ auth.org }}", "{{ auth.org_id }}"];
+fn open(pattern: &str, with: &str) -> String { VARS.iter().fold(pattern.to_owned(), |p, var| p.replace(var, with)) }
 /// `*` stands for anything, also nothing.
 fn matches(pattern: &str, name: &str) -> bool {
     let mut parts = pattern.split('*');
@@ -50,37 +66,64 @@ static PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9*][A-
 pub fn check_channel(name: &str) -> Result<()> { if CHANNEL.is_match(name) { Ok(()) } else { Err(Error::invalid("A channel's name is letters, numbers and : _ . @ = + -, 200 at most.").code("bad_request")) } }
 pub fn check_event(name: &str) -> Result<()> { if EVENT.is_match(name) { Ok(()) } else { Err(Error::invalid("An event's name is letters, numbers and : _ . -, 100 at most.").code("bad_request")) } }
 pub fn check_pattern(pattern: &str) -> Result<()> {
-    if !PATTERN.is_match(pattern) || pattern.matches('*').count() > 5 { return Err(Error::invalid("A pattern is a channel's name, with * for any part of it.")); }
+    let plain = open(pattern, "x");
+    if !PATTERN.is_match(&plain) || pattern.matches('*').count() > 5 { return Err(Error::invalid("A pattern is a channel's name, with * for any part of it.")); }
     if pattern.starts_with(crate::changes::PREFIX) { return Err(Error::invalid("Who hears a table's changes is decided by the table's own policies.")); }
     Ok(())
 }
 
+/// Studio's settings for channels: what holds where no rule of its own does.
+#[derive(Clone, Debug, Default, serde::Deserialize)] #[serde(default)]
+pub struct Defaults { pub default_policy: Option<Value>, pub allow_client_publish: Option<bool>, pub channels: Vec<Listed> }
+#[derive(Clone, Debug, Default, serde::Deserialize)] #[serde(default)]
+pub struct Listed { pub pattern: String, pub subscribe: Option<Value>, pub publish: Option<Value>, pub presence: Option<bool>, pub history: Option<i32> }
+impl Defaults {
+    /// Its rules, and the one for every other channel. Without a choice that is whoever is signed in.
+    pub fn rules(&self) -> Result<(Vec<Rule>, Rule)> {
+        let usual = self.default_policy.clone().filter(|p| !p.is_null()).unwrap_or_else(|| json!("authenticated"));
+        let or = |p: &Option<Value>| p.clone().filter(|p| !p.is_null()).unwrap_or_else(|| usual.clone());
+        let listed = self.channels.iter().map(|l| { check_pattern(&l.pattern)?; Rule::new(l.pattern.clone(), or(&l.subscribe), or(&l.publish), (l.presence == Some(false)).then(|| json!(false)), None, l.history.unwrap_or(KEEP).clamp(0, MOST_KEPT), KEEP_SECONDS, String::new()) }).collect::<Result<_>>()?;
+        Ok((listed, Rule::new("*".into(), usual.clone(), usual.clone(), None, None, KEEP, KEEP_SECONDS, String::new())?))
+    }
+}
+/// Whether these settings can be used, before they are saved.
+pub fn check_defaults(app: &App, value: &Value) -> Result<()> {
+    let d: Defaults = serde_json::from_value(value.clone()).map_err(|e| Error::invalid(format!("These channel settings cannot be used: {e}.")))?;
+    let (listed, rest) = d.rules()?;
+    for rule in listed.iter().chain([&rest]) { rule.check(app)?; }
+    Ok(())
+}
+
 #[derive(Default)]
-pub struct Rules(Vec<Arc<Rule>>);
+pub struct Rules { rules: Vec<Arc<Rule>>, rest: Option<Arc<Rule>>, /// Only servers and functions publish.
+    quiet: bool }
 impl Rules {
     pub async fn load(client: &impl GenericClient) -> Result<Self> {
-        let rows = client.query("SELECT pattern, subscribe, publish, presence, history, keep, keep_seconds, description FROM realtime.channels", &[]).await?;
+        let rows = client.query("SELECT pattern, subscribe, publish, presence, history, keep, keep_seconds, description, most, rate, max_bytes FROM realtime.channels", &[]).await?;
         let mut rules: Vec<Arc<Rule>> = rows.iter().filter_map(|r| {
             let pattern: String = r.get(0);
             // one that cannot be read allows nothing: it still stands for its channels
-            Some(Arc::new(Rule::new(pattern.clone(), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7)).or_else(|error| {
+            Some(Arc::new(Rule::new(pattern.clone(), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7)).map(|rule| rule.limits(r.get(8), r.get(9), r.get(10))).or_else(|error| {
                 tracing::error!(pattern, %error, "a channel's rule cannot be read");
                 Rule::new(pattern, json!(false), json!(false), None, None, 0, KEEP_SECONDS, String::new())
             }).ok()?))
         }).collect();
         rules.sort_by(|a, b| b.exactness().cmp(&a.exactness()).then_with(|| a.pattern.cmp(&b.pattern)));
-        Ok(Self(rules))
+        let given: Defaults = client.query_opt("SELECT value FROM pb.settings WHERE name = 'realtime'", &[]).await?.and_then(|r| serde_json::from_value(r.get(0)).ok()).unwrap_or_default();
+        let (listed, rest) = given.rules().map_err(|error| tracing::error!(%error, "the settings for channels cannot be read: only servers use channels without a rule")).ok().unzip();
+        rules.extend(listed.unwrap_or_default().into_iter().map(Arc::new));
+        Ok(Self { rules, rest: rest.map(Arc::new), quiet: given.allow_client_publish == Some(false) })
     }
-    /// The rule for a channel. Without one, `private:` channels are for whoever is signed in and all others for nobody but servers.
+    pub fn configured(&self, channel: &str) -> Option<Arc<Rule>> { self.rules.iter().find(|r| r.matches(channel)).cloned() }
     pub fn of(&self, channel: &str) -> Arc<Rule> {
-        static PRIVATE: LazyLock<Arc<Rule>> = LazyLock::new(|| plain("private:*", "authenticated"));
-        static CLOSED: LazyLock<Arc<Rule>> = LazyLock::new(|| plain("*", "service"));
-        fn plain(pattern: &str, who: &str) -> Arc<Rule> { Arc::new(Rule::new(pattern.into(), json!(who), json!(who), None, None, KEEP, KEEP_SECONDS, String::new()).expect("a policy")) }
-        self.0.iter().find(|r| r.matches(channel)).cloned().unwrap_or_else(|| if channel.starts_with("private:") { PRIVATE.clone() } else { CLOSED.clone() })
+        static CLOSED: LazyLock<Arc<Rule>> = LazyLock::new(|| Arc::new(Rule::new("*".into(), json!("service"), json!("service"), None, None, KEEP, KEEP_SECONDS, String::new()).expect("a policy")));
+        self.configured(channel).or_else(|| self.rest.clone()).unwrap_or_else(|| CLOSED.clone())
     }
+    pub fn quiet(&self) -> bool { self.quiet }
 }
 pub fn allowed(app: &App, rule: &Rule, action: Action, channel: &str, who: &Who, input: &Value) -> bool {
     if who.service() { return true; }
+    if !rule.is_theirs(channel, who) { return false; }
     let cond = &rule.conds[action as usize];
     let mut ctx = who.policy();
     ctx["record"] = json!({"channel": channel, "segments": channel.split(':').collect::<Vec<_>>()});

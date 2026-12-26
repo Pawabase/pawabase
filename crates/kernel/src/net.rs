@@ -45,3 +45,16 @@ pub fn public_client(private: bool, timeout: Duration) -> reqwest::Client {
     let builder = reqwest::Client::builder().use_rustls_tls().timeout(timeout).connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).no_proxy().user_agent("Pawabase/1");
     if private { builder } else { builder.dns_resolver(Arc::new(Public)) }.build().expect("a client")
 }
+/// Whether an address is one of these, or in one of these ranges (`10.0.0.0/8`).
+pub fn among(ip: &str, all: &[String]) -> bool {
+    let Ok(ip) = ip.parse::<IpAddr>() else { return false };
+    let number = |ip: IpAddr| match ip.to_canonical() { IpAddr::V4(v4) => (u128::from(u32::from(v4)), 32u32), IpAddr::V6(v6) => (u128::from(v6), 128) };
+    let (mine, bits) = number(ip);
+    all.iter().any(|one| {
+        let (base, size) = one.trim().split_once('/').map_or((one.trim(), None), |(b, s)| (b, Some(s)));
+        let Ok(base) = base.parse::<IpAddr>() else { return false };
+        let (base, of) = number(base);
+        let Ok(size) = size.map_or(Ok(of), str::parse::<u32>) else { return false };
+        of == bits && size <= of && (size == 0 || (mine ^ base) >> (of - size) == 0)
+    })
+}

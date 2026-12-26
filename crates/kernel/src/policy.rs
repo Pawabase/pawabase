@@ -125,8 +125,8 @@ impl Cond {
                 let (left, right) = (Operand::read(left), Operand::read(right));
                 for side in [&left, &right] {
                     if let Operand::Path(p) = side {
-                        if !["auth", "credential", "record", "input", "request"].contains(&p[0].as_str()) || p.len() < 2 || p.iter().any(String::is_empty) {
-                            return wrong(format!("{here}: ${} is not something a policy knows; use $auth, $record, $input, $request or $now", p.join(".")));
+                        if !["auth", "credential", "record", "input", "request", "settings"].contains(&p[0].as_str()) || p.len() < 2 || p.iter().any(String::is_empty) {
+                            return wrong(format!("{here}: ${} is not something a policy knows; use $auth, $record, $input, $request, $settings or $now", p.join(".")));
                         }
                     }
                 }

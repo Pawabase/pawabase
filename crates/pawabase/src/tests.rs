@@ -29,7 +29,7 @@ async fn keys_settings_and_the_log() {
     for bad in ["shop.example", "https://shop.example/page", "javascript:alert(1)"] { ok!(admin.ask("PATCH", "/control/v1/settings", json!({"allowed_origins": [bad]})).await, 400); }
     let audits = ok!(admin.get("/control/v1/audit?action=key.").await, 200);
     assert_eq!((audits["total"].as_i64(), audits["data"][0]["action"].as_str()), (Some(2), Some("key.revoked")));
-    for n in 0..3 { log.write(crate::log::Line { at: chrono::Utc::now(), id: format!("r{n}"), service: "data", method: "GET".into(), path: "/rest/v1/x".into(), status: 200 + n * 150, ms: 4, ip: "203.0.113.7".into(), actor: None, agent: None, error: None }); }
+    for n in 0..3 { log.write(crate::log::Line { at: chrono::Utc::now(), id: format!("r{n}"), service: "data", method: "GET".into(), path: "/rest/v1/x".into(), status: 200 + n * 150, us: 4000, ip: "203.0.113.7".into(), actor: None, user: None, agent: None, error: None, key: None, role: "anon", country: None, bytes_in: 0, bytes_out: 0, spans: vec![] }); }
     log.finish(&app).await;
     let first = ok!(admin.get("/control/v1/logs?limit=2").await, 200);
     assert_eq!((first["data"][0]["request"].as_str(), first["data"].as_array().unwrap().len()), (Some("r2"), 2));

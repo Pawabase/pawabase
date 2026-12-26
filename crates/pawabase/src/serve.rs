@@ -7,7 +7,7 @@ use axum_server::{Handle, tls_rustls::RustlsConfig};
 use futures::StreamExt;
 use kernel::{App, access::identify, settings::Settings};
 use rustls_acme::{AcmeConfig, caches::DirCache};
-use crate::{edge, log::Log, studio};
+use crate::{edge, log::Log, pages};
 
 /// What is under way gets this long to finish when we are told to stop.
 const LAST_WORDS: Duration = Duration::from_secs(10);
@@ -16,9 +16,9 @@ pub async fn run(settings: Settings) -> Result<()> {
     std::fs::create_dir_all(&settings.data).with_context(|| format!("cannot write to {}", settings.data.display()))?;
     let app = App::open(settings, crate::MIGRATIONS).await?;
     let log = Log::start(&app);
-    let inside = crate::parts(&app).await?.fallback(edge::nothing).layer(from_fn_with_state(app.clone(), identify)).with_state(app.clone());
-    let _ = app.router.set(inside.clone());
-    let router = edge::around(&app, &log, inside.merge(studio::routes(&app.settings.studio))).await?;
+    let parts = crate::parts(&app).await?.layer(from_fn_with_state(app.clone(), identify));
+    let _ = app.router.set(parts.clone().fallback(edge::nothing).with_state(app.clone()));
+    let router = edge::around(&app, &log, pages::around(parts.with_state(app.clone()), &app.settings.studio)).await?;
     app.work();
 
     let handle: Handle<SocketAddr> = Handle::new();

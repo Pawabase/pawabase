@@ -65,7 +65,7 @@ async fn forward(app: &Arc<App>, call: &Call, parts: &Parts, body: Body, to: &st
     let mut request = Request::builder().method(&parts.method).uri(uri).body(body).map_err(Error::internal)?;
     *request.headers_mut() = PASSED.iter().filter_map(|name| Some((name.parse().ok()?, parts.headers.get(*name)?.clone()))).collect::<HeaderMap>();
     let credential = if admin { Credential::Secret { id: format!("function:{}", call.function) } } else { Credential::Function { name: call.function.clone() } };
-    request.extensions_mut().insert(Ctx { credential, caller: if admin { None } else { call.caller.clone() }, ip: call.ip.clone(), agent: call.agent.clone(), method: parts.method.to_string(), path, depth: call.depth + 1 });
+    request.extensions_mut().insert(Ctx { credential, caller: if admin { None } else { call.caller.clone() }, ip: call.ip.clone(), agent: call.agent.clone(), method: parts.method.to_string(), path, depth: call.depth + 1, values: app.keys().values.clone() });
     let (mut answer, body) = router.oneshot(request).await.unwrap_or_else(|never| match never {}).into_parts();
     for name in ["connection", "transfer-encoding", "content-length", "date", "server"] { answer.headers.remove(name); }
     let body = to_bytes(body, wire::LARGEST).await.map_err(|_| Error::new(StatusCode::BAD_GATEWAY, "too_large", "The project's answer is too large for a function. Ask for less."))?;
@@ -75,7 +75,7 @@ async fn forward(app: &Arc<App>, call: &Call, parts: &Parts, body: Body, to: &st
 #[derive(Deserialize)] struct Can { policy: Value, record: Option<Value> }
 /// Decided with the same policies the data API uses, about whoever called.
 fn can(app: &App, call: &Call, asked: Can) -> Result<Value> {
-    let mut context = policy_context(call.caller.as_ref(), &Credential::Function { name: call.function.clone() }, json!({"ip": call.ip}));
+    let mut context = policy_context(call.caller.as_ref(), &Credential::Function { name: call.function.clone() }, json!({"ip": call.ip}), &app.keys().values);
     if let Some(record) = asked.record { context["input"] = record.clone(); context["record"] = record; }
     Ok(json!({"allowed": Cond::read(&asked.policy)?.evaluate(&context, &app.catalog().policies)?}))
 }

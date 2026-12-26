@@ -38,7 +38,7 @@ pub fn tell(rt: &Realtime, event: &Event) {
     let Some(record) = event.data.get("record").and_then(Value::as_object) else { return };
     rt.live.changed(name);
     let listeners = rt.hub.listeners(&format!("{PREFIX}{name}"));
-    if listeners.is_empty() { return; }
+    if listeners.is_empty() { rt.hub.saw(&format!("{PREFIX}{name}"), change, 0, 0); return; }
 
     let cond = rule(table);
     // what the policy looks at, and not a copy of the whole row for each listener
@@ -47,14 +47,16 @@ pub fn tell(rt: &Realtime, event: &Event) {
         Err(error) => { tracing::warn!(table = name, %error, "a table's policy cannot be decided"); return }
     };
     let now = json!(chrono::Utc::now().to_rfc3339());
-    let (mut whole, mut shown) = (None, None);
+    let (mut whole, mut shown, mut sent, mut lost) = (None, None, 0, 0);
+    let mut count = |ok: bool| if ok { sent += 1 } else { lost += 1 };
     for conn in listeners {
         let who = conn.who();
-        if who.service() { conn.send(whole.get_or_insert_with(|| message(name, change, event, Value::Object(record.clone())).frame())); continue; }
+        if who.service() { count(conn.send(whole.get_or_insert_with(|| message(name, change, event, Value::Object(record.clone())).frame()))); continue; }
         let mut ctx = who.policy();
         (ctx["now"], ctx["record"]) = (now.clone(), about.clone());
-        if cond.is_some_and(|c| c.evaluate(&ctx, &catalog.policies).unwrap_or(false)) { conn.send(shown.get_or_insert_with(|| message(name, change, event, public(table, record)).frame())); }
+        if cond.is_some_and(|c| c.evaluate(&ctx, &catalog.policies).unwrap_or(false)) { count(conn.send(shown.get_or_insert_with(|| message(name, change, event, public(table, record)).frame()))); }
     }
+    rt.hub.saw(&format!("{PREFIX}{name}"), change, sent, lost);
 }
 /// Some changes were missed: whoever listens is told to read again, instead of believing nothing happened.
 pub fn missed(rt: &Realtime) {

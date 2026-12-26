@@ -14,7 +14,7 @@ const TOKEN: i64 = 1800;
 /// After this long an admin signs in again, however busy they are.
 const SESSION_HOURS: i32 = 24 * 7;
 const FIRST: &str = "first_admin";
-const POLICY: PasswordPolicy = PasswordPolicy { min_length: 10, upper: false, lower: false, digit: false, symbol: false };
+const POLICY: PasswordPolicy = PasswordPolicy { min_length: 10, max_length: 1000, upper: false, lower: false, digit: false, symbol: false, min_unique: 0, no_common: true, no_personal: false };
 
 pub fn routes() -> Router<Arc<App>> {
     Router::new()

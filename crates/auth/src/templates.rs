@@ -53,7 +53,7 @@ pub async fn load(client: &impl GenericClient, name: &str) -> Result<(Template, 
 }
 pub async fn view(client: &impl GenericClient, name: &str) -> Result<Value> {
     let (template, changed) = load(client, name).await?;
-    Ok(json!({"name": name, "subject": template.subject, "text": template.text, "html": template.html, "changed": changed, "variables": ours(name)?.variables}))
+    Ok(json!({"name": name, "subject": template.subject, "text": template.text, "html": template.html, "changed": changed, "variables": ours(name)?.variables, "default": ours(name)?.template()}))
 }
 pub async fn save(client: &impl GenericClient, name: &str, template: &Template) -> Result<()> {
     let ours = ours(name)?;

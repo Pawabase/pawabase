@@ -12,17 +12,17 @@ pub const PASSWORD: &str = "correct horse battery";
 pub struct Project { pub app: Arc<App>, pub client: Client, pub admin: Client, pub mail: Inbox }
 
 /// A project that cannot send mail, so nobody has to confirm anything.
-pub async fn quiet(name: &str) -> Project { let app = testing::app(name, &[pawabase_auth::MIGRATIONS]).await; project(app, Inbox::default()).await }
+pub async fn quiet(name: &str) -> Project { let app = testing::app(name, &[pawabase_auth::MIGRATIONS, mail::MIGRATIONS]).await; project(app, Inbox::default()).await }
 /// One that can.
 pub async fn with_mail(name: &str) -> Project {
-    drop(testing::app(name, &[pawabase_auth::MIGRATIONS]).await);
+    drop(testing::app(name, &[pawabase_auth::MIGRATIONS, mail::MIGRATIONS]).await);
     let mail = Inbox::default();
     let settings = kernel::settings::Settings { smtp_url: Some(format!("smtp://127.0.0.1:{}", mail.serve().await)), mail_from: Some("App <app@example.com>".into()), ..testing::settings(name) };
-    let app = App::open(settings, &[pawabase_auth::MIGRATIONS]).await.unwrap();
+    let app = App::open(settings, &[pawabase_auth::MIGRATIONS, mail::MIGRATIONS]).await.unwrap();
     project(app, mail).await
 }
 async fn project(app: Arc<App>, mail: Inbox) -> Project {
-    let router = pawabase_auth::install(&app).await.unwrap();
+    let router = pawabase_auth::install(&app).await.unwrap().merge(mail::install(&app).await.unwrap());
     app.work();
     let client = Client::new(&app, router, PUBLISHABLE);
     let admin = client.with(SECRET, None);

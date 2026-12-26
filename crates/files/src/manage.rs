@@ -5,7 +5,7 @@ use axum::{Json, extract::{Path, Query, State}, http::StatusCode};
 use kernel::{Admin, Error, Result, app::audit, policy::Params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use crate::{Files, bucket::{Bucket, COLUMNS, MOST_SIZE, check, write_uses}, list::{folders, under}, names, object::{self, Object}};
+use crate::{Files, bucket::{Bucket, Pictures, COLUMNS, MOST_SIZE, check, write_uses}, list::{folders, under}, names, object::{self, Object}};
 
 type S = State<Arc<Files>>;
 #[derive(Deserialize)] pub struct Page { #[serde(default)] q: String, page: Option<i64>, per_page: Option<i64> }
@@ -16,15 +16,15 @@ pub async fn buckets(State(files): S, _: Admin, Query(query): Query<Page>) -> Re
     let sql = format!("SELECT {COLUMNS}, count(*) OVER (), (SELECT count(*) FROM files.objects o WHERE o.bucket = b.name), (SELECT coalesce(sum(o.size), 0)::bigint FROM files.objects o WHERE o.bucket = b.name)
         FROM files.buckets b WHERE strpos(name, $1) > 0 ORDER BY name LIMIT $2 OFFSET $3");
     let rows = files.app.db().await?.query(&sql, &[&query.q, &per_page, &((page - 1) * per_page)]).await?;
-    let data: Vec<Value> = rows.iter().map(|r| { let mut b = Bucket::from(r).manage(); b["files"] = json!(r.get::<_, i64>(13)); b["bytes"] = json!(r.get::<_, i64>(14)); b }).collect();
-    Ok(Json(json!({"data": data, "page": page, "per_page": per_page, "total": rows.first().map_or(0, |r| r.get::<_, i64>(12))})))
+    let data: Vec<Value> = rows.iter().map(|r| { let mut b = Bucket::from(r).manage(); b["files"] = json!(r.get::<_, i64>(15)); b["bytes"] = json!(r.get::<_, i64>(16)); b }).collect();
+    Ok(Json(json!({"data": data, "page": page, "per_page": per_page, "total": rows.first().map_or(0, |r| r.get::<_, i64>(14))})))
 }
 pub async fn bucket(State(files): S, _: Admin, Path(name): Path<String>) -> Result<Json<Value>> { files.read_buckets().await?; Ok(Json(files.bucket(&name).await?.manage())) }
 
 /// What a bucket says about itself. A change names only what changes; `null` goes back to the usual.
-#[derive(Default)] struct Draft { public: bool, policies: [Option<Value>; 4], max_size: Option<i64>, types: Vec<String>, cache_seconds: i32, description: String }
+#[derive(Default)] struct Draft { public: bool, policies: [Option<Value>; 5], pictures: Pictures, max_size: Option<i64>, types: Vec<String>, cache_seconds: i32, description: String }
 impl Draft {
-    fn of(b: &Bucket) -> Self { Self { public: b.public, policies: b.policies.clone(), max_size: b.max_size, types: b.types.clone(), cache_seconds: b.cache_seconds, description: b.description.clone() } }
+    fn of(b: &Bucket) -> Self { Self { public: b.public, policies: b.policies.clone(), pictures: b.pictures.clone(), max_size: b.max_size, types: b.types.clone(), cache_seconds: b.cache_seconds, description: b.description.clone() } }
     fn apply(&mut self, given: Map<String, Value>) -> Result<()> {
         let wrong = |what: &str| Error::invalid(what.to_owned());
         for (name, value) in given {
@@ -34,6 +34,7 @@ impl Draft {
                 "max_size" if value.is_null() => self.max_size = None,
                 "max_size" => self.max_size = Some(value.as_i64().filter(|n| (1..=MOST_SIZE).contains(n)).ok_or_else(|| wrong("\"max_size\" is a number of bytes, up to 5 GB."))?),
                 "cache_seconds" => self.cache_seconds = value.as_i64().filter(|n| (0..=31_536_000).contains(n)).ok_or_else(|| wrong("\"cache_seconds\" goes from 0 to a year."))? as i32,
+                "pictures" => { self.pictures = serde_json::from_value(value).map_err(|e| wrong(&format!("\"pictures\" cannot be read: {e}.")))?; self.pictures.check()?; }
                 "description" => self.description = value.as_str().filter(|d| d.len() <= 500).ok_or_else(|| wrong("\"description\" is a text of 500 letters at most."))?.into(),
                 "types" => {
                     let types: Vec<String> = serde_json::from_value(value).map_err(|_| wrong("\"types\" is a list like [\"image/*\", \"application/pdf\"]."))?;
@@ -45,7 +46,7 @@ impl Draft {
                 "policies" => {
                     let Value::Object(policies) = value else { return Err(wrong("\"policies\" has read, write, delete and list.")) };
                     for (part, policy) in policies {
-                        let i = ["read", "write", "delete", "list"].iter().position(|p| *p == part).ok_or_else(|| wrong(&format!("There is no policy for \"{part}\": there is read, write, delete and list.")))?;
+                        let i = ["read", "write", "delete", "list", "update"].iter().position(|p| *p == part).ok_or_else(|| wrong(&format!("There is no policy for \"{part}\": there is read, write, update, delete and list.")))?;
                         self.policies[i] = Some(policy).filter(|p| !p.is_null());
                     }
                 }
@@ -60,10 +61,10 @@ impl Files {
         check(&draft.policies, &self.app.catalog().policies)?;
         let mut client = self.app.db().await?;
         let tx = client.transaction().await?;
-        let [read, write, delete, list] = &draft.policies;
-        let sql = if new { "INSERT INTO files.buckets (name, public, \"read\", \"write\", \"delete\", list, max_size, types, cache_seconds, description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING" }
-            else { "UPDATE files.buckets SET public = $2, \"read\" = $3, \"write\" = $4, \"delete\" = $5, list = $6, max_size = $7, types = $8, cache_seconds = $9, description = $10, updated_at = now() WHERE name = $1" };
-        let row = tx.query_opt(&format!("{sql} RETURNING {COLUMNS}"), &[&name, &draft.public, read, write, delete, list, &draft.max_size, &draft.types, &draft.cache_seconds, &draft.description]).await?;
+        let [read, write, delete, list, update] = &draft.policies;
+        let sql = if new { "INSERT INTO files.buckets (name, public, \"read\", \"write\", \"delete\", list, max_size, types, cache_seconds, description, \"update\", pictures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT DO NOTHING" }
+            else { "UPDATE files.buckets SET public = $2, \"read\" = $3, \"write\" = $4, \"delete\" = $5, list = $6, max_size = $7, types = $8, cache_seconds = $9, description = $10, \"update\" = $11, pictures = $12, updated_at = now() WHERE name = $1" };
+        let row = tx.query_opt(&format!("{sql} RETURNING {COLUMNS}"), &[&name, &draft.public, read, write, delete, list, &draft.max_size, &draft.types, &draft.cache_seconds, &draft.description, update, &json!(draft.pictures)]).await?;
         let Some(row) = row else { return Err(if new { Error::conflict(format!("There is a bucket called \"{name}\" already.")).code("already_exists") } else { Error::not_found("There is no such bucket.") }) };
         write_uses(&tx, name, &draft.policies).await?;
         let bucket = Bucket::from(&row).manage();

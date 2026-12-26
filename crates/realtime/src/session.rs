@@ -9,7 +9,7 @@ use crate::{Realtime, changes, conn::{Close, Conn, code}, history, limits::Bucke
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Frame {
-    #[serde(rename = "type")] kind: String, r#ref: Value, channel: String, event: Option<String>, payload: Value, presence: Option<Map<String, Value>>, meta: Map<String, Value>,
+    #[serde(rename = "type")] kind: String, r#ref: Value, channel: String, event: Option<String>, payload: Value, presence: Value, since: Option<i64>, meta: Map<String, Value>,
     limit: Option<i64>, token: Option<String>, id: String, resource: String, query: Map<String, Value>,
 }
 
@@ -58,13 +58,17 @@ impl Session {
                 let who = conn.who();
                 rt.authorize(channel, Action::Subscribe, &who, &Value::Null)?;
                 let sees = rt.sees_presence(channel, &who);
-                if let Some(meta) = &frame.presence { too_large(meta, rt.limits.meta_bytes, "The presence data")?; }
+                if let Value::Object(meta) = &frame.presence { too_large(meta, rt.limits.meta_bytes, "The presence data")?; }
+                let most = rt.rules.load().of(channel).most;
+                if most > 0 && !who.service() && !conn.is_on(channel) && rt.hub.on(channel) >= most as usize { return Err(Error::forbidden("This channel is full.").code("capacity")); }
                 rt.hub.join(conn, channel, sees, &rt.limits)?;
                 conn.say(json!({"type": "ack", "ref": to, "ok": true, "channel": channel}));
                 if sees {
                     rt.hub.tell_present(conn, channel);
-                    if let Some(meta) = frame.presence { rt.hub.track(conn, channel, meta, &rt.limits)?; }
+                    if let Value::Object(meta) = frame.presence { rt.hub.track(conn, channel, meta, &rt.limits)?; }
                 }
+                // what was said while it was away: `since` is the `seq` of the last message it saw, 0 for all that is kept
+                if let Some(since) = frame.since && let Ok(kept) = rt.history(channel, &who, 200).await { for message in kept.iter().filter(|m| m.seq.is_none_or(|n| n > since)) { conn.send(&message.frame()); } }
                 Ok(None)
             }
             "unsubscribe" => { rt.hub.leave(conn, channel); ack(json!({"channel": channel})) }
@@ -111,10 +115,15 @@ impl Realtime {
         let event = event.filter(|e| !e.is_empty()).unwrap_or("message");
         crate::rules::check_event(event)?;
         too_large(&payload, self.limits.payload_bytes, "The payload")?;
+        if self.rules.load().quiet() && !who.service() && !matches!(who.ctx.credential, kernel::Credential::Function { .. }) { return Err(Error::forbidden("Only the project's servers and functions publish.").code("publish_not_allowed")); }
         self.authorize(channel, Action::Publish, who, &payload)?;
+        let rule = self.rules.load().of(channel);
+        if !who.service() {
+            if rule.max_bytes > 0 { too_large(&payload, rule.max_bytes as usize, "A message on this channel")?; }
+            if rule.rate > 0 { self.app.limits.hit(format!("channel:{}:{}", rule.pattern, who.person().unwrap_or_else(|| who.ctx.ip.clone())), rule.rate as u32, std::time::Duration::from_secs(1))?; }
+        }
         let from = if who.service() { Some("server".to_owned()) } else { who.user_id().map(str::to_owned) };
         let mut message = history::Message::new(channel, event, payload, from);
-        let rule = self.rules.load().of(channel);
         history::keep(&self.app, &rule, &mut message).await?;
         if rule.keep > 0 { let mut kept = crate::held(&self.kept); if kept.len() < 10_000 { kept.insert(channel.to_owned(), rule.keep); } }
         self.hub.messages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

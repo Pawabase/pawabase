@@ -91,22 +91,22 @@ fn no_direct() -> Error { Error::invalid("This project keeps its files itself: t
 impl Files {
     #[allow(clippy::too_many_arguments)]
     async fn sign_upload(self: &Arc<Self>, ctx: &Ctx, judge: &Judge, bucket: &Bucket, name: &str, wish: Wish, until: i64, lasts: i64) -> Result<Value> {
-        judge.ever(bucket, Action::Write)?;
+        judge.ever_write(bucket)?;
         if wish.max_bytes.is_some_and(|m| m < 1) || wish.size.is_some_and(|s| s < 1) { return Err(Error::invalid("A size is a number of bytes above 0.")); }
-        if wish.size.or(wish.max_bytes).is_none() && judge.looks_at(bucket, Action::Write, &["size"]) { return Err(Error::invalid("The bucket's policy depends on the size of a file: say the largest in \"max_bytes\".")); }
+        if wish.size.or(wish.max_bytes).is_none() && judge.writing_looks_at(bucket, &["size"]) { return Err(Error::invalid("The bucket's policy depends on the size of a file: say the largest in \"max_bytes\".")); }
         let most = wish.size.or(wish.max_bytes).unwrap_or(i64::MAX).min(bucket.most());
         // the caller is not there any more when the file comes, so the policy decides now about the largest file and the type it may be
         let content_type = match &wish.content_type {
             Some(given) if given.len() <= 127 && given.is_ascii() && given.contains('/') && !given.contains(char::is_control) => { bucket.accepts(given, wish.size.unwrap_or(1))?; Some(given.clone()) }
             Some(_) => return Err(Error::invalid("\"content_type\" is not a type like image/png.")),
-            None if judge.looks_at(bucket, Action::Write, &["content_type"]) => return Err(Error::invalid("The bucket's policy depends on the type of a file: say which in \"content_type\".")),
+            None if judge.writing_looks_at(bucket, &["content_type"]) => return Err(Error::invalid("The bucket's policy depends on the type of a file: say which in \"content_type\".")),
             None => None,
         };
         let old = self.find(&self.app.db().await?, &bucket.name, name, "").await?;
         let owner = ctx.caller.as_ref().map(|c| c.id.clone());
         let now = Utc::now();
         let new = Object { bucket: bucket.name.clone(), name: name.into(), blob: String::new(), owner_id: old.as_ref().map_or(owner.clone(), |o| o.owner_id.clone()), size: most, content_type: content_type.clone().unwrap_or_default(), etag: String::new(), metadata: old.as_ref().map_or_else(|| json!({}), |o| o.metadata.clone()), created_at: now, updated_at: now };
-        if !judge.may(bucket, Action::Write, &new.record()) || old.as_ref().is_some_and(|o| !judge.may(bucket, Action::Write, &o.record())) { return Err(Error::forbidden("The bucket's policy does not allow this.")); }
+        if !judge.may_write(bucket, &new.record(), old.as_ref().map(|o| o.record()).as_ref()) { return Err(Error::forbidden("The bucket's policy does not allow this.")); }
         let mut grant = Grant { e: until, m: Some(most), t: content_type, o: owner, r: if judge.service() { Some("*".into()) } else { old.map(|o| o.blob) }, b: None };
         if !wish.direct { return Ok(json!({"url": self.link("signed", &bucket.name, name, &self.token(WRITE, &bucket.name, name, &grant)), "expires_at": until, "method": WRITE})); }
         let size = wish.size.ok_or_else(|| Error::invalid("An upload straight to the store needs the \"size\" of the file."))?;

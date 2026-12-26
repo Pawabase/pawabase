@@ -23,7 +23,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
     && useradd --system --uid 10001 --home /data pawabase && install -d -o pawabase -g pawabase /data
 COPY --from=web /usr/local/bin/esbuild /usr/local/bin/esbuild
 COPY --from=build /src/runner/runner.wasm /app/runner.wasm
-COPY --from=web /studio/dist /app/studio
+COPY --from=web /studio/dist/client /app/studio
 COPY --from=build /pawabase /usr/local/bin/pawabase
 ENV DATA=/data STUDIO=/app/studio FUNCTIONS_RUNNER=/app/runner.wasm ESBUILD=/usr/local/bin/esbuild
 USER pawabase

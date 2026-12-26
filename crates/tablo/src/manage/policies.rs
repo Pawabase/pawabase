@@ -98,7 +98,7 @@ pub async fn attempt(State(app): State<Arc<App>>, _: Admin, Json(body): Json<Try
     let cond = Cond::read(&body.policy)?;
     let caller = body.caller.authenticated.then(|| Caller { id: body.caller.user_id.unwrap_or_else(|| "example".into()), email: body.caller.email, roles: body.caller.roles, permissions: body.caller.permissions, kind: "user".into(), aal: "aal1".into(),
         org: body.caller.org_id.map(|id| Org { slug: id.clone(), id, role: body.caller.org_role.unwrap_or_else(|| "member".into()), permissions: vec![], teams: vec![] }), ..Default::default() });
-    let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "example".into() }, json!({"method": "GET", "path": "/", "ip": "203.0.113.7"}));
+    let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "example".into() }, json!({"method": "GET", "path": "/", "ip": "203.0.113.7"}), &app.keys().values);
     if let Some(record) = &body.record { ctx["record"] = record.clone(); }
     if let Some(input) = &body.input { ctx["input"] = input.clone(); }
     let mut answer = json!({"allowed": cond.evaluate(&ctx, &catalog.policies)?});

@@ -63,7 +63,7 @@ async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Respons
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     let user = users::create(&tx, &settings, New { email: Some(email.clone()), password_hash: Some(hash), username, name, user_metadata: data, method: "password".into(), ..Default::default() }, None).await?;
-    if svc.mail.can_send() { svc.queue_mail(&tx, "verify", &email, json!({"redirect_to": redirect})).await?; }
+    if svc.app.can_mail() { svc.queue_mail(&tx, "verify", &email, json!({"redirect_to": redirect})).await?; }
     tx.commit().await?;
     drop(client);
     svc.app.events.wake();

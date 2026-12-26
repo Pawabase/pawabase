@@ -15,7 +15,7 @@ pub struct User {
 /// Everything about people, to put a condition after.
 pub const SELECT: &str = "SELECT u.id, u.email, u.username, u.name, u.avatar_url, u.password, u.email_verified_at, u.user_metadata, u.app_metadata, u.anonymous, u.blocked_at, u.created_at, u.last_sign_in_at,
   ARRAY(SELECT r.role FROM auth.user_roles r WHERE r.user_id = u.id ORDER BY 1),
-  ARRAY(SELECT DISTINCT p FROM auth.user_roles ur JOIN auth.roles r ON r.key = ur.role, unnest(r.permissions) p WHERE ur.user_id = u.id ORDER BY 1),
+  ARRAY(SELECT p FROM auth.user_roles ur JOIN auth.roles r ON r.key = ur.role, unnest(r.permissions) p WHERE ur.user_id = u.id UNION SELECT unnest(u.permissions) ORDER BY 1),
   EXISTS (SELECT 1 FROM auth.mfa_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL),
   (SELECT coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'provider', i.provider, 'email', i.email, 'last_sign_in_at', i.last_sign_in_at) ORDER BY i.id), '[]') FROM auth.identities i WHERE i.user_id = u.id)
   FROM auth.users u ";

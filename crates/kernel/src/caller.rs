@@ -42,7 +42,7 @@ impl Credential {
 }
 
 /// What policies see: `$auth`, `$credential`, `$request`.
-pub fn policy_context(caller: Option<&Caller>, credential: &Credential, request: Value) -> Value {
+pub fn policy_context(caller: Option<&Caller>, credential: &Credential, request: Value, settings: &Value) -> Value {
     let auth = match caller {
         None => json!({"authenticated": false, "kind": "anonymous", "roles": [], "permissions": [], "org_permissions": [], "org_teams": []}),
         Some(c) => {
@@ -55,5 +55,5 @@ pub fn policy_context(caller: Option<&Caller>, credential: &Credential, request:
             })
         }
     };
-    json!({"auth": auth, "credential": {"is_service": credential.is_service() && caller.is_none()}, "request": request, "now": chrono::Utc::now().to_rfc3339()})
+    json!({"auth": auth, "credential": {"is_service": credential.is_service() && caller.is_none()}, "request": request, "settings": settings, "now": chrono::Utc::now().to_rfc3339()})
 }

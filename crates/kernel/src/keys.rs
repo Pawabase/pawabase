@@ -1,6 +1,6 @@
 //! The project's API keys, and the key pair its tokens are signed with. All of it is held in memory, so checking a request asks nobody.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::{Arc, Mutex}};
 use anyhow::{Context, anyhow};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use deadpool_postgres::GenericClient;
@@ -14,8 +14,20 @@ pub const STUDIO: &str = "pawabase-studio";
 /// Clocks differ a little.
 const LEEWAY: i64 = 10;
 
+/// What one key may be used for, besides what every key of its kind may.
+struct Rules { until: Option<chrono::DateTime<chrono::Utc>>, ips: Vec<String>, routes: Vec<String>, scopes: Vec<String> }
+/// Who may call the project at all, chosen in Studio.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)] #[serde(default)]
+pub struct Gate { pub ip_allowlist: Vec<String>, pub maintenance: Maintenance }
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)] #[serde(default)]
+pub struct Maintenance { pub enabled: bool, pub message: String, pub retry_after: u64, pub allow_secret_keys: bool }
+impl Default for Maintenance { fn default() -> Self { Self { enabled: false, message: String::new(), retry_after: 300, allow_secret_keys: true } } }
+
 pub struct Keys {
-    api: HashMap<String, Credential>,
+    api: HashMap<String, (Credential, Rules)>,
+    gate: Gate,
+    /// The project's plain values: `$settings` in policies.
+    pub values: Arc<Value>,
     signer: (String, SigningKey),
     public: HashMap<String, VerifyingKey>,
     revoked: HashMap<String, i64>,
@@ -53,9 +65,9 @@ impl Keys {
         Ok(())
     }
     pub async fn load(client: &impl GenericClient, seal: &Seal) -> anyhow::Result<Self> {
-        let api = client.query("SELECT id, kind, hash FROM pb.api_keys WHERE revoked_at IS NULL", &[]).await?.iter().map(|row| {
+        let api = client.query("SELECT id, kind, hash, least(expires_at, revoked_at), allowed_ips, allowed_routes, scopes FROM pb.api_keys WHERE revoked_at IS NULL OR revoked_at > now()", &[]).await?.iter().map(|row| {
             let (id, kind): (String, String) = (row.get(0), row.get(1));
-            (row.get(2), if kind == "secret" { Credential::Secret { id } } else { Credential::Publishable { id } })
+            (row.get(2), (if kind == "secret" { Credential::Secret { id } } else { Credential::Publishable { id } }, Rules { until: row.get(3), ips: row.get(4), routes: row.get(5), scopes: row.get(6) }))
         }).collect();
         let (mut signer, mut public) = (None, HashMap::new());
         for row in client.query("SELECT kid, public, sealed, retired_at IS NULL FROM pb.signing_keys WHERE retired_at IS NULL OR retired_at > now() - interval '1 day' ORDER BY created_at", &[]).await? {
@@ -64,10 +76,29 @@ impl Keys {
             if row.get(3) { signer = Some((kid, SigningKey::from_bytes(&seal.open("signing key", row.get(2))?.try_into().map_err(|_| anyhow!("a damaged signing key"))?))); }
         }
         let revoked = client.query("SELECT session, extract(epoch FROM until)::bigint FROM pb.revoked WHERE until > now()", &[]).await?.iter().map(|r| (r.get(0), r.get(1))).collect();
-        Ok(Self { api, signer: signer.context("no signing key")?, public, revoked, seen: Mutex::default() })
+        let gate = client.query_opt("SELECT value FROM pb.settings WHERE name = 'gate'", &[]).await?.and_then(|r| serde_json::from_value(r.get(0)).ok()).unwrap_or_default();
+        let values = client.query_opt("SELECT value FROM pb.settings WHERE name = 'values'", &[]).await?.map_or_else(|| json!({}), |r| r.get(0));
+        Ok(Self { api, gate, values: Arc::new(values), signer: signer.context("no signing key")?, public, revoked, seen: Mutex::default() })
     }
 
-    pub fn credential(&self, key: &str) -> Result<Credential> { self.api.get(&sha256(key)).cloned().ok_or_else(|| Error::unauthorized("This API key is not one of this project's.").code("invalid_api_key")) }
+    /// Whose key it is, once it may be used from there for that.
+    pub fn credential(&self, key: &str, ip: &str, method: &str, path: &str) -> Result<Credential> {
+        let (credential, rules) = self.api.get(&sha256(key)).ok_or_else(|| Error::unauthorized("This API key is not one of this project's.").code("invalid_api_key"))?;
+        if rules.until.is_some_and(|until| until < chrono::Utc::now()) { return Err(Error::unauthorized("This API key ran out.").code("key_expired")); }
+        if !rules.ips.is_empty() && !crate::net::among(ip, &rules.ips) { return Err(Error::forbidden("This API key cannot be used from this address.").code("address_not_allowed")); }
+        if !rules.routes.is_empty() && !rules.routes.iter().any(|r| route(r, method, path)) { return Err(Error::forbidden("This API key cannot be used for this address.").code("route_not_allowed")); }
+        if !crate::scopes::allows(&rules.scopes, method, path) { return Err(Error::forbidden("This API key does not have the permission for this.").code("scope_needed")); }
+        if matches!(credential, Credential::Secret { .. }) && !self.gate.ip_allowlist.is_empty() && !crate::net::among(ip, &self.gate.ip_allowlist) { return Err(Error::forbidden("Secret keys cannot be used from this address.").code("address_not_allowed")); }
+        Ok(credential.clone())
+    }
+    /// Whether the project is closed for now, to someone with this key.
+    pub fn closed(&self, credential: &Credential) -> Option<Error> {
+        let m = &self.gate.maintenance;
+        if !m.enabled || matches!(credential, Credential::Studio { .. } | Credential::Function { .. }) || m.allow_secret_keys && matches!(credential, Credential::Secret { .. }) { return None; }
+        let mut error = Error::unavailable(if m.message.is_empty() { "We are working on this. Try again shortly." } else { &m.message }).code("maintenance");
+        error.retry_after = Some(m.retry_after.max(1));
+        Some(error)
+    }
 
     pub fn sign(&self, claims: &impl Serialize) -> String {
         let part = |value: &Value| B64.encode(value.to_string());
@@ -106,6 +137,11 @@ impl Keys {
     }
     /// The public halves, for others who check our tokens.
     pub fn jwks(&self) -> Value { json!({"keys": self.public.iter().map(|(kid, key)| json!({"kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "EdDSA", "kid": kid, "x": B64.encode(key.as_bytes())})).collect::<Vec<_>>()}) }
+}
+/// `GET /rest/v1/*`: a method, if any, and an address or all below it.
+fn route(rule: &str, method: &str, path: &str) -> bool {
+    let (m, p) = rule.trim().split_once(char::is_whitespace).map_or((None, rule.trim()), |(m, p)| (Some(m), p.trim()));
+    m.is_none_or(|m| m == "*" || m.eq_ignore_ascii_case(method)) && match p.strip_suffix('*') { Some(p) => path.starts_with(p) || path == p.trim_end_matches('/'), None => path == p.trim_end_matches('/') }
 }
 fn shown(kind: &str, key: &str) -> String { if kind == "publishable" { key.to_owned() } else { format!("{}…", key.chars().take(12).collect::<String>()) } }
 

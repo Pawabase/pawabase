@@ -10,7 +10,7 @@ use crate::{Realtime, rules::{KEEP, KEEP_SECONDS, MOST_KEPT, Rule, check_pattern
 #[derive(Deserialize)] pub struct Page { #[serde(default)] q: String, page: Option<i64>, per_page: Option<i64> }
 impl Page { fn at(&self) -> (i64, i64) { (self.page.unwrap_or(1).clamp(1, 1_000_000), self.per_page.unwrap_or(50).clamp(1, 200)) } }
 
-const COLUMNS: &str = "jsonb_build_object('pattern', pattern, 'subscribe', subscribe, 'publish', publish, 'presence', presence, 'history', history, 'keep', keep, 'keep_seconds', keep_seconds, 'description', description, 'created_at', created_at, 'updated_at', updated_at)";
+const COLUMNS: &str = "jsonb_build_object('pattern', pattern, 'subscribe', subscribe, 'publish', publish, 'presence', presence, 'history', history, 'keep', keep, 'keep_seconds', keep_seconds, 'description', description, 'most', most, 'rate', rate, 'max_bytes', max_bytes, 'created_at', created_at, 'updated_at', updated_at)";
 
 pub async fn rules(State(app): State<Arc<App>>, _: Admin, Query(query): Query<Page>) -> Result<Json<Value>> {
     let (page, per_page) = query.at();
@@ -22,21 +22,22 @@ pub async fn rules(State(app): State<Arc<App>>, _: Admin, Query(query): Query<Pa
 }
 /// `null` for `presence` and `history` follows `subscribe`; `false` is nobody but servers.
 #[derive(Deserialize)] #[serde(deny_unknown_fields)]
-pub struct Given { #[serde(rename = "pattern")] _pattern: Option<String>, subscribe: Value, #[serde(default)] publish: Option<Value>, presence: Option<Value>, history: Option<Value>, keep: Option<i32>, keep_seconds: Option<i32>, #[serde(default)] description: String }
+pub struct Given { #[serde(rename = "pattern")] _pattern: Option<String>, subscribe: Value, #[serde(default)] publish: Option<Value>, presence: Option<Value>, history: Option<Value>, keep: Option<i32>, keep_seconds: Option<i32>, #[serde(default)] description: String, #[serde(default)] most: i32, #[serde(default)] rate: i32, #[serde(default)] max_bytes: i32 }
 pub async fn put_rule(rt: Arc<Realtime>, State(app): State<Arc<App>>, admin: Admin, Path(pattern): Path<String>, Json(given): Json<Given>) -> Result<Json<Value>> {
     check_pattern(&pattern)?;
     let (keep, keep_seconds) = (given.keep.unwrap_or(KEEP), given.keep_seconds.unwrap_or(KEEP_SECONDS));
     if !(0..=MOST_KEPT).contains(&keep) { return Err(Error::invalid(format!("A channel keeps from 0 to {MOST_KEPT} messages."))); }
     if !(60..=30 * 86_400).contains(&keep_seconds) { return Err(Error::invalid("Messages are kept from a minute to 30 days.")); }
+    if [given.most, given.rate, given.max_bytes].iter().any(|n| *n < 0) { return Err(Error::invalid("A limit is a number, or 0 for none.")); }
     if given.description.len() > 500 { return Err(Error::invalid("The description is too long.")); }
-    let rule = Rule::new(pattern, given.subscribe, given.publish.unwrap_or(json!(false)), given.presence, given.history, keep, keep_seconds, given.description)?;
+    let rule = Rule::new(pattern, given.subscribe, given.publish.unwrap_or(json!(false)), given.presence, given.history, keep, keep_seconds, given.description)?.limits(given.most, given.rate, given.max_bytes);
     rule.check(&app)?;
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
-    let sql = format!("INSERT INTO realtime.channels (pattern, subscribe, publish, presence, history, keep, keep_seconds, description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    let sql = format!("INSERT INTO realtime.channels (pattern, subscribe, publish, presence, history, keep, keep_seconds, description, most, rate, max_bytes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         ON CONFLICT (pattern) DO UPDATE SET subscribe = excluded.subscribe, publish = excluded.publish, presence = excluded.presence, history = excluded.history, keep = excluded.keep, keep_seconds = excluded.keep_seconds,
-          description = excluded.description, updated_at = now() RETURNING {COLUMNS}");
-    let row = tx.query_one(&sql, &[&rule.pattern, &rule.subscribe, &rule.publish, &rule.presence, &rule.history, &rule.keep, &rule.keep_seconds, &rule.description]).await?;
+          description = excluded.description, most = excluded.most, rate = excluded.rate, max_bytes = excluded.max_bytes, updated_at = now() RETURNING {COLUMNS}");
+    let row = tx.query_one(&sql, &[&rule.pattern, &rule.subscribe, &rule.publish, &rule.presence, &rule.history, &rule.keep, &rule.keep_seconds, &rule.description, &rule.most, &rule.rate, &rule.max_bytes]).await?;
     rule.write_uses(&tx).await?;
     audit(&tx, &admin, "realtime.rule.saved", &rule.pattern, json!({"subscribe": rule.subscribe, "publish": rule.publish})).await?;
     tx.commit().await?;

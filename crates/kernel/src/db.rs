@@ -9,7 +9,7 @@ use crate::settings::Settings;
 
 /// `(name, sql)`; names sort in the order they run within a part, and never change.
 pub type Migrations = &'static [(&'static str, &'static str)];
-pub const MIGRATIONS: Migrations = &[("kernel/0001_base", include_str!("../migrations/0001_base.sql"))];
+pub const MIGRATIONS: Migrations = &[("kernel/0001_base", include_str!("../migrations/0001_base.sql")), ("kernel/0002_again", include_str!("../migrations/0002_again.sql")), ("kernel/0003_keys", include_str!("../migrations/0003_keys.sql"))];
 /// Prepared statements one connection keeps before it starts again: filters make many shapes.
 const MOST_STATEMENTS: usize = 400;
 

@@ -46,7 +46,7 @@ pub async fn presence(rt: Arc<Realtime>, State(app): State<Arc<App>>, ctx: Ctx, 
     rt.authorize(&channel, Action::Presence, &Who::new(&app, ctx, &headers, &uri), &Value::Null)?;
     Ok(Json(json!({"channel": channel, "members": rt.hub.present(&channel)})))
 }
-#[derive(Deserialize)] pub struct Limit { limit: Option<i64> }
+#[derive(Deserialize)] pub struct Limit { pub limit: Option<i64> }
 pub async fn history(rt: Arc<Realtime>, State(app): State<Arc<App>>, ctx: Ctx, Path(channel): Path<String>, Query(query): Query<Limit>, headers: HeaderMap, uri: Uri) -> Result<Json<Value>> {
     let messages = rt.history(&channel, &Who::new(&app, ctx, &headers, &uri), query.limit.unwrap_or(50)).await?;
     Ok(Json(json!({"channel": channel, "messages": messages})))

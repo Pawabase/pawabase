@@ -8,14 +8,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use crate::edge::{Origins, project};
 
-pub const MIGRATIONS: kernel::db::Migrations = &[("control/0001_control", include_str!("../migrations/0001_control.sql"))];
+pub const MIGRATIONS: kernel::db::Migrations = &[("control/0001_control", include_str!("../migrations/0001_control.sql")), ("control/0002_numbers", include_str!("../migrations/0002_numbers.sql"))];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 type Asked = Query<HashMap<String, String>>;
 
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/status", get(status))
+        .route("/control/v1/status", get(status))
         .route("/control/v1/overview", get(overview))
         .route("/control/v1/logs", get(logs))
         .route("/control/v1/keys", get(keys).post(make_key))

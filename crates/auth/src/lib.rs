@@ -27,9 +27,12 @@ use std::sync::Arc;
 use axum::{Extension, Router, extract::DefaultBodyLimit};
 use kernel::App;
 
+pub use config::Orgs;
 pub use hooks::{Hooks, set_hooks};
+pub use org_access::{Role, catalog, check_permissions, project_roles, role_key, roles_of};
+pub use service::counted;
 
-pub const MIGRATIONS: kernel::db::Migrations = &[("auth/0001_auth", include_str!("../migrations/0001_auth.sql"))];
+pub const MIGRATIONS: kernel::db::Migrations = &[("auth/0001_auth", include_str!("../migrations/0001_auth.sql")), ("auth/0002_studio", include_str!("../migrations/0002_studio.sql"))];
 /// What is sent here is small.
 const MOST_BODY: usize = 256 << 10;
 

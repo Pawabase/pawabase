@@ -56,7 +56,7 @@ fn fits(app: &App, table: &Table, s: &TableSettings) -> Result<()> {
         for f in cond.fields(policies)? { if table.column(&f).is_none() { return Err(Error::invalid(format!("The policy for {} looks at \"{f}\", which {} does not have.", json!(operation).as_str().unwrap_or_default(), table.name)).code("unknown_field")); } }
         // what cannot become SQL for this table is told now, not when it is first asked
         let nobody = kernel::Ctx::default().policy_context();
-        let someone = kernel::caller::policy_context(Some(&kernel::Caller { id: kernel::id(), ..Default::default() }), &kernel::Credential::None, json!({}));
+        let someone = kernel::caller::policy_context(Some(&kernel::Caller { id: kernel::id(), ..Default::default() }), &kernel::Credential::None, json!({}), &json!({}));
         for ctx in [nobody, someone] { cond.to_sql(&ctx, policies, table, "t", &mut Default::default())?; }
     }
     s.rules()?;

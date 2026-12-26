@@ -1,5 +1,6 @@
-node_modules/
-dist/
-test-results/
-playwright-report/
-*.tsbuildinfo
+node_modules
+dist
+.output
+.nitro
+.tanstack
+.DS_Store

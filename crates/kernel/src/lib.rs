@@ -14,7 +14,10 @@ pub mod keys;
 pub mod limits;
 pub mod net;
 pub mod policy;
+pub mod post;
+pub mod scopes;
 pub mod settings;
+pub mod trace;
 #[cfg(feature = "testing")]
 pub mod testing;
 

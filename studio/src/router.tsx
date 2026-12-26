@@ -1,42 +1,55 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
-import type { ComponentType } from "react";
-import { Failed, NotFound, Shell } from "./shell/Shell";
-import { Loading } from "./ui/layout";
+import { createRouter } from "@tanstack/react-router";
+import { basePath, connectRouter } from "@/app/core/nav";
+import { routeTree } from "./routeTree.gen";
 
-type Module = () => Promise<{ default: ComponentType }>;
-const root = createRootRoute({ component: Shell, notFoundComponent: NotFound });
-/** Each page is fetched when it is first opened. */
-const page = <Path extends string>(path: Path, load: Module) => createRoute({ getParentRoute: () => root, path, component: lazyRouteComponent(load) });
+/** On Cloud every Studio address sits under /<org>/<project>: the router sees it without that part, the browser's address keeps it. */
+function cloudRewrite() {
+  const base = basePath();
+  if (!base) return undefined;
+  return {
+    input: ({ url }: { url: URL }) => {
+      if (url.pathname === base || url.pathname.startsWith(`${base}/`)) url.pathname = url.pathname.slice(base.length) || "/";
+      return url;
+    },
+    output: ({ url }: { url: URL }) => {
+      url.pathname = url.pathname === "/" ? base : `${base}${url.pathname}`;
+      return url;
+    },
+  };
+}
 
-const routes = root.addChildren([
-  page("/", () => import("./pages/overview")),
-  page("/tables", () => import("./pages/tables")),
-  page("/tables/$table", () => import("./pages/tables/table")),
-  page("/sql", () => import("./pages/sql")),
-  page("/policies", () => import("./pages/policies")),
-  page("/users", () => import("./pages/users")),
-  page("/users/$id", () => import("./pages/users/user")),
-  page("/sign-ins", () => import("./pages/users/sign-ins")),
-  page("/roles", () => import("./pages/users/roles")),
-  page("/organisations", () => import("./pages/users/orgs")),
-  page("/sign-in", () => import("./pages/users/settings")),
-  page("/emails", () => import("./pages/users/emails")),
-  page("/files", () => import("./pages/files")),
-  page("/files/$bucket", () => import("./pages/files/bucket")),
-  page("/functions", () => import("./pages/functions")),
-  page("/functions/$name", () => import("./pages/functions/function")),
-  page("/jobs", () => import("./pages/jobs")),
-  page("/webhooks", () => import("./pages/webhooks")),
-  page("/realtime", () => import("./pages/realtime")),
-  page("/logs", () => import("./pages/logs")),
-  page("/api", () => import("./pages/api")),
-  page("/settings", () => import("./pages/settings")),
-]);
+export function getRouter() {
+  const router = createRouter({
+    routeTree,
+    rewrite: cloudRewrite(), // /<org>/<project> on Cloud (Start sets `basepath` itself, so the base is taken off and put back here)
+    scrollRestoration: false, // each page puts itself at the top (StudioFrame)
+    defaultPreload: false,
+    defaultPendingMs: Number.POSITIVE_INFINITY, // the old page stays up while the next loads; the studio layout shows the progress strip
+  });
 
-export const router = createRouter({
-  routeTree: routes, basepath: "/studio", defaultPreload: "intent", defaultPendingComponent: Loading, defaultPendingMs: 300, defaultErrorComponent: Failed,
-  // plain text both ways: ?page=2, not ?page="2"
-  parseSearch: (text) => Object.fromEntries(new URLSearchParams(text)),
-  stringifySearch: (search) => { const text = new URLSearchParams(Object.entries(search).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString(); return text && `?${text}`; },
-});
-declare module "@tanstack/react-router" { interface Register { router: typeof router } }
+  if (typeof window !== "undefined") {
+    connectRouter(router);
+    // Pages that keep their state in `?section=` or the hash read window.location; tell them when a visit changes it.
+    let hash = window.location.hash;
+    router.subscribe("onResolved", () => {
+      window.dispatchEvent(new Event("locationchange"));
+      if (window.location.hash !== hash) {
+        hash = window.location.hash;
+        window.dispatchEvent(new Event("hashchange"));
+      }
+    });
+  }
+  return router;
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof getRouter>;
+  }
+  interface StaticDataRouteOption {
+    /** The Studio section a page belongs to (``tables``, ``users``): what the sidebar highlights. */
+    section?: string;
+    /** For the definition pages, the kind of definition they edit. */
+    kind?: string;
+  }
+}

@@ -55,11 +55,14 @@ async fn perform(app: &Arc<App>, job: &Job) -> Result<Outcome> {
     let stop = Arc::new(Notify::new());
     lock(&functions.stops).insert(job.id.clone(), stop.clone());
     let _stoppable = Stoppable(&functions, &job.id);
+    let began = std::time::Instant::now();
     let answer = tokio::select! { answer = run(app, &functions, &function, None, given) => answer?, () = stop.notified() => return Ok(Outcome { give_up: true, ..Outcome::failed("It was cancelled.") }) };
     let body = if answer.body.len() > KEPT { Value::String(format!("{}…", String::from_utf8_lossy(&answer.body[..KEPT]))) } else { answer.data() };
     let error = answer.error.clone().or_else(|| (answer.status >= 400).then(|| format!("It answered {}.", answer.status)));
+    let (error, logs) = (error.map(|e| e.replace('\0', "")), clean(answer.logs));
+    app.db().await?.execute("INSERT INTO fn.tries (job, status, error, logs, ms) VALUES ($1, $2, $3, $4, $5)", &[&job.id, &i32::from(answer.status), &error, &logs, &(began.elapsed().as_millis() as i32)]).await?;
     // an answer of 4xx is one: the same data will get it again
-    Ok(Outcome { ok: error.is_none(), result: Some(clean(json!({"status": answer.status, "body": body}))), logs: Some(clean(answer.logs)), error: error.map(|e| e.replace('\0', "")), give_up: !answer.again, again_in: None })
+    Ok(Outcome { ok: error.is_none(), result: Some(clean(json!({"status": answer.status, "body": body}))), logs: Some(logs), error, give_up: !answer.again, again_in: None })
 }
 /// What the code is given, by what started it.
 async fn given(app: &App, job: &Job) -> Result<Given> {
@@ -86,10 +89,12 @@ async fn given(app: &App, job: &Job) -> Result<Given> {
 
 /// Runs something in the history again, as it was. `once`: not when it was run again this way already.
 pub async fn again(client: &impl deadpool_postgres::GenericClient, kind: &'static str, id: &str, once: bool) -> Result<Option<String>> {
-    let row = client.query_opt("SELECT target, payload, event_id, max_attempts, state IN ('waiting', 'running') FROM pb.jobs WHERE id = $1 AND kind = $2", &[&id, &kind]).await?.ok_or_else(|| Error::not_found("There is nothing like that in the history."))?;
+    let row = client.query_opt("SELECT target, payload, event_id, max_attempts, state IN ('waiting', 'running'), started_by FROM pb.jobs WHERE id = $1 AND kind = $2", &[&id, &kind]).await?.ok_or_else(|| Error::not_found("There is nothing like that in the history."))?;
     if row.get(4) { return Err(Error::conflict("It is still waiting or running.").code("not_finished")); }
-    let job = NewJob { started_by: "replay".into(), event_id: row.get(2), max_attempts: row.get(3), unique_key: once.then(|| format!("replay:{id}")), ..NewJob::new(kind, row.get::<_, String>(0), row.get(1)) };
-    Jobs::enqueue(client, &job).await
+    let job = NewJob { started_by: row.get(5), event_id: row.get(2), max_attempts: row.get(3), unique_key: once.then(|| format!("replay:{id}")), ..NewJob::new(kind, row.get::<_, String>(0), row.get(1)) };
+    let made = Jobs::enqueue(client, &job).await?;
+    client.execute("UPDATE pb.jobs SET again_of = $2, by_hand = true WHERE id = $1", &[&made, &id]).await?;
+    Ok(made)
 }
 /// Takes a run out of the queue, or stops it.
 pub async fn cancel(app: &App, id: &str, kind: &str) -> Result<()> {

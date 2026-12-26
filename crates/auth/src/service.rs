@@ -7,12 +7,12 @@ use hmac::{Hmac, Mac};
 use kernel::{App, Ctx, Error, Result, settings::Settings};
 use serde::de::DeserializeOwned;
 use sha2::Sha256;
-use crate::{config::Config, mail::Mail, oidc::Discovery, passwords::Passwords};
+use crate::{config::Config, oidc::Discovery, passwords::Passwords};
 
-pub struct Auth { pub passwords: Passwords, pub mail: Mail, pub discovery: Discovery, pub config: Config }
+pub struct Auth { pub passwords: Passwords, pub discovery: Discovery, pub config: Config }
 impl Auth {
     pub fn new(settings: &Settings) -> anyhow::Result<Self> {
-        Ok(Self { passwords: Passwords::new()?, mail: Mail::new(settings)?, discovery: Discovery::new(settings), config: Config::default() })
+        Ok(Self { passwords: Passwords::new()?, discovery: Discovery::new(settings), config: Config::default() })
     }
 }
 /// The project and this part of it.
@@ -38,10 +38,11 @@ impl Svc {
         self.app.limits.hit(format!("auth:{what}:{}", network(&ctx.ip)), a_minute, Duration::from_secs(60))
     }
     /// So many of `what` about one thing: an address mail goes to, an account.
-    pub fn most(&self, what: &str, about: &str, most: u32, window: Duration) -> Result<()> { self.app.limits.hit(Self::counted(what, about), most, window) }
-    pub fn forgive(&self, what: &str, about: &str) { self.app.limits.forget(&Self::counted(what, about)); }
-    fn counted(what: &str, about: &str) -> String { format!("auth:{what}:{}", kernel::crypto::sha256(about)) }
+    pub fn most(&self, what: &str, about: &str, most: u32, window: Duration) -> Result<()> { self.app.limits.hit(counted(what, about), most, window) }
+    pub fn forgive(&self, what: &str, about: &str) { self.app.limits.forget(&counted(what, about)); }
 }
+/// What tries at something are counted under.
+pub fn counted(what: &str, about: &str) -> String { format!("auth:{what}:{}", kernel::crypto::sha256(about)) }
 /// One home has a whole /64 of IPv6 addresses.
 fn network(ip: &str) -> String {
     match ip.parse::<IpAddr>() { Ok(IpAddr::V6(v6)) => { let s = v6.segments(); format!("{:x}:{:x}:{:x}:{:x}", s[0], s[1], s[2], s[3]) } _ => ip.to_owned() }

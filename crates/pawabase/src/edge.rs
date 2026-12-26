@@ -4,9 +4,9 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use anyhow::Result;
 use arc_swap::ArcSwap;
 use axum::{Router, extract::{DefaultBodyLimit, Request, State}, http::{HeaderName, HeaderValue, header}, middleware::{Next, from_fn_with_state}, response::Response};
-use kernel::{App, Ctx, Error, error::Said};
+use kernel::{App, Credential, Ctx, Error, error::Said, trace::Here};
 use tower_http::{compression::{CompressionLayer, Predicate, predicate::{DefaultPredicate, SizeAbove}}, cors::{AllowOrigin, CorsLayer, ExposeHeaders}};
-use crate::log::{Line, Log};
+use crate::{log::{Line, Log}, pages};
 
 const REQUEST: HeaderName = HeaderName::from_static("x-request-id");
 /// A page someone else wrote gets an origin of its own: on ours it could read Studio's token.
@@ -54,22 +54,36 @@ async fn watch(State(log): State<Arc<Log>>, request: Request, next: Next) -> Res
     let began = Instant::now();
     let id = kernel::id();
     let (method, path) = (request.method().to_string(), request.uri().path().chars().take(500).collect::<String>());
-    let agent = request.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(|a| a.chars().take(300).collect());
-    let mut response = next.run(request).await;
+    let (agent, country, bytes_in) = {
+        let word = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+        let agent: Option<String> = word("user-agent").map(|a| a.chars().take(300).collect());
+        // only a proxy that knows says so; nobody can be told apart by it
+        let country = word("cf-ipcountry").filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphanumeric())).map(str::to_ascii_uppercase);
+        let bytes_in: i64 = word("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+        (agent, country, bytes_in)
+    };
+    let studio = pages::own(&path);
+    let here = Here::new(&id);
+    let mut response = here.clone().within(next.run(request)).await;
+    let page = response.extensions().get::<pages::Page>().is_some();
     let headers = response.headers_mut();
     if let Ok(id) = HeaderValue::from_str(&id) { headers.insert(REQUEST, id); }
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    let studio = path == "/" || path.starts_with("/studio");
-    if !studio {
-        let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
-        // sign-in's own pages have stricter rules, and the button on one must come from our origin
-        if !path.starts_with("/auth/") && ["html", "svg", "xml"].iter().any(|k| kind.contains(k)) { headers.append(header::CONTENT_SECURITY_POLICY, APART); }
-        let ctx = response.extensions().get::<Ctx>();
-        log.write(Line { at: chrono::Utc::now(), id, service: service(&path), method, status: response.status().as_u16(), ms: began.elapsed().as_millis().min(i32::MAX as u128) as i32, agent,
-            ip: ctx.map(|c| c.ip.clone()).unwrap_or_default(), actor: ctx.and_then(|c| c.actor()).map(str::to_owned), error: response.extensions().get::<Said>().map(|s| format!("{}: {}", s.code, s.message)), path });
-    }
+    if studio || page { return response; }
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
+    // sign-in's own pages have stricter rules, and the button on one must come from our origin
+    if !path.starts_with("/auth/") && ["html", "svg", "xml"].iter().any(|k| kind.contains(k)) { headers.append(header::CONTENT_SECURITY_POLICY, APART); }
+    let bytes_out = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).or_else(|| axum::body::HttpBody::size_hint(response.body()).exact().map(|n| n as i64)).unwrap_or(0);
+    let ctx = response.extensions().get::<Ctx>();
+    // what Studio asks for itself is not the project's traffic
+    if ctx.is_some_and(|c| matches!(c.credential, Credential::Studio { .. })) || path == "/healthz" { return response; }
+    let caller = ctx.and_then(|c| c.caller.as_ref());
+    log.write(Line { at: chrono::Utc::now(), id, service: service(&path), method, status: response.status().as_u16(), us: began.elapsed().as_micros().min(i32::MAX as u128) as i32, agent, country, bytes_in, bytes_out, spans: here.spans(),
+        ip: ctx.map(|c| c.ip.clone()).unwrap_or_default(), actor: ctx.and_then(|c| c.actor()).map(str::to_owned), user: caller.map(|c| c.id.clone()), error: response.extensions().get::<Said>().map(|s| format!("{}: {}", s.code, s.message)),
+        key: ctx.and_then(|c| match &c.credential { Credential::Publishable { id } | Credential::Secret { id } => Some(id.clone()), _ => None }),
+        role: if caller.is_some() { "authenticated" } else if ctx.is_some_and(|c| c.is_service()) { "service_role" } else { "anon" }, path });
     response
 }
 fn service(path: &str) -> &'static str {
-    match path.split('/').nth(1).unwrap_or_default() { "rest" => "data", "auth" => "auth", "functions" => "functions", "webhooks" => "webhooks", "realtime" => "realtime", "storage" => "files", "control" => "project", _ => "other" }
+    match path.split('/').nth(1).unwrap_or_default() { "rest" => "data", "auth" => "auth", "functions" => "functions", "webhooks" => "webhooks", "realtime" => "realtime", "storage" => "files", "mail" => "mail", "control" => "project", _ => "other" }
 }

@@ -58,7 +58,7 @@ pub async fn run(app: &Arc<App>, functions: &Functions, function: &Function, cod
     let reply = functions.runtime.run(packed, time, Duration::from_secs(if given.patient { 200 } else { 15 })).await;
     let ms = started.elapsed().as_millis() as i32;
     drop(call);
-    Ok(match reply {
+    let answer = match reply {
         Ok(reply) => {
             let read = |name: &str| reply.headers.get(name).and_then(|v| B64.decode(v.as_bytes()).ok()).and_then(|raw| serde_json::from_slice::<Vec<(String, String)>>(&raw).ok());
             let logs = read(wire::LOGS).unwrap_or_default();
@@ -79,7 +79,13 @@ pub async fn run(app: &Arc<App>, functions: &Functions, function: &Function, cod
             tracing::debug!(function = function.name, why, "a sandbox was ended");
             Answer::refused(StatusCode::BAD_GATEWAY, "function_crashed", &format!("The function was ended before it answered. Most often it needed more than {} MB of memory.", app.settings.functions.memory >> 20), None, ms)
         }
-    })
+    };
+    kernel::trace::span("function", &function.name, started, answer.error.is_none());
+    for one in answer.logs.as_array().into_iter().flatten() {
+        let level = match one["level"].as_str() { Some("error") => "error", Some("warn" | "warning") => "warning", _ => "info" };
+        kernel::trace::say(kernel::trace::Line { user: given.caller.as_ref().map(|c| c.id.clone()), fields: json!({"function": function.name}), ..kernel::trace::line("functions", level, one["message"].as_str().unwrap_or_default()) });
+    }
+    Ok(answer)
 }
 
 /// Lets another part ask a function something, such as whether someone may sign up. What the function returns comes back; when it refuses (a status of 400

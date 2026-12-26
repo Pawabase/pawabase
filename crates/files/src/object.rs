@@ -89,7 +89,7 @@ impl Files {
         let object = self.seen(&Judge::new(&self.app, ctx), &bucket, key, Action::Read).await?;
         let cache = if bucket.public { Cache::Public(bucket.cache_seconds) } else { Cache::Private(bucket.cache_seconds) };
         let how = How { head: method == Method::HEAD, save: save(asked.download), cache };
-        match wish { Some(wish) => self.picture(&object, wish, how, headers).await, None => self.serve(&object, how, headers).await }
+        match wish { Some(wish) => self.picture(&bucket, &object, wish, how, headers).await, None => self.serve(&object, how, headers).await }
     }
 }
 
@@ -120,11 +120,11 @@ pub async fn put(State(files): S, ctx: Ctx, Path((bucket, key)): At, request: Re
     names::file(&key)?;
     let bucket = files.bucket(&bucket).await?;
     let judge = Judge::new(&files.app, &ctx);
-    judge.ever(&bucket, Action::Write)?;
+    judge.ever_write(&bucket)?;
     let upload = Upload { most: bucket.most(), only: None, metadata: metadata(request.headers())?, only_new: text(request.headers(), header::IF_NONE_MATCH).as_deref() == Some("*"), owner: ctx.caller.as_ref().map(|c| c.id.clone()),
-        by: By::of(&ctx), allowed: Box::new(|new, old| judge.may(&bucket, Action::Write, &new.record()) && old.is_none_or(|old| judge.may(&bucket, Action::Write, &old.record()))), bucket: &bucket, key: &key };
+        by: By::of(&ctx), allowed: Box::new(|new, old| judge.may_write(&bucket, &new.record(), old.map(|o| o.record()).as_ref())), bucket: &bucket, key: &key };
     // what cannot depend on the bytes is refused before they are sent
-    if !judge.looks_at(&bucket, Action::Write, &["size", "content_type"]) { upload.check(&files, None).await?; }
+    if !judge.writing_looks_at(&bucket, &["size", "content_type"]) { upload.check(&files, None).await?; }
     let object = files.take(upload, request).await?;
     Ok((StatusCode::CREATED, Json(object.stored(&files))))
 }
@@ -157,7 +157,7 @@ impl Files {
         let judge = Judge::new(&self.app, ctx);
         judge.ever(&from, Action::Read)?;
         if away { judge.ever(&from, Action::Delete)?; }
-        judge.ever(&to, Action::Write)?;
+        judge.ever_write(&to)?;
         let refused = || Error::forbidden("The bucket's policy does not allow this.");
         let mut client = self.app.db().await?;
         let tx = client.transaction().await?;
@@ -167,7 +167,7 @@ impl Files {
         let owner_id = if away { source.owner_id.clone() } else { ctx.caller.as_ref().map(|c| c.id.clone()) };
         let old = self.find(&tx, &to.name, &target.to, "FOR UPDATE").await?;
         let new = Object { bucket: to.name.clone(), name: target.to, owner_id, created_at: chrono::Utc::now(), ..source.clone() };
-        if !judge.may(&to, Action::Write, &new.record()) || old.as_ref().is_some_and(|o| !judge.may(&to, Action::Write, &o.record())) { return Err(refused()); }
+        if !judge.may_write(&to, &new.record(), old.as_ref().map(|o| o.record()).as_ref()) { return Err(refused()); }
         if old.is_some() && !target.overwrite { return Err(Error::conflict("There is a file with that name already.").code("already_exists")); }
         to.accepts(&new.content_type, new.size)?;
         if away { self.remove(&tx, &source, &By::of(ctx)).await?; }

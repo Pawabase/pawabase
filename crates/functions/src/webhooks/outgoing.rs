@@ -1,6 +1,6 @@
 //! Sending one message to one address. Signed as Standard Webhooks says, so receivers can check it with a library they have.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use axum::{Json, extract::{Path, Query, State}, http::StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel::{Admin, App, Error, Result, app::audit, jobs::{Handler, Job, Jobs, NewJob, Outcome}, net};
@@ -43,7 +43,10 @@ impl Send {
         }
         let at = Utc::now().timestamp();
         let signature = secrets.iter().map(|secret| signed(secret, id, at, body.as_bytes())).collect::<Vec<_>>().join(" ");
-        let sent = self.0.post(to).header("content-type", "application/json").header("user-agent", "Pawabase-Webhooks/1").header("webhook-id", id).header("webhook-timestamp", at).header("webhook-signature", signature).body(body).send().await;
+        let own: std::collections::BTreeMap<String, String> = match endpoint.get::<_, Option<Vec<u8>>>("headers") { Some(sealed) => app.seal.open("webhook headers", &sealed).ok().and_then(|h| serde_json::from_slice(&h).ok()).unwrap_or_default(), None => Default::default() };
+        let mut request = self.0.post(to);
+        for (name, value) in own { request = request.header(name, value); }
+        let sent = request.header("content-type", "application/json").header("user-agent", "Pawabase-Webhooks/1").header("webhook-id", id).header("webhook-timestamp", at).header("webhook-signature", signature).body(body).send().await;
         let mut reply = match sent {
             Ok(reply) => reply,
             Err(error) if error.is_timeout() => return fail(format!("It did not answer within {} seconds.", TIME.as_secs())),
@@ -67,7 +70,7 @@ impl Handler for Send {
 }
 async fn deliver(send: &Send, app: &Arc<App>, job: &Job) -> Result<Outcome> {
     let over = |error: &str| Ok(Outcome { give_up: true, ..Outcome::failed(error) });
-    let endpoint = app.db().await?.query_opt("SELECT url, sealed, old_sealed, old_until, enabled FROM fn.endpoints WHERE id = $1", &[&job.target]).await?;
+    let endpoint = app.db().await?.query_opt("SELECT url, sealed, old_sealed, old_until, enabled, headers FROM fn.endpoints WHERE id = $1", &[&job.target]).await?;
     let Some(endpoint) = endpoint else { return over("The webhook was deleted.") };
     if !endpoint.get::<_, bool>("enabled") { return over("The webhook is turned off."); }
     // a message that is sent again keeps its id: receivers use it to notice one that comes twice
@@ -100,12 +103,23 @@ async fn write(app: &App, job: &Job, tried: &Tried, ms: i32) -> Result<bool> {
 
 // ── /webhooks/v1/manage/outgoing ──
 
-const SHOWN: &str = "jsonb_build_object('id', e.id, 'url', e.url, 'events', e.events, 'description', e.description, 'enabled', e.enabled, 'created_at', e.created_at, 'failing_since', e.failing_since, 'off_reason', e.off_reason)";
+const SHOWN: &str = "jsonb_build_object('id', e.id, 'name', e.name, 'headers', e.header_names, 'old_until', CASE WHEN e.old_until > now() THEN e.old_until END, 'url', e.url, 'events', e.events, 'description', e.description, 'enabled', e.enabled, 'created_at', e.created_at, 'failing_since', e.failing_since, 'off_reason', e.off_reason)";
 #[derive(Deserialize)]
-pub struct New { url: String, events: Vec<String>, #[serde(default)] description: String, #[serde(default = "yes")] enabled: bool }
+pub struct New { name: Option<String>, headers: Option<BTreeMap<String, String>>, url: String, events: Vec<String>, #[serde(default)] description: String, #[serde(default = "yes")] enabled: bool }
 fn yes() -> bool { true }
 #[derive(Deserialize)]
-pub struct Change { url: Option<String>, events: Option<Vec<String>>, description: Option<String>, enabled: Option<bool> }
+pub struct Change { headers: Option<BTreeMap<String, String>>, url: Option<String>, events: Option<Vec<String>>, description: Option<String>, enabled: Option<bool> }
+/// What is sent with every message beside our own headers. Their values are sealed: only their names are shown.
+fn headers(app: &App, given: Option<&BTreeMap<String, String>>) -> Result<(Option<Vec<String>>, Option<Vec<u8>>)> {
+    let Some(given) = given else { return Ok((None, None)) };
+    if given.len() > 20 { return Err(Error::invalid("At most 20 headers.")); }
+    for (name, value) in given {
+        let low = name.to_ascii_lowercase();
+        if http::HeaderName::from_bytes(low.as_bytes()).is_err() || http::HeaderValue::from_str(value).is_err() || value.len() > 4000 { return Err(Error::invalid(format!("\"{name}\" cannot be sent as a header."))); }
+        if crate::wire::is_hop(&low) || low.starts_with("webhook-") || matches!(low.as_str(), "host" | "content-type" | "content-length" | "user-agent") { return Err(Error::invalid(format!("The header {name} is ours."))); }
+    }
+    Ok((Some(given.keys().cloned().collect()), Some(app.seal.seal("webhook headers", json!(given).to_string().as_bytes()))))
+}
 fn check(app: &App, url: Option<&str>, events: Option<&[String]>, description: Option<&str>) -> Result<()> {
     if let Some(url) = url {
         if url.len() > 2000 { return Err(Error::invalid("The address is too long.").code("invalid_url")); }
@@ -119,7 +133,7 @@ fn check(app: &App, url: Option<&str>, events: Option<&[String]>, description: O
     Ok(())
 }
 async fn one(app: &App, id: &str) -> Result<Value> {
-    Ok(app.db().await?.query_opt(&format!("SELECT {SHOWN} FROM fn.endpoints e WHERE id = $1"), &[&id]).await?.ok_or_else(|| Error::not_found("There is no such webhook."))?.get(0))
+    Ok(app.db().await?.query_opt(&format!("SELECT {SHOWN} FROM fn.endpoints e WHERE id = $1 OR name = $1"), &[&id]).await?.ok_or_else(|| Error::not_found("There is no such webhook."))?.get(0))
 }
 #[derive(Deserialize)] pub struct Asked { q: Option<String> }
 pub async fn list(State(app): State<Arc<App>>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
@@ -130,8 +144,13 @@ pub async fn list(State(app): State<Arc<App>>, _: Admin, Query(page): Query<Page
 pub async fn create(State(app): State<Arc<App>>, ctx: Admin, Json(new): Json<New>) -> Result<(StatusCode, Json<Value>)> {
     check(&app, Some(&new.url), Some(&new.events), Some(&new.description))?;
     let (id, secret) = (kernel::id(), new_secret());
+    let name = new.name.clone().unwrap_or_else(|| id.to_lowercase());
+    names::name(&name)?;
+    let (header_names, sealed) = headers(&app, new.headers.as_ref())?;
     let client = app.db().await?;
-    client.execute("INSERT INTO fn.endpoints (id, url, events, description, enabled, sealed) VALUES ($1, $2, $3, $4, $5, $6)", &[&id, &new.url, &new.events, &new.description, &new.enabled, &app.seal.seal("webhook", secret.as_bytes())]).await?;
+    let made = client.execute("INSERT INTO fn.endpoints (id, url, events, description, enabled, sealed, name, header_names, headers) VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8, '{}'::text[]), $9) ON CONFLICT (name) DO NOTHING",
+        &[&id, &new.url, &new.events, &new.description, &new.enabled, &app.seal.seal("webhook", secret.as_bytes()), &name, &header_names, &sealed]).await?;
+    if made == 0 { return Err(Error::conflict(format!("The name {name} is taken.")).code("already_exists")); }
     audit(&client, &ctx, "webhook.created", &id, json!({"url": new.url, "events": new.events})).await?;
     of(&app)?.changed(&app, LISTENING).await?;
     let mut made = one(&app, &id).await?;
@@ -141,12 +160,13 @@ pub async fn create(State(app): State<Arc<App>>, ctx: Admin, Json(new): Json<New
 pub async fn get(State(app): State<Arc<App>>, _: Admin, Path(id): Path<String>) -> Result<Json<Value>> { Ok(Json(one(&app, &id).await?)) }
 pub async fn change(State(app): State<Arc<App>>, ctx: Admin, Path(id): Path<String>, Json(new): Json<Change>) -> Result<Json<Value>> {
     check(&app, new.url.as_deref(), new.events.as_deref(), new.description.as_deref())?;
+    let (header_names, sealed) = headers(&app, new.headers.as_ref())?;
     let client = app.db().await?;
     // a new address, or turning it on, is another chance
     let again = new.enabled == Some(true) || new.url.is_some();
     client.execute("UPDATE fn.endpoints SET url = coalesce($2, url), events = coalesce($3, events), description = coalesce($4, description), enabled = coalesce($5, enabled),
-        failing_since = CASE WHEN $6 THEN NULL ELSE failing_since END, failures = CASE WHEN $6 THEN 0 ELSE failures END, off_reason = CASE WHEN $6 THEN NULL ELSE off_reason END WHERE id = $1",
-        &[&id, &new.url, &new.events, &new.description, &new.enabled, &again]).await?;
+        failing_since = CASE WHEN $6 THEN NULL ELSE failing_since END, failures = CASE WHEN $6 THEN 0 ELSE failures END, off_reason = CASE WHEN $6 THEN NULL ELSE off_reason END, header_names = coalesce($7, header_names), headers = coalesce($8, headers) WHERE id = $1",
+        &[&id, &new.url, &new.events, &new.description, &new.enabled, &again, &header_names, &sealed]).await?;
     let now = one(&app, &id).await?;
     audit(&client, &ctx, "webhook.changed", &id, json!({"url": new.url, "events": new.events, "enabled": new.enabled})).await?;
     of(&app)?.changed(&app, LISTENING).await?;

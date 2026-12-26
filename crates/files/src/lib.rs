@@ -21,7 +21,7 @@ use kernel::{App, Result, db::Migrations};
 use tokio::sync::{Notify, Semaphore};
 use crate::{bucket::Buckets, store::Store};
 
-pub const MIGRATIONS: Migrations = &[("files/0001_files", include_str!("../migrations/0001_files.sql"))];
+pub const MIGRATIONS: Migrations = &[("files/0001_files", include_str!("../migrations/0001_files.sql")), ("files/0002_options", include_str!("../migrations/0002_options.sql"))];
 
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -44,6 +44,8 @@ pub struct Files {
     /// Pictures made of others.
     cache: PathBuf,
     pictures: Arc<Semaphore>,
+    /// A bucket's own line for its pictures, and how long the line is.
+    lines: std::sync::Mutex<std::collections::HashMap<String, (usize, Arc<Semaphore>)>>,
     buckets: ArcSwap<Buckets>,
     uploads: Semaphore,
     sweep: Notify,
@@ -58,7 +60,7 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Rout
     let cache = app.settings.data.join("files/cache");
     tokio::fs::create_dir_all(&cache).await?;
     let files = Arc::new(Files {
-        store: store::open(&app.settings).await?, tmp, cache, pictures: picture::line(), buckets: ArcSwap::from_pointee(Buckets::load(&app.db().await?).await?),
+        store: store::open(&app.settings).await?, tmp, cache, pictures: picture::line(), lines: Default::default(), buckets: ArcSwap::from_pointee(Buckets::load(&app.db().await?).await?),
         uploads: Semaphore::new(limits.uploads), sweep: Notify::new(), link_key: links::key(&app.settings.secret), refused: AtomicU64::new(0), limits, app: app.clone(),
     });
     tokio::spawn(sweep::run(Arc::downgrade(&files), files.limits.sweep));

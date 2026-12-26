@@ -1,9 +1,9 @@
 //! `/rest/v1/{table}`.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 use axum::{Json, Router, body::{Body, Bytes}, extract::{Path, Query, State}, http::{StatusCode, header::CONTENT_TYPE}, response::Response, routing::{get, post}};
 use deadpool_postgres::GenericClient;
-use kernel::{App, Ctx, Error, Result, catalog::{Operation, Table}, policy::{Kind, Where, ident}};
+use kernel::{App, trace, Ctx, Error, Result, catalog::{Operation, Table}, policy::{Kind, Where, ident}};
 use serde::Deserialize;
 use serde_json::Value;
 use crate::{ask::{Ask, filter}, batch, read::{self, Asking, clause}, write};
@@ -19,7 +19,18 @@ pub fn routes() -> Router<Arc<App>> {
 }
 pub fn json(status: StatusCode, body: String) -> Response { Response::builder().status(status).header(CONTENT_TYPE, "application/json").body(Body::from(body)).unwrap_or_default() }
 
-pub async fn ask_one(client: &impl GenericClient, sql: &str, asking: &Asking<'_>) -> Result<Option<String>> { Ok(client.query_opt(&client.prepare_cached(sql).await?, &asking.params.refs()).await?.map(|r| r.get(0))) }
+pub async fn ask_one(client: &impl GenericClient, sql: &str, asking: &Asking<'_>) -> Result<Option<String>> {
+    let began = Instant::now();
+    let found = client.query_opt(&client.prepare_cached(sql).await?, &asking.params.refs()).await;
+    trace::query("data", sql, began, found.as_ref().ok().map(|r| usize::from(r.is_some())), found.is_ok());
+    Ok(found?.map(|r| r.get(0)))
+}
+async fn ask_row(client: &impl GenericClient, sql: &str, asking: &Asking<'_>) -> Result<tokio_postgres::Row> {
+    let began = Instant::now();
+    let found = client.query_one(&client.prepare_cached(sql).await?, &asking.params.refs()).await;
+    trace::query("data", sql, began, found.as_ref().ok().map(|_| 1), found.is_ok());
+    Ok(found?)
+}
 
 async fn list(State(app): State<Arc<App>>, ctx: Ctx, Path(name): Path<String>, Query(query): Pairs) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), Ask::read(&query)?);
@@ -27,7 +38,7 @@ async fn list(State(app): State<Arc<App>>, ctx: Ctx, Path(name): Path<String>, Q
     let mut asking = Asking::new(&catalog, &ctx);
     let sql = read::list(&mut asking, table, &ask)?;
     let client = app.db().await?;
-    let row = client.query_one(&client.prepare_cached(&sql).await?, &asking.params.refs()).await?;
+    let row = ask_row(&client, &sql, &asking).await?;
     let (data, found, counted, last): (String, i64, Option<i64>, Option<String>) = (row.get(0), row.get(1), row.get(2), row.get(3));
     let number = |n: Option<i64>| n.map_or("null".to_owned(), |n| n.to_string());
     Ok(json(StatusCode::OK, match &ask.cursor {
@@ -53,7 +64,10 @@ async fn create(State(app): State<Arc<App>>, ctx: Ctx, Path(name): Path<String>,
     let mut asking = Asking::new(&catalog, &ctx);
     let sql = write::create(&mut asking, table, rows, &ask)?;
     let client = app.db().await?;
-    let made: Vec<String> = client.query(&client.prepare_cached(&sql).await?, &asking.params.refs()).await?.iter().map(|r| r.get(0)).collect();
+    let began = Instant::now();
+    let made = client.query(&client.prepare_cached(&sql).await?, &asking.params.refs()).await;
+    trace::query("data", &sql, began, made.as_ref().ok().map(Vec::len), made.is_ok());
+    let made: Vec<String> = made?.iter().map(|r| r.get(0)).collect();
     if table.settings.events { app.events.wake(); }
     Ok(json(StatusCode::CREATED, if many { format!("[{}]", made.join(",")) } else { made.into_iter().next().unwrap_or_else(|| "null".into()) }))
 }
@@ -107,6 +121,6 @@ async fn similar(State(app): State<Arc<App>>, ctx: Ctx, Path(name): Path<String>
     let fields: Vec<String> = shown.iter().map(|f| format!("t.{}", ident(f))).chain([format!("{distance} AS distance")]).collect();
     let sql = format!("SELECT coalesce(json_agg(row_to_json(r)), '[]'::json)::text, count(*) FROM (SELECT {} FROM public.{} t{} ORDER BY {distance} LIMIT {}) r", fields.join(", "), ident(&table.name), clause(&wheres), body.limit.unwrap_or(10).clamp(1, 200));
     let client = app.db().await?;
-    let row = client.query_one(&client.prepare_cached(&sql).await?, &asking.params.refs()).await?;
+    let row = ask_row(&client, &sql, &asking).await?;
     Ok(json(StatusCode::OK, format!("{{\"data\":{},\"metric\":\"{metric}\",\"count\":{}}}", row.get::<_, String>(0), row.get::<_, i64>(1))))
 }

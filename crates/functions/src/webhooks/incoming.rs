@@ -8,7 +8,7 @@ use kernel::{Admin, App, Error, Open, Result, app::audit, jobs::{Jobs, NewJob}};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use crate::{history::clean, names, page::{Filters, Page}, queue, run::Given, state::{Functions, lock, of}, wire};
-use super::verify::{Kind, check, contents};
+use super::verify::{Kind, Options, check, contents};
 
 const LARGEST: usize = 1 << 20;
 /// Messages kept for each address, and refused ones.
@@ -32,12 +32,14 @@ pub async fn receive(State(app): State<Arc<App>>, Open(ctx): Open, Path(name): P
     let (parts, body) = request.into_parts();
     let row = {
         let client = app.db().await?;
-        client.query_opt(&client.prepare_cached("SELECT kind, sealed, function FROM fn.sources WHERE name = $1").await?, &[&name]).await?.ok_or_else(|| Error::not_found("Nothing is received at this address."))?
+        client.query_opt(&client.prepare_cached("SELECT kind, sealed, function, enabled, options FROM fn.sources WHERE name = $1").await?, &[&name]).await?.ok_or_else(|| Error::not_found("Nothing is received at this address."))?
     };
     let (kind, function): (Kind, Option<String>) = (kind_of(row.get(0))?, row.get(2));
+    if !row.get::<_, bool>(3) { return Ok(later("This webhook is turned off for now.", 3600)); }
+    let options: Options = serde_json::from_value(row.get(4)).unwrap_or_default();
     let secret = match row.get::<_, Option<Vec<u8>>>(1) { Some(sealed) => String::from_utf8(app.seal.open("incoming webhook", &sealed)?).unwrap_or_default(), None => String::new() };
     let body = to_bytes(body, LARGEST).await.map_err(|_| Error::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "A webhook takes at most 1 MB."))?;
-    let message = match check(kind, &secret, &parts.headers, &body, Utc::now().timestamp()) {
+    let message = match check(kind, &options, &secret, &parts.headers, &body, Utc::now().timestamp()) {
         Ok(message) => message,
         Err(why) => {
             refuse(&app, &functions, &name, &why, &ctx.ip).await?;
@@ -99,13 +101,13 @@ pub async fn sweep(app: &App) -> Result<()> {
 
 // ── /webhooks/v1/manage/incoming ──
 
-#[derive(Deserialize)] pub struct New { name: String, kind: Kind, secret: Option<String>, function: Option<String> }
+#[derive(Deserialize)] pub struct New { name: String, #[serde(default)] options: Options, enabled: Option<bool>, kind: Kind, secret: Option<String>, function: Option<String> }
 /// `null` takes the function away; leaving it out does not.
 fn said<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<Option<Option<String>>, D::Error> { Option::deserialize(from).map(Some) }
-#[derive(Deserialize)] pub struct Change { kind: Option<Kind>, secret: Option<String>, #[serde(default, deserialize_with = "said")] function: Option<Option<String>> }
+#[derive(Deserialize)] pub struct Change { options: Option<Options>, enabled: Option<bool>, kind: Option<Kind>, secret: Option<String>, #[serde(default, deserialize_with = "said")] function: Option<Option<String>> }
 fn shown(app: &App) -> String {
     let base = format!("{}/webhooks/v1/", app.settings.public_url).replace('\'', "''").replace(['{', '}'], "");
-    format!("jsonb_build_object('name', s.name, 'kind', s.kind, 'function', s.function, 'has_secret', s.sealed IS NOT NULL, 'url', '{base}' || s.name, 'created_at', s.created_at,
+    format!("jsonb_build_object('name', s.name, 'kind', s.kind, 'enabled', s.enabled, 'options', s.options, 'function', s.function, 'has_secret', s.sealed IS NOT NULL, 'url', '{base}' || s.name, 'created_at', s.created_at,
         'last_at', (SELECT r.at FROM fn.received r WHERE r.source = s.name ORDER BY r.id DESC LIMIT 1))")
 }
 async fn one(app: &App, name: &str) -> Result<Value> {
@@ -128,10 +130,11 @@ pub async fn create(State(app): State<Arc<App>>, ctx: Admin, Json(new): Json<New
     names::name(&new.name)?;
     let secret = new.secret.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let function = new.function.filter(|f| !f.is_empty());
+    new.options.check(new.kind)?;
     fits(&app, new.kind, secret.is_some(), function.as_deref()).await?;
     let client = app.db().await?;
     let sealed = secret.map(|s| app.seal.seal("incoming webhook", s.as_bytes()));
-    let made = client.execute("INSERT INTO fn.sources (name, kind, sealed, function) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", &[&new.name, &word(new.kind), &sealed, &function]).await?;
+    let made = client.execute("INSERT INTO fn.sources (name, kind, sealed, function, options, enabled) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING", &[&new.name, &word(new.kind), &sealed, &function, &json!(new.options), &new.enabled.unwrap_or(true)]).await?;
     if made == 0 { return Err(Error::conflict(format!("The name {} is taken.", new.name)).code("already_exists")); }
     audit(&client, &ctx, "incoming_webhook.created", &new.name, json!({"kind": new.kind, "function": function})).await?;
     Ok((StatusCode::CREATED, Json(one(&app, &new.name).await?)))
@@ -143,9 +146,11 @@ pub async fn change(State(app): State<Arc<App>>, ctx: Admin, Path(name): Path<St
     let secret = new.secret.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let function = match &new.function { Some(function) => function.clone().filter(|f| !f.is_empty()), None => before["function"].as_str().map(Into::into) };
     fits(&app, kind, secret.is_some() || before["has_secret"] == true, new.function.as_ref().and(function.as_deref())).await?;
+    let options = new.options.unwrap_or_else(|| serde_json::from_value(before["options"].clone()).unwrap_or_default());
+    options.check(kind)?;
     let client = app.db().await?;
     let sealed = secret.map(|s| app.seal.seal("incoming webhook", s.as_bytes()));
-    client.execute("UPDATE fn.sources SET kind = $2, sealed = coalesce($3, sealed), function = $4 WHERE name = $1", &[&name, &word(kind), &sealed, &function]).await?;
+    client.execute("UPDATE fn.sources SET kind = $2, sealed = coalesce($3, sealed), function = $4, options = $5, enabled = coalesce($6, enabled) WHERE name = $1", &[&name, &word(kind), &sealed, &function, &json!(options), &new.enabled]).await?;
     audit(&client, &ctx, "incoming_webhook.changed", &name, json!({"kind": kind, "function": function, "new_secret": sealed.is_some()})).await?;
     Ok(Json(one(&app, &name).await?))
 }

@@ -15,7 +15,6 @@ chrono.workspace = true
 deadpool-postgres.workspace = true
 hmac.workspace = true
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
 rand.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -32,3 +31,4 @@ webauthn-rs = { version = "0.6", default-features = false, features = ["conditio
 [dev-dependencies]
 futures.workspace = true
 kernel = { workspace = true, features = ["testing"] }
+mail.workspace = true

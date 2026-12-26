@@ -1,69 +1,25 @@
 //! Sending email. Our own mails are written when they are sent: the queue only holds what they are about, never a link or a code.
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use anyhow::Context;
 use deadpool_postgres::GenericClient;
-use kernel::{App, Error, Result, crypto::{sha256, word}, jobs::{Handler, Job, Jobs, NewJob, Outcome}, settings::Settings as Project};
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::{Mailbox, MultiPart}};
+use kernel::{App, Error, Result, crypto::{sha256, word}, jobs::{Handler, Job, Jobs, NewJob, Outcome}};
 use serde_json::{Value, json};
 use crate::{codes, config::Settings, service::{Auth, Svc}, templates, users::User};
 
 const OURS: &str = "auth_mail";
 
-pub struct Mail { server: Option<(AsyncSmtpTransport<Tokio1Executor>, Mailbox)>, /// Say in the log what would have been sent.
-    development: bool }
-pub struct Letter { pub subject: String, pub text: String, pub html: Option<String> }
+pub struct Letter { pub what: String, pub subject: String, pub text: String, pub html: String }
+impl Letter { /// `key`: one letter, however often it is tried.
+    pub fn sealed(self, key: &str) -> kernel::post::Letter { kernel::post::Letter { subject: self.subject, text: self.text, html: Some(self.html), key: key.into(), source: "auth", what: self.what } } }
 
-impl Mail {
-    pub fn new(settings: &Project) -> anyhow::Result<Self> {
-        let server = match &settings.smtp_url {
-            None => None,
-            Some(url) => {
-                // the address may hold a password, so what is wrong with it is not repeated
-                let server = AsyncSmtpTransport::<Tokio1Executor>::from_url(url).map_err(|_| anyhow::anyhow!("SMTP_URL is not an address like smtps://user:password@host"))?.timeout(Some(Duration::from_secs(20))).build();
-                Some((server, settings.mail_from.as_deref().context("MAIL_FROM is needed with SMTP_URL")?.parse().context("MAIL_FROM")?))
-            }
-        };
-        Ok(Self { server, development: std::env::var("PAWABASE_ENV").is_ok_and(|v| v == "development") })
-    }
-    pub fn can_send(&self) -> bool { self.server.is_some() }
-    /// Gives back whether it went out. An error says whether trying again may help.
-    pub async fn send(&self, to: &str, letter: Letter) -> std::result::Result<bool, (String, bool)> {
-        let Some((server, from)) = &self.server else {
-            if self.development { tracing::info!(to, subject = letter.subject, text = letter.text, "no SMTP_URL is set; this mail would have been sent"); } else { tracing::warn!("a mail was not sent: no SMTP_URL is set"); }
-            return Ok(false);
-        };
-        let to: Mailbox = to.parse().map_err(|_| ("The address is not one mail can go to.".to_owned(), false))?;
-        let message = Message::builder().from(from.clone()).to(to).subject(letter.subject);
-        let message = match letter.html.filter(|h| !h.is_empty()) { Some(html) => message.multipart(MultiPart::alternative_plain_html(letter.text, html)), None => message.body(letter.text) }.map_err(|_| ("The mail could not be put together.".to_owned(), false))?;
-        server.send(message).await.map(|_| true).map_err(|e| (format!("The mail server did not take it: {}", e.status().map_or_else(|| "it could not be reached or did not answer".to_owned(), |code| code.to_string())), !e.is_permanent()))
-    }
-}
-fn outcome(sent: std::result::Result<bool, (String, bool)>) -> Outcome {
-    match sent { Ok(sent) => Outcome::done(Some(json!({"sent": sent}))), Err((error, again)) => Outcome { give_up: !again, ..Outcome::failed(error) } }
-}
-
-pub fn handle(app: &Arc<App>, auth: &Arc<Auth>) {
-    app.jobs.handle("mail", Any(auth.clone()));
-    app.jobs.handle(OURS, Ours(auth.clone()));
-}
-/// A mail another part wrote.
-struct Any(Arc<Auth>);
-#[async_trait::async_trait]
-impl Handler for Any {
-    async fn run(&self, _: &Arc<App>, job: &Job) -> Outcome {
-        let text = |name: &str| job.payload.get(name).and_then(Value::as_str).map(str::to_owned);
-        let (Some(subject), Some(body)) = (text("subject"), text("text").or_else(|| text("html"))) else { return Outcome { give_up: true, ..Outcome::failed("A mail needs a subject and a text.") } };
-        outcome(self.0.mail.send(&job.target, Letter { subject: subject.replace(['\r', '\n'], " "), text: body, html: text("html") }).await)
-    }
-}
+pub fn handle(app: &Arc<App>, auth: &Arc<Auth>) { app.jobs.handle(OURS, Ours(auth.clone())); }
 struct Ours(Arc<Auth>);
 #[async_trait::async_trait]
 impl Handler for Ours {
     async fn run(&self, app: &Arc<App>, job: &Job) -> Outcome {
         let svc = Svc { app: app.clone(), auth: self.0.clone() };
         match svc.write(&job.target, &job.payload).await {
-            Ok(Some(letter)) => outcome(svc.mail.send(&job.target, letter).await),
+            Ok(Some(letter)) => match app.mail(&job.target, letter.sealed(&job.id)).await { Ok(sent) => Outcome::done(Some(json!({"sent": sent}))), Err((error, again)) => Outcome { give_up: !again, ..Outcome::failed(error) } },
             Ok(None) => Outcome::done(None),
             Err(error) => Outcome::failed(error.message),
         }
@@ -152,7 +108,7 @@ impl Svc {
             _ => {}
         }
         let letter = templates::load(&client, template).await?.0.fill(&values);
-        Ok(Some(Letter { subject: letter.subject, text: letter.text, html: Some(letter.html) }))
+        Ok(Some(Letter { what: template.into(), subject: letter.subject, text: letter.text, html: letter.html }))
     }
 }
 /// The answer to everyone who asks for a mail, whoever they are.

@@ -27,8 +27,9 @@ use axum::{Router, extract::DefaultBodyLimit, routing::{any, post}};
 use kernel::{App, db::Migrations};
 
 pub use run::asker;
+pub use schedule::next as next_time;
 
-pub const MIGRATIONS: Migrations = &[("functions/0001_functions", include_str!("../migrations/0001_functions.sql"))];
+pub const MIGRATIONS: Migrations = &[("functions/0001_functions", include_str!("../migrations/0001_functions.sql")), ("functions/0002_studio", include_str!("../migrations/0002_studio.sql"))];
 /// What manages functions is sent at most this much: code of 256 KB, written as JSON.
 const LARGEST: usize = 8 << 20;
 

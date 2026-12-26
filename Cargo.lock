@@ -3138,6 +3138,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3151,6 +3157,27 @@ checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
 dependencies = [
  "mime",
  "unicase",
+]
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "memo-map",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "minijinja-contrib"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd3e5f077bc2379f0f7d911e7cfdd921114ed99fc884533dca502944cb355b11"
+dependencies = [
+ "minijinja",
+ "serde",
 ]
 
 [[package]]
@@ -3678,8 +3705,11 @@ dependencies = [
  "pawabase-files",
  "pawabase-functions",
  "pawabase-kernel",
+ "pawabase-mail",
  "pawabase-realtime",
+ "pawabase-studio",
  "pawabase-tablo",
+ "regex",
  "rustls",
  "rustls-acme",
  "serde",
@@ -3707,8 +3737,8 @@ dependencies = [
  "futures",
  "hmac 0.12.1",
  "jsonwebtoken",
- "lettre",
  "pawabase-kernel",
+ "pawabase-mail",
  "rand 0.9.5",
  "reqwest",
  "serde",
@@ -3823,6 +3853,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "pawabase-mail"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "deadpool-postgres",
+ "hex",
+ "hmac 0.12.1",
+ "lettre",
+ "minijinja",
+ "minijinja-contrib",
+ "pawabase-kernel",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "pawabase-realtime"
 version = "0.1.0"
 dependencies = [
@@ -3871,6 +3928,29 @@ dependencies = [
  "tracing",
  "wasmtime",
  "wasmtime-wasi-http",
+]
+
+[[package]]
+name = "pawabase-studio"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "http 1.6.0",
+ "pawabase-auth",
+ "pawabase-functions",
+ "pawabase-kernel",
+ "pawabase-realtime",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tower 0.5.3",
+ "tracing",
 ]
 
 [[package]]

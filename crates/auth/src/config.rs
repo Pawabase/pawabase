@@ -45,7 +45,11 @@ pub struct Settings {
 #[derive(Clone, Debug, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct Methods { pub password: bool, pub magic_link: bool, pub email_code: bool, pub anonymous: bool, pub passkeys: bool }
 #[derive(Clone, Debug, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
-pub struct PasswordPolicy { pub min_length: usize, pub upper: bool, pub lower: bool, pub digit: bool, pub symbol: bool }
+pub struct PasswordPolicy { pub min_length: usize, pub max_length: usize, pub upper: bool, pub lower: bool, pub digit: bool, pub symbol: bool,
+    /// So many different characters.
+    pub min_unique: usize, /// Not one everybody tries first.
+    pub no_common: bool, /// Not with their own name or address in it.
+    pub no_personal: bool }
 /// So many wrong tries at one account, and it takes none for a while.
 #[derive(Clone, Debug, Serialize, Deserialize)] #[serde(default, deny_unknown_fields)]
 pub struct Lockout { pub attempts: u32, pub minutes: u64 }
@@ -73,7 +77,7 @@ impl Default for Settings {
     }
 }
 impl Default for Methods { fn default() -> Self { Self { password: true, magic_link: true, email_code: false, anonymous: false, passkeys: false } } }
-impl Default for PasswordPolicy { fn default() -> Self { Self { min_length: 8, upper: false, lower: false, digit: false, symbol: false } } }
+impl Default for PasswordPolicy { fn default() -> Self { Self { min_length: 8, max_length: 128, upper: false, lower: false, digit: false, symbol: false, min_unique: 0, no_common: false, no_personal: false } } }
 impl Default for Lockout { fn default() -> Self { Self { attempts: 10, minutes: 15 } } }
 impl Default for Mfa { fn default() -> Self { Self { enabled: true, email: false, required: false } } }
 impl Default for Orgs { fn default() -> Self { Self { create: true, max_per_user: 20, custom_roles: true, max_custom_roles: 20, roles: vec![], permissions: vec![] } } }
@@ -87,6 +91,8 @@ impl Settings {
         if !(0..=3650).contains(&self.session_max_days) { return wrong("session_max_days", "from 0 to 3650"); }
         if !(1..=1000).contains(&self.max_sessions) { return wrong("max_sessions", "from 1 to 1000"); }
         if !(6..=128).contains(&self.password_policy.min_length) { return wrong("password_policy.min_length", "from 6 to 128"); }
+        if !(self.password_policy.min_length.max(16)..=1000).contains(&self.password_policy.max_length) { return wrong("password_policy.max_length", "from 16 to 1000, and no less than the shortest"); }
+        if self.password_policy.min_unique > 32 { return wrong("password_policy.min_unique", "from 0 to 32"); }
         if !(3..=100).contains(&self.lockout.attempts) { return wrong("lockout.attempts", "from 3 to 100"); }
         if !(1..=1440).contains(&self.lockout.minutes) { return wrong("lockout.minutes", "from 1 to 1440"); }
         if self.redirect_urls.len() > 100 || self.default_roles.len() > 50 || self.allowed_email_domains.len() > 1000 || self.blocked_email_domains.len() > 10_000 { return wrong("settings", "a list is too long"); }
@@ -96,7 +102,7 @@ impl Settings {
         for name in [&self.hooks.before_signup, &self.hooks.before_token].into_iter().flatten() { if name.is_empty() || name.len() > 100 { return wrong("hooks", "a function's name"); } }
         Ok(())
     }
-    pub fn verification_required(&self, svc: &Svc) -> bool { self.email_verification_required.unwrap_or_else(|| svc.mail.can_send()) }
+    pub fn verification_required(&self, svc: &Svc) -> bool { self.email_verification_required.unwrap_or_else(|| svc.app.can_mail()) }
 
     /// Where someone may be sent with their tokens: only an address an admin named, or below it.
     pub fn redirect(&self, given: Option<&str>) -> Result<Option<String>> {

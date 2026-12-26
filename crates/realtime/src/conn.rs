@@ -18,6 +18,9 @@ pub mod code {
 
 pub struct Conn {
     pub id: String,
+    pub since: chrono::DateTime<chrono::Utc>,
+    /// Frames it was sent.
+    pub sent: std::sync::atomic::AtomicU64,
     who: RwLock<Arc<Who>>,
     out: mpsc::Sender<Utf8Bytes>,
     waiting: AtomicUsize,
@@ -35,7 +38,7 @@ impl Conn {
     pub fn new(who: Who, limits: &Limits) -> (Arc<Self>, Queue) {
         let (out, rx) = mpsc::channel(limits.queue);
         let conn = Arc::new(Self {
-            id: kernel::id(), who: RwLock::new(Arc::new(who)), out, waiting: AtomicUsize::new(0), most_waiting: limits.queue_bytes, why: OnceLock::new(), closed: CancellationToken::new(),
+            id: kernel::id(), since: chrono::Utc::now(), sent: Default::default(), who: RwLock::new(Arc::new(who)), out, waiting: AtomicUsize::new(0), most_waiting: limits.queue_bytes, why: OnceLock::new(), closed: CancellationToken::new(),
             channels: Mutex::default(), queries: Mutex::default(), counted: Mutex::default(),
         });
         (conn.clone(), Queue { conn, rx })
@@ -47,8 +50,10 @@ impl Conn {
         if self.closed.is_cancelled() { return false; }
         let before = self.waiting.fetch_add(frame.len(), Ordering::AcqRel);
         if before > 0 && before + frame.len() > self.most_waiting || self.out.try_send(frame.clone()).is_err() { self.close(code::TOO_SLOW, "messages were read too slowly"); return false; }
+        self.sent.fetch_add(1, Ordering::Relaxed);
         true
     }
+    pub fn pending(&self) -> usize { self.out.max_capacity() - self.out.capacity() }
     pub fn say(&self, frame: serde_json::Value) -> bool { self.send(&frame.to_string().into()) }
     /// The first reason is the one told.
     pub fn close(&self, code: u16, why: impl Into<String>) { let _ = self.why.set(Close(code, why.into())); self.closed.cancel(); }

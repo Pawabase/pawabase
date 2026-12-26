@@ -14,7 +14,9 @@ auth = { path = "crates/auth", package = "pawabase-auth" }
 functions = { path = "crates/functions", package = "pawabase-functions" }
 sandbox = { path = "crates/sandbox", package = "pawabase-sandbox" }
 realtime = { path = "crates/realtime", package = "pawabase-realtime" }
+mail = { path = "crates/mail", package = "pawabase-mail" }
 files = { path = "crates/files", package = "pawabase-files" }
+studio = { path = "crates/studio", package = "pawabase-studio" }
 
 anyhow = "1"
 async-trait = "0.1"

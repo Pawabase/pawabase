@@ -71,7 +71,7 @@ impl Settings {
             trusted_proxies: read("TRUSTED_PROXIES", 0)?,
             rate_per_minute: read("RATE_PER_MINUTE", 0)?,
             max_body: read("MAX_BODY_MB", 10usize)? << 20,
-            studio: text("STUDIO").unwrap_or_else(|| "studio/dist".into()).into(),
+            studio: text("STUDIO").unwrap_or_else(|| "studio/dist/client".into()).into(),
             functions: Functions {
                 on: read("FUNCTIONS", true)?, memory: read("FUNCTIONS_MEMORY_MB", 64usize)? << 20, time: Duration::from_secs(read("FUNCTIONS_TIMEOUT", 30)?),
                 at_once: read("FUNCTIONS_AT_ONCE", (cpus * 8).clamp(8, 64))?, private_network: read("FUNCTIONS_PRIVATE_NETWORK", false)?,

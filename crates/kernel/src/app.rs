@@ -87,6 +87,11 @@ impl App {
     }
 
     pub async fn setting(&self, name: &str) -> crate::Result<Option<Value>> { Ok(self.db().await?.query_opt("SELECT value FROM pb.settings WHERE name = $1", &[&name]).await?.map(|r| r.get(0))) }
+    /// One of the project's secrets: what functions read as values. Studio writes `secret://NAME` where one stands for a password.
+    pub async fn secret(&self, name: &str) -> crate::Result<Option<String>> {
+        let Some(row) = self.db().await?.query_opt("SELECT sealed FROM fn.env WHERE name = $1", &[&name]).await? else { return Ok(None) };
+        Ok(Some(String::from_utf8_lossy(&self.seal.open(&format!("value {name}"), row.get(0)).map_err(Error::internal)?).into_owned()))
+    }
     pub async fn set_setting(&self, name: &str, value: &Value) -> crate::Result<()> {
         self.db().await?.execute("INSERT INTO pb.settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = now()", &[&name, value]).await?;
         Ok(())
@@ -132,6 +137,7 @@ impl App {
 }
 /// Writes down who changed what.
 pub async fn audit(client: &impl GenericClient, ctx: &crate::Ctx, action: &str, target: &str, details: Value) -> crate::Result<()> {
+    crate::trace::say(crate::trace::Line { action: Some(action.into()), fields: serde_json::json!({"target": target, "by": ctx.actor(), "details": &details}), ..crate::trace::line("control", "info", format!("{action} {target}")) });
     client.execute("INSERT INTO pb.audit (actor, action, target, details, ip) VALUES ($1, $2, $3, $4, $5)", &[&ctx.actor(), &action, &target, &details, &ctx.ip]).await?;
     Ok(())
 }

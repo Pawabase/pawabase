@@ -190,7 +190,7 @@ async fn delete_role(svc: Svc, ctx: Admin, Path(key): Path<String>) -> Result<St
 fn settings_view(svc: &Svc, settings: &config::Settings) -> Value {
     let mut view = json!(settings);
     // for Studio to say, not to set
-    view["email_ready"] = json!(svc.mail.can_send());
+    view["email_ready"] = json!(svc.app.can_mail());
     view["public_url"] = json!(svc.app.settings.public_url);
     view
 }
@@ -289,9 +289,9 @@ async fn reset_template(svc: Svc, ctx: Admin, Path(name): Path<String>) -> Resul
 /// Sent right away, so whoever sets email up hears what is wrong with it.
 async fn test_email(svc: Svc, ctx: Admin, Body(test): Body<Test>) -> Result<Json<Value>> {
     let to = users::email(&test.to)?;
-    if !svc.mail.can_send() { return Err(Error::conflict("This server has no SMTP_URL, so it cannot send email.").code("email_not_set_up")); }
+    if !svc.app.can_mail() { return Err(Error::conflict("There is no mail provider yet. Set one up in Mail, under Delivery.").code("email_not_set_up")); }
     let letter = svc.write(&to, &json!({"what": "test"})).await?.ok_or_else(|| Error::internal("no test email"))?;
-    svc.mail.send(&to, letter).await.map_err(|(error, _)| Error::new(StatusCode::BAD_GATEWAY, "email_failed", error))?;
+    svc.app.mail(&to, letter.sealed(&kernel::id())).await.map_err(|(error, _)| Error::new(StatusCode::BAD_GATEWAY, "email_failed", error))?;
     audit(&svc.app.db().await?, &ctx, "email.tested", &to, json!({})).await?;
     Ok(Json(json!({"sent": true})))
 }

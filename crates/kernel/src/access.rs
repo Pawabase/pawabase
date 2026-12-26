@@ -18,6 +18,8 @@ pub struct Ctx {
     pub path: String,
     /// How many functions and events led here.
     pub depth: i32,
+    /// The project's plain values, `$settings` in policies.
+    pub values: Arc<Value>,
 }
 impl Ctx {
     /// A secret key by itself: past every policy. With someone's token beside it, the request is that person's.
@@ -26,7 +28,7 @@ impl Ctx {
     pub fn user(&self) -> Result<&Caller> { self.caller.as_ref().ok_or_else(|| Error::unauthorized("Sign in first.").code("not_signed_in")) }
     pub fn actor(&self) -> Option<&str> { self.caller.as_ref().map(|c| c.email.as_deref().unwrap_or(&c.id)).or_else(|| self.credential.actor()) }
     /// `$auth`, `$credential` and `$request` for policies.
-    pub fn policy_context(&self) -> Value { policy_context(self.caller.as_ref(), &self.credential, json!({"method": self.method, "path": self.path, "ip": self.ip})) }
+    pub fn policy_context(&self) -> Value { policy_context(self.caller.as_ref(), &self.credential, json!({"method": self.method, "path": self.path, "ip": self.ip}), &self.values) }
     /// What a change is written down with (`pb.capture`).
     pub fn cause(&self) -> String { json!({"actor": self.actor(), "depth": self.depth}).to_string() }
 }
@@ -65,6 +67,7 @@ pub fn address(headers: &HeaderMap, peer: Option<IpAddr>, proxies: usize) -> Str
     if proxies > 0 && let Some(ip) = given.len().checked_sub(proxies).and_then(|i| given.get(i)).or(given.first()).and_then(|v| v.parse::<IpAddr>().ok()) { return ip.to_string(); }
     peer.map(|ip| ip.to_canonical().to_string()).unwrap_or_default()
 }
+const API: [&str; 7] = ["/rest/v1", "/auth/v1", "/functions/v1", "/webhooks/v1", "/realtime/v1", "/storage/v1", "/mail/v1"];
 const SOCKET: &str = "/realtime/v1/socket";
 /// Why a WebSocket's key or token was refused. A browser never sees the status of a refused handshake, only a close code, so realtime opens the socket and closes it with one.
 #[derive(Clone, Debug)] pub struct Refused { pub code: &'static str, pub message: String }
@@ -91,20 +94,23 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let ip = address(headers, peer, app.settings.trusted_proxies);
     if app.settings.rate_per_minute > 0 { app.limits.hit(format!("ip:{ip}"), app.settings.rate_per_minute, Duration::from_secs(60))?; }
-    // a browser cannot set headers on a WebSocket or an event stream
+    // a browser cannot set headers on a WebSocket, an event stream or a picture
     let query = |name: &str| -> Option<String> {
-        if !request.uri().path().starts_with("/realtime/") { return None; }
+        if !["/realtime/", "/studio/"].iter().any(|p| request.uri().path().starts_with(p)) { return None; }
         reqwest::Url::parse(&format!("http://x/?{}", request.uri().query()?)).ok()?.query_pairs().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v.into_owned())
     };
     let keys = app.keys();
-    let key = header(headers, "apikey").map(str::to_owned).or_else(|| query("apikey"));
+    let key = header(headers, "apikey").map(str::to_owned).or_else(|| query("apikey")).or_else(|| query("ticket"));
     let token = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.split_once(' ')).filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim().to_owned()).or_else(|| query("access_token")).or_else(|| query("token"));
-    let mut ctx = Ctx { ip, agent: header(headers, "user-agent").map(|a| a.chars().take(300).collect()), method: request.method().to_string(), path: request.uri().path().to_owned(), ..Default::default() };
-    if let Some(key) = &key { ctx.credential = keys.credential(key)?; }
+    let mut ctx = Ctx { ip, agent: header(headers, "user-agent").map(|a| a.chars().take(300).collect()), method: request.method().to_string(), path: request.uri().path().to_owned(), values: keys.values.clone(), ..Default::default() };
+    let studio = |token: &str| keys.check::<StudioToken>(token, STUDIO).ok().map(|t| Credential::Studio { id: t.sub, email: t.email });
+    if let Some(key) = &key { ctx.credential = match studio(key).filter(|_| !key.starts_with("pb_")) { Some(found) => found, None => keys.credential(key, &ctx.ip, &ctx.method, &ctx.path)? }; }
     if let Some(token) = token.filter(|t| Some(t) != key.as_ref()) {
-        if token.starts_with("pb_") { let found = keys.credential(&token)?; if ctx.credential == Credential::None { ctx.credential = found; } }
-        else if let Ok(studio) = keys.check::<StudioToken>(&token, STUDIO) { ctx.credential = Credential::Studio { id: studio.sub, email: studio.email }; }
+        if token.starts_with("pb_") { let found = keys.credential(&token, &ctx.ip, &ctx.method, &ctx.path)?; if ctx.credential == Credential::None { ctx.credential = found; } }
+        else if let Some(found) = studio(&token) { ctx.credential = found; }
         else { ctx.caller = Some(keys.caller(&token)?); }
     }
+    // Studio itself, and signing in to it, always work
+    if API.iter().any(|p| ctx.path.starts_with(p)) && !ctx.path.starts_with("/auth/v1/studio/") && let Some(error) = keys.closed(&ctx.credential) { return Err(error); }
     Ok(ctx)
 }

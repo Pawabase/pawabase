@@ -21,7 +21,10 @@ impl Who {
         let query = |name: &str| reqwest::Url::parse(&format!("http://x/?{}", uri.query()?)).ok()?.query_pairs().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v.into_owned());
         let key = headers.get("apikey").and_then(|v| v.to_str().ok()).map(str::to_owned).or_else(|| query("apikey"));
         let token = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.split_once(' ')).map(|(_, t)| t.trim().to_owned()).or_else(|| query("access_token")).or_else(|| query("token"));
-        let audience = if matches!(ctx.credential, Credential::Studio { .. }) { STUDIO } else { AUDIENCE };
+        let studio = matches!(ctx.credential, Credential::Studio { .. });
+        // Studio sends its token as the key too
+        let (key, token) = if studio { (key.clone().filter(|k| k.starts_with("pb_")), token.or(key.filter(|k| !k.starts_with("pb_"))).or_else(|| query("ticket"))) } else { (key, token) };
+        let audience = if studio { STUDIO } else { AUDIENCE };
         let until = token.as_ref().and_then(|t| app.keys().check::<Until>(t, audience).ok()).map(|u| u.exp + LEEWAY);
         Self { ctx, key, token: token.filter(|_| until.is_some()), until }
     }
@@ -32,7 +35,7 @@ impl Who {
         new.ctx.caller = None;
         (new.token, new.until) = (token.map(str::to_owned), None);
         // whoever came with Studio's token alone is left with nothing
-        if matches!(new.ctx.credential, Credential::Studio { .. }) { new.ctx.credential = match &self.key { Some(key) => keys.credential(key)?, None => Credential::None }; }
+        if matches!(new.ctx.credential, Credential::Studio { .. }) { new.ctx.credential = match &self.key { Some(key) => keys.credential(key, &self.ctx.ip, &self.ctx.method, &self.ctx.path)?, None => Credential::None }; }
         if let Some(token) = token {
             if let Ok(studio) = keys.check::<Studio>(token, STUDIO) {
                 new.ctx.credential = Credential::Studio { id: studio.sub, email: studio.email };
@@ -51,7 +54,7 @@ impl Who {
         let audience = if matches!(self.ctx.credential, Credential::Studio { .. }) { STUDIO } else { AUDIENCE };
         app.keys().check::<Until>(token, audience).map(|_| ())
     }
-    pub fn key_good(&self, app: &App) -> bool { self.key.as_ref().is_none_or(|key| app.keys().credential(key).is_ok()) }
+    pub fn key_good(&self, app: &App) -> bool { self.key.as_ref().is_none_or(|key| app.keys().credential(key, &self.ctx.ip, &self.ctx.method, &self.ctx.path).is_ok()) }
     pub fn service(&self) -> bool { self.ctx.is_service() }
     pub fn user_id(&self) -> Option<&str> { self.ctx.caller.as_ref().map(|c| c.id.as_str()) }
     pub fn policy(&self) -> Value { self.ctx.policy_context() }

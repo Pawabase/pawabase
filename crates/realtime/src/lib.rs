@@ -11,6 +11,7 @@ mod manage;
 mod rules;
 mod session;
 mod socket;
+mod watch;
 mod who;
 
 use std::{collections::HashMap, sync::{Arc, Mutex, MutexGuard, Weak}, time::{Duration, Instant}};
@@ -20,8 +21,9 @@ use kernel::{App, Error, Result, db::Migrations};
 use tokio::sync::broadcast::error::RecvError;
 use crate::{conn::{Conn, code}, hub::{Fanout, Here, Hub}, live::Live, rules::Rules};
 pub use limits::Limits;
+pub use rules::check_defaults;
 
-pub const MIGRATIONS: Migrations = &[("realtime/0001_realtime", include_str!("../migrations/0001_realtime.sql"))];
+pub const MIGRATIONS: Migrations = &[("realtime/0001_realtime", include_str!("../migrations/0001_realtime.sql")), ("realtime/0002_limits", include_str!("../migrations/0002_limits.sql"))];
 const TIDY: Duration = Duration::from_secs(60);
 
 pub struct Realtime {
@@ -45,6 +47,8 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> { insta
 async fn start(app: &Arc<App>, limits: Limits) -> anyhow::Result<Arc<Realtime>> {
     let rules = Rules::load(&app.db().await?).await?;
     let rt = Arc::new(Realtime { app: app.clone(), hub: Hub::default(), fanout: Box::new(Here), rules: ArcSwap::from_pointee(rules), live: Live::default(), kept: Mutex::default(), limits });
+    app.share(rt.clone());
+    tokio::spawn(settings_changed(Arc::downgrade(&rt), app.news.subscribe()));
     tokio::spawn(hear(rt.clone(), app.events.listen()));
     tokio::spawn(sweep(Arc::downgrade(&rt)));
     Ok(rt)
@@ -57,6 +61,15 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Rout
     type S = State<Arc<App>>;
     Ok(Router::new()
         .route("/realtime/v1/socket", get(with!(socket::open, a: S, b: Open, c: Extensions, d: HeaderMap, e: Uri, f: WebSocketUpgrade)))
+        // Studio's page has its own address for it
+        .route("/studio/ws/realtime", get(with!(socket::open, a: S, b: Open, c: Extensions, d: HeaderMap, e: Uri, f: WebSocketUpgrade)))
+        .route("/realtime/v1/manage/connections", get(with!(watch::connections, a: Admin)))
+        .route("/realtime/v1/manage/connections/{id}", axum::routing::delete(with!(watch::disconnect, a: Admin, b: Path<String>)))
+        .route("/realtime/v1/manage/live", get(with!(watch::channels, a: Admin)))
+        .route("/realtime/v1/manage/live/{channel}", get(with!(watch::channel, a: Admin, b: HeaderMap, c: Uri, d: Path<String>, e: Query<http::Limit>)))
+        .route("/realtime/v1/manage/live/{channel}/subscribers", axum::routing::delete(with!(watch::clear, a: Admin, b: Path<String>)))
+        .route("/realtime/v1/manage/live/{channel}/subscribers/{id}", axum::routing::delete(with!(watch::remove, a: Admin, b: Path<(String, String)>)))
+        .route("/realtime/v1/manage/activity", get(with!(watch::activity, a: Admin)))
         .route("/realtime/v1/sse", get(with!(http::listen, a: S, b: Ctx, c: Query<http::Channels>, d: HeaderMap, e: Uri)))
         .route("/realtime/v1/publish", post(with!(http::publish, a: S, b: Ctx, c: HeaderMap, d: Uri, e: Json<http::Publish>)))
         .route("/realtime/v1/channels/{channel}/presence", get(with!(http::presence, a: S, b: Ctx, c: Path<String>, d: HeaderMap, e: Uri)))
@@ -67,6 +80,13 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Rout
         .route("/realtime/v1/manage/stats", get(with!(manage::stats, a: Admin))))
 }
 
+/// What the project's realtime is doing, for the numbers that are kept.
+pub fn numbers(app: &App) -> Vec<(&'static str, f64)> {
+    let Some(rt) = app.shared::<Realtime>() else { return vec![] };
+    let s = rt.hub.stats();
+    let n = |name: &str| s[name].as_f64().unwrap_or(0.0);
+    vec![("realtime_connections", n("connections")), ("realtime_delivered", n("delivered")), ("realtime_dropped", n("dropped")), ("realtime_denied", n("refused")), ("realtime_failed", 0.0)]
+}
 impl Realtime {
     fn gone(&self, conn: &Conn) { Live::close_all(self, conn); self.hub.drop(conn); }
     /// The rules changed: they hold for who is connected already, too.
@@ -77,6 +97,14 @@ impl Realtime {
     }
 }
 
+/// Studio's settings for channels, saved by any server.
+async fn settings_changed(rt: Weak<Realtime>, mut news: tokio::sync::broadcast::Receiver<String>) {
+    loop {
+        let again = match news.recv().await { Ok(word) => word.is_empty() || word == "realtime", Err(RecvError::Lagged(_)) => true, Err(RecvError::Closed) => return };
+        let Some(rt) = rt.upgrade() else { return };
+        if again && let Err(error) = rt.read_rules().await { tracing::warn!(%error, "the rules of channels could not be read again"); }
+    }
+}
 /// Changes to tables, as they are told.
 async fn hear(rt: Arc<Realtime>, mut news: tokio::sync::broadcast::Receiver<Arc<kernel::events::Event>>) {
     loop {
