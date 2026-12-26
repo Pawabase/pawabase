@@ -92,6 +92,8 @@ async def call(n: Control, service: str, method: str, path: str, **kwargs: Any) 
 
 
 async def definitions(n: Control, service: str, kind: str) -> list[dict[str, Any]]:
+    if not n.has(service):  # a project without Flowrun has no flows
+        return []
     found = await call(n, service, "GET", f"/platform/v1/{kind}")
     return list(found.get("data") or []) if isinstance(found, dict) else list(found or [])
 

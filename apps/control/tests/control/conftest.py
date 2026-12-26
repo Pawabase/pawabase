@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from sillo.testclient import AsyncTestClient
 from tortoise.context import _current_context
 
 from control.app import create_app
+from control.control.importer import runs
 from control.control.services import owner
 from tests.control.fake import FakeInstance, transport
 from tests.paths import current
@@ -169,9 +171,7 @@ class Api:
         return self.idhub.headers(user_id, roles=roles or [])
 
     async def drain(self, timeout: float = 60) -> None:
-        for job in list(self.fake.jobs):
-            await self.http.post("/internal/v1/imports/run", json={"kind": job.get("kind"), "payload": job.get("payload") or {}, "attempt": 1})
-        self.fake.jobs.clear()
+        await asyncio.wait_for(runs.finished(), timeout)
 
 
 @pytest.fixture

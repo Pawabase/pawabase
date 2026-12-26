@@ -66,8 +66,6 @@ class Settings(Config):
     off: str = ""
     #: Where Studio is served from, separated by commas.
     studio_origins: str = ""
-    #: How flowrun reaches control to run a queued job (an import).
-    control_callback_url: str = "http://control:31748"
 
     class Env:
         env_prefix = "CONTROL_"

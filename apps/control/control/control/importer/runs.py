@@ -1,17 +1,19 @@
-"""A move's lifecycle: read and plan (nothing changes), then run (a job), and again to pick up where it stopped.
+"""A move's lifecycle: read and plan (nothing changes), then run (in the background), and again to pick up where it stopped.
 
 ``prepare`` connects to the source, reads it, writes it as code and plans the deploy, all without touching the
-environment, and keeps the result as an :class:`ImportRun` for a person to look at. ``execute`` (the job) takes a
+environment, and keeps the result as an :class:`ImportRun` for a person to look at. ``execute`` takes a
 snapshot of the environment first, so the whole move can be undone, deploys the code, then copies people, rows and files,
 saving its progress as it goes. Running it again skips the deploy once it has happened and copies only what is missing.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control.control.code import project as pwa_project
@@ -27,6 +29,10 @@ logger = logging.getLogger("pawabase.importer")
 PARTS = ("definitions", "users", "data", "files", "settings")
 #: Seconds between progress saves while a step runs.
 SAVE_EVERY = 2.0
+#: A running move says it is alive this often, in seconds. One that has been silent for four times as long stopped with the process that ran it.
+ALIVE_EVERY = 30.0
+#: The moves this process is running: kept here so they are not collected while they run.
+_running: set[asyncio.Task[Any]] = set()
 
 
 class MoveError(Exception):
@@ -175,9 +181,9 @@ def describe(run: ImportRun, *, full: bool = True) -> dict[str, Any]:
 
 
 async def start(
-    n: Any, run: ImportRun, parts: list[str] | None, *, dispatch: Any
+    n: Any, run: ImportRun, parts: list[str] | None
 ) -> ImportRun:
-    """Queue the run (or a re-run of it)."""
+    """Start the run (or a re-run of it) in the background."""
     if run.state in ("queued", "running"):
         raise MoveError("this move is already running", status=409, code="running")
     if not run.credentials:
@@ -195,8 +201,42 @@ async def start(
     run.state = "queued"
     run.error = ""
     await run.save(update_fields=["parts", "state", "error", "updated_at"])
-    await dispatch(run)
+    task = asyncio.create_task(_carry(n, run.id))
+    _running.add(task)
+    task.add_done_callback(_running.discard)
     return run
+
+
+async def _carry(n: Any, run_id: str) -> None:
+    async def alive() -> None:
+        while True:
+            await asyncio.sleep(ALIVE_EVERY)
+            await n.in_db(lambda: ImportRun.filter(id=run_id).update(updated_at=datetime.now(UTC)))
+
+    pulse = asyncio.create_task(alive())
+    try:
+        await n.in_db(lambda: execute(n, run_id))
+    finally:
+        pulse.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await pulse
+
+
+async def settled(run: ImportRun) -> ImportRun:
+    """*run* as it really is: one that says it is running but has gone silent stopped with a restart, and can be started again."""
+    seen = run.updated_at
+    if run.state in ("queued", "running") and seen is not None:
+        seen = seen if seen.tzinfo else seen.replace(tzinfo=UTC)
+        if seen < datetime.now(UTC) - timedelta(seconds=ALIVE_EVERY * 4):
+            run.state, run.error = "failed", "The move was interrupted by a restart. Start it again to copy what is missing."
+            await run.save(update_fields=["state", "error", "updated_at"])
+    return run
+
+
+async def finished() -> None:
+    """Wait for the moves this process is running."""
+    while _running:
+        await asyncio.gather(*_running, return_exceptions=True)
 
 
 class _Progress:

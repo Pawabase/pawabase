@@ -37,6 +37,8 @@ async def refresh(n: Control) -> None:
     global _catalogue, _by_key, _read
     if _read and time.monotonic() - _read < TTL:
         return
+    if not n.has("flowrun"):
+        return
     try:
         answer = await services_of(n).call("GET", "/platform/v1/blocks", timeout=5)
         rows = answer.get("data") if isinstance(answer, dict) else answer

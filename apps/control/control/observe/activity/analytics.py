@@ -187,7 +187,8 @@ async def environment_analytics(
             params={"since": since.isoformat(), "start": start.isoformat(), "step_seconds": str(int(step.total_seconds()))},
         )
     except feeds.SourceDown as exc:
-        down.add(exc.service)
+        if n.has(exc.service):  # one this project left out is not one that is down
+            down.add(exc.service)
     for item in stats["buckets"]:
         bucket, totals = place(datetime.fromtimestamp(item["t"], UTC))
         if totals is not None:

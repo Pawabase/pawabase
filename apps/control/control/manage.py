@@ -28,7 +28,7 @@ AREAS = {
         "events-graph", "jobs", "failed-jobs", "queues", "retry-policies", "blocks", "workers",
     ),
     "mail": ("mail", "mail-templates"),
-    "functions": ("functions", "function-values"),
+    "functions": ("functions", "function-values", "triggers", "function-events", "function-jobs", "function-webhooks"),
 }  # fmt: skip
 _OWNER = {segment: service for service, segments in AREAS.items() for segment in segments}
 

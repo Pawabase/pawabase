@@ -1,9 +1,8 @@
 """Moving a project in from Supabase or Appwrite.
 
 ``POST /envs/{env}/imports`` reads the source and plans the move without changing anything; the answer lists what will
-be made, every rule that needs a look and the ``.pwa`` that will be deployed. ``POST …/{id}/start`` runs it as a job (flowrun
-calls control back at ``/internal/v1/imports/run``); ``GET …/{id}`` follows it. Starting a finished or failed run again copies
-only what is missing.
+be made, every rule that needs a look and the ``.pwa`` that will be deployed. ``POST …/{id}/start`` runs it in the
+background; ``GET …/{id}`` follows it. Starting a finished or failed run again copies only what is missing.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from control.control.common import audit
 from control.control.importer import runs
 from control.control.importer.model import SourceError
 from control.control.importer.models import ImportRun
-from control.control.services import services_of
 
 
 class ImportCredentials(BaseModel):
@@ -73,12 +71,6 @@ def _error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=422, detail={"message": str(exc), "code": "source_unreadable"})
 
 
-class JobCall(BaseModel):
-    kind: str = ""
-    payload: dict[str, Any] = Field(default_factory=dict)
-    attempt: int = 1
-
-
 def register(r: Router) -> None:
     base = "/imports"
 
@@ -86,7 +78,7 @@ def register(r: Router) -> None:
         run = await ImportRun.get_or_none(id=run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="no such move")
-        return run
+        return await runs.settled(run)
 
     @r.post(
         base,
@@ -109,7 +101,7 @@ def register(r: Router) -> None:
     async def list_runs(ctx: HttpContext):
         manage(ctx)
         rows = await ImportRun.all().order_by("-created_at").limit(50)
-        return {"imports": [runs.describe(row, full=False) for row in rows]}
+        return {"imports": [runs.describe(await runs.settled(row), full=False) for row in rows]}
 
     @r.get(f"{base}/{{run_id}}", tags=["imports"], summary="One move: what it found, its plan and progress")
     async def get_run(ctx: HttpContext, run_id: str):
@@ -126,18 +118,8 @@ def register(r: Router) -> None:
         manage(ctx)
         n = control_of(ctx)
         run = await find(run_id)
-
-        async def dispatch(run: ImportRun) -> None:
-            body = {
-                "kind": "import.run",
-                "payload": {"run": run.id},
-                "dedupe_key": f"import:{run.id}:{run.updated_at.isoformat() if run.updated_at else ''}",
-                "callback": n.settings.control_callback_url.rstrip("/") + "/internal/v1/imports/run",
-            }
-            await services_of(n).call("POST", "/internal/v1/jobs", service="flowrun", json=body)
-
         try:
-            run = await runs.start(n, run, list(payload.parts) if payload.parts else None, dispatch=dispatch)
+            run = await runs.start(n, run, list(payload.parts) if payload.parts else None)
         except runs.MoveError as exc:
             raise _error(exc) from exc
         await audit(ctx, "import.started", target=run.id, details={"parts": run.parts})
@@ -162,13 +144,3 @@ def register(r: Router) -> None:
         await run.delete()
         await audit(ctx, "import.deleted", target=run_id)
         return no_content()
-
-
-def register_internal(r: Router) -> None:
-    @r.post("/imports/run", request_model=JobCall, summary="flowrun runs a queued move (secret key)")
-    async def run_job(ctx: HttpContext, payload: JobCall):
-        run = await ImportRun.get_or_none(id=str(payload.payload.get("run") or ""))
-        if run is None:
-            return {"skipped": True}
-        manage(ctx)
-        return await runs.execute(control_of(ctx), run.id)

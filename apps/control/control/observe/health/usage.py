@@ -41,6 +41,8 @@ MONTHLY = frozenset(name for name, _, _, _, kind in REPORTED if kind == "month")
 
 
 async def _count(n: Control, service: str, path: str) -> int | None:
+    if not n.has(service):
+        return 0
     try:
         return await count_rows(n, service, path)
     except feeds.SourceDown:
