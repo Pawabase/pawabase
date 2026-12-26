@@ -5,3 +5,30 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kernel.workspace = true
+anyhow.workspace = true
+argon2 = "0.5"
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+deadpool-postgres.workspace = true
+hmac.workspace = true
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tracing.workspace = true
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation"] }
+
+[dev-dependencies]
+futures.workspace = true
+kernel = { workspace = true, features = ["testing"] }
