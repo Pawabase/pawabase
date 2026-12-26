@@ -23,6 +23,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
 SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime", "mail")
+#: Services that keep nothing in the database: a key to call the others with, and no password.
+KEYED = (*SERVICES, "functions")
 ROLES = ("anon", "authenticated", "service_role")
 TEN_YEARS = 60 * 60 * 24 * 365 * 10
 
@@ -54,7 +56,7 @@ def make() -> dict[str, str]:
     values["LOGS_TOKEN"] = token(32)  # what the services send their logs with, on the instance's own network
     values["EDGE_PUBLIC_KEYS"] = f"{kid}:{public}"
     values["EDGE_SEED"] = seed
-    for name in SERVICES:
+    for name in KEYED:
         values[f"{name.upper()}_SERVICE_KEY"] = sign(seed, kid, "service_role", sub=f"service:{name}")
     values["PUBLISHABLE_KEY"] = sign(seed, kid, "anon", sub="web")
     return values
@@ -66,7 +68,7 @@ def missing(env: dict[str, str]) -> dict[str, str]:
         return {}
     values = {f"{name.upper()}_DB_PASSWORD": secrets.token_urlsafe(24) for name in SERVICES}
     kid = env["EDGE_PUBLIC_KEYS"].split(",")[0].split(":")[0]
-    values |= {f"{name.upper()}_SERVICE_KEY": sign(env["EDGE_SEED"], kid, "service_role", sub=f"service:{name}") for name in SERVICES}
+    values |= {f"{name.upper()}_SERVICE_KEY": sign(env["EDGE_SEED"], kid, "service_role", sub=f"service:{name}") for name in KEYED}
     return {name: value for name, value in values.items() if not env.get(name)}
 
 

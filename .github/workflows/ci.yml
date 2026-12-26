@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs]
+        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs, apps/functions]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
