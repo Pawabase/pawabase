@@ -121,7 +121,10 @@ jobs:
           sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
           { grep -v '^EDGE_SEED=' .env
             python3 -c 'import json; [print(f"{k.upper()}_VERSION={v}") for k, v in json.load(open("docker/aio/release.json"))["parts"].items() if k != "studio"]'
-            if [ "${{ matrix.engine }}" = sqlite ]; then echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"; fi; } > /opt/pawabase/.env
+            if [ "${{ matrix.engine }}" = sqlite ]; then
+              echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
+              for name in FLOWRUN_DB_PASSWORD FLOWRUN_SERVICE_KEY; do echo "$name=$(openssl rand -hex 16)"; done   # 1.5.0 and older do not start without
+            fi; } > /opt/pawabase/.env
           cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
           docker build -q -f apps/recovery/Dockerfile -t "pawabase/recovery:$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" .
           [ "$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" = "$(jq -r .version apps/recovery/release.json)" ]
@@ -142,7 +145,10 @@ jobs:
           fi
           bash /opt/pawabase/docker/vm/start.sh
       - name: Something in it
-        run: python3 docker/check/smoke.py make functions
+        run: |
+          # functions, when this version has them (1.6.0 on)
+          if [ "${{ matrix.engine }}" = postgres ] || docker exec pawabase test -d /srv/apps/functions; then echo WITH=functions >> "$GITHUB_ENV"; WITH=functions; fi
+          python3 docker/check/smoke.py make ${WITH:-}
       - name: A store
         run: |
           echo '{"identities":[{"name":"t","credentials":[{"accessKey":"test","secretKey":"testtest"}],"actions":["Admin","Read","Write","List"]}]}' > /tmp/s3.json

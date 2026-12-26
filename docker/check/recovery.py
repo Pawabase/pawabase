@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 import time
@@ -96,7 +97,7 @@ end = go_back(good)
 print(end)
 assert end["state"] == "done" and titles() == was, titles()
 answers()
-subprocess.run([sys.executable, "docker/check/smoke.py", "find", "functions"], check=True)
+subprocess.run([sys.executable, "docker/check/smoke.py", "find", *os.environ.get("WITH", "").split()], check=True)
 
 print("== and undone")
 end = go_back(end["undo"])
