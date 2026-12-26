@@ -1,0 +1,27 @@
+[package]
+name = "pawabase-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+wasmtime = "51.0.1"
+wasmtime-wasi-http = "51.0.1"
+spin-app.workspace = true
+spin-core.workspace = true
+spin-factors.workspace = true
+spin-factors-executor.workspace = true
+spin-factor-otel.workspace = true
+spin-factor-wasi.workspace = true
+spin-factor-variables.workspace = true
+spin-factor-outbound-networking.workspace = true
+spin-factor-outbound-http.workspace = true

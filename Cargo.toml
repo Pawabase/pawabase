@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+kernel = { path = "crates/kernel", package = "pawabase-kernel" }
+tablo = { path = "crates/tablo", package = "pawabase-tablo" }
+auth = { path = "crates/auth", package = "pawabase-auth" }
+functions = { path = "crates/functions", package = "pawabase-functions" }
+sandbox = { path = "crates/sandbox", package = "pawabase-sandbox" }
+realtime = { path = "crates/realtime", package = "pawabase-realtime" }
+files = { path = "crates/files", package = "pawabase-files" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws", "http2"] }
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+deadpool-postgres = "0.14"
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value", "preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "compression-gzip", "limit", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+ulid = "1"
+
+spin-app = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-core = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factors = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factors-executor = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factor-otel = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factor-wasi = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factor-variables = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factor-outbound-networking = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+spin-factor-outbound-http = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

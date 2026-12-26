@@ -1,0 +1,7 @@
+target/
+.env
+node_modules/
+*.cwasm
+.DS_Store
+/data/
+studio/dist/
