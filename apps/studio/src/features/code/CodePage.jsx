@@ -13,7 +13,7 @@ import { dashboardPage } from "@/app/core/codeView";
 import { Badge, Button, cn, Segmented, useToast } from "@/shared/components/ui";
 import { envPath, get, post } from "@/app/core/api";
 import { pwaExtensions } from "@/features/code/lib/pwaLang";
-import { applyEdits, context, index, references, rename } from "@/features/code/lib/pwaIndex";
+import { context, index, references } from "@/features/code/lib/pwaIndex";
 import { pwaNavigation, reindex } from "@/features/code/lib/pwaNav";
 import { hasEdits, keepWorkspace, pullCode, versionOf, workspaceOf } from "@/features/code/lib/pwaWorkspace";
 
@@ -34,8 +34,8 @@ function useDebounced(fn, wait) {
   }, [wait]);
 }
 
-// `flows_orders` reads as "orders" with its kind stepped back, so a column of them can be scanned.
-const KIND_FILES = /^(access|ai|api|dashboards|events|flows|mail|operations|realtime|settings|storage|tables)_(.+)$/;
+// `tables_orders` reads as "orders" with its kind stepped back, so a column of them can be scanned.
+const KIND_FILES = /^(access|ai|api|dashboards|mail|operations|realtime|settings|storage|tables)_(.+)$/;
 
 function FileName({ name }) {
   const stem = name.replace(/\.pwa$/, "");
@@ -71,14 +71,11 @@ function Files({ names, current, naming, setNaming, create, open, remove, dirty,
   );
 }
 
-/** Every declaration and step of the project, to jump to by name. */
+/** Every declaration of the project, to jump to by name. */
 function Palette({ idx, onPick, onClose }) {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
-  const all = idx.decls.flatMap((d) => [
-    { label: d.name || d.kind, hint: d.kind, file: d.file, from: d.nameFrom, to: d.nameTo, line: d.line },
-    ...d.steps.map((s) => ({ label: `${d.name} › ${s.name}`, hint: s.block, file: d.file, from: s.from, to: s.nameTo, line: s.line })),
-  ]);
+  const all = idx.decls.map((d) => ({ label: d.name || d.kind, hint: d.kind, file: d.file, from: d.nameFrom, to: d.nameTo, line: d.line }));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = all.filter((item) => words.every((w) => `${item.hint} ${item.label}`.toLowerCase().includes(w))).slice(0, 60);
   const pick = (item) => item && (onPick(item), onClose());
@@ -91,7 +88,7 @@ function Palette({ idx, onPick, onClose }) {
   return (
     <div className="absolute inset-0 z-30 flex justify-center bg-overlay pt-12" onMouseDown={onClose}>
       <div className="flex h-fit max-h-[70%] w-[560px] max-w-[90%] animate-fade flex-col overflow-hidden rounded-card border border-line-strong bg-float shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
-        <input autoFocus value={query} onChange={(e) => (setQuery(e.target.value), setAt(0))} onKeyDown={keys} placeholder="Go to a flow, table, route, function…" aria-label="Go to symbol" className="h-10 rounded-none border-0 border-b border-line bg-transparent px-3 text-ui" />
+        <input autoFocus value={query} onChange={(e) => (setQuery(e.target.value), setAt(0))} onKeyDown={keys} placeholder="Go to a table, policy, bucket…" aria-label="Go to symbol" className="h-10 rounded-none border-0 border-b border-line bg-transparent px-3 text-ui" />
         <div className="min-h-0 overflow-auto py-1">
           {!found.length && <p className="m-0 px-3 py-2 text-ui-sm text-muted">Nothing by that name.</p>}
           {found.map((item, i) => (
@@ -103,18 +100,6 @@ function Palette({ idx, onPick, onClose }) {
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-function RenameBox({ from, onDone, onClose }) {
-  const [name, setName] = useState(from);
-  return (
-    <div className="absolute inset-0 z-30 flex justify-center bg-overlay pt-12" onMouseDown={onClose}>
-      <form className="h-fit w-[380px] animate-fade rounded-card border border-line-strong bg-float p-3 shadow-xl" onMouseDown={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onDone(name.trim()); }}>
-        <label className="mb-1.5 block text-ui-sm text-muted">Rename <code>{from}</code> everywhere</label>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === "Escape" && onClose()} className="h-control w-full font-mono text-ui-sm" />
-      </form>
     </div>
   );
 }
@@ -148,7 +133,6 @@ export default function Code({ env }) {
   const [cursor, setCursor] = useState(0);
   const [wanted, setWanted] = useState(null); // the symbol whose uses are listed
   const [palette, setPalette] = useState(false);
-  const [renaming, setRenaming] = useState(null);
   const host = useRef(null);
   const view = useRef(null);
   const states = useRef({});
@@ -224,7 +208,6 @@ export default function Code({ env }) {
     onCursor: (pos) => setCursor(pos),
     onOpen: (name, from, to) => actions.current.jump(name, from, to),
     onReferences: (key) => (setWanted(key), setPanel("references")),
-    onRename: (key, allowed) => actions.current.askRename(key, allowed),
     onPalette: () => setPalette(true),
   }), [base]);
 
@@ -347,31 +330,7 @@ export default function Code({ env }) {
     if (text === undefined) return;
     jump(name, text.split("\n").slice(0, Math.max(0, (line || 1) - 1)).join("\n").length + ((line || 1) > 1 ? 1 : 0));
   };
-  const askRename = (key, allowed) => {
-    if (!allowed) return toast("Only steps can be renamed here: renaming anything else would delete it and create a new one", "error");
-    setRenaming(key);
-  };
-  actions.current = { jump, askRename };
-
-  const doRename = (name) => {
-    const key = renaming;
-    setRenaming(null);
-    const old = key.split(/[:/]/).pop();
-    if (!name || name === old) return;
-    if (!/^[A-Za-z_]\w*$/.test(name)) return toast("Use letters, numbers and _", "error");
-    const edits = rename(index(live.current.buffers), key, name);
-    setBuffers((b) => {
-      const next = { ...b };
-      for (const [file, list] of Object.entries(edits)) next[file] = applyEdits(b[file], list);
-      return next;
-    });
-    // The open editors take the same edits, keeping their undo history.
-    for (const [file, list] of Object.entries(edits)) {
-      if (file === live.current.current && view.current) view.current.dispatch({ changes: list });
-      else delete states.current[file];
-    }
-    toast(`Renamed ${old} to ${name}`);
-  };
+  actions.current = { jump };
 
   // ── deploy, history ─────────────────────────────────────────────
   const errors = report?.errors || [];
@@ -459,7 +418,7 @@ export default function Code({ env }) {
   const countFor = (name) => errors.filter((p) => p.file === name).length;
 
   return (
-    <Layout title="Code" full flowPage>
+    <Layout title="Code" full workspace>
     <div className="relative flex h-full min-h-0 flex-col bg-canvas text-fg">
       <header className="flex h-12 flex-none items-center gap-3 border-b border-line bg-chrome px-3">
         <Link href={envHref(env, dashboardPage())} title="Back to the dashboard" className="inline-flex h-control items-center gap-1.5 rounded-control border border-line px-2.5 text-ui-sm font-medium text-muted no-underline transition-colors hover:bg-hover hover:text-fg">
@@ -502,7 +461,7 @@ export default function Code({ env }) {
                 <span className="font-mono">{p.label}</span>
               </button>
             ))}
-            <span className="ml-auto hidden text-2xs text-faint xl:inline">⌘click definition · ⇧F12 uses · F2 rename · ⌘S deploy</span>
+            <span className="ml-auto hidden text-2xs text-faint xl:inline">⌘click definition · ⇧F12 uses · ⌘S deploy</span>
           </div>
           <div className="relative min-h-0 flex-1">
             {failure ? (
@@ -512,7 +471,7 @@ export default function Code({ env }) {
             ) : (
               <>
                 <div ref={mount} className={cn("absolute inset-0", !current && "invisible")} />
-                {!current && <div className="absolute inset-0 grid place-items-center text-ui text-muted">This environment is empty. Add a file and declare a resource or a flow.</div>}
+                {!current && <div className="absolute inset-0 grid place-items-center text-ui text-muted">This environment is empty. Add a file and declare a resource.</div>}
               </>
             )}
           </div>
@@ -610,7 +569,6 @@ export default function Code({ env }) {
         </main>
       </div>
       {palette && <Palette idx={idx} onPick={(item) => jump(item.file, item.from, item.to)} onClose={() => setPalette(false)} />}
-      {renaming && <RenameBox from={renaming.split(/[:/]/).pop()} onDone={doRename} onClose={() => setRenaming(null)} />}
     </div>
     </Layout>
   );

@@ -1,5 +1,5 @@
 // The published API reference's settings, one tab each (Develop → API docs): General (publishing, link, wording, default language),
-// Content (which parts show, what to hide, a note per table, route or flow), Access (password, "Try it"), AI assistant (the
+// Content (which parts show, what to hide, a note per table), Access (password, "Try it"), AI assistant (the
 // environment's own model answers readers' questions) and Preview. Saved with the environment's settings (public_docs, api_docs,
 // api_docs_password); the project's server hashes the password and checks it.
 
@@ -14,8 +14,6 @@ import { LANGUAGES } from "@/features/docs/snippets";
 
 export const SECTIONS = [
   ["tables", "Tables", "Each table's REST endpoints: list, get, create, update, delete."],
-  ["routes", "Routes", "Your own endpoints and the flows behind them."],
-  ["flows", "Flow endpoints", "Flows with an HTTP trigger and no path, run at /flows/v1/<name>."],
   ["auth", "Authentication", "Everything about your users: sign-up and sign-in, their account, second factors, passkeys, organizations."],
   ["storage", "Storage", "Files in buckets: upload, download, list, delete, signed links."],
   ["realtime", "Realtime", "Live updates over a WebSocket."],
@@ -68,7 +66,7 @@ export function GeneralTab({ env, editor }) {
       <Card icon="globe" title="Sharing" description="A public page documenting this environment's API, with SDK and HTTP examples, for the people building on it.">
         <div className="flex flex-col gap-4">
           <Switch checked={!!draft.public_docs} onChange={(v) => set({ public_docs: v })} label="Share as a public page"
-            hint="Anyone with the link can read it: your tables, routes, flow endpoints, sign-in, storage and realtime. Never your keys, settings or the management API." />
+            hint="Anyone with the link can read it: your tables, sign-in, storage and realtime. Never your keys, settings or the management API." />
           {draft.public_docs && link && <Field label="Link" hint={original.public_docs ? "Share it with your team or your API's users." : "Works once you save."}><LinkValue url={link} /></Field>}
         </div>
       </Card>
@@ -97,7 +95,7 @@ export function GeneralTab({ env, editor }) {
 
 // ── Content ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One table, route or flow: shown or not, and the note readers see on its page. */
+/** One table: shown or not, and the note readers see on its page. */
 function ItemRow({ label, shown, note, onShown, onNote }) {
   const [open, setOpen] = useState(Boolean(note));
   return (
@@ -116,15 +114,13 @@ function ItemRow({ label, shown, note, onShown, onNote }) {
 export function ContentTab({ env, editor }) {
   const [options, setOptions] = useDocsOptions(editor);
   const info = useApi(envPath(env, "/api-docs"));
-  const outline = info.data?.outline || { tables: [], routes: [], flows: [] };
+  const outline = info.data?.outline || { tables: [] };
   const hidden = new Set(options.hidden);
   const toggleSection = (id, on) => setOptions({ sections: ALL.filter((s) => (s === id ? on : options.sections.includes(s))) });
   const show = (key, shown) => setOptions({ hidden: shown ? options.hidden.filter((h) => h !== key) : [...options.hidden, key] });
   const note = (key, text) => setOptions({ notes: { ...options.notes, [key]: text } });
   const lists = [
     ["tables", "Tables", "table", outline.tables.map((n) => [n, n])],
-    ["routes", "Routes", "routes", outline.routes.map((r) => [r, r])],
-    ["flows", "Flow endpoints", "flows", (outline.flows || []).map((f) => [`flow:${f}`, f])],
   ];
   return (
     <div className="flex flex-col gap-5">
