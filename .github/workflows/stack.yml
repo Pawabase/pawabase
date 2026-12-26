@@ -141,7 +141,8 @@ jobs:
             fi
           fi
           bash /opt/pawabase/docker/vm/start.sh
-          python3 docker/check/smoke.py make functions
+      - name: Something in it
+        run: python3 docker/check/smoke.py make functions
       - name: A store
         run: |
           echo '{"identities":[{"name":"t","credentials":[{"accessKey":"test","secretKey":"testtest"}],"actions":["Admin","Read","Write","List"]}]}' > /tmp/s3.json
