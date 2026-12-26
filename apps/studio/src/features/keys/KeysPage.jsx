@@ -254,7 +254,7 @@ function NewKey({ base, catalog, onClose, onCreated }) {
       <Section title="Limits" icon="policies" description="Optional.">
         <Field label="Expires"><Select value={data.days} onChange={(e) => setData({ ...data, days: e.target.value })}>{EXPIRY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="Allowed IP ranges" hint="Comma-separated IPs or CIDRs. Every other address is refused."><input value={data.allowed_ips} onChange={(e) => setData({ ...data, allowed_ips: e.target.value })} placeholder="203.0.113.0/24" /></Field>
-        <Field label="Allowed routes" hint="Comma-separated: GET /rest/v1/* or POST /flows/v1/*."><input value={data.allowed_routes} onChange={(e) => setData({ ...data, allowed_routes: e.target.value })} placeholder="GET /rest/v1/*" /></Field>
+        <Field label="Allowed routes" hint="Comma-separated: GET /rest/v1/* or POST /functions/v1/*."><input value={data.allowed_routes} onChange={(e) => setData({ ...data, allowed_routes: e.target.value })} placeholder="GET /rest/v1/*" /></Field>
       </Section>
     </Modal>
   );

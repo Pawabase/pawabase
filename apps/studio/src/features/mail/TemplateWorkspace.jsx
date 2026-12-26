@@ -332,7 +332,7 @@ function ValuesPanel({ variables, setVariables, used }) {
   const missing = used.filter((name) => !variables.some((v) => v.name === name || v.name.startsWith(`${name}.`) || name.startsWith(`${v.name}.`)));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-caption leading-[1.45] text-faint">The values this template reads when it is sent. Sample values fill previews and test sends; your code or flow passes the real ones.</p>
+      <p className="text-caption leading-[1.45] text-faint">The values this template reads when it is sent. Sample values fill previews and test sends; your code passes the real ones.</p>
       {missing.length > 0 && (
         <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-control bg-warn-soft p-2.5 text-xs text-warn [&_b]:w-full [&_button]:rounded-full [&_button]:border [&_button]:border-warn/35 [&_button]:px-2 [&_button]:py-[3px] [&_button]:text-inherit">
           <b>Used but not defined</b>
@@ -402,14 +402,14 @@ function DetailsPanel({ base, tpl, meta, setMeta, kit, onRenamed }) {
   const mine = usage.data?.data?.[tpl.name];
   const rename = async () => {
     const result = await run(() => post(`${base}/mail-templates/${encodeURIComponent(tpl.name)}/rename`, { to: name }), "Renamed");
-    if (result) onRenamed?.(result.name, result.flows_to_update || []);
+    if (result) onRenamed?.(result.name);
   };
   const folders = [...new Set([...(kit?.folders || []), meta.folder].filter(Boolean))];
   return (
     <div className="flex flex-col gap-3">
       <label className="flex min-w-0 flex-col gap-1.5 [&_[role=radiogroup]]:max-w-full [&_input[type=range]]:h-auto [&_input[type=range]]:min-h-0 [&_input[type=range]]:border-0 [&_input[type=range]]:bg-transparent [&_input[type=range]]:p-0 [&_input[type=range]]:accent-brand"><span className="text-xs font-medium-plus text-muted">Name</span>
         <div className="flex items-center gap-2 min-w-0"><input className="font-mono" value={name} onChange={(e) => setName(e.target.value)} /><Button size="sm" disabled={busy || name === tpl.name || !name} onClick={rename}>Rename</Button></div>
-        <span className="text-caption leading-[1.45] text-faint">Code and flows send a template by this name.</span>
+        <span className="text-caption leading-[1.45] text-faint">Code sends a template by this name.</span>
       </label>
       <label className="flex min-w-0 flex-col gap-1.5 [&_[role=radiogroup]]:max-w-full [&_input[type=range]]:h-auto [&_input[type=range]]:min-h-0 [&_input[type=range]]:border-0 [&_input[type=range]]:bg-transparent [&_input[type=range]]:p-0 [&_input[type=range]]:accent-brand"><span className="text-xs font-medium-plus text-muted">Description</span><input value={meta.description} onChange={(e) => setMeta((m) => ({ ...m, description: e.target.value }))} /></label>
       <label className="flex min-w-0 flex-col gap-1.5 [&_[role=radiogroup]]:max-w-full [&_input[type=range]]:h-auto [&_input[type=range]]:min-h-0 [&_input[type=range]]:border-0 [&_input[type=range]]:bg-transparent [&_input[type=range]]:p-0 [&_input[type=range]]:accent-brand"><span className="text-xs font-medium-plus text-muted">Category</span>
@@ -432,7 +432,6 @@ function DetailsPanel({ base, tpl, meta, setMeta, kit, onRenamed }) {
           <>
             <span>{mine.sent} sent{mine.failed ? ` · ${mine.failed} failed` : ""} · {mine.last_30_days} in the last 30 days</span>
             <span>{mine.last_sent_at ? `Last sent ${when(mine.last_sent_at)}` : "Never sent"}</span>
-            <span>{mine.flows.length ? `Sent by flows: ${mine.flows.join(", ")}` : "No flow sends it yet"}</span>
           </>
         ) : <Spinner />}
         <span className="text-caption leading-[1.45] text-faint">From code: <code>{`send_mail(to, template="${tpl.name}", data={…})`}</code></span>
@@ -476,7 +475,7 @@ function PublishModal({ checks, busy, onPublish, onClose }) {
   return (
     <Modal title="Publish this template" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={busy} onClick={() => onPublish(note)}>{busy ? "Publishing…" : errors.length ? "Publish anyway" : "Publish"}</Button></>}>
       <div className="flex flex-col gap-3">
-        <p>Everything that sends this template — your code, flows and sign-in — uses the published version from now on. The previous one stays in the version history.</p>
+        <p>Everything that sends this template — your code and sign-in — uses the published version from now on. The previous one stays in the version history.</p>
         <Field label="What changed" optional><input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="New footer, clearer button…" onKeyDown={(e) => e.key === "Enter" && onPublish(note)} /></Field>
         {errors.length > 0 && <CheckList checks={errors} />}
       </div>

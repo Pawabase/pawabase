@@ -1,10 +1,10 @@
 // The template library: every template with a live thumbnail, how often it is
-// sent and by which flows; search, filters, folders and favourites; and a
+// sent; search, filters, folders and favourites; and a
 // gallery of prebuilt templates to start from.
 
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Field, Modal, Popover, Segmented, Select, Table, useAction, when, EmptyState } from "@/shared/components/ui";
+import { Badge, Button, Field, Modal, Popover, Segmented, Select, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 import { del, envPath, post, put, useApi } from "@/app/core/api";
 import { Thumbnail } from "@/features/mail/common";
 import { DEFAULT_THEME, renderEmail, sampleData } from "@/features/mail/editor/render";
@@ -66,14 +66,11 @@ export function Library({ env, kit, onOpen, createSignal = 0 }) {
 
   const save = (t, patch, message) => run(() => put(`${base}/mail-templates/${encodeURIComponent(t.name)}`, { ...t, ...patch }), message).then((ok) => ok && templates.reload());
   const remove = async (t) => {
-    const use = usage.data?.data?.[t.name];
-    const warning = use?.flows?.length ? `\n\nThese flows send it and will fail: ${use.flows.join(", ")}.` : "";
-    if (!confirm(`Delete ${t.name}? Its version history goes too.${warning}`)) return;
+    if (!confirm(`Delete ${t.name}? Its version history goes too.`)) return;
     if (await run(() => del(`${base}/mail-templates/${encodeURIComponent(t.name)}`), "Template deleted")) templates.reload();
   };
 
   const sent = (t) => usage.data?.data?.[t.name]?.last_30_days;
-  const flowsOf = (t) => usage.data?.data?.[t.name]?.flows || [];
   const label = (t) => {
     const state = stateOf(t);
     if (state === "published") return t.draft ? ["Unpublished changes", "yellow"] : ["Published", "green"];
@@ -98,7 +95,6 @@ export function Library({ env, kit, onOpen, createSignal = 0 }) {
               { label: "Name", render: (t) => <b className="font-mono">{t.name}{t.favorite && <span className="ml-1.5 text-brand" title="Favourite">★</span>}</b> },
               { label: "Subject", render: (t) => <span className="inline-block max-w-[360px] truncate align-bottom">{t.draft?.subject || t.subject || <span className="text-faint">—</span>}</span> },
               { label: "Sent, 30 days", render: (t) => <span className="tabular-nums">{usage.loading && !usage.data ? "…" : sent(t) ?? 0}</span> },
-              { label: "Used by", render: (t) => (flowsOf(t).length ? <span title={flowsOf(t).join(", ")}>{flowsOf(t).length} flow{flowsOf(t).length === 1 ? "" : "s"}</span> : <span className="text-faint">—</span>) },
               { label: "State", render: (t) => { const [text, tone] = label(t); return <Badge tone={tone}>{text}</Badge>; } },
               { label: "Edited", render: (t) => <span className="text-muted">{when(t.updated_at)}</span> },
               { label: "", render: (t) => (
@@ -161,7 +157,7 @@ function NewTemplate({ env, kit, existing, onClose, onCreated }) {
         <div className="grid grid-cols-[220px_minmax(0,1fr)] items-start gap-4 max-phone:grid-cols-1 [&>:first-child]:rounded-control [&>:first-child]:border [&>:first-child]:border-line-strong">
           <Thumbnail html={previews[picked.key]} height={300} />
           <div className="flex flex-col gap-3">
-            <Field label="Name" hint={existing.includes(name) ? "A template with this name already exists." : "Your code and flows send it by this name."}>
+            <Field label="Name" hint={existing.includes(name) ? "A template with this name already exists." : "Your code sends it by this name."}>
               <input className="font-mono" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} />
             </Field>
             <p className="text-ui-sm leading-normal text-muted">{picked.description} It starts as a draft: publish it when it's ready to send.</p>
@@ -185,25 +181,14 @@ function NewTemplate({ env, kit, existing, onClose, onCreated }) {
 function RenameModal({ base, t, usage, onClose, onDone }) {
   const [name, setName] = useState(t.name);
   const [run, busy] = useAction();
-  const [flows, setFlows] = useState(null);
   const go = async () => {
     const out = await run(() => post(`${base}/mail-templates/${encodeURIComponent(t.name)}/rename`, { to: name }), "Renamed");
-    if (!out) return;
-    if (out.flows_to_update?.length) setFlows(out.flows_to_update);
-    else onDone();
+    if (out) onDone();
   };
-  if (flows) {
-    return (
-      <Modal title="Renamed" onClose={onDone} footer={<Button variant="primary" onClick={onDone}>Done</Button>}>
-        <p>These flows still send <code>{t.name}</code>. Open each and pick <code>{name}</code> in its Send email step: {flows.join(", ")}.</p>
-      </Modal>
-    );
-  }
   return (
     <Modal title={`Rename ${t.name}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={busy || !TEMPLATE_NAME.test(name) || name === t.name} onClick={go}>Rename</Button></>}>
       <div className="flex flex-col gap-3">
         <Field label="New name"><input className="font-mono" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        {usage?.flows?.length > 0 && <Alert tone="warn">Sent by {usage.flows.join(", ")}. Update those flows after renaming.</Alert>}
         <p className="text-ui-sm leading-normal text-muted">Code that sends this template by name must use the new name too.</p>
       </div>
     </Modal>

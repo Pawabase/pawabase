@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Loading, Select, Switch, useAction } from "@/shared/components/ui";
 import { fn } from "@/app/cloud/pawabase";
 
-const NAMES = { idhub: "Sign-in", tablo: "Database API", storage_api: "Files", realtime: "Realtime", flowrun: "Flows", mail: "Mail", control: "Control", logs: "Logs", gateway: "Gateway", deploy: "Server setup" };
+const NAMES = { idhub: "Sign-in", tablo: "Database API", storage_api: "Files", realtime: "Realtime", functions: "Functions", mail: "Mail", control: "Control", logs: "Logs", gateway: "Gateway", deploy: "Server setup" };
 const LEVELS = [
   ["security", "Security fixes only"],
   ["patch", "Fixes (patch versions)"],

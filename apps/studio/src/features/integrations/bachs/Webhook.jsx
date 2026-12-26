@@ -38,7 +38,7 @@ export default function Webhook({ env, status, reload }) {
           <div><div className="text-muted">Last delivery</div><div className="text-heading font-medium">{hook.last_received_at ? when(hook.last_received_at) : "None yet"}</div></div>
           <div><div className="text-muted">Verification</div><div className="text-heading font-medium">HMAC-SHA256, 5 min</div></div>
         </div>
-        <p className="m-0 text-ui-sm text-muted">Deliveries are handled inside Pawabase. It is not an inbound hook or a flow you can open or change; to react to payments, use the events on the Build tab.</p>
+        <p className="m-0 text-ui-sm text-muted">Deliveries are handled inside Pawabase. It is not something you can open or change; to react to payments, use the events on the Build tab.</p>
       </Card>
       <Card flush title="Events it listens to" description="Anything else Bachs sends is recorded and ignored.">
         <Table rows={EVENTS} pageSize={10} columns={[

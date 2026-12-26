@@ -334,7 +334,7 @@ function AgentsTab({ state, set }) {
   const agent = agentOf(state.agentClient);
   const { studioProject } = usePage().props;
   const url = apiUrl(`/mcp/v1/${studioProject || ""}`);
-  const ideas = ["Design the tables for a booking app and set the access rules", "Find out why my last flow run failed", "Show me everything that changed this week"];
+  const ideas = ["Design the tables for a booking app and set the access rules", "Find out why my last function run failed", "Show me everything that changed this week"];
   return (
     <div className="flex flex-col gap-6">
       <Row columns={2}>

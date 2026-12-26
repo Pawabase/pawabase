@@ -14,7 +14,7 @@ export default function Bachs({ env }) {
           <Workspace env={env} status={status.data} reload={status.reload} />
         ) : (
           <>
-            <PageHead title="Bachs" description="Accept payments and know for certain that they were paid. Everything it adds is an ordinary table, flow or route you can read and change." />
+            <PageHead title="Bachs" description="Accept payments and know for certain that they were paid. Everything it adds is an ordinary table you can read and change." />
             <div className="mx-auto flex w-full max-w-[920px] flex-col gap-4">
               <Setup env={env} status={status.data} reload={status.reload} />
             </div>

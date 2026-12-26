@@ -318,7 +318,7 @@ function RulesSheet({ env, base, rules, names, start, onClose }) {
       <Card title="Every other channel" icon="realtime" description="Channels no rule matches use the default rule, set under Settings.">
         <Facts items={[
           ["Who can listen and publish", realtime.default_policy ? policyLabel(realtime.default_policy) : "Signed-in users"],
-          ["Apps may publish", realtime.allow_client_publish === false ? "No, only your servers and flows" : "Yes"],
+          ["Apps may publish", realtime.allow_client_publish === false ? "No, only your servers and functions" : "Yes"],
         ]} />
       </Card>
     </Sheet>

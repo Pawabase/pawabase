@@ -47,7 +47,7 @@ export function Body({ project, usage, slug, run, reload }) {
   if (!included) {
     return (
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5">
-        <Card icon="sparkle" title="AI builder" description="Builds tables, access rules, flows and routes from a description in plain words.">
+        <Card icon="sparkle" title="AI builder" description="Builds tables, access rules and functions from a description in plain words.">
           <p className="m-0 text-ui text-muted">The builder isn't part of the {project.plan?.name || "Free"} plan. It comes with every paid plan.</p>
           <a className="text-ui text-brand-fg hover:underline" href={plans}>Choose a plan</a>
         </Card>

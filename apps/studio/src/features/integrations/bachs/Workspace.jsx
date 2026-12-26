@@ -26,7 +26,7 @@ const HEAD = {
   payouts: "What Bachs holds for you, where money can go, and what you have sent.",
   events: "What Bachs has told Pawabase, and what was done about each delivery.",
   webhook: "How Bachs reaches Pawabase, and how to reconnect it.",
-  settings: "The rules you set for payments, and your own flow that is asked about each one first.",
+  settings: "The rules you set for payments, and your own function that is asked about each one first.",
   connection: "The key in use, swapping it, and disconnecting.",
   build: "Call it from your app, react to payments, and find what it installed.",
 };

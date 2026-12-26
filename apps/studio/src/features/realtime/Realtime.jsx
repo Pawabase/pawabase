@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Badge, Button, Card, CopyText, Empty, Field, Figure, Figures, JsonInput, Loading, Modal, PageHead, Select, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Badge, Button, Card, CopyText, Empty, Field, Figure, Figures, JsonInput, Loading, PageHead, Select, Switch, Table, useAction, when } from "@/shared/components/ui";
 import { editable } from "@/app/core/kinds";
 import { del, envPath, get, post, put, useApi } from "@/app/core/api";
 import { useRealtimeSocket } from "@/features/realtime/lib/realtime";
@@ -144,9 +144,7 @@ export function Protocols({ env }) {
 
 export function Subscriptions({ env, onWatch }) {
   const resources = useApi(envPath(env, "/resources"));
-  const webhooks = useApi(envPath(env, "/webhooks"));
   const [run, busy] = useAction();
-  const [newHook, setNewHook] = useState(null);
   const toggleRealtime = async (name, value) => {
     const path = envPath(env, `/resources/${name}`);
     const done = await run(async () => {
@@ -155,10 +153,9 @@ export function Subscriptions({ env, onWatch }) {
     }, value ? `Broadcasting changes on resource:${name}` : "Stopped broadcasting changes");
     if (done) resources.reload();
   };
-  const realtimeHooks = (webhooks.data?.data || []).filter((w) => (w.events || []).some((e) => e === "realtime.message" || e === "realtime.*" || e === "*"));
   return (
     <>
-      <PageHead title="Subscriptions" description="Two ways something outside a channel finds out about an event: database-change broadcasting (which also keeps live queries on a table up to date), and webhooks that fire on every publish." />
+      <PageHead title="Subscriptions" description="Which tables broadcast their changes. It also keeps live queries on a table up to date." />
       <div className="flex flex-col gap-6">
       <Card icon="database" flush title="Database changes">
             <Table
@@ -176,29 +173,7 @@ export function Subscriptions({ env, onWatch }) {
               ]}
             />
       </Card>
-      <Card icon="webhooks" flush title="Webhook subscriptions" actions={<Button variant="primary" size="sm" onClick={() => setNewHook({ name: "", url: "" })}><Icon name="plus" />New webhook</Button>}>
-              <Table
-                state={webhooks}
-                rows={realtimeHooks}
-                search="webhooks"
-                filters={[{ any: "Any state", of: (r) => (r.enabled ? "on" : "off"), options: [["on", "On"], ["off", "Off"]] }]}
-                empty="No webhooks yet. One pointed at realtime.message gets every publish."
-                columns={[
-                  { label: "Name", key: "name" },
-                  { label: "URL", render: (w) => <code className="small text-ui-sm">{w.url}</code> },
-                  { label: "Events", render: (w) => (w.events || []).map((e) => <Badge key={e}>{e}</Badge>) },
-                  { label: "Enabled", render: (w) => (w.enabled ? <Badge tone="green">on</Badge> : <Badge>off</Badge>) },
-                ]}
-              />
-      </Card>
       </div>
-      {newHook && (
-        <Modal title="New webhook subscription" onClose={() => setNewHook(null)} footer={<><Button onClick={() => setNewHook(null)}>Cancel</Button><Button variant="primary" disabled={busy || !newHook.name || !newHook.url} onClick={async () => { if (await run(() => post(envPath(env, "/webhooks"), { name: newHook.name, url: newHook.url, events: ["realtime.message"] }), "Webhook created")) { setNewHook(null); webhooks.reload(); } }}>Create</Button></>}>
-          <Field label="Name"><input autoFocus value={newHook.name} onChange={(e) => setNewHook({ ...newHook, name: e.target.value })} placeholder="realtime-to-logs" /></Field>
-          <Field label="URL"><input value={newHook.url} onChange={(e) => setNewHook({ ...newHook, url: e.target.value })} placeholder="https://example.com/hooks/realtime" /></Field>
-          <p className="text-xs font-book text-muted leading-[1.45]">Subscribed to <code>realtime.message</code> — fired on every publish, on every channel.</p>
-        </Modal>
-      )}
     </>
   );
 }

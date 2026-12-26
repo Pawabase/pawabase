@@ -1,4 +1,4 @@
-// Plain values flows and policies read as `$settings.<name>`: a store name, a support phone number, a feature switch.
+// Plain values policies read as `$settings.<name>`: a store name, a support phone number, a feature switch.
 // (Anything secret belongs in Secrets, next to this.)
 
 import { Card, KeyValue, Loading } from "@/shared/components/ui";
@@ -17,7 +17,7 @@ export default function CustomValues({ env }) {
     <Loading state={editor.state}>
       {() => !editor.ready ? null : (<>
         <EnvSaveBar editor={editor} />
-        <Card icon="braces" title="Plain values" description="Not secret, and visible to anyone who can open Studio. Flows and policies read them as $settings.name. Use a secret for anything private.">
+        <Card icon="braces" title="Plain values" description="Not secret, and visible to anyone who can open Studio. Policies read them as $settings.name. Use a secret for anything private.">
           <KeyValue value={values} onChange={setValues} keyLabel="Name" valueLabel="Value" addLabel="Add a value" />
         </Card>
       </>)}

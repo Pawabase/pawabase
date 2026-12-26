@@ -137,7 +137,7 @@ function Blocks({ blocks, brand, onChange }) {
   const update = (i, patch) => onChange(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const add = (kind) => onChange([...blocks, { id: Date.now().toString(36), name: KINDS.find(([k]) => k === kind)[1], kind, content: starterBlock(kind, brand) }]);
   return (
-    <Card icon="flowBlock" title="Reusable blocks" description="Headers, footers, signatures and any block saved from the editor. Insert them from the Insert menu or by typing / in a template." actions={<div className="flex items-center gap-2 min-w-0"><Button size="sm" onClick={() => add("header")}><Icon name="plus" />Header</Button><Button size="sm" onClick={() => add("footer")}><Icon name="plus" />Footer</Button><Button size="sm" onClick={() => add("signature")}><Icon name="plus" />Signature</Button></div>}>
+    <Card icon="layers" title="Reusable blocks" description="Headers, footers, signatures and any block saved from the editor. Insert them from the Insert menu or by typing / in a template." actions={<div className="flex items-center gap-2 min-w-0"><Button size="sm" onClick={() => add("header")}><Icon name="plus" />Header</Button><Button size="sm" onClick={() => add("footer")}><Icon name="plus" />Footer</Button><Button size="sm" onClick={() => add("signature")}><Icon name="plus" />Signature</Button></div>}>
       {blocks.length === 0 ? (
         <EmptyState title="No reusable blocks yet">Add a header, footer or signature, or save any block from the editor.</EmptyState>
       ) : (

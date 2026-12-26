@@ -131,7 +131,7 @@ export default function ImportWizard({ env, resource, onClose, onDone }) {
               <option value="upsert">Update the existing record, and add the rest</option>
             </Select>
           </Field>
-          <Switch checked={events} onChange={(v) => { setEvents(v); setReport(null); }} label="Run events, flows and realtime for each row" hint="Off by default: a bulk import should not send a welcome email for every row." />
+          <Switch checked={events} onChange={(v) => { setEvents(v); setReport(null); }} label="Send events and realtime for each row" hint="Off by default: a bulk import should not send a welcome email for every row." />
           </Section>
           <p className="text-xs font-book text-muted leading-[1.45]" style={{ margin: 0 }}>Every row is checked against the resource's field rules before anything is written. Rows that fail are skipped and listed; the rest are imported.</p>
           {progress !== null && <Alert tone="info">Working… {progress.toLocaleString()} of {prepared.length.toLocaleString()} rows.</Alert>}

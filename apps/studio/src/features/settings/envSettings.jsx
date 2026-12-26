@@ -8,7 +8,7 @@ import { envPath, patch, useApi } from "@/app/core/api";
 
 /** Written by the platform, never by a client. */
 export const RESERVED_KEYS = ["deletion_pending"];
-/** Settings the platform itself reads. Anything else is a plain value flows and policies read as `$settings.<key>`. */
+/** Settings the platform itself reads. Anything else is a plain value policies read as `$settings.<key>`. */
 export const KNOWN_KEYS = ["public_docs", "api_docs", "api_docs_password", "cors_origins", "ip_allowlist", "maintenance", "realtime", "timezone", "currency", "locale", "description"];
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
