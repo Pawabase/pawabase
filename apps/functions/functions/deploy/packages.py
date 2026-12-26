@@ -1,7 +1,7 @@
 """Packages from npm, fetched for a deploy: the versions are worked out here and written down, so the next deploy gets the same ones.
 
-Nothing a package brings is run while it is installed: its files are unpacked, checked against the registry's checksum, bundled into the function
-and thrown away. Only the downloads are kept, up to a limit, so deploying again is quick.
+Nothing a package brings is run while it is installed: its files are unpacked, checked against the registry's checksum, bundled into the
+function and thrown away. Only the downloads are kept, up to a limit, so deploying again is quick.
 """
 
 from __future__ import annotations
@@ -48,10 +48,13 @@ class Packages:
     async def install(self, into: Path, wanted: dict[str, str], lock: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
         """Put *wanted* (``{name: range}``) and all they need in ``into/node_modules``.
 
-        *lock* is what an earlier deploy settled on, ``{"name@range": version}``. Returns the version of each wanted package and the new lock.
+        *lock* is what an earlier deploy settled on, ``{"name@range": version}``. Returns the version of each wanted package and the
+        new lock.
         """
         self.folder.mkdir(parents=True, exist_ok=True)
-        async with httpx.AsyncClient(timeout=30, transport=self.transport, follow_redirects=True, limits=httpx.Limits(max_connections=8)) as http:
+        async with httpx.AsyncClient(
+            timeout=30, transport=self.transport, follow_redirects=True, limits=httpx.Limits(max_connections=8)
+        ) as http:
             job = _Install(self, http, into, lock)
             try:
                 settled = dict(zip(wanted, await asyncio.gather(*(job.settle(name, spec) for name, spec in wanted.items())), strict=True))
@@ -102,7 +105,9 @@ class _Install:
 
     async def _about(self, name: str) -> dict[str, Any]:
         try:
-            reply = await self.http.get(f"{self.packages.registry}/{quote(name, safe='@')}", headers={"accept": "application/vnd.npm.install-v1+json"})
+            reply = await self.http.get(
+                f"{self.packages.registry}/{quote(name, safe='@')}", headers={"accept": "application/vnd.npm.install-v1+json"}
+            )
         except httpx.HTTPError as exc:
             raise InstallFailed("npm could not be reached. Try again in a moment.") from exc
         if reply.status_code == 404:
@@ -140,11 +145,15 @@ class _Install:
 
     async def _fetch(self, name: str, version: str, manifest: dict[str, Any]) -> None:
         optional = manifest.get("peerDependenciesMeta") or {}
-        peers = {peer: spec for peer, spec in (manifest.get("peerDependencies") or {}).items() if not (optional.get(peer) or {}).get("optional")}
+        peers = {
+            peer: spec for peer, spec in (manifest.get("peerDependencies") or {}).items() if not (optional.get(peer) or {}).get("optional")
+        }
         needs = {**peers, **(manifest.get("dependencies") or {})}
         for extra in manifest.get("optionalDependencies") or {}:  # mostly native code for one kind of machine
             needs.pop(extra, None)
-        _, *settled = await asyncio.gather(self._unpack(name, version, manifest), *(self.settle(need, spec) for need, spec in needs.items()))
+        _, *settled = await asyncio.gather(
+            self._unpack(name, version, manifest), *(self.settle(need, spec) for need, spec in needs.items())
+        )
         beside = self.into / "store" / f"{name.replace('/', '+')}@{version}" / "node_modules"
         for need, (real, its) in zip(needs, settled, strict=True):
             if need != name:

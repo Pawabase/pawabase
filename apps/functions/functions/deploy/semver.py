@@ -7,7 +7,9 @@ from collections.abc import Iterable
 
 Version = tuple[int, int, int, tuple[tuple[int, int, str], ...]]
 _FULL = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$")
-_PART = re.compile(r"^(?P<op>\^|~>?|>=|<=|>|<|=)?\s*v?(?P<major>\d+|[xX*])?(?:\.(?P<minor>\d+|[xX*]))?(?:\.(?P<patch>\d+|[xX*]))?(?:-(?P<pre>[0-9A-Za-z.-]+))?(?:\+.*)?$")
+_PART = re.compile(
+    r"^(?P<op>\^|~>?|>=|<=|>|<|=)?\s*v?(?P<major>\d+|[xX*])?(?:\.(?P<minor>\d+|[xX*]))?(?:\.(?P<patch>\d+|[xX*]))?(?:-(?P<pre>[0-9A-Za-z.-]+))?(?:\+.*)?$"
+)
 #: After every prerelease of the same version.
 _RELEASED = ((2, 0, ""),)
 _FIRST = ((-1, 0, ""),)
@@ -35,7 +37,9 @@ def _bounds(part: str) -> list[tuple[str, Version]]:
     if minor is None:
         patch = None
     low: Version = (major, minor or 0, patch or 0, _pre(found["pre"]))
-    after: Version = (major + 1, 0, 0, _FIRST) if minor is None else (major, minor + 1, 0, _FIRST)  # past everything a shortened version stands for
+    after: Version = (
+        (major + 1, 0, 0, _FIRST) if minor is None else (major, minor + 1, 0, _FIRST)
+    )  # past everything a shortened version stands for
     whole = patch is not None
     if op == "^":
         if major or minor is None:

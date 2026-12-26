@@ -1,13 +1,12 @@
 """Whether a message really is from who it says, by the signature its sender puts on it, and what the message is about.
 
-Every check is over the bytes as they came. One that has a time in it is refused when that is more than five minutes off, so a message somebody
-caught cannot be sent again later.
+Every check is over the bytes as they came. One that has a time in it is refused when that is more than five minutes off, so a
+message somebody caught cannot be sent again later.
 """
 
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -17,7 +16,10 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl
 
+from functions.webhooks.signing import signed
+
 LATE = 300
+WRONG = "Its signature does not fit the secret."
 #: What a person may leave out: these messages are not signed.
 UNSIGNED = {"none"}
 
@@ -33,20 +35,6 @@ class Message:
     type: str
     #: What to answer, for senders that first ask whether anybody is there.
     answer: Any = None
-
-
-def key_of(secret: str) -> bytes:
-    """The key in a ``whsec_…`` secret (Standard Webhooks)."""
-    text = secret.removeprefix("whsec_")
-    try:
-        return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
-    except (binascii.Error, ValueError):
-        return secret.encode()
-
-
-def signed(secret: str, id_: str, at: int, body: bytes) -> str:
-    """One entry of ``webhook-signature``."""
-    return "v1," + base64.b64encode(hmac.new(key_of(secret), f"{id_}.{at}.".encode() + body, hashlib.sha256).digest()).decode()
 
 
 def contents(body: bytes, headers: Mapping[str, str]) -> Any:
@@ -79,9 +67,6 @@ def _recent(text: str) -> None:
 def _digest(secret: str, body: bytes, algorithm: str = "sha256", encoding: str = "hex") -> str:
     made = hmac.new(secret.encode(), body, algorithm)
     return made.hexdigest() if encoding == "hex" else base64.b64encode(made.digest()).decode()
-
-
-WRONG = "Its signature does not fit the secret."
 
 
 def _text(data: Any, *path: str) -> str:
@@ -145,7 +130,9 @@ def _any(headers: Mapping[str, str], options: dict[str, Any], data: Any) -> Mess
 
 def generic(secret: str, options: dict[str, Any], headers: Mapping[str, str], body: bytes, data: Any) -> Message:
     given = _need(headers, options["header"].lower())
-    if not _same(given, options.get("prefix", "") + _digest(secret, body, options.get("algorithm", "sha256"), options.get("encoding", "hex"))):
+    if not _same(
+        given, options.get("prefix", "") + _digest(secret, body, options.get("algorithm", "sha256"), options.get("encoding", "hex"))
+    ):
         raise Refused(WRONG)
     return _any(headers, options, data)
 
@@ -160,6 +147,15 @@ def unsigned(secret: str, options: dict[str, Any], headers: Mapping[str, str], b
     return _any(headers, options, data)
 
 
-CHECKS: dict[str, Callable[[str, dict[str, Any], Mapping[str, str], bytes, Any], Message]] = {
-    "stripe": stripe, "paystack": paystack, "github": github, "shopify": shopify, "slack": slack, "standard": standard, "hmac": generic, "token": token, "none": unsigned,
-}  # fmt: skip
+Check = Callable[[str, dict[str, Any], Mapping[str, str], bytes, Any], Message]
+CHECKS: dict[str, Check] = {
+    "stripe": stripe,
+    "paystack": paystack,
+    "github": github,
+    "shopify": shopify,
+    "slack": slack,
+    "standard": standard,
+    "hmac": generic,
+    "token": token,
+    "none": unsigned,
+}

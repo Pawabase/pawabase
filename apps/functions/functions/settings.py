@@ -22,15 +22,19 @@ class Settings(Config):
     #: ``env.PAWABASE_PROJECT``: the project's id, which the SDK asks for.
     project_ref: str = "local"
 
-    #: Seconds a call may take, the memory it may use, and how many run at the same time (0: what fits the memory). Others wait a moment, then get a 503.
+    #: Seconds a call may take, the memory it may use, and how many run at the same time (0: what fits the memory).
+    #: Others wait a moment, then get a 503.
     timeout: int = 30
     memory_mb: int = 64
     at_once: int = 0
-    #: Seconds without a call after which the runtime is stopped, to give its memory back. The next call starts it, in about half a second. 0 keeps it running.
+    #: Seconds without a call after which the runtime is stopped, to give its memory back. The next call starts it, in about
+    #: half a second. 0 keeps it running.
     sleep_after: int = 600
     #: How much history is kept, across all functions.
     keep_runs: int = 5000
     keep_events: int = 5000
+    #: Functions that wait to be run, after which no more are taken.
+    max_waiting: int = 10_000
 
     #: The Spin program and the runner it serves, both in the image. Empty in tests, which answer for them.
     spin: str = "spin"
@@ -38,7 +42,7 @@ class Settings(Config):
     esbuild: str = "esbuild"
     #: Where the packages functions import are fetched from.
     registry: str = "https://registry.npmjs.org"
-    #: This service's own port, where a running function reaches it (functions/bridge.py).
+    #: This service's own port, where a running function reaches it (functions/bridge).
     port: int = 37619
     #: Lets webhooks go to private addresses, for a project on someone's own machine.
     private_webhooks: bool = False
@@ -48,6 +52,11 @@ class Settings(Config):
 
     class Env:
         env_prefix = "FUNCTIONS_"
+
+    @property
+    def address(self) -> str:
+        """The project's address, without a slash at the end."""
+        return (self.project_url or "http://localhost").rstrip("/")
 
     def places(self) -> int:
         """How many calls run together. Few use all the memory they may, so twice as many are let in as would fit if they did."""

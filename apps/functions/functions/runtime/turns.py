@@ -1,7 +1,8 @@
-"""Who may start next. Starting a function is all processor work, so more of them at once than there are processors only makes each one slower.
+"""Who may start next.
 
-A function that waits for an answer from outside uses no processor, though, and must not hold the others up. So once every processor has a function,
-the next one starts when one ends or when the processors turn out to have time left, which is looked at ten times a second.
+Starting a function is all processor work, so more of them at once than there are processors only makes each one slower. A function that
+waits for an answer from outside uses no processor, though, and must not hold the others up. So once every processor has a function, the
+next one starts when one ends or when the processors turn out to have time left, which is looked at ten times a second.
 """
 
 from __future__ import annotations
@@ -13,7 +14,9 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
-LOOK_SECONDS = 0.1  # a container gets its processor time in slices of this length; looked at more often, one that has used up its slice seems idle
+LOOK_SECONDS = (
+    0.1  # a container gets its processor time in slices of this length; looked at more often, one that has used up its slice seems idle
+)
 START_SECONDS = 0.025  # of processor time, about what a small function takes
 CGROUP = Path("/sys/fs/cgroup")
 

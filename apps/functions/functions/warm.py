@@ -18,7 +18,18 @@ async def main() -> int:
         await asyncio.sleep(0.5)
     else:
         return 1
-    answer = await runtime.run({"code": "module.exports = () => 'warm'", "env": {}, "user": None, "method": "GET", "url": "http://localhost/", "path": "/", "headers": {}}, b"")
+    answer = await runtime.run(
+        {
+            "code": "module.exports = () => 'warm'",
+            "env": {},
+            "user": None,
+            "method": "GET",
+            "url": "http://localhost/",
+            "path": "/",
+            "headers": {},
+        },
+        b"",
+    )
     await asyncio.sleep(2)  # the compiled runner is written in the background
     await runtime.stop()
     return 0 if answer.body == b"warm" else 1

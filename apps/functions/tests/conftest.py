@@ -13,10 +13,10 @@ from fakeredis import FakeAsyncRedis as FakeRedis
 from gatekit.testing import FakeIdhub
 from sillo.testclient import AsyncTestClient
 
-from functions import routes
 from functions.app import create_app
+from functions.container import Functions
+from functions.definitions import service as definitions
 from functions.deploy.build import Built
-from functions.service import Functions
 from functions.settings import Settings
 
 ESBUILD = shutil.which("esbuild") or shutil.which("esbuild", path=str(Path(__file__).parents[1] / "runner/node_modules/.bin"))
@@ -76,9 +76,25 @@ async def api(tmp_path, monkeypatch):
         async def as_written(source, settings, packages, **_):
             return Built(source)
 
-        monkeypatch.setattr(routes, "build", as_written)
+        monkeypatch.setattr(definitions, "build", as_written)
     idhub, runner, outside = FakeIdhub(), Runner(), Outside()
-    settings = Settings(data=str(tmp_path), secret="test", spin="", project_url="https://shop.test", publishable_key="pk", service_key="service", esbuild=ESBUILD or "", run_worker=False, private_webhooks=True)
-    service = Functions(settings, kit=idhub.kit(), runner=httpx.MockTransport(runner), redis=FakeRedis(decode_responses=True), outside=httpx.MockTransport(outside))
+    settings = Settings(
+        data=str(tmp_path),
+        secret="test",
+        spin="",
+        project_url="https://shop.test",
+        publishable_key="pk",
+        service_key="service",
+        esbuild=ESBUILD or "",
+        run_worker=False,
+        private_webhooks=True,
+    )
+    service = Functions(
+        settings,
+        kit=idhub.kit(),
+        runner=httpx.MockTransport(runner),
+        redis=FakeRedis(decode_responses=True),
+        outside=httpx.MockTransport(outside),
+    )
     async with AsyncTestClient(create_app(functions=service)) as http:
         yield Api(http, idhub, runner, service, outside)
