@@ -145,7 +145,7 @@ impl Cond {
                     if matches!(left, Operand::Path(_)) && !left.is_record() { all.push(Self::Exists(left.clone())); }
                     // nor is anything "not in" what is no list; an empty field is an empty list
                     if right.is_record() { all.push(Self::Any(vec![Self::Not(Box::new(Self::Exists(right.clone()))), Self::Listed(right.clone())])); }
-                    else if matches!(right, Operand::Path(_)) { all.push(Self::Listed(right.clone())); }
+                    else if !right.is_null_literal() { all.push(Self::Listed(right.clone())); }
                     all.push(Self::Not(Box::new(Self::Test(op, left, right))));
                     if all.len() == 1 { all.remove(0) } else { Self::All(all) }
                 }
