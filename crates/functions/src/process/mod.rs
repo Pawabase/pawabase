@@ -33,6 +33,7 @@ pub struct Process {
 }
 /// `pawabase functions`: loads the runner, says "ready", and runs calls until Core goes.
 pub async fn main(settings: Settings) -> Result<()> {
+    kernel::crypto::choose_tls();
     // when memory runs out on Linux this goes first, not Postgres or Core
     #[cfg(target_os = "linux")]
     let _ = std::fs::write("/proc/self/oom_score_adj", "600");

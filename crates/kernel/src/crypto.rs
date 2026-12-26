@@ -81,3 +81,9 @@ pub fn sha256(text: &str) -> String {
 pub fn same(a: &str, b: &str) -> bool {
     a.as_bytes().ct_eq(b.as_bytes()).into()
 }
+
+/// Chooses the library TLS uses. Every program calls it first: what we depend on brings two of them,
+/// and without a choice the first connection ends the program. Calling it again does nothing.
+pub fn choose_tls() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}

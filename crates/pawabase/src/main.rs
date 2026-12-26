@@ -51,7 +51,7 @@ static MEMORY: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 fn main() -> anyhow::Result<()> {
     start_logging();
     // More than one cryptography library is linked in, so rustls has to be told which one to use.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    kernel::crypto::choose_tls();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
