@@ -40,6 +40,8 @@ const KIND = {
   subscriptions: ["subscriptions", "subscription"],
   webhooks: ["webhooks", "webhook"],
   schemas: ["schemas", "schema"],
+  functions: ["functions", "function"],
+  "function-webhooks": ["webhooks", "webhook"],
 };
 const VERB = { create: "Add", update: "Change", delete: "Remove" };
 const DONE = { create: "Added", update: "Changed", delete: "Removed" };
@@ -195,7 +197,7 @@ export function InDevelopment() {
     <div className="flex flex-col gap-2.5 pt-6">
       <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Still in development</p>
-      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder will make tables, access rules, flows and routes for you from a description in plain words. We are still finishing it, and it opens here as soon as it is ready.</p>
+      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder will make tables, access rules, functions and flows for you from a description in plain words. We are still finishing it, and it opens here as soon as it is ready.</p>
     </div>
   );
 }
@@ -207,7 +209,7 @@ export function NotOnPlan() {
     <div className="flex flex-col gap-2.5 pt-6">
       <BuilderAvatar size={96} />
       <p className="m-0 text-body font-semibold text-fg">Not on the Free plan</p>
-      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder makes tables, access rules, flows and routes for you from a description in plain words. It comes with every paid plan.</p>
+      <p className="m-0 text-ui-sm leading-[1.55] text-muted">The builder makes tables, access rules, functions and flows for you from a description in plain words. It comes with every paid plan.</p>
       {org && <a className="text-ui-sm text-brand-fg hover:underline" href={`/${org}/billing/plans`}>Choose a plan</a>}
     </div>
   );
