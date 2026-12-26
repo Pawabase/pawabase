@@ -6,8 +6,22 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["derive"]
+derive = ["dep:ax1s-validate-macros"]
+regex = ["dep:regex", "ax1s-validate-macros?/regex"]
+
 [dependencies]
 ax1s-core.workspace = true
+ax1s-validate-macros = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+serde_json.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true

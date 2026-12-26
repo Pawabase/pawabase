@@ -6,8 +6,25 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+redis = ["dep:redis"]
+
 [dependencies]
 ax1s-core.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+croner.workspace = true
+fastrand.workspace = true
+futures-util.workspace = true
+parking_lot.workspace = true
+redis = { workspace = true, optional = true }
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

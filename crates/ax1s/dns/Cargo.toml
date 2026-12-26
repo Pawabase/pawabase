@@ -8,6 +8,13 @@ license.workspace = true
 
 [dependencies]
 ax1s-core.workspace = true
+fastrand.workspace = true
+getrandom = { workspace = true, features = ["std"] }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

@@ -2,3 +2,4 @@ target/
 .env
 *.sqlite*
 .DS_Store
+READY

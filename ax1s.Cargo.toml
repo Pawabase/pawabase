@@ -29,14 +29,17 @@ ax1s-cache = { path = "crates/cache", version = "0.1.0" }
 ax1s-dns = { path = "crates/dns", version = "0.1.0" }
 
 async-compression = { version = "0.4", features = ["tokio", "gzip", "brotli"] }
+brotli = "8"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
-croner = "3"
+croner = "5"
 deadpool-postgres = "0.14"
 fastrand = "2"
+flate2 = "1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await", "sink"] }
+getrandom = "0.3"
 hashbrown = "0.17"
 http = "1"
 http-body = "1"
@@ -49,14 +52,17 @@ percent-encoding = "2"
 proc-macro2 = "1"
 quote = "1"
 redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams"] }
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
+sha2 = "0.10"
 syn = { version = "2", features = ["full"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net", "io-util", "signal"] }
 tokio-postgres = "0.7"
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 tracing = "0.1"
+tracing-subscriber = "0.3"
 uuid = "1"
 
 [profile.release]
