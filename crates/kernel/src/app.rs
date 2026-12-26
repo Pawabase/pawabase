@@ -1,12 +1,13 @@
 //! What every request shares, and what keeps running beside them.
 
-use std::{sync::{Arc, OnceLock}, time::Duration};
+use std::{any::{Any, TypeId}, collections::HashMap, sync::{Arc, OnceLock, RwLock}, time::Duration};
 use anyhow::{Context, Result};
 use arc_swap::ArcSwap;
 use axum::Router;
 use deadpool_postgres::{GenericClient, Object, Pool};
 use futures::{StreamExt, stream};
 use serde_json::Value;
+use tokio::sync::broadcast;
 use tokio_postgres::{AsyncMessage, NoTls, config::SslMode};
 use crate::{Error, catalog::Catalog, crypto::Seal, db::{self, Migrations}, events::Events, jobs::Jobs, keys::Keys, limits::Limits, settings::Settings};
 
@@ -24,6 +25,9 @@ pub struct App {
     catalog: ArcSwap<Catalog>,
     /// Every address, for a function that asks the project for something from inside.
     pub router: OnceLock<Router>,
+    /// What one part tells itself on every server of the project ([`App::tell`]). An empty word: the line was lost, some may have been missed.
+    pub news: broadcast::Sender<String>,
+    shared: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 /// What may change while running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +46,7 @@ impl App {
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).user_agent("Pawabase/1").build()?;
         // half the connections are always left for requests
         let at_once = (settings.functions.at_once / 2).max(2);
-        Ok(Arc::new(Self { pool, seal, http, limits: Limits::default(), events: Events::default(), jobs: Jobs::new(at_once), keys: ArcSwap::from_pointee(keys), catalog: ArcSwap::from_pointee(catalog), router: OnceLock::new(), settings }))
+        Ok(Arc::new(Self { pool, seal, http, limits: Limits::default(), events: Events::default(), jobs: Jobs::new(at_once), keys: ArcSwap::from_pointee(keys), catalog: ArcSwap::from_pointee(catalog), router: OnceLock::new(), news: broadcast::channel(256).0, shared: RwLock::default(), settings }))
     }
     pub async fn db(&self) -> crate::Result<Object> { let client = self.pool.get().await?; db::tidy(&client); Ok(client) }
     pub fn keys(&self) -> Arc<Keys> { self.keys.load_full() }
@@ -54,6 +58,15 @@ impl App {
         self.db().await?.execute("SELECT pg_notify($1, $2)", &[&CHANNEL, &match what { Changed::Keys => "keys", Changed::Catalog => "catalog" }]).await?;
         Ok(())
     }
+    /// Something a part changed: `part:what`. Heard here at once, and by the other servers.
+    pub async fn tell(&self, word: &str) -> crate::Result<()> {
+        let _ = self.news.send(word.to_owned());
+        self.db().await?.execute("SELECT pg_notify($1, $2)", &[&CHANNEL, &word]).await?;
+        Ok(())
+    }
+    /// What a part holds in memory for all its handlers, by its type.
+    pub fn share<T: Any + Send + Sync>(&self, value: Arc<T>) { self.shared.write().unwrap_or_else(|e| e.into_inner()).insert(TypeId::of::<T>(), value); }
+    pub fn shared<T: Any + Send + Sync>(&self) -> Option<Arc<T>> { self.shared.read().unwrap_or_else(|e| e.into_inner()).get(&TypeId::of::<T>()).cloned()?.downcast().ok() }
     async fn read_again(&self, what: Changed) -> crate::Result<()> {
         let client = self.db().await?;
         match what {
@@ -101,9 +114,10 @@ impl App {
                 loop { tokio::select! { done = &mut ask => { done?; break } _ = news.next() => {} } }
             }
             for what in [Changed::Keys, Changed::Catalog] { self.read_again(what).await?; } // what was missed before
+            let _ = self.news.send(String::new());
             while let Some(message) = news.next().await {
                 if let AsyncMessage::Notification(n) = message? {
-                    match n.payload() { "keys" => self.read_again(Changed::Keys).await?, "catalog" => self.read_again(Changed::Catalog).await?, _ => {} }
+                    match n.payload() { "keys" => self.read_again(Changed::Keys).await?, "catalog" => self.read_again(Changed::Catalog).await?, word => { let _ = self.news.send(word.to_owned()); } }
                 }
             }
             drop(client);
