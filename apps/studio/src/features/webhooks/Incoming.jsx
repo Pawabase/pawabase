@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Button, Empty, EmptyState, ErrorNote, Field, Json, Modal, PageTabs, Select, Skeleton, Switch, Table, useAction } from "@/shared/components/ui";
+import { Alert, Button, EmptyState, ErrorNote, Field, Modal, PageTabs, Select, Skeleton, Switch, Table, useAction } from "@/shared/components/ui";
 import { del, patch, post, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
-import { asName, Count, Facts, Head, State, when } from "@/features/webhooks/parts";
+import Runs from "@/features/runs/Runs";
+import { asName, Count, Head, when } from "@/features/webhooks/parts";
 
 // Who sends: [key, name, what its secret is called there and where it is found]
 const SENDERS = [
@@ -90,7 +91,7 @@ function New({ onClose, onMade }) {
 
 /** One of them: what came in, and its settings. */
 export function OneIncoming({ name, list, onBack }) {
-  const [tab, setTab] = useState("messages");
+  const [tab, setTab] = useState("runs");
   const [run, busy] = useAction();
   const webhook = list.data?.data?.find((w) => w.name === name);
   if (list.error) return <ErrorNote error={list.error} />;
@@ -102,56 +103,9 @@ export function OneIncoming({ name, list, onBack }) {
       <span>This webhook is off. Senders are asked to try again later.</span>
       <Button size="sm" disabled={busy} onClick={async () => { if (await run(() => patch(`/incoming-webhooks/${name}`, { enabled: true }), "Turned on")) list.reload(); }}>Turn on</Button>
     </Alert>}
-    <PageTabs className="mb-4" value={tab} onChange={setTab} tabs={[{ value: "messages", label: "Messages" }, { value: "settings", label: "Settings" }]} />
-    {tab === "messages" ? <Messages webhook={webhook} /> : <Settings webhook={webhook} reload={list.reload} onDeleted={() => { list.reload(); onBack(); }} />}
+    <PageTabs className="mb-4" value={tab} onChange={setTab} tabs={[{ value: "runs", label: "Runs" }, { value: "settings", label: "Settings" }]} />
+    {tab === "runs" ? <Runs kind="received" only={{ source: name }} empty={`Copy the address above into ${["none", "hmac", "token"].includes(webhook.kind) ? "the other service" : nameOf(webhook.kind)}. What it sends shows here.`} /> : <Settings webhook={webhook} reload={list.reload} onDeleted={() => { list.reload(); onBack(); }} />}
   </>;
-}
-
-const stateOf = (m) => (m.refused ? "refused" : m.state || "kept");
-
-function Messages({ webhook }) {
-  const [result, setResult] = useState("");
-  const [open, setOpen] = useState(null);
-  const got = useApi("/received-webhooks", { params: { source: webhook.name, result, limit: 500 }, interval: 5_000 });
-  return <>
-    <Table
-      framed
-      state={got}
-      rows={got.data?.data}
-      search="messages"
-      text={(m) => `${m.type} ${m.key || ""} ${m.refused || m.error || ""}`}
-      filters={[{ any: "Any event", of: (m) => m.type || "No name" }]}
-      tools={<div className="w-[150px]"><Select aria-label="Result" value={result} onChange={(e) => setResult(e.target.value)}><option value="">Any result</option><option value="done">Done</option><option value="failed">Failed</option><option value="waiting">Waiting</option><option value="kept">Kept</option><option value="refused">Refused</option></Select></div>}
-      onRowClick={(m) => setOpen(m.id)}
-      empty={<EmptyState title={result ? "No messages like that" : "Nothing received yet"}>{result ? "Choose another result to see the rest." : `Copy the address above into ${webhook.kind === "none" || webhook.kind === "hmac" || webhook.kind === "token" ? "the other service" : nameOf(webhook.kind)}. What it sends shows here.`}</EmptyState>}
-      columns={[
-        { label: "Event", sort: (m) => m.type, render: (m) => (m.type ? <span className="font-medium-plus">{m.type}</span> : <span className="text-faint">—</span>) },
-        { label: "Result", sort: stateOf, render: (m) => <State state={stateOf(m)} attempts={m.attempts} /> },
-        { label: "Ran", sort: (m) => m.function || "", render: (m) => m.function || <span className="text-faint">—</span> },
-        { label: "What went wrong", render: (m) => <span className="block max-w-[300px] truncate text-muted" title={m.refused || m.error || ""}>{m.refused || m.error || ""}</span> },
-        { label: "When", sort: (m) => m.id, render: (m) => when(m.at) },
-      ]}
-    />
-    {open && <Message id={open} runs={webhook.function} onClose={() => setOpen(null)} reload={got.reload} />}
-  </>;
-}
-
-function Message({ id, runs, onClose, reload }) {
-  const one = useApi(`/received-webhooks/${id}`, { interval: 5_000 });
-  const [run, busy] = useAction();
-  const m = one.data;
-  const again = async () => { if (await run(() => post(`/received-webhooks/${id}/again`), "Started")) { one.reload(); reload(); } };
-  return (
-    <Modal title={m?.type || "Message"} subtitle={m && when(m.at)} onClose={onClose} footer={<><Button onClick={onClose}>Close</Button>{runs && !m?.refused && <Button variant="primary" busy={busy} disabled={busy || !m || ["waiting", "running"].includes(m.state)} onClick={again}>{m?.state ? "Run again" : `Run ${runs}`}</Button>}</>}>
-      {one.error ? <ErrorNote error={one.error} /> : !m ? <Skeleton /> : <>
-        <Facts rows={[["Result", <State key="s" state={stateOf(m)} attempts={m.attempts} />], ["Why", m.refused || m.error], ["Function", m.function], ["Tries", m.attempts], ["Message id", m.key && <code key="k">{m.key}</code>], ["Sent again", m.repeats ? `${m.repeats} more ${m.repeats === 1 ? "time" : "times"}. It ran once.` : null]]} />
-        {!m.refused && <>
-          <Field label="What it says">{m.data == null ? <Empty>It was empty.</Empty> : <Json value={m.data} />}</Field>
-          <Field label="Headers"><Json value={m.headers} /></Field>
-        </>}
-      </>}
-    </Modal>
-  );
 }
 
 function Settings({ webhook, reload, onDeleted }) {

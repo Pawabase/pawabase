@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Icon } from "@/shared/components/icons";
-import { Alert, Button, CodeBlock, CopyText, Empty, EmptyState, ErrorNote, Field, Json, Modal, PageTabs, Select, Skeleton, Switch, Table, TagInput, useAction, useToast } from "@/shared/components/ui";
+import { Alert, Button, CodeBlock, CopyText, EmptyState, ErrorNote, Field, Modal, PageTabs, Skeleton, Switch, Table, TagInput, useAction } from "@/shared/components/ui";
 import { del, patch, post, useApi } from "@/app/core/api";
 import { useEventNames } from "@/features/functions/Triggers";
-import { asName, Count, Facts, Head, Pairs, State, when } from "@/features/webhooks/parts";
+import Runs from "@/features/runs/Runs";
+import { asName, Count, Head, Pairs, when } from "@/features/webhooks/parts";
 
 const statusOf = (w) => (w.enabled ? (w.failing_since ? "failing" : "on") : "off");
 
@@ -76,77 +77,24 @@ function New({ onClose, onMade }) {
 
 /** One of them: what it was sent, and its settings. */
 export function OneOutgoing({ name, list, onBack }) {
-  const [tab, setTab] = useState("messages");
+  const [tab, setTab] = useState("runs");
   const [run, busy] = useAction();
-  const toast = useToast();
   const webhook = list.data?.data?.find((w) => w.name === name);
   if (list.error) return <ErrorNote error={list.error} />;
   if (!list.data) return <Skeleton />;
   if (!webhook) return <EmptyState title="This webhook is gone" action={<Button onClick={onBack}>All webhooks</Button>} />;
   const path = `/webhooks/${name}`;
-  const retry = () => run(async () => { const { count } = await post(`${path}/retry`, { hours: 72 }); toast(count ? `Sending ${count} again` : "Nothing failed in the last three days"); return true; });
   return <>
     <Head name={name} url={webhook.url} onBack={onBack}>
-      <Button disabled={busy} onClick={retry}>Retry failed</Button>
       <Button variant="primary" busy={busy} disabled={!webhook.enabled || busy} onClick={() => run(() => post(`${path}/test`), "Test sent")}>Send a test</Button>
     </Head>
     {!webhook.enabled && <Alert tone={webhook.off_reason ? "warn" : "info"} className="mb-3 flex items-center justify-between gap-3">
       <span>{webhook.off_reason ? `Turned off by itself: ${webhook.off_reason}` : "This webhook is off, so it is sent nothing."}</span>
       <Button size="sm" disabled={busy} onClick={async () => { if (await run(() => patch(path, { enabled: true }), "Turned on")) list.reload(); }}>Turn on</Button>
     </Alert>}
-    <PageTabs className="mb-4" value={tab} onChange={setTab} tabs={[{ value: "messages", label: "Messages" }, { value: "settings", label: "Settings" }]} />
-    {tab === "messages" ? <Messages name={name} /> : <Settings webhook={webhook} reload={list.reload} onDeleted={() => { list.reload(); onBack(); }} />}
+    <PageTabs className="mb-4" value={tab} onChange={setTab} tabs={[{ value: "runs", label: "Runs" }, { value: "settings", label: "Settings" }]} />
+    {tab === "runs" ? <Runs kind="sent" only={{ webhook: name }} empty="Each event it is told about shows here, with the answer." /> : <Settings webhook={webhook} reload={list.reload} onDeleted={() => { list.reload(); onBack(); }} />}
   </>;
-}
-
-function Messages({ name }) {
-  const [state, setState] = useState("");
-  const [open, setOpen] = useState(null);
-  const sent = useApi("/webhook-deliveries", { params: { webhook: name, state, limit: 500 }, interval: 5_000 });
-  return <>
-    <Table
-      framed
-      state={sent}
-      rows={sent.data?.data}
-      search="messages"
-      text={(m) => `${m.event_type} ${m.error || ""} ${m.status || ""}`}
-      filters={[{ any: "Any event", of: (m) => m.event_type }]}
-      tools={<div className="w-[150px]"><Select aria-label="State" value={state} onChange={(e) => setState(e.target.value)}><option value="">Any state</option><option value="done">Done</option><option value="failed">Failed</option><option value="waiting">Waiting</option></Select></div>}
-      onRowClick={(m) => setOpen(m.id)}
-      empty={<EmptyState title={state ? "No messages like that" : "Nothing sent yet"}>Each event it is told about shows here, with the answer.</EmptyState>}
-      columns={[
-        { label: "Event", sort: (m) => m.event_type, render: (m) => <span className="font-medium-plus">{m.event_type}</span> },
-        { label: "State", sort: (m) => m.state, render: (m) => <State {...m} /> },
-        { label: "Answer", sort: (m) => m.status, render: (m) => m.status || <span className="text-faint">—</span> },
-        { label: "Tries", sort: (m) => m.attempts, align: "right", render: (m) => m.attempts },
-        { label: "Time", sort: (m) => m.ms || 0, align: "right", render: (m) => (m.ms == null ? <span className="text-faint">—</span> : `${Math.round(m.ms)} ms`) },
-        { label: "What went wrong", render: (m) => <span className="block max-w-[260px] truncate text-muted" title={m.error || ""}>{m.error || ""}</span> },
-        { label: "When", sort: (m) => m.id, render: (m) => when(m.created_at) },
-      ]}
-    />
-    {open && <Message id={open} onClose={() => setOpen(null)} reload={sent.reload} />}
-  </>;
-}
-
-function Message({ id, onClose, reload }) {
-  const one = useApi(`/webhook-deliveries/${id}`, { interval: 5_000 });
-  const [run, busy] = useAction();
-  const m = one.data;
-  const again = async () => { if (await run(() => post(`/webhook-deliveries/${id}/again`), "Sending it again")) { one.reload(); reload(); } };
-  return (
-    <Modal title={m?.event_type || "Message"} subtitle={m && when(m.created_at)} onClose={onClose} footer={<><Button onClick={onClose}>Close</Button><Button variant="primary" busy={busy} disabled={busy || !["done", "failed"].includes(m?.state)} onClick={again}>Send again</Button></>}>
-      {one.error ? <ErrorNote error={one.error} /> : !m ? <Skeleton /> : <>
-        <Facts rows={[["State", <State key="s" {...m} />], ["Message id", <code key="i">{m.body.id}</code>], ["Next try", m.due && m.attempts > 0 ? new Date(m.due * 1000).toLocaleTimeString() : null]]} />
-        <Field label="Tries">{m.tries.length ? <div className="rounded-lg border border-line">{m.tries.toReversed().map((t, i) => (
-          <div key={i} className="border-b border-line px-3 py-2 text-ui last:border-b-0">
-            <div className="flex items-center gap-3"><span className={t.error ? "text-danger" : ""}>{t.error || `It answered ${t.status}.`}</span><span className="ml-auto flex-none text-ui-sm text-muted">{Math.round(t.ms)} ms, {when(t.at)}</span></div>
-            {t.answer && <pre className="m-0 mt-1.5 max-h-32 overflow-auto font-mono text-xs whitespace-pre-wrap wrap-anywhere text-muted">{t.answer}</pre>}
-          </div>
-        ))}</div> : <Empty>It has not been sent yet.</Empty>}</Field>
-        <Field label="What was sent"><Json value={{ id: m.body.id, type: m.body.type, timestamp: m.body.time, data: m.body.data }} /></Field>
-      </>}
-    </Modal>
-  );
 }
 
 function Settings({ webhook, reload, onDeleted }) {

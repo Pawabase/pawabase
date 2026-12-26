@@ -5,7 +5,8 @@ import { Badge, Button, cn, CopyText, Empty, ErrorNote, Field, Input, PageTabs, 
 import { del, patch, post, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
-import { causeOf } from "@/features/functions/Events";
+import { causeOf } from "@/features/runs/Runs";
+import { Logs } from "@/features/runs/parts";
 import Triggers from "@/features/functions/Triggers";
 
 export const ACCESS = [
@@ -135,21 +136,14 @@ function pretty(text) {
   try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text || "(empty)"; }
 }
 
-function Logs({ lines }) {
-  if (!lines?.length) return <p className="m-0 text-ui-sm text-muted">Nothing was logged.</p>;
-  return (
-    <div className="flex flex-col gap-1 font-mono text-xs leading-relaxed">
-      {lines.map(([level, text], i) => <div key={i} className={cn("whitespace-pre-wrap wrap-anywhere", level === "error" ? "text-danger" : level === "warn" ? "text-warn" : "text-fg")}>{text}</div>)}
-    </div>
-  );
-}
-
 function Runs({ name }) {
   const [result, setResult] = useState("");
   const runs = useApi(`/functions/${name}/runs`, { params: { result, limit: 200 }, interval: 10_000 });
   const [open, setOpen] = useState(null);
   const rows = runs.data?.data;
   const shown = rows?.find((r) => r.id === open);
+  const [run, busy] = useAction();
+  const replay = async () => { if (await run(() => post(`/function-jobs/${shown.job_id}/again`), "Started")) runs.reload(); };
   const panel = useRef(null);
   useEffect(() => { if (shown) panel.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
   return (
@@ -176,7 +170,7 @@ function Runs({ name }) {
       </div>
       {shown && (
         <aside ref={panel} aria-label="Run" className="w-[380px] flex-none border-l border-line p-4 max-tablet:w-full max-tablet:border-t max-tablet:border-l-0">
-          <div className="mb-3 flex items-center justify-between"><h2 className="text-body font-semibold">{shown.method} {shown.path}</h2><Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button></div>
+          <div className="mb-3 flex items-center justify-between"><h2 className="text-body font-semibold">{shown.method} {shown.path}</h2><div className="flex gap-1.5">{shown.job_id && <Button size="sm" disabled={busy} onClick={replay}>Replay</Button>}<Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button></div></div>
           <Logs lines={shown.logs} />
         </aside>
       )}

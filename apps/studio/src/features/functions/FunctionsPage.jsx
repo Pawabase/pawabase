@@ -5,10 +5,12 @@ import { Alert, Button, EmptyState, Field, Modal, PageHead, PageTabs, Select, Ta
 import { del, post, put, useApi } from "@/app/core/api";
 import Events from "@/features/functions/Events";
 import FunctionView, { ACCESS } from "@/features/functions/FunctionView";
+import Schedule from "@/features/functions/Schedule";
 import Triggers from "@/features/functions/Triggers";
+import Runs from "@/features/runs/Runs";
 
 // Each view with what its button makes
-const VIEWS = [["functions", "Functions", "New function"], ["schedules", "Schedules", "New schedule"], ["events", "Events", "Send an event"], ["values", "Values", "New value"]];
+const VIEWS = [["functions", "Functions", "New function"], ["schedules", "Schedules", "New schedule"], ["runs", "Runs"], ["events", "Events", "Send an event"], ["values", "Values", "New value"]];
 
 const address = () => new URLSearchParams(window.location.search);
 
@@ -35,12 +37,14 @@ export default function Functions() {
   const [at, go] = useAddress();
   const name = at.get("name");
   if (name) return <FunctionView key={name} name={name} onBack={() => go({})} />;
+  if (/^\d+$/.test(at.get("schedule") || "")) return <Schedule key={at.get("schedule")} id={at.get("schedule")} onBack={() => go({ view: "schedules" })} />;
   return <Everything key={at.get("view")} view={VIEWS.some(([key]) => key === at.get("view")) ? at.get("view") : "functions"} go={go} />;
 }
 
 function Everything({ view, go }) {
   const functions = useApi("/functions", { interval: 30_000 });
   const [adding, setAdding] = useState(false);
+  const makes = VIEWS.find(([key]) => key === view)[2];
   if ([502, 503].includes(functions.error?.status)) {
     return (
       <Layout title="Functions">
@@ -53,11 +57,12 @@ function Everything({ view, go }) {
     <Layout title="Functions">
       <PageHead
         title="Functions"
-        actions={<Button variant="primary" onClick={() => setAdding(true)}>{VIEWS.find(([key]) => key === view)[2]}</Button>}
+        actions={makes && <Button variant="primary" onClick={() => setAdding(true)}>{makes}</Button>}
       />
       <PageTabs className="mb-4" value={view} onChange={(next) => go(next === "functions" ? {} : { view: next })} tabs={VIEWS.map(([value, label]) => ({ value, label }))} />
       {functions.data && !functions.data.ready && <Alert className="mb-4">Functions is starting. Calls work in a moment.</Alert>}
-      {view === "schedules" && <Triggers adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
+      {view === "schedules" && <Triggers onOpen={(schedule) => go({ view: "schedules", schedule })} adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
+      {view === "runs" && <Runs kind="work" empty="What schedules, events, webhooks and your code's queue start shows here." />}
       {view === "events" && <Events sending={adding} onSent={() => setAdding(false)} />}
       {view === "values" && <Values adding={adding} onAdd={() => setAdding(true)} onAdded={() => setAdding(false)} />}
       {view === "functions" && <>
