@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { savedMinutes } from "@/features/observability/Health";
+import { savedMinutes } from "@/features/observability/windows";
 
 /** The period being looked at. Remembered, so Traffic and Logs show the same one. */
 export function useMinutes() {

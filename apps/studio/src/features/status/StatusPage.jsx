@@ -9,8 +9,7 @@ const SOURCES = {
   auth: "Sign-in",
   storage: "Storage",
   realtime: "Realtime",
-  flows: "Flows",
-  workers: "Jobs and schedules",
+  functions: "Functions",
 };
 const TONES = { operational: "green", degraded: "yellow", outage: "red" };
 

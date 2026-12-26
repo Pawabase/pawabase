@@ -94,6 +94,7 @@ function ChartPane({ env, minutes, pane }) {
 }
 
 function TablePane({ env, minutes, pane }) {
+  const { off } = useEngine();
   const slow = useTW(env, pane.table === "slow" ? "/v1/slow-queries" : null, { minutes, over: 50, limit: 8, service: pane.service });
   const services = useTW(env, pane.table === "services" ? "/v1/overview" : null, { minutes });
   const dim = useTW(env, !["slow", "services"].includes(pane.table) ? "/v1/breakdown" : null, { minutes, by: pane.table, order: pane.order, limit: 8 });
@@ -113,7 +114,6 @@ export function useServiceSeries(env, minutes) {
 
 export function useServices(env, minutes) {
   const compute = useTW(env, "/v1/compute", { minutes });
-  const { off } = useEngine(); // a part turned off a moment ago has not "stopped": it is not one of the project's services
   const all = compute.data?.services || [];
   const services = all.filter((s) => PARTS.some(([k]) => k === s.service)), together = all.find((s) => s.service === TOGETHER && s.reporting);
   return { ...compute, services, holders: together ? [together] : services }; // holders: what memory and CPU are counted for

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Alert, Badge, Card, CodeBlock, CopyText, Details, Status, cn, when } from "@/shared/components/ui";
+import { Alert, Badge, Card, CodeBlock, CopyText, Details, cn, when } from "@/shared/components/ui";
 import { DockedPanel } from "@/shared/components/DockedTable";
 import { serviceName } from "@/features/traffic/api";
 import Waterfall from "@/features/observability/Waterfall";
-import { MethodBadge, ms, statusTone } from "@/features/observability/shared";
+import { ms } from "@/features/observability/shared";
 
 // Notes the request record keeps that have a tab of their own; anything else is shown under "Other notes".
 const SKIP = new Set(["spans", "logs", "traceback", "http", "spans_dropped", "logs_dropped"]);
@@ -12,18 +12,12 @@ const bytes = (n) => (n == null ? null : n < 1024 ? `${n} B` : n < 1048576 ? `${
 
 /**
  * One request, opened. Tabs keep each kind of detail apart: Overview (figures, the error, every fact about the request), Headers (the query
- * and the request's and response's headers, credentials hidden by the server), Timeline (the waterfall of timed steps), Logs, and what it
- * started (flow runs, events, jobs).
+ * and the request's and response's headers, credentials hidden by the server), Timeline (the waterfall of timed steps) and Logs.
  */
 export default function RequestTrace({ value, onClose }) {
   const summary = value.summary || {};
   const request = (value.requests || [])[0];
   const http = request?.notes?.http || null;
-  const started = [
-    ...(value.flow_runs || []).map((run) => ({ key: `flow-${run.id}`, kind: "Flow run", name: run.flow, status: run.status, line: `${run.trigger} · ${ms(run.duration_ms)}`, error: run.error, detail: { input: run.input, output: run.output, steps: run.trace || [] } })),
-    ...(value.events || []).map((event) => ({ key: `event-${event.id}`, kind: "Event", name: event.name, line: event.id, detail: event })),
-    ...(value.jobs || []).map((job) => ({ key: `job-${job.id}`, kind: "Job", name: job.job, status: job.status, line: job.id, detail: job })),
-  ];
   const extra = Object.entries(request?.notes || {}).filter(([k, v]) => !SKIP.has(k) && v != null);
   const headerCount = (http?.request_headers?.length || 0) + (http?.response_headers?.length || 0);
   const logs = value.logs || [];
@@ -34,8 +28,7 @@ export default function RequestTrace({ value, onClose }) {
     { value: "headers", label: "Headers" },
     { value: "timeline", label: "Timeline" },
     { value: "logs", label: "Logs" },
-    { value: "started", label: "Started" },
-  ].filter((t) => ({ headers: headerCount, timeline: value.spans?.length, logs: logs.length, started: started.length })[t.value] !== 0 && (t.value !== "timeline" || value.spans?.length));
+  ].filter((t) => ({ headers: headerCount, timeline: value.spans?.length, logs: logs.length })[t.value] !== 0 && (t.value !== "timeline" || value.spans?.length));
 
   return (
     <DockedPanel
@@ -55,7 +48,6 @@ export default function RequestTrace({ value, onClose }) {
         </Card>
       )}
       {tab === "logs" && <LogsTab logs={logs} dropped={request?.notes?.logs_dropped} />}
-      {tab === "started" && <StartedTab started={started} />}
     </DockedPanel>
   );
 }
@@ -91,14 +83,12 @@ function OverviewTab({ value, request, http, summary, extra }) {
   ] : [];
   return (
     <div className="flex flex-col gap-3.5">
-      {Boolean(value.spans?.length || summary.logs || summary.flows || summary.events || summary.jobs) && <Card title="Summary" flush>
+      {Boolean(value.spans?.length || summary.logs) && <Card title="Summary" flush>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] divide-x divide-line max-tablet:divide-x-0">
           <Figure label="Duration" value={ms(summary.duration_ms)} bad={summary.failed} />
           <Figure label="Steps" value={summary.spans || 0} sub={summary.failed_spans ? `${summary.failed_spans} failed` : null} bad={summary.failed_spans > 0} />
           <Figure label="Database" value={summary.db_queries || 0} sub={summary.db_queries ? `queries · ${ms(summary.db_ms)}` : "queries"} />
           <Figure label="Logs" value={summary.logs || 0} />
-          <Figure label="Flow runs" value={summary.flows || 0} />
-          <Figure label="Events and jobs" value={`${summary.events || 0} / ${summary.jobs || 0}`} />
         </div>
       </Card>}
 
@@ -117,10 +107,10 @@ function OverviewTab({ value, request, http, summary, extra }) {
           <Facts title="Who called" rows={who} />
           <Facts title="Where it ran" rows={where} copy="Request ID" />
         </div>
-      ) : <Card title="Request" flush><Empty>No request record: only what it started was kept.</Empty></Card>}
+      ) : <Card title="Request" flush><Empty>No record of this request was kept.</Empty></Card>}
 
       {extra.length > 0 && (
-        <Card title="Other notes" description="Anything else the platform noted while it ran (cache hits, the policy decision, events emitted)." flush>
+        <Card title="Other notes" description="Anything else the platform noted while it ran (cache hits, the policy decision)." flush>
           <div className="px-4 py-3"><Details value={Object.fromEntries(extra)} /></div>
         </Card>
       )}
@@ -182,7 +172,7 @@ function Pairs({ title, description, pairs, empty }) {
 
 function LogsTab({ logs, dropped }) {
   return (
-    <Card title="Logs" description={`${logs.length} written while it ran, by the request and the flows it started`} flush>
+    <Card title="Logs" description={`${logs.length} written while it ran`} flush>
       {logs.length ? (
         <div className="flex flex-col">
           {logs.map((log, index) => (
@@ -198,31 +188,6 @@ function LogsTab({ logs, dropped }) {
           {dropped ? <p className="m-0 px-4 py-2.5 text-caption text-faint">{dropped} more lines were not kept (a request keeps its first 200).</p> : null}
         </div>
       ) : <Empty>Nothing was logged.</Empty>}
-    </Card>
-  );
-}
-
-function StartedTab({ started }) {
-  return (
-    <Card title="What it started" description="Flow runs, events and jobs this request set going." flush>
-      {started.length ? (
-        <div className="flex flex-col">
-          {started.map((item) => (
-            <details key={item.key} className="group border-b border-line last:border-b-0" open={item.status === "failed"}>
-              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-hover [&::-webkit-details-marker]:hidden">
-                <span className="w-[72px] shrink-0 text-ui-sm text-muted">{item.kind}</span>
-                <code className="min-w-0 flex-1 truncate">{item.name}</code>
-                <span className="truncate text-ui-sm text-faint max-tablet:hidden">{item.line}</span>
-                {item.status && <Status value={item.status} />}
-              </summary>
-              <div className="flex flex-col gap-2.5 bg-sunken px-4 py-3.5">
-                {item.error && <Alert tone="error">{item.error}</Alert>}
-                <Details value={item.detail} />
-              </div>
-            </details>
-          ))}
-        </div>
-      ) : <Empty>It did not start any flows, events or jobs.</Empty>}
     </Card>
   );
 }

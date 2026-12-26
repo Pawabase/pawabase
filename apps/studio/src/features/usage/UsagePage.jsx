@@ -30,7 +30,7 @@ const GROUP_NOTE = {
   Automation: "Work that runs without anyone clicking.",
   Project: "How this project is set up.",
 };
-const ICONS = { Traffic: "networking", Data: "database", People: "team", Automation: "flows", Project: "settings" };
+const ICONS = { Traffic: "networking", Data: "database", People: "team", Functions: "functions", Project: "settings" };
 const LIVE = new Set(["max_active_connections"]);
 
 /** `ok`, `warn` (70%+) or `danger` (90%+) for a measured limit; `none` when the project has no limit to measure against. */
