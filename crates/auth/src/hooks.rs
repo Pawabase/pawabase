@@ -4,7 +4,8 @@ use std::{sync::{Arc, RwLock}, time::Duration};
 use kernel::{Error, Result};
 use serde_json::{Map, Value};
 
-const PATIENCE: Duration = Duration::from_secs(2);
+/// Whoever runs the function gives it two seconds. This is for when that one does not answer at all, and leaves time for functions to start.
+const PATIENCE: Duration = Duration::from_secs(13);
 const MOST_CLAIMS: usize = 4 << 10;
 
 /// Whoever can call a function by its name.
@@ -17,7 +18,7 @@ pub fn set_hooks(hooks: Arc<dyn Hooks>) { *HOOKS.write().unwrap_or_else(|e| e.in
 
 async fn ask(function: &str, payload: Value) -> anyhow::Result<Value> {
     let hooks = HOOKS.read().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| anyhow::anyhow!("nobody runs functions here"))?;
-    tokio::time::timeout(PATIENCE, hooks.ask(function, payload)).await.map_err(|_| anyhow::anyhow!("it took more than 2 seconds"))?
+    tokio::time::timeout(PATIENCE, hooks.ask(function, payload)).await.map_err(|_| anyhow::anyhow!("it took too long"))?
 }
 /// Only a clear `{"allow": true}` lets a sign-up through.
 pub async fn before_signup(function: Option<&str>, payload: Value) -> Result<()> {
