@@ -84,10 +84,10 @@ impl Tx {
         }
     }
 
-    /// Runs several statements, without values.
+    /// Runs several statements, without values. There is no time limit.
     pub async fn script(&self, text: &str) -> Result {
         let mut session = self.0.session.lock().await;
-        limited(self.0.timeout, session.as_mut().ok_or_else(ended)?.script(text)).await
+        session.as_mut().ok_or_else(ended)?.script(text).await
     }
 
     /// Puts rows in a table, as many at once as the database takes.

@@ -6,8 +6,32 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["validate"]
+validate = ["dep:ax1s-validate"]
+
 [dependencies]
 ax1s-core.workspace = true
+ax1s-validate = { workspace = true, optional = true }
+bytes.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+matchit.workspace = true
+parking_lot.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+smallvec = "1"
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true
