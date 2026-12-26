@@ -51,6 +51,27 @@ functions_copy() {   # what Functions keeps outside the database (code, values, 
   if single; then docker exec -i pawabase sh -c "set -a; . /data/.env; set +a; cd /srv/apps/functions && .venv/bin/python -m functions.copy $1"
   else $COMPOSE exec -T functions .venv/bin/python -m functions.copy "$1"; fi
 }
+# Point in time recovery (docker/vm/recovery.sh): a container of its own, on the projects that have a recovery.env. It is released on its own (recovery-v*).
+RECOVERY_VERSION=1.0.0
+recovery_on() { [ -s recovery.env ]; }
+recovery() { docker exec pawabase-recovery python3 -m recovery "$@"; }
+recovery_up() {
+  local image where; image="$(env_value PAWABASE_REGISTRY)/recovery:$RECOVERY_VERSION"
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image" >/dev/null
+  docker rm -fv pawabase-recovery >/dev/null 2>&1 || true
+  if single; then where=(-e RECOVERY_ENGINE=sqlite -v pawabase-data:/data --memory 256m)
+  else where=(-e RECOVERY_ENGINE=postgres --network pawabase-instance_default -v pawabase-instance_db:/var/lib/postgresql/data -v pawabase-instance_functions:/functions --memory 512m); fi
+  # it signs in to the store with the token this project has for its files
+  POSTGRES_PASSWORD="$(env_value POSTGRES_PASSWORD)" RECOVERY_TOKEN="$(env_value FILES_TOKEN)" docker run -d --name pawabase-recovery --restart unless-stopped --init --security-opt no-new-privileges:true \
+    --log-opt max-size=10m --log-opt max-file=2 --cpu-shares 256 --env-file recovery.env -e POSTGRES_PASSWORD -e RECOVERY_TOKEN -v pawabase-recovery:/state "${where[@]}" "$image" >/dev/null
+}
+# Around anything that replaces the database's files. Trouble here never stops what the caller does: the history just begins again.
+recovery_pause() { ! recovery_on || recovery "${1:-forget}" >/dev/null 2>&1 || true; }
+recovery_resume() { ! recovery_on || { { [ "${1:-}" != again ] || recovery_up; } && recovery begin; } >/dev/null 2>&1 || true; }
+detached() {   # $1: a name, $2: a command. In a unit of its own where there is systemd: what SSM starts can end with SSM's own command
+  if [ "$(id -u)" = 0 ] && command -v systemd-run >/dev/null; then systemd-run --quiet --collect --unit "pawabase-$1-$(date +%s)" /bin/bash -c "exec bash /opt/pawabase/$2 > /opt/pawabase/$1.log 2>&1"
+  else setsid bash $2 > "$1.log" 2>&1 < /dev/null & fi
+}
 move_clear() {   # what a move to Postgres that did not finish has left (docker/vm/move.sh). A project on SQLite has nothing else here
   single || return 0
   $COMPOSE down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true

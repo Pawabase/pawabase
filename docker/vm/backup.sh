@@ -14,6 +14,7 @@ FILE="$WORK/file"
 engine() { if single; then echo sqlite; else echo postgres; fi; }
 moving() { grep -q '"state": "running"' move.json 2>/dev/null; }
 say() { echo "$*" >&2; exit 1; }
+grep -q '"state": "running"' recovery.json 2>/dev/null && say "The project is being taken back to an earlier moment. Try again when that is done."
 moving && say "The project is being moved to Postgres. Try again when that is done."
 # On Postgres the copy of Functions travels in the dump, in a table of its own: one file, and an older version of these scripts can restore it too.
 sql() { $COMPOSE exec -T db psql -qAt -v ON_ERROR_STOP=1 -p 24583 -U postgres -d pawabase; }
@@ -64,13 +65,14 @@ restore() {
   in_volume() { docker run --rm -i -v pawabase-data:/data --entrypoint sh "$image" -ec "$1"; }
   in_volume 'rm -rf /data/restore; mkdir -m 700 /data/restore; tar -C /data/restore -xzf -; [ -s /data/restore/public.db ] || [ -s /data/restore/meta.db ]' < "$FILE"
   docker stop -t 30 pawabase >/dev/null
+  recovery_pause end
   in_volume 'rm -rf /data/sqlite.old; mv /data/sqlite /data/sqlite.old; mv /data/restore /data/sqlite' < /dev/null
   if run_single; then
     if with_functions && docker exec pawabase test -s /data/sqlite/functions.json.gz; then docker exec pawabase cat /data/sqlite/functions.json.gz | functions_copy load; fi
-    in_volume 'rm -rf /data/sqlite.old /data/sqlite/functions.json.gz' < /dev/null; return
+    in_volume 'rm -rf /data/sqlite.old /data/sqlite/functions.json.gz' < /dev/null; recovery_resume; return
   fi
   docker stop -t 30 pawabase >/dev/null 2>&1 || true
-  in_volume 'rm -rf /data/sqlite; mv /data/sqlite.old /data/sqlite' < /dev/null; run_single || true
+  in_volume 'rm -rf /data/sqlite; mv /data/sqlite.old /data/sqlite' < /dev/null; run_single || true; recovery_resume
   say "The project did not start with that backup, so it was put back as it was."
 }
 

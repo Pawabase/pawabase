@@ -12,7 +12,7 @@ export function slugify(text) {
 }
 
 const VERBS = {
-  "project.created": "created project", "project.deleted": "deleted project", "project.paused": "paused project", "project.studio_opened": "opened Studio for", "project.restored": "restored project", "project.resizing": "started changing the compute of", "project.resized": "changed the compute of", "project.resize_failed": "could not change the compute of", "project.moving_to_postgres": "started moving to Postgres", "project.moved_to_postgres": "moved to Postgres", "project.move_failed": "could not move to Postgres",
+  "project.created": "created project", "project.deleted": "deleted project", "project.paused": "paused project", "project.studio_opened": "opened Studio for", "project.restored": "restored project", "project.resizing": "started changing the compute of", "project.resized": "changed the compute of", "project.resize_failed": "could not change the compute of", "project.moving_to_postgres": "started moving to Postgres", "project.moved_to_postgres": "moved to Postgres", "project.move_failed": "could not move to Postgres", "project.going_back": "started restoring an earlier moment of", "project.went_back": "restored an earlier moment of", "project.going_back_failed": "could not restore an earlier moment of",
   "billing.topped_up": "added money", "billing.settings_changed": "changed the spending limit or top-up", "billing.card_removed": "removed the saved card",
   "billing.addon_on": "switched on the add-on", "billing.addon_off": "switched off the add-on", "billing.state_changed": "billing is now",
   "org.created": "created the organization",

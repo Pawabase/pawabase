@@ -103,3 +103,64 @@ jobs:
           cd /opt/pawabase && cat versions.env RELEASE; tail -60 move.log 2>/dev/null || true
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
           for c in $(docker ps -a --format '{{.Names}} {{.Status}}' | grep -v '(healthy)' | cut -d' ' -f1); do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done
+
+  # A server that goes back to a moment (docker/vm/recovery.sh), on either database, and one that restarts in the middle of it.
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {engine: [postgres, sqlite]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: A server with a project
+        run: |
+          pip install -q cryptography
+          python3 bin/setup.py >/dev/null
+          { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
+          sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
+          # each part as this code has it: the last whole release may name older ones, which do not know each other yet
+          PARTS="$(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json)"
+          { grep -v '^EDGE_SEED=' .env
+            for part in $PARTS; do echo "${part^^}_VERSION=$(jq -r .version "apps/$part/release.json")"; done
+            if [ "${{ matrix.engine }}" = sqlite ]; then
+              echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
+              for name in FLOWRUN_DB_PASSWORD FLOWRUN_SERVICE_KEY; do echo "$name=$(openssl rand -hex 16)"; done   # 1.5.0 and older do not start without
+            fi; } > /opt/pawabase/.env
+          cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
+          docker build -q -f apps/recovery/Dockerfile -t "pawabase/recovery:$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" .
+          [ "$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" = "$(jq -r .version apps/recovery/release.json)" ]
+          if [ "${{ matrix.engine }}" = postgres ]; then   # a part that is not out yet is built from here
+            for part in $PARTS; do
+              image="pawabase/$part:$(jq -r .version "apps/$part/release.json")"
+              docker manifest inspect "$image" >/dev/null 2>&1 || { echo "building $image"; docker build -q -f "apps/$part/Dockerfile" -t "$image" .; docker tag "$image" "localhost:5000/${image#*/}"; missing=yes; }
+            done
+            if [ -n "${missing:-}" ]; then   # start.sh pulls everything: from a registry of this machine's own, then
+              docker run -d -p 5000:5000 registry:2 >/dev/null; sleep 2
+              for part in $PARTS; do
+                tag="$part:$(jq -r .version "apps/$part/release.json")"
+                docker image inspect "pawabase/$tag" >/dev/null 2>&1 || docker pull -q "pawabase/$tag"; docker tag "pawabase/$tag" "localhost:5000/$tag"; docker push -q "localhost:5000/$tag"
+              done
+              recovery="recovery:$(jq -r .version apps/recovery/release.json)"; docker tag "pawabase/$recovery" "localhost:5000/$recovery"
+              echo DOCKERHUB_ORG=localhost:5000 >> /opt/pawabase/.env
+            fi
+          fi
+          bash /opt/pawabase/docker/vm/start.sh
+      - name: Something in it
+        run: |
+          # functions, when this version has them (1.6.0 on)
+          if [ "${{ matrix.engine }}" = postgres ] || docker exec pawabase test -d /srv/apps/functions; then echo WITH=functions >> "$GITHUB_ENV"; WITH=functions; fi
+          python3 docker/check/smoke.py make ${WITH:-}
+      - name: A store
+        run: |
+          echo '{"identities":[{"name":"t","credentials":[{"accessKey":"test","secretKey":"testtest"}],"actions":["Admin","Read","Write","List"]}]}' > /tmp/s3.json
+          docker run -d --name store -p 8333:8333 -v /tmp/s3.json:/s3.json:ro chrislusf/seaweedfs:latest server -dir=/tmp -s3 -s3.config=/s3.json -ip.bind=0.0.0.0
+          for _ in $(seq 30); do [[ "$(docker exec store sh -c 'echo "s3.bucket.create -name past" | timeout 10 weed shell 2>&1' || true)" == *"bucket past"* ]] && exit 0; sleep 1; done; exit 1
+      - name: Back to a moment, and back again
+        run: |
+          python3 docker/check/recovery.py "${{ matrix.engine }}"
+      - if: always()
+        name: What ran
+        run: |
+          cd /opt/pawabase; cat recovery.json recovery.log 2>/dev/null | tail -60 || true
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'; docker logs --tail 60 pawabase-recovery 2>&1 || true   # gone once it is turned off

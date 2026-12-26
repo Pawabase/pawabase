@@ -15,6 +15,7 @@ ORG="$(env_value DOCKERHUB_ORG)"; ORG="${ORG:-pawabase}"
 grep -v '^PAWABASE_REGISTRY=' .env > .env.new || true; printf 'PAWABASE_REGISTRY=%s\n' "$ORG" >> .env.new; mv .env.new .env; chmod 600 .env
 
 docker_login
+bash docker/vm/recovery.sh mend || true   # a restore the restart cut short
 if single; then
   [ -n "$(installed_version pawabase)" ] || set_version pawabase latest
   small_swap
@@ -23,6 +24,7 @@ if single; then
   fi
   docker pull --quiet "$(single_image)"
   run_single 300
+  recovery_resume   # a move or a backup that was cut short had paused it
   cp versions.env .versions.good
   exit 0
 fi

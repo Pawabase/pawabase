@@ -3,7 +3,7 @@ name: release
 #
 #     storage_api-v1.4.0      idhub-v1.2.1      gateway-v1.0.3      studio-v0.9.0      deploy-v1.1.0
 #
-# <part> is a service (idhub, tablo, storage_api, realtime, mail, functions, control, logs, gateway, studio), "pawabase" (the all-in-one image) or "deploy" (the compose files and server scripts).
+# <part> is a service (idhub, tablo, storage_api, realtime, mail, functions, control, logs, gateway, studio, recovery), "pawabase" (the all-in-one image) or "deploy" (the compose files and server scripts).
 # The version must be the one in that part's release.json (apps/<part>/release.json, docker/vm/release.json): the tag is checked against it.
 # A service tag builds that one image for amd64 and arm64, pushes it to Docker Hub as <org>/<part>:<version> (and :latest unless the version is a
 # pre-release such as 1.4.0-rc1), and publishes a GitHub release that carries release.json. Cloud reads those releases to know what can be updated.
@@ -29,7 +29,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"; part="${tag%%-v*}"; version="${tag#*-v}"
           case "$part" in
-            idhub|tablo|storage_api|realtime|mail|functions|control|logs|gateway|studio) file="apps/$part/release.json"; service=yes ;;
+            idhub|tablo|storage_api|realtime|mail|functions|control|logs|gateway|studio|recovery) file="apps/$part/release.json"; service=yes ;;
             pawabase) file="docker/aio/release.json"; service=yes ;;
             deploy) file="docker/vm/release.json"; service=no ;;
             *) echo "::error::'$part' is not a part of Pawabase"; exit 1 ;;

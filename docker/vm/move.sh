@@ -58,6 +58,7 @@ move() {
   for _ in $(seq 40); do [ "$(waiting)" = 0 ] && break; sleep 0.5; done
   docker exec pawabase pkill -KILL traefik || true
   docker stop -t 30 pawabase >/dev/null
+  recovery_pause end
   report="$(docker run --rm --network "$NET" -v pawabase-data:/data -w /srv/apps/tablo --entrypoint .venv/bin/python \
     -e MOVE_TO="postgres://postgres:$(env_value POSTGRES_PASSWORD)@db:24583/pawabase" -e MOVE_TABLO="postgres://tablo:$(env_value TABLO_DB_PASSWORD)@db:24583/pawabase" \
     "$image" -m tablo.database.move copy --from /data/sqlite | tee /dev/stderr | tail -1)" || { printf '%s' "$report" > move.report; exit 1; }
@@ -74,12 +75,14 @@ move() {
   $COMPOSE up -d --no-build --wait --wait-timeout 300
   sed -i 's/^PAWABASE_DB=.*/PAWABASE_DB=postgres/' .env
   cp versions.env .versions.good
+  recovery_resume again
   write "{\"state\": \"done\", \"seconds\": $(( $(date +%s) - began )), \"away\": $(( $(date +%s) - away )), \"at\": $(date +%s), \"report\": $report}"
 }
 
 put_back() {   # the project as it was: the files were only read
   move_clear
   docker start pawabase >/dev/null 2>&1 && curl -fs --retry 120 --retry-delay 1 --retry-all-errors -m 5 -o /dev/null http://127.0.0.1/status || run_single 300 || true
+  recovery_resume
 }
 
 case "${1:-}" in
@@ -91,9 +94,7 @@ case "${1:-}" in
     if [ "$(sed -n 's/.*"state": "running".*/yes/p' "$FILE" 2>/dev/null)" = yes ] && pgrep -f "move.sh run" >/dev/null; then echo "a move is already going on" >&2; exit 1; fi
     problem="$(ready)"; [ -z "$problem" ] || { echo "$problem" >&2; exit 1; }
     write "{\"state\": \"running\", \"step\": \"Getting ready\", \"since\": $(date +%s)}"
-    # a unit of its own where there is systemd: what SSM starts can end with SSM's own command
-    if [ "$(id -u)" = 0 ] && command -v systemd-run >/dev/null; then systemd-run --quiet --collect --unit "pawabase-move-$(date +%s)" /bin/bash -c 'exec bash /opt/pawabase/docker/vm/move.sh run > /opt/pawabase/move.log 2>&1'
-    else setsid bash docker/vm/move.sh run > move.log 2>&1 < /dev/null & fi ;;
+    detached move "docker/vm/move.sh run" ;;
   run)
     rm -f move.report
     # a function called from "if" runs without errexit, so the steps run in a shell of their own that has it

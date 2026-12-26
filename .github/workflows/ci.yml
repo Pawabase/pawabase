@@ -33,11 +33,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs, apps/functions]
+        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs, apps/functions, apps/recovery]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: cd ${{ matrix.app }} && uv run pytest -q
+
+  # Going back to a moment and undoing it, with a real database and a store.
+  recovery:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {engine: [postgres, sqlite]}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -f apps/recovery/Dockerfile -t pawabase/recovery:dev .
+      - run: bash apps/recovery/tests/live.sh ${{ matrix.engine }}
+        timeout-minutes: 6
 
   # All services in one process, really started.
   together:

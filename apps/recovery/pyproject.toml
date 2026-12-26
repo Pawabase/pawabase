@@ -1,0 +1,19 @@
+[project]
+name = "recovery"
+version = "1.0.0"
+description = "Point in time recovery: keeps every change of a project's database, so it can go back to a moment"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 160
