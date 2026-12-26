@@ -1,0 +1,7 @@
+{
+  "version": "0.23.0",
+  "checksum": "9b26ce0ed4597e202988d9c6bf32b3954419ad371394192805ad2da9e3e2b901",
+  "runtimeArgs": "--init-location http://runner.localhost",
+  "targetWitChecksum": "8061702acf502633bcab828e6825e4582b162d6dd15b28aec1217acf239f61b5",
+  "features": []
+}
