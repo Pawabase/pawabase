@@ -10,8 +10,8 @@ import tarfile
 import httpx
 import pytest
 
-from functions.packages import InstallFailed, Packages, package_of
-from functions.semver import best
+from functions.deploy.packages import InstallFailed, Packages, package_of
+from functions.deploy.semver import best
 
 
 @pytest.mark.parametrize("wanted,found", [
@@ -88,7 +88,12 @@ async def test_what_is_wrong_is_said(npm, tmp_path):
     npm.add("far", "1.0.0")
     npm.about["far"]["versions"]["1.0.0"]["dist"]["tarball"] = "https://elsewhere.test/far.tgz"
     npm.add("asks", "1.0.0", dependencies={"nothing-like-it": "1"})
-    for name, said in (("bad", "checksum"), ("far", "not kept on npm"), ("asks", 'no package called "nothing-like-it"'), ("a b", "not the name")):
+    for name, said in (
+        ("bad", "checksum"),
+        ("far", "not kept on npm"),
+        ("asks", 'no package called "nothing-like-it"'),
+        ("a b", "not the name"),
+    ):
         with pytest.raises(InstallFailed, match=said):
             await npm.packages.install(tmp_path / "x", {name: "latest"}, {})
     with pytest.raises(InstallFailed, match="no version"):

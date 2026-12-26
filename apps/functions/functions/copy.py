@@ -1,6 +1,8 @@
-"""``python -m functions.copy save > file`` and ``load < file``: the functions, values, schedules and webhooks of the running service, for a backup.
+"""``python -m functions.copy save > file`` and ``load < file``: what the running service holds, for a backup.
 
-They are not in the project's database, so the server's backup (docker/vm/backup.sh) and ``bin/pawabase backup`` add them this way."""
+Functions, values, schedules and webhooks are not in the project's database, so the server's backup (docker/vm/backup.sh) and
+``bin/pawabase backup`` add them this way.
+"""
 
 from __future__ import annotations
 

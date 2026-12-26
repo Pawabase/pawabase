@@ -6,7 +6,8 @@ import asyncio
 
 import httpx
 
-from functions.runtime import Runtime
+from functions.runtime.manager import Runtime
+from functions.runtime.network import blocks_private
 from functions.settings import Settings
 
 HEAD = {"code": "", "env": {}, "user": None, "method": "GET", "url": "http://localhost/", "path": "/", "headers": {}}
@@ -54,5 +55,8 @@ async def test_a_retired_runtime_finishes_its_other_calls():
 
 
 def test_private_addresses_are_refused_unless_the_project_is_at_one():
-    outside = {url: Runtime(Settings(project_url=url)).outside_only() for url in ("https://shop.pawabase.com", "http://localhost:18090", "http://192.168.1.4", "http://a.localhost")}
+    outside = {
+        url: blocks_private(Settings(project_url=url))
+        for url in ("https://shop.pawabase.com", "http://localhost:18090", "http://192.168.1.4", "http://a.localhost")
+    }
     assert list(outside.values()) == [True, False, False, False]

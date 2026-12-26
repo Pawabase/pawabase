@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from functions.bridge import Call
+from functions.calls.running import Call
 
 
 @pytest.fixture
@@ -47,7 +47,10 @@ async def test_the_caller_is_passed_on_and_admin_is_only_for_who_may(api, callin
     ask = calling(authorization="Bearer hers")
     assert (await ask("caller/rest/v1/orders?limit=2", "GET")).json() == {"data": []}
     (sent,) = api.outside.asked
-    assert str(sent.url) == "http://tablo:29653/rest/v1/orders?limit=2" and (sent.headers["apikey"], sent.headers["authorization"]) == ("pk", "Bearer hers")
+    assert str(sent.url) == "http://tablo:29653/rest/v1/orders?limit=2" and (sent.headers["apikey"], sent.headers["authorization"]) == (
+        "pk",
+        "Bearer hers",
+    )
     assert "x-call" not in sent.headers and "x-pawabase-cause" not in sent.headers
     assert (await ask("admin/rest/v1/orders", "GET")).status_code == 403 and len(api.outside.asked) == 1
     ask = calling(admin=True, authorization="Bearer hers")
@@ -56,7 +59,18 @@ async def test_the_caller_is_passed_on_and_admin_is_only_for_who_may(api, callin
     assert api.service.calls.causes[api.outside.asked[1].headers["x-pawabase-cause"]][0] == 0
 
 
-@pytest.mark.parametrize("path", ["rest/v1/manage/resources", "platform/v1/keys", "internal/v1/sql", "rest/v1/../manage/x", "auth/v1/manage/settings", "functions/v1/manage/functions", "rest/v1/x/%2e%2e/manage"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "rest/v1/manage/resources",
+        "platform/v1/keys",
+        "internal/v1/sql",
+        "rest/v1/../manage/x",
+        "auth/v1/manage/settings",
+        "functions/v1/manage/functions",
+        "rest/v1/x/%2e%2e/manage",
+    ],
+)
 async def test_a_function_does_not_manage_the_project(api, calling, path):
     ask = calling(admin=True)
     for way in ("caller", "admin"):
@@ -103,8 +117,10 @@ async def test_sending_events_and_queueing_functions(api, calling):
     await api.make()
     ask = calling(principal=await principal(api))
     sent = (await ask("emit", json={"type": "order.paid", "data": {"id": 1}})).json()
-    event = api.service.events.memory[-1]
-    assert (event["id"], event["type"], event["actor"]) == (sent["id"], "order.paid", "ada@example.com") and event["cause"] == ask.call.cause
+    event = api.service.bus.memory[-1]
+    assert (event["id"], event["type"], event["actor"]) == (sent["id"], "order.paid", "ada@example.com") and event[
+        "cause"
+    ] == ask.call.cause
     assert (await ask("emit", json={"type": "Not ok"})).status_code == 422
     assert (await ask("queue", json={"name": "nope"})).status_code == 404
     await ask("queue", json={"name": "hello", "data": {"page": 2}, "delay": 60})
@@ -118,5 +134,9 @@ async def test_only_some_roles_may_call(api):
     changed = (await api.manage("PATCH", "/functions/hello", json={"access": "user", "roles": ["manager"], "sql": True})).json()
     assert (changed["roles"], changed["sql"], changed["admin"]) == (["manager"], True, False)
     call = lambda **who: api.http.get("/functions/v1/hello", headers=api.idhub.headers(**who))  # noqa: E731
-    assert [(await call()).status_code, (await call(user="ada")).status_code, (await call(user="ada", roles=["manager"])).status_code] == [401, 403, 200]
+    assert [(await call()).status_code, (await call(user="ada")).status_code, (await call(user="ada", roles=["manager"])).status_code] == [
+        401,
+        403,
+        200,
+    ]
     assert api.runner.asked[0][0]["user"]["roles"] == ["manager"]

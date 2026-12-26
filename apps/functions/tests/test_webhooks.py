@@ -10,9 +10,11 @@ import time
 import httpx
 import pytest
 
-from functions.webhooks import store as kept
-from functions.webhooks.verify import signed
-from tests.test_automation import event
+from functions.events.dispatch import dispatch
+from functions.webhooks.incoming import store as received
+from functions.webhooks.outgoing import store as sent
+from functions.webhooks.signing import signed
+from tests.helpers import event
 
 
 async def hooks(api, method, path, status=None, **kwargs):
@@ -22,11 +24,13 @@ async def hooks(api, method, path, status=None, **kwargs):
 
 
 async def sending(api, **more):
-    return (await hooks(api, "POST", "/webhooks", 201, json={"name": "crm", "url": "https://crm.test/in", "events": ["orders.*"], **more})).json()
+    return (
+        await hooks(api, "POST", "/webhooks", 201, json={"name": "crm", "url": "https://crm.test/in", "events": ["orders.*"], **more})
+    ).json()
 
 
 async def due_now(api):
-    await api.service.store.sql("UPDATE jobs SET due = 0 WHERE state = 'waiting'")
+    await api.service.db.sql("UPDATE jobs SET due = 0 WHERE state = 'waiting'")
     await api.service.worker.drain()
 
 
@@ -35,26 +39,33 @@ async def test_a_message_is_signed_to_the_standard_and_every_try_is_kept(api):
     listed = (await hooks(api, "GET", "/webhooks")).text
     assert made["secret"] not in listed and "abc" not in listed and json.loads(listed)["data"][0]["headers"] == ["X-Key"]
     api.outside.answer = lambda request: httpx.Response(503, text="down")
-    await api.service.worker.handle(event())
-    await api.service.worker.handle(event("users.created", "e2"))
+    await dispatch(api.service, event())
+    await dispatch(api.service, event("users.created", "e2"))
     await api.service.worker.drain()
     (sent,) = api.outside.asked
     head = sent.headers
-    assert head["webhook-signature"] == signed(made["secret"], "e1", int(head["webhook-timestamp"]), sent.content) and (head["webhook-id"], head["x-key"]) == ("e1", "abc")
+    assert head["webhook-signature"] == signed(made["secret"], "e1", int(head["webhook-timestamp"]), sent.content) and (
+        head["webhook-id"],
+        head["x-key"],
+    ) == ("e1", "abc")
     assert json.loads(sent.content) == {"id": "e1", "type": "orders.created", "timestamp": event()["time"], "data": event()["data"]}
     api.outside.answer = lambda request: httpx.Response(204)
     await due_now(api)
     (row,) = (await hooks(api, "GET", "/webhook-deliveries?webhook=crm")).json()["data"]
     one = (await hooks(api, "GET", f"/webhook-deliveries/{row['id']}")).json()
-    assert row["state"] == "done" and [(t["status"], t["answer"]) for t in one["tries"]] == [(503, "down"), (204, "")] and one["body"]["id"] == "e1"
+    assert (
+        row["state"] == "done"
+        and [(t["status"], t["answer"]) for t in one["tries"]] == [(503, "down"), (204, "")]
+        and one["body"]["id"] == "e1"
+    )
 
 
 async def test_a_receiver_can_ask_for_time_and_one_that_is_gone_is_turned_off(api):
     await sending(api)
     api.outside.answer = lambda request: httpx.Response(429, headers={"retry-after": "900"})
-    await api.service.worker.handle(event())
+    await dispatch(api.service, event())
     await api.service.worker.drain()
-    assert (await api.service.store.next_due()) - time.time() > 890
+    assert (await api.service.jobs.next_due()) - time.time() > 890
     api.outside.answer = lambda request: httpx.Response(410)
     await due_now(api)
     (webhook,) = (await hooks(api, "GET", "/webhooks")).json()["data"]
@@ -64,13 +75,13 @@ async def test_a_receiver_can_ask_for_time_and_one_that_is_gone_is_turned_off(ap
 
 async def test_an_address_that_has_been_dead_for_days_is_turned_off(api, monkeypatch):
     await sending(api)
-    monkeypatch.setattr(kept, "DEAD_TRIES", 2)
+    monkeypatch.setattr(sent, "DEAD_TRIES", 2)
     api.outside.answer = lambda request: httpx.Response(500)
-    await api.service.worker.handle(event())
+    await dispatch(api.service, event())
     await api.service.worker.drain()
-    await api.service.store.sql("UPDATE webhooks SET failing_since = failing_since - 300000")
+    await api.service.db.sql("UPDATE webhooks SET failing_since = failing_since - 300000")
     await due_now(api)
-    assert "three days" in (await api.service.webhooks.one("crm"))["off_reason"]
+    assert "three days" in (await api.service.outgoing.get("crm"))["off_reason"]
     assert (await hooks(api, "GET", "/webhook-deliveries")).json()["data"][0]["state"] == "failed"
     await hooks(api, "PATCH", "/webhooks/crm", 200, json={"enabled": True})
     api.outside.answer = lambda request: httpx.Response(200)
@@ -88,16 +99,16 @@ async def test_a_new_secret_works_beside_the_old_one_for_a_day(api):
     id_, at = sent.headers["webhook-id"], int(sent.headers["webhook-timestamp"])
     assert sent.headers["webhook-signature"].split() == [signed(secret, id_, at, sent.content) for secret in (new, old)]
     await hooks(api, "POST", "/webhooks/crm/secret", 200, json={"keep_old": False})
-    assert len(api.service.webhooks.secrets(await api.service.webhooks.one("crm"))) == 1
+    assert len(api.service.outgoing.secrets(await api.service.outgoing.get("crm"))) == 1
 
 
 async def test_a_slow_address_keeps_no_other_waiting(api):
     await sending(api)
     await sending(api, name="other")
     for n in range(8):
-        await api.service.worker.handle(event(id=f"e{n}"))
-    taken = await api.service.store.take("webhook", 20, 3)
-    assert sorted(job["target"] for job in taken) == ["crm"] * 3 + ["other"] * 3 and await api.service.store.take("webhook", 20, 3) == []
+        await dispatch(api.service, event(id=f"e{n}"))
+    taken = await api.service.jobs.take("webhook", 20, 3)
+    assert sorted(job["target"] for job in taken) == ["crm"] * 3 + ["other"] * 3 and await api.service.jobs.take("webhook", 20, 3) == []
 
 
 async def test_a_webhook_does_not_reach_private_addresses_or_send_our_headers(api):
@@ -135,9 +146,17 @@ def heads(kind, body, at):
         "stripe": lambda: {"stripe-signature": f"t={at},v1={mac(f'{at}.'.encode() + body)},v0=x"},
         "paystack": lambda: {"x-paystack-signature": mac(body, "sha512")},
         "github": lambda: {"x-hub-signature-256": "sha256=" + mac(body), "x-github-event": "issues", "x-github-delivery": "d1"},
-        "shopify": lambda: {"x-shopify-hmac-sha256": mac(body, encode=b64), "x-shopify-topic": "orders/create", "x-shopify-webhook-id": "w1"},
+        "shopify": lambda: {
+            "x-shopify-hmac-sha256": mac(body, encode=b64),
+            "x-shopify-topic": "orders/create",
+            "x-shopify-webhook-id": "w1",
+        },
         "slack": lambda: {"x-slack-request-timestamp": str(at), "x-slack-signature": "v0=" + mac(f"v0:{at}:".encode() + body)},
-        "standard": lambda: {"webhook-id": "m1", "webhook-timestamp": str(at), "webhook-signature": "v1,bad " + signed("s3cret", "m1", at, body)},
+        "standard": lambda: {
+            "webhook-id": "m1",
+            "webhook-timestamp": str(at),
+            "webhook-signature": "v1,bad " + signed("s3cret", "m1", at, body),
+        },
     }[kind]()
 
 
@@ -157,10 +176,20 @@ async def test_a_message_is_checked_kept_once_and_given_to_the_function(api, kin
     assert api.runner.asked == []  # answered before anything ran
     await api.service.worker.drain()
     ((head, got),) = api.runner.asked
-    assert got == raw and (head["event"]["type"], head["event"]["data"], head["trigger"]["kind"], head["trigger"]["name"]) == (type_, body, "webhook", "in")
+    assert got == raw and (head["event"]["type"], head["event"]["data"], head["trigger"]["kind"], head["trigger"]["name"]) == (
+        type_,
+        body,
+        "webhook",
+        "in",
+    )
     assert (await send(api, raw + b" ", heads(kind, raw, at))).status_code == 401
     refused, taken = (await hooks(api, "GET", "/received-webhooks")).json()["data"]
-    assert "does not fit" in refused["refused"] and (taken["state"], taken["repeats"], taken["type"], taken["refused"]) == ("done", 1, type_, None)
+    assert "does not fit" in refused["refused"] and (taken["state"], taken["repeats"], taken["type"], taken["refused"]) == (
+        "done",
+        1,
+        type_,
+        None,
+    )
 
 
 async def test_an_old_message_is_refused_even_when_its_signature_fits(api):
@@ -179,13 +208,19 @@ async def test_slack_is_told_somebody_is_there(api):
 async def test_a_sender_of_your_own_signs_or_sends_a_token(api):
     await hooks(api, "POST", "/incoming-webhooks", 422, json={"name": "in", "kind": "hmac", "secret": "x"})
     await hooks(api, "POST", "/incoming-webhooks", 422, json={"name": "in", "kind": "stripe"})
-    await taking(api, "hmac", options={"header": "X-Sign", "algorithm": "sha512", "encoding": "base64", "prefix": "v=", "id_header": "X-Id"})
+    await taking(
+        api, "hmac", options={"header": "X-Sign", "algorithm": "sha512", "encoding": "base64", "prefix": "v=", "id_header": "X-Id"}
+    )
     good = {"x-sign": "v=" + mac(b"hi", "sha512", b64)}
     for id_ in ("1", "1", "2"):
         assert (await send(api, b"hi", {**good, "x-id": id_})).status_code == 200
     assert len((await hooks(api, "GET", "/received-webhooks")).json()["data"]) == 2
     await hooks(api, "PATCH", "/incoming-webhooks/in", 200, json={"kind": "token", "options": {"header": "X-Token"}})
-    assert [(await send(api, b"{}", {"x-token": word})).status_code for word in ("s3cret", "wrong", "s3cret")] == [200, 401, 200]  # the same body twice is two messages
+    assert [(await send(api, b"{}", {"x-token": word})).status_code for word in ("s3cret", "wrong", "s3cret")] == [
+        200,
+        401,
+        200,
+    ]  # the same body twice is two messages
     row = (await hooks(api, "GET", "/received-webhooks?result=kept")).json()["data"][0]
     assert "s3cret" not in (await hooks(api, "GET", f"/received-webhooks/{row['id']}")).text
 
@@ -197,7 +232,9 @@ async def test_one_that_is_off_asks_to_be_sent_again_and_a_run_can_be_done_again
     reply = await send(api, b"{}")
     assert (reply.status_code, reply.headers["retry-after"]) == (503, "3600")
     await hooks(api, "PATCH", "/incoming-webhooks/in", 200, json={"enabled": True})
-    assert (await send(api, b"x" * (1024 * 1024 + 1))).status_code == 413 and (await api.http.post("/webhooks/v1/nobody")).status_code == 404
+    assert (await send(api, b"x" * (1024 * 1024 + 1))).status_code == 413 and (
+        await api.http.post("/webhooks/v1/nobody")
+    ).status_code == 404
     api.runner.status = 500
     await send(api, b"a=1&b=2", {"content-type": "application/x-www-form-urlencoded"})
     await api.service.worker.drain()
@@ -212,7 +249,10 @@ async def test_one_that_is_off_asks_to_be_sent_again_and_a_run_can_be_done_again
     await api.service.worker.drain()
     assert api.runner.asked[-1][0]["event"]["data"] == {"a": 3}
     whole = (await hooks(api, "GET", f"/received-webhooks/{row['id']}")).json()
-    assert [(len(r["tries"]), r["by_hand"]) for r in whole["runs"]] == [(1, True), (1, True), (2, False)] and whole["data"] == {"a": "1", "b": "2"}
+    assert [(len(r["tries"]), r["by_hand"]) for r in whole["runs"]] == [(1, True), (1, True), (2, False)] and whole["data"] == {
+        "a": "1",
+        "b": "2",
+    }
     assert (await hooks(api, "POST", "/received-webhooks/replay", 202, json={"ids": [row["id"]]})).json() == {"count": 1}
     assert (await hooks(api, "GET", "/received-webhooks/timeline")).json()["data"][0]["total"] == 1
 
@@ -220,12 +260,12 @@ async def test_one_that_is_off_asks_to_be_sent_again_and_a_run_can_be_done_again
 async def test_only_the_latest_messages_are_kept_and_never_one_that_waits(api, monkeypatch):
     await api.make()
     await taking(api, "none", function="hello")
-    monkeypatch.setattr(kept, "KEEP_RECEIVED", 2)
+    monkeypatch.setattr(received, "KEEP_RECEIVED", 2)
     await send(api, b"first")
-    await api.service.store.sql("UPDATE incoming SET function = NULL")
+    await api.service.db.sql("UPDATE incoming SET function = NULL")
     for _ in range(4):
         await send(api, b"later")
-    await api.service.store.together(api.service.webhooks._prune)
+    await api.service.db.together(api.service.incoming.prune)
     assert [row["id"] for row in (await hooks(api, "GET", "/received-webhooks")).json()["data"]] == [5, 4, 1]
 
 
@@ -241,4 +281,7 @@ async def test_one_made_without_its_secret_stays_off_until_it_has_one(api):
 async def test_only_a_secret_key_manages_webhooks(api):
     for path in ("/webhooks", "/webhook-deliveries", "/incoming-webhooks", "/received-webhooks"):
         assert (await api.http.get(f"/webhooks/v1/manage{path}", headers=api.idhub.headers())).status_code == 401
-    assert "POST /webhooks/v1/{name}" in (await api.http.get("/internal/v1/open-routes", headers=api.idhub.headers(secret=True))).json()["routes"]
+    assert (
+        "POST /webhooks/v1/{name}"
+        in (await api.http.get("/internal/v1/open-routes", headers=api.idhub.headers(secret=True))).json()["routes"]
+    )
