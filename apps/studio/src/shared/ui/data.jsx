@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/shared/components/icons";
 import { buildCsv, countOf, filterOptions, filterRows, sortRows, sortable } from "@/shared/lib/tableData";
 import { cn } from "@/shared/ui/cn";
@@ -131,10 +131,12 @@ const NO_FILTERS = [];
  * They stay when the list is empty. `text(row)` narrows what the search looks through. `state` (a useApi result) shows loading and
  * errors under the filters. `empty` is a line, or an <EmptyState>.
  *
+ * `groups` puts the rows under headings: `{ of: (row) => key, options: [[key, heading]] }`, in the order of `options`.
+ *
  * `exportAs="users"` adds an export; a column's `csv(row)` overrides its cell, `align: "right"` right-aligns it and `width` gives its
  * cells a class.
  */
-export function Table({ columns, rows, state, onRowClick, empty = "Nothing here yet.", framed, bleed, pageSize = 25, exportAs, search, filters = NO_FILTERS, text, tools, actions, className }) {
+export function Table({ columns, rows, state, onRowClick, empty = "Nothing here yet.", framed, bleed, pageSize = 25, exportAs, search, filters = NO_FILTERS, text, tools, actions, groups, className }) {
   const [page, setPage] = useState(0);
   const [order, setOrder] = useState(null); // { label, direction }
   const [query, setQuery] = useState("");
@@ -160,7 +162,11 @@ export function Table({ columns, rows, state, onRowClick, empty = "Nothing here 
   }
   if (matching.length === 0) return around(<div className={cn(frame && tableFrame)}><Empty>No {search} match. <Button size="sm" variant="ghost" onClick={clear}>Clear filters</Button></Empty></div>);
   const column = order && columns.find((c) => (c.key || c.label) === order.label);
-  const sorted = column ? sortRows(matching, column, order.direction) : matching;
+  let sorted = column ? sortRows(matching, column, order.direction) : matching;
+  if (groups) {
+    const place = Object.fromEntries(groups.options.map(([key], i) => [key, i]));
+    sorted = sorted.toSorted((a, b) => place[groups.of(a)] - place[groups.of(b)]);
+  }
   const pages = Math.ceil(sorted.length / pageSize);
   const current = Math.min(page, pages - 1);
   const shown = sorted.slice(current * pageSize, (current + 1) * pageSize);
@@ -199,8 +205,15 @@ export function Table({ columns, rows, state, onRowClick, empty = "Nothing here 
           </thead>
           <tbody>
             {shown.map((row, i) => (
+              <Fragment key={row.id ?? row.name ?? i}>
+              {groups && (i === 0 || groups.of(row) !== groups.of(shown[i - 1])) && (
+                <tr>
+                  <th colSpan={columns.length} scope="colgroup" className="border-b border-line bg-sunken px-4 py-2 text-left text-ui-sm font-medium-plus text-fg max-phone:px-3">
+                    {groups.options.find(([key]) => key === groups.of(row))[1]}<span className="ml-2 font-normal text-faint tabular-nums">{sorted.filter((one) => groups.of(one) === groups.of(row)).length}</span>
+                  </th>
+                </tr>
+              )}
               <tr
-                key={row.id ?? row.name ?? i}
                 className={cn(tr, rowEnter, onRowClick && "cursor-pointer focus-visible:-outline-offset-2")}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
@@ -210,6 +223,7 @@ export function Table({ columns, rows, state, onRowClick, empty = "Nothing here 
                   <td key={c.key || c.label} className={cn(td, c.align === "right" && "text-right", c.width)}>{c.render ? c.render(row) : formatCell(row[c.key])}</td>
                 ))}
               </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
