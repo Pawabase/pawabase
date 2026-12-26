@@ -270,6 +270,16 @@ impl Kind {
             _ => Self::Other,
         }
     }
+    /// What someone wrote in an address, as a value of this kind.
+    pub fn parse(&self, text: &str) -> Option<String> {
+        match self {
+            Self::Bool => matches!(text, "true" | "false").then(|| text.to_owned()),
+            Self::Int => text.parse::<i64>().ok().map(|n| n.to_string()),
+            Self::Uuid => { let low = text.to_ascii_lowercase(); is_uuid(&low).then_some(low) }
+            Self::Text | Self::Other | Self::Json | Self::List(_) => (!text.contains('\0')).then(|| text.to_owned()),
+            _ => self.write(&json!(text), false),
+        }
+    }
     /// The value as this kind is written, or nothing when no field of this kind could ever hold it.
     fn write(&self, value: &Value, comparing: bool) -> Option<String> {
         let text = value.as_str();
@@ -376,6 +386,7 @@ impl Compiler<'_> {
 
     fn field_known(&mut self, op: Op, field: &Field, value: &Value, written_null: bool) -> Result<Where, PolicyError> {
         let some = |text: Option<String>| text.map_or(Where::None, Where::If);
+        if matches!((op, &field.kind), (Op::Eq | Op::Ne, Kind::List(_))) && !value.is_null() { return wrong(format!("{} is a list; use \"contains\"", field.sql)); }
         Ok(match op {
             Op::Eq if value.is_null() => if written_null { Where::If(Self::is_null(field)) } else { Where::None },
             Op::Eq => some(self.equals(field, value)),
@@ -388,13 +399,20 @@ impl Compiler<'_> {
                     Kind::Bool | Kind::Uuid | Kind::List(_) | Kind::Other => return wrong(format!("{} has no order", field.sql)),
                     Kind::Json => match value {
                         Value::Number(n) => { let place = self.params.text(n.to_string()); Where::If(format!("CASE WHEN jsonb_typeof({0}) = 'number' THEN ({0})::numeric {sign} ({place})::numeric ELSE false END", field.sql)) }
-                        Value::String(text) => { let place = self.params.text(text.clone()); Where::If(format!("CASE WHEN jsonb_typeof({0}) = 'string' THEN ({0} #>> '{{}}') COLLATE \"C\" {sign} {place} ELSE false END", field.sql)) }
+                        // a time in JSON is only text; what is not a time has no order with one
+                        Value::String(text) => { let place = self.params.text(text.clone()); let dated = if moment(text).is_some() { format!(" AND ({} #>> '{{}}') ~ '^\\d{{4}}-\\d\\d-\\d\\d'", field.sql) } else { String::new() };
+                            Where::If(format!("CASE WHEN jsonb_typeof({0}) = 'string'{dated} THEN ({0} #>> '{{}}') COLLATE \"C\" {sign} {place} ELSE false END", field.sql)) }
                         _ => Where::None,
                     },
                     _ => match field.kind.write(value, true) {
                         None if field.kind == Kind::Int && value.is_number() => { let place = self.params.text(value.to_string()); Where::If(format!("{} {sign} ({place})::numeric", field.sql)) }
                         None => Where::None,
-                        Some(text) => { let cast = self.cast(field, text); Where::If(format!("{}{} {sign} {cast}", field.sql, if field.kind == Kind::Text { " COLLATE \"C\"" } else { "" })) }
+                        Some(text) => { let cast = self.cast(field, text); let time = field.kind == Kind::Text && value.as_str().and_then(moment).is_some();
+                            Where::If(match field.kind {
+                                Kind::Text if time => format!("({0} ~ '^\\d{{4}}-\\d\\d-\\d\\d' AND {0} COLLATE \"C\" {sign} {cast})", field.sql),
+                                Kind::Text => format!("{} COLLATE \"C\" {sign} {cast}", field.sql),
+                                _ => format!("{} {sign} {cast}", field.sql),
+                            }) }
                     },
                 }
             }
@@ -421,7 +439,7 @@ impl Compiler<'_> {
                         let place = self.params.text(format!("[{form}]"));
                         let _ = write!(text, "{}(jsonb_typeof({1}) = 'array' AND {1} @> ({place})::jsonb)", if i > 0 { " OR " } else { "" }, field.sql);
                     }
-                    if let Some(part) = plain(value) { let place = self.params.text(part); let _ = write!(text, " OR (jsonb_typeof({0}) = 'string' AND strpos({0} #>> '{{}}', {place}) > 0)", field.sql); }
+                    if let Some(part) = plain(value) { let place = self.params.text(part); let _ = write!(text, " OR strpos({}, {place}) > 0", field.text()?); }
                     text.push(')');
                     Where::If(text)
                 }
