@@ -1,8 +1,9 @@
 """Uses a running instance the way an app does, through its gateway. Standard library only.
 
-    smoke.py make    signs a person up, makes a table and a bucket, writes to both, and runs a flow
+    smoke.py make    signs a person up, makes a table and a bucket, writes to both, and has a function (or, with "flows", a flow) do its part
     smoke.py find    the same person, row and file are still there (after an update), and everything `make` does still works
 
+Add "functions" and "flows" for the parts it runs, "studio" to open Studio, "mail" when it has Mail. ROWS is how many rows an earlier `make` left when it was not asked for the same parts.
 SECRET_KEY and PUBLISHABLE_KEY are the instance's own keys; URL is its address (default http://localhost).
 """
 
@@ -68,6 +69,44 @@ def make(suffix: str) -> None:
     check("make a bucket", answer[0] in range(200, 300), answer)
     answer = call("PUT", f"/storage/v1/object/{bucket}/a.txt", raw=b"hello")
     check("upload a file", answer[0] in range(200, 300), answer)
+    if "functions" in sys.argv:
+        function(suffix, table)
+    if "flows" in sys.argv:
+        flow_of(suffix, table)
+    find(suffix, wanted())
+
+
+def wanted() -> int:
+    return 1 + 3 * ("functions" in sys.argv) + ("flows" in sys.argv)
+
+
+FUNCTION = """import { ulid } from "ulid";
+
+export default async (request, { admin, trigger, event }) => {
+  if (trigger.kind === "event" && event.data.record.title !== "first") return new Response(null, { status: 204 });
+  const { error } = await admin.from("TABLE").create({ title: trigger.kind + " " + ulid() });
+  if (error) throw error;
+  return Response.json({ by: trigger.kind });
+};
+"""
+
+
+def function(suffix: str, table: str) -> None:
+    """One with an npm package that writes a row when it is called, and another when a row is added."""
+    name = f"note{suffix}".replace("_", "-")
+    answer = call("POST", "/functions/v1/manage/functions", {"name": name, "source": FUNCTION.replace("TABLE", table)}, accept=120)
+    check("deploy a function", answer[0] == 201, answer)
+    answer = call("PATCH", f"/functions/v1/manage/functions/{name}", {"admin": True})
+    check("let it write", answer[0] in range(200, 300), answer)
+    answer = call("POST", f"/functions/v1/{name}", {}, key=PUBLIC)
+    check("call it", answer == (200, {"by": "call"}), answer)
+    answer = call("POST", f"/functions/v1/manage/functions/{name}/triggers", {"kind": "event", "event": f"{table}.created"})
+    check("run it when a row is added", answer[0] == 201, answer)
+    answer = call("POST", f"/rest/v1/{table}", {"title": "first"})
+    check("add one", answer[0] in range(200, 300), answer)
+
+
+def flow_of(suffix: str, table: str) -> None:
     flow = {"name": f"log{suffix}", "definition": {
         "nodes": [{"id": "t", "data": {"block": "trigger.http", "config": {}}},
                   {"id": "w", "data": {"block": "resource.create", "config": {"resource": table, "data": {"title": "from a flow"}}}}],
@@ -76,7 +115,6 @@ def make(suffix: str) -> None:
     check("make a flow", answer[0] in range(200, 300), answer)
     answer = call("POST", f"/flows/v1/log{suffix}", {})
     check("run it", answer[0] in range(200, 300), answer)
-    find(suffix, 2)
 
 
 def sign_in(person: dict) -> str:
@@ -88,7 +126,7 @@ def sign_in(person: dict) -> str:
 
 def find(suffix: str, wanted: int) -> None:
     token = sign_in({**PERSON, "email": f"ada{suffix}@example.com"})
-    for _ in range(15):  # a flow may be a moment behind
+    for _ in range(15):  # a flow or a function may be a moment behind
         answer = call("GET", f"/rest/v1/notes{suffix}", key=PUBLIC, token=token)
         if len(rows(answer)) >= wanted:
             break
@@ -103,7 +141,7 @@ def studio() -> None:
     key = os.environ["STUDIO_KEY"]
     status, answer = call("GET", "/studio/session", key=key)
     check("Studio opens", status == 200 and answer.get("engine", {}).get("engine") == "postgres", (status, answer))
-    request = urllib.request.Request(URL + "/studio/api/batch", json.dumps({"calls": ["/studio/api/platform/keys", "/studio/api/auth/users", "/logs/v1/overview?minutes=60&each=1", "/studio/api/platform/flows"]}).encode(),
+    request = urllib.request.Request(URL + "/studio/api/batch", json.dumps({"calls": ["/studio/api/platform/keys", "/studio/api/auth/users", "/logs/v1/overview?minutes=60&each=1", "/studio/api/platform/policies"]}).encode(),
                                      {"apikey": key, "authorization": f"Bearer {key}", "content-type": "application/json"}, method="POST")
     with urllib.request.urlopen(request, timeout=60) as reply:
         answers = [json.loads(line) for line in reply.read().splitlines()]
@@ -119,14 +157,14 @@ def mail(wanted: bool) -> None:
 if __name__ == "__main__":
     what = sys.argv[1]
     if what == "find":
-        find("", 2)
+        find("", int(os.environ.get("ROWS") or wanted()))
         make("_later")
     else:
         make("")
     if "studio" in sys.argv:
         studio()
         mail("mail" in sys.argv)
-    for service in ("idhub", "tablo", "storage_api", "realtime", "flowrun", "control", "logs"):
+    for service in ("idhub", "tablo", "storage_api", "realtime", "control", "logs", *(["functions"] if "functions" in sys.argv else []), *(["flowrun"] if "flows" in sys.argv else [])):
         check(f"{service} is healthy", call("GET", f"/healthz/{service}")[0] == 200)
     print("FAILED: " + ", ".join(failed) if failed else "all good")
     sys.exit(bool(failed))

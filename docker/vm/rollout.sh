@@ -5,7 +5,8 @@
 #   2. start a second copy of the service next to the running one, and wait until it reports healthy
 #   3. stop the old copy gracefully (it finishes the requests it has; the gateway retries any that arrive as it goes)
 # If the new copy never becomes healthy it is removed and the old one keeps running: the update fails, the service does not.
-# The gateway cannot run twice (it owns the ports), so it is replaced in place; the edge in front of it retries for a few seconds.
+# The gateway cannot run twice (it owns the ports) and neither can functions (it owns its small database), so each is replaced in place, a few seconds
+# apart; the edge in front of the gateway, and the gateway in front of functions, try again meanwhile.
 # Never used for the database, pgbouncer or redis: those are updated by hand.
 set -euo pipefail
 cd /opt/pawabase
@@ -29,8 +30,8 @@ if single; then   # one container that owns its files, so there is never a secon
   echo "pawabase $PREVIOUS -> $VERSION"
   exit 0
 fi
-case "$SERVICE" in idhub|tablo|storage_api|realtime|flowrun|control|logs|gateway) ;;
-  mail) has_mail || { echo "this project has no Mail" >&2; exit 2; } ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
+case "$SERVICE" in idhub|tablo|storage_api|realtime|control|logs|gateway) ;;
+  mail|flowrun|functions) runs "$SERVICE" || { echo "this project has no $SERVICE" >&2; exit 2; } ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
 PREVIOUS="$(installed_version "$SERVICE")"
 [ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
 
@@ -47,9 +48,13 @@ back_out() {  # the new copy is not healthy: remove it, keep the old one, put th
   echo "$SERVICE $VERSION did not become healthy; $SERVICE $PREVIOUS is still running" >&2; exit 1
 }
 
-if [ "$SERVICE" = gateway ]; then
+if [ "$SERVICE" = gateway ] || [ "$SERVICE" = functions ]; then
   OLD=""
-  $COMPOSE up -d --no-deps --no-build --wait --wait-timeout 120 gateway || back_out
+  if ! $COMPOSE up -d --no-deps --no-build --wait --wait-timeout 120 "$SERVICE"; then
+    set_version "$SERVICE" "$PREVIOUS"
+    $COMPOSE up -d --no-deps --no-build --wait --wait-timeout 120 "$SERVICE" || true
+    echo "$SERVICE $VERSION did not become healthy; $SERVICE $PREVIOUS was put back" >&2; exit 1
+  fi
 else
   OLD="$($COMPOSE ps -q "$SERVICE" | tr '\n' ' ')"
   $COMPOSE up -d --no-deps --no-build --no-recreate --scale "$SERVICE=2" --wait --wait-timeout 180 "$SERVICE" || back_out

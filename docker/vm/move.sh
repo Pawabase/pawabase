@@ -65,6 +65,10 @@ move() {
     docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_files:/to --entrypoint sh "$image" -ec '[ ! -d /from/files ] || { owner=$(stat -c %u:%g /to) && cp -a /from/files/. /to/ && chown -R $owner /to; }'
   fi
 
+  if runs functions; then   # Functions keeps its own small database, on SQLite either way
+    docker run --rm -v pawabase-data:/from:ro -v pawabase-instance_functions:/to --entrypoint sh "$image" -ec '[ ! -d /from/functions ] || { owner=$(stat -c %u:%g /to) && rm -rf /to/* && cp -a /from/functions/. /to/ && chown -R $owner /to; }'
+  fi
+
   step "Starting your project"
   docker rm pawabase >/dev/null   # it holds the ports; run_single makes it again from the volume
   $COMPOSE up -d --no-build --wait --wait-timeout 300

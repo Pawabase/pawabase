@@ -41,8 +41,8 @@ jobs:
             { grep -v '^EDGE_SEED=' .env; echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"; } > /opt/pawabase/.env
             tar -xzf /tmp/bundle.tgz -C /opt/pawabase
           else
-            # before Mail had a key of its own
-            grep -v -e '^EDGE_SEED=' -e '^MAIL_' .env > /opt/pawabase/.env; git show "$OLD_PARTS:docker/aio/release.json" | versions >> /opt/pawabase/.env
+            # before Mail and Functions, which have keys of their own, and with Flowrun, as every project was
+            grep -v -e '^EDGE_SEED=' -e '^MAIL_' -e '^FUNCTIONS_' -e '^PAWABASE_OFF=' .env > /opt/pawabase/.env; git show "$OLD_PARTS:docker/aio/release.json" | versions >> /opt/pawabase/.env
             curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/deploy-v$OLD_DEPLOY/bundle.tgz" | tar -xz -C /opt/pawabase
           fi
           echo "DEPLOY=$version" >> "$GITHUB_ENV"
@@ -51,21 +51,21 @@ jobs:
       - if: matrix.from == 'updated'
         name: Use it, then update it
         run: |
-          python3 docker/check/smoke.py make
+          python3 docker/check/smoke.py make flows
           # the server's own (old) script installs the new bundle; it is not published yet, so its download is answered from here
           mkdir -p /tmp/bin
           printf '#!/bin/sh\ncase "$*" in *deploy-v%s/bundle.tgz*) exec cat /tmp/bundle.tgz;; esac\nexec /usr/bin/curl "$@"\n' "$DEPLOY" > /tmp/bin/curl; chmod +x /tmp/bin/curl
           PATH="/tmp/bin:$PATH" bash /opt/pawabase/docker/vm/deploy.sh "$DEPLOY"
-          for part in $(jq -r '.parts | keys[] | select(. != "studio" and . != "mail")' docker/aio/release.json); do
+          for part in $(jq -r '.parts | keys[] | select(. != "studio" and . != "mail" and . != "functions")' docker/aio/release.json); do
             bash /opt/pawabase/docker/vm/rollout.sh "$part" "$(jq -r ".parts.$part" docker/aio/release.json)"
           done
       - if: matrix.from == 'moved'
         name: Use it, then move it to Postgres
         run: |
-          python3 docker/check/smoke.py make
+          python3 docker/check/smoke.py make functions
           image="pawabase/pawabase:$(jq -r .version docker/aio/release.json)"
           { echo "FROM $image"; echo "COPY apps/tablo/tablo /srv/apps/tablo/tablo"; echo "COPY packages/gatekit/gatekit /srv/packages/gatekit/gatekit"
-            for app in idhub tablo storage_api realtime flowrun mail control logs together; do echo "COPY packages/gatekit/gatekit /srv/apps/$app/.venv/lib/python3.12/site-packages/gatekit"; done
+            for app in idhub tablo storage_api realtime flowrun mail functions control logs together; do echo "COPY packages/gatekit/gatekit /srv/apps/$app/.venv/lib/python3.12/site-packages/gatekit"; done
             echo "COPY docker/aio/entrypoint.sh docker/aio/database.sh docker/aio/release.json /aio/"; } > /tmp/Dockerfile
           docker build -q -f /tmp/Dockerfile -t "$image" .
           cd /opt/pawabase && bash -c '. docker/vm/lib.sh && run_single'
@@ -86,7 +86,7 @@ jobs:
       - name: Use it
         run: |
           export STUDIO_KEY="$(python3 bin/setup.py key service_role 600)"
-          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail ;; moved) python3 docker/check/smoke.py find studio mail ;; *) python3 docker/check/smoke.py find studio ;; esac
+          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail functions ;; moved) python3 docker/check/smoke.py find studio mail functions ;; *) ROWS=2 python3 docker/check/smoke.py find studio flows ;; esac
       - name: Back it up and put it back
         run: |
           cd /opt/pawabase

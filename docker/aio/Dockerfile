@@ -11,6 +11,7 @@ ARG STORAGE_API_VERSION=latest
 ARG REALTIME_VERSION=latest
 ARG FLOWRUN_VERSION=latest
 ARG MAIL_VERSION=latest
+ARG FUNCTIONS_VERSION=latest
 ARG CONTROL_VERSION=latest
 ARG LOGS_VERSION=latest
 ARG GATEWAY_VERSION=latest
@@ -22,6 +23,7 @@ FROM ${REGISTRY}/storage_api:${STORAGE_API_VERSION} AS storage_api
 FROM ${REGISTRY}/realtime:${REALTIME_VERSION} AS realtime
 FROM ${REGISTRY}/flowrun:${FLOWRUN_VERSION} AS flowrun
 FROM ${REGISTRY}/mail:${MAIL_VERSION} AS mail
+FROM ${REGISTRY}/functions:${FUNCTIONS_VERSION} AS functions
 FROM ${REGISTRY}/control:${CONTROL_VERSION} AS control
 FROM ${REGISTRY}/logs:${LOGS_VERSION} AS logs
 FROM ${REGISTRY}/gateway:${GATEWAY_VERSION} AS gateway
@@ -46,6 +48,9 @@ COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
 COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
 COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
 COPY --from=mail /srv/apps/mail /srv/apps/mail
+COPY --from=functions /srv/apps/functions /srv/apps/functions
+COPY --from=functions /srv/runner.wasm /srv/runner.wasm
+COPY --from=functions /usr/local/bin/spin /usr/local/bin/esbuild /usr/local/bin/
 COPY --from=control /srv/apps/control /srv/apps/control
 COPY --from=logs /srv/apps/logs /srv/apps/logs
 COPY --from=gateway /usr/local/bin/traefik /usr/local/bin/traefik
@@ -61,7 +66,9 @@ RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
 COPY apps/together/together /srv/apps/together/together
 
 # compiled ahead, so a small CPU does not spend its first start on it
-RUN for s in idhub tablo storage_api realtime flowrun mail control logs together; do python -m compileall -q /srv/apps/$s/$s; done
+RUN for s in idhub tablo storage_api realtime flowrun mail functions control logs together; do python -m compileall -q /srv/apps/$s/$s; done
+# the runner too: compiling it takes more memory than a small server has
+RUN cd /srv/apps/functions && FUNCTIONS_DATA=/tmp/functions .venv/bin/python -m functions.warm && rm -rf /tmp/functions
 
 COPY docker/db/init.sh /aio/db-init.sh
 COPY docker/db/roles.sql /aio/db-roles.sql

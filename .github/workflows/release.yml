@@ -65,7 +65,7 @@ jobs:
         run: |
           # the all-in-one image is built from the part releases its release.json names
           if [ "${{ needs.check.outputs.part }}" = pawabase ]; then
-            for p in idhub tablo storage_api realtime flowrun mail control logs gateway studio; do
+            for p in idhub tablo storage_api realtime flowrun mail functions control logs gateway studio; do
               echo "$(echo $p | tr a-z A-Z)_VERSION=$(jq -r ".parts.$p" docker/aio/release.json)" >> "$GITHUB_ENV"
             done
             export $(grep _VERSION= "$GITHUB_ENV" | xargs)

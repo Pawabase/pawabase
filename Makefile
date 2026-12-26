@@ -1,7 +1,7 @@
 # Thin wrapper over bin/pawabase (run `bin/pawabase help` for everything it can do).
 # Pick compose variants with PAWABASE_STACKS, e.g. `make up PAWABASE_STACKS=prod,backup`.
 PB = bin/pawabase
-SERVICES = idhub tablo realtime storage_api flowrun mail control logs
+SERVICES = idhub tablo realtime storage_api flowrun mail functions control logs
 
 .DEFAULT_GOAL := help
 .PHONY: help env up down restart status logs psql doctor backup test test-sqlite studio clean

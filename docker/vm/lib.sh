@@ -5,7 +5,18 @@ COMPOSE="docker compose --env-file .env --env-file versions.env -f compose.yml -
 env_value() { sed -n "s/^$1=//p" .env | head -1; }
 # A server made before mail was a service of its own has no key for it, and only Cloud can sign one: it runs without Mail until .env has both.
 has_mail() { [ -n "$(env_value MAIL_SERVICE_KEY)" ] && [ -n "$(env_value MAIL_DB_PASSWORD)" ]; }
-if has_mail; then COMPOSE="$COMPOSE --profile mail"; else COMPOSE="$COMPOSE -f docker/compose/without-mail.yml"; fi
+has_functions() { [ -n "$(env_value FUNCTIONS_SERVICE_KEY)" ]; }   # the same for Functions
+# The parts this project leaves out: what PAWABASE_OFF in .env names (Flowrun, in new projects), and what has no key.
+runs() { case ",$PAWABASE_OFF," in *",$1,"*) return 1 ;; esac; }
+off_parts() {
+  PAWABASE_OFF="$(env_value PAWABASE_OFF | tr ',' '\n' | grep -xE 'flowrun|functions|mail' | paste -sd, - || true)"
+  has_mail || ! runs mail || PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}mail"
+  has_functions || ! runs functions || PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions"
+  export PAWABASE_OFF
+}
+off_parts
+for part in flowrun functions mail; do runs "$part" || COMPOSE="$COMPOSE -f docker/compose/without-$part.yml"; done
+! runs mail || COMPOSE="$COMPOSE --profile mail"
 version_var() { printf '%s_VERSION' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 installed_version() { sed -n "s/^$(version_var "$1")=//p" versions.env | head -1; }
 set_version() {
@@ -35,6 +46,10 @@ run_single() {   # replaces the container; the project is away for the seconds i
     -p 80:80 -p 443:443 -v pawabase-data:/data -v /opt/pawabase/.env:/data/.env:ro -e PAWABASE_DB=sqlite -e PAWABASE_OFF=studio "$(single_image)" >/dev/null
   for _ in $(seq 1 "${1:-180}"); do curl -fs -m 5 -o /dev/null http://127.0.0.1/status && return 0; sleep 1; done
   docker logs --tail 40 pawabase >&2; return 1
+}
+functions_copy() {   # what Functions keeps outside the database (code, values, schedules, webhooks): "save" to stdout, "load" from stdin
+  if single; then docker exec -i pawabase sh -c "set -a; . /data/.env; set +a; cd /srv/apps/functions && .venv/bin/python -m functions.copy $1"
+  else $COMPOSE exec -T functions .venv/bin/python -m functions.copy "$1"; fi
 }
 move_clear() {   # what a move to Postgres that did not finish has left (docker/vm/move.sh). A project on SQLite has nothing else here
   single || return 0

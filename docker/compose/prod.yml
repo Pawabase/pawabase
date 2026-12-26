@@ -69,6 +69,9 @@ services:
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
+  functions:   # its limits, and what it may not do, are in compose.yml
+    logging: *logging
+    stop_grace_period: 30s
   control:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_CONTROL:-768m}

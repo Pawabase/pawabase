@@ -11,6 +11,7 @@
     "realtime": "1.1.0",
     "flowrun": "1.2.0",
     "mail": "1.1.0",
+    "functions": "1.1.0",
     "control": "1.2.0",
     "logs": "1.2.0",
     "gateway": "1.1.0",

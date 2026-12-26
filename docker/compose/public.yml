@@ -16,7 +16,7 @@ services:
   tablo: {ports: !reset []}
   storage_api: {ports: !reset []}
   realtime: {ports: !reset []}
-  flowrun: {ports: !reset []}
+  flowrun: {ports: !reset []}   # functions publishes none
   mail: {ports: !reset []}
   control:
     ports: !reset []

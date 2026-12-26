@@ -59,10 +59,12 @@ fi
 workers() { [ "$PAWABASE_PROFILE" = standard ] && atleast $(( SHARE * $1 / 8 )) 1 || echo 1; }   # $1: eighths of a process per CPU
 least=1; [ "$PAWABASE_PROFILE" = standard ] && least=2
 default TABLO_WORKERS "${AIO_WORKERS:-$(atleast "$(workers 4)" $least)}"
-for part in IDHUB REALTIME FLOWRUN; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
-for part in CONTROL STORAGE_API MAIL LOGS; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
-default FLOWRUN_WORKER_PROCESSES "$(workers 2)"
-PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS ))
+for part in IDHUB REALTIME; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 2)}"; done
+for part in CONTROL STORAGE_API MAIL LOGS FLOWRUN; do default "${part}_WORKERS" "${AIO_WORKERS:-$(workers 1)}"; done
+default FLOWRUN_WORKER_PROCESSES "$(workers 1)"
+# How many functions run at the same time; more wait their turn. Each may use 64 MB, few do.
+case "$PAWABASE_PROFILE" in tiny) default FUNCTIONS_AT_ONCE 2 ;; small) default FUNCTIONS_AT_ONCE 4 ;; *) default FUNCTIONS_AT_ONCE "$(atmost "$(atleast $(( MEM_MB / 400 )) 4)" 50)" ;; esac
+PROCESSES=$(( TABLO_WORKERS + IDHUB_WORKERS + REALTIME_WORKERS + FLOWRUN_WORKERS + CONTROL_WORKERS + STORAGE_API_WORKERS + MAIL_WORKERS + LOGS_WORKERS + 1 ))   # and functions, always one
 [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES + FLOWRUN_WORKER_PROCESSES ))   # tiny runs jobs inside flowrun
 
 # PAWABASE_SHARED: how many processes run all the services together, or 0 to give each service its own. One uses about 220 MB; together they may take
@@ -106,7 +108,7 @@ export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}" PAWABASE_PROFILE   # glibc othe
 # PAWABASE_OFF leaves optional parts out: -e PAWABASE_OFF=studio,realtime
 PAWABASE_OFF="${PAWABASE_OFF:-}"; export PAWABASE_OFF
 for part in ${PAWABASE_OFF//,/ }; do
-  case "$part" in studio|realtime|logs|flowrun|mail) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs, flowrun and mail, not '$part'"; exit 1 ;; esac
+  case "$part" in studio|realtime|logs|flowrun|mail|functions) ;; *) echo "pawabase: PAWABASE_OFF can name studio, realtime, logs, flowrun, mail and functions, not '$part'"; exit 1 ;; esac
 done
 
 # PAWABASE_DB=sqlite keeps the project in SQLite files (/data/sqlite) and runs no Postgres.
@@ -120,6 +122,7 @@ for part in ${PAWABASE_OFF//,/ }; do   # a part left out runs no processes
     realtime) PROCESSES=$(( PROCESSES - REALTIME_WORKERS )) ;;
     mail) PROCESSES=$(( PROCESSES - MAIL_WORKERS )) ;;
     logs) PROCESSES=$(( PROCESSES - LOGS_WORKERS )) ;;
+    functions) PROCESSES=$(( PROCESSES - 1 )) ;;
     flowrun) PROCESSES=$(( PROCESSES - FLOWRUN_WORKERS )); [ "$PAWABASE_PROFILE" = tiny ] || PROCESSES=$(( PROCESSES - FLOWRUN_WORKER_PROCESSES )) ;;
   esac
 done

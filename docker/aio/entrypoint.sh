@@ -5,18 +5,18 @@ exec 2>&1
 # if anything stops the start, say which line and why: a platform's log then shows the cause, not just an exit code
 trap 'rc=$?; echo "pawabase: start failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
 echo "pawabase: starting as uid=$(id -u) on $(uname -m)"
-. /aio/profile.sh
 for d in /data /etc/hosts; do [ -w "$d" ] && echo "pawabase: $d is writable" || echo "pawabase: $d is NOT writable"; done
 PY=/srv/apps/control/.venv/bin/python
 ENVF=/data/.env
+GIVEN_OFF="${PAWABASE_OFF:-}"
 mkdir -p /data/pg /data/redis /data/files /data/storage /data/logs /front-logs /var/log/postgresql /etc/traefik/dynamic
 # the services find each other by name; here they are all on this machine
-grep -q " idhub " /etc/hosts 2>/dev/null || echo "127.0.0.1 db cache idhub tablo storage_api realtime flowrun mail control logs gateway " >> /etc/hosts
+grep -q " idhub " /etc/hosts 2>/dev/null || echo "127.0.0.1 db cache idhub tablo storage_api realtime flowrun mail functions control logs gateway " >> /etc/hosts
 
 if [ ! -s "$ENVF" ]; then
   echo "first start: making this instance's secrets and keys"
   $PY /aio/bin/setup.py >/dev/null
-elif ! grep -q '^MAIL_SERVICE_KEY=.' "$ENVF" && grep -q '^EDGE_SEED=.' "$ENVF" && [ -w "$ENVF" ]; then
+elif ! { grep -q '^MAIL_SERVICE_KEY=.' "$ENVF" && grep -q '^FUNCTIONS_SERVICE_KEY=.' "$ENVF"; } && grep -q '^EDGE_SEED=.' "$ENVF" && [ -w "$ENVF" ]; then
   echo "adding the keys of the services that are new in this version"
   $PY /aio/bin/setup.py >/dev/null
 fi
@@ -25,9 +25,14 @@ if [ -n "${ADMIN_PASSWORD:-}" ]; then
   grep -v '^ADMIN_TOKEN=' "$ENVF" > "$ENVF.new" || true; echo "ADMIN_TOKEN=$ADMIN_PASSWORD" >> "$ENVF.new"; mv "$ENVF.new" "$ENVF"; chmod 600 "$ENVF"
 fi
 set -a; . "$ENVF"; set +a
-if [ -z "${MAIL_SERVICE_KEY:-}" ]; then   # made by an older version of Pawabase Cloud, which keeps the seed: nothing here can sign a key
-  case ",$PAWABASE_OFF," in *,mail,*) ;; *) echo "pawabase: no MAIL_SERVICE_KEY, so Mail is left out"; PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}mail"; export PAWABASE_OFF ;; esac
-fi
+# What is left out: what the container was given and what /data/.env says (Flowrun, in a new project), without what PAWABASE_ON asks for
+# (docker run -e PAWABASE_ON=flowrun). A part whose key is not there was made by an older version of Pawabase Cloud, which keeps the seed.
+PAWABASE_OFF="$GIVEN_OFF,${PAWABASE_OFF:-}"
+[ -n "${MAIL_SERVICE_KEY:-}" ] || { echo "pawabase: no MAIL_SERVICE_KEY, so Mail is left out"; PAWABASE_OFF="$PAWABASE_OFF,mail"; }
+[ -n "${FUNCTIONS_SERVICE_KEY:-}" ] || { echo "pawabase: no FUNCTIONS_SERVICE_KEY, so Functions is left out"; PAWABASE_OFF="$PAWABASE_OFF,functions"; }
+PAWABASE_OFF="$(printf '%s' "$PAWABASE_OFF" | tr -d ' ' | awk -v RS=, -v on=",${PAWABASE_ON:-}," 'NF && !seen[$1]++ && !index(on, "," $1 ",") {printf "%s%s", sep, $1; sep=","}')"
+export PAWABASE_OFF
+. /aio/profile.sh
 
 # A volume belongs to the engine that filled it: starting it on the other one would show an empty project. From SQLite to Postgres it can be moved.
 . /aio/database.sh
@@ -61,6 +66,6 @@ fi
 # leave out the parts PAWABASE_OFF names
 WITHOUT="$PAWABASE_OFF"
 [ "$PAWABASE_DB" = sqlite ] && WITHOUT="$WITHOUT,db"
-[ "$PAWABASE_SHARED" -gt 0 ] && WITHOUT="$WITHOUT,idhub,tablo,storage_api,realtime,flowrun,mail,control,logs" || WITHOUT="$WITHOUT,services"
+[ "$PAWABASE_SHARED" -gt 0 ] && WITHOUT="$WITHOUT,idhub,tablo,storage_api,realtime,flowrun,mail,control,logs$([ "$PAWABASE_SHARED" -gt 1 ] || echo ,functions)" || WITHOUT="$WITHOUT,services"
 awk -v off=",${WITHOUT}," '/^\[/{name=$0; gsub(/^\[program:|\]$/, "", name); skip=index(off, "," name ",") > 0} !skip' /aio/supervisord.conf > /tmp/supervisord.conf
 exec /usr/bin/supervisord -n -c /tmp/supervisord.conf

@@ -16,4 +16,8 @@ sed -e "s|__PUBLIC_KEYS__|$(list "${EDGE_PUBLIC_KEYS:?EDGE_PUBLIC_KEYS is not se
 if [ -s /certs/origin.pem ] && [ -s /certs/origin.key ]; then
   printf 'tls:\n  certificates:\n    - certFile: /certs/origin.pem\n      keyFile: /certs/origin.key\n' > /etc/traefik/dynamic/tls.yml
 fi
+# A project without Flowrun has no flow routes to ask it for
+case ",${PAWABASE_OFF:-}," in *,flowrun,*)
+  for arg in "$@"; do shift; case "$arg" in --providers.http.*) ;; *) set -- "$@" "$arg" ;; esac; done ;;
+esac
 exec traefik "$@"

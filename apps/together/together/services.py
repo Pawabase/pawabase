@@ -22,6 +22,8 @@ class Service:
     name: str
     port: int
     options: dict[str, Any] = field(default_factory=dict)
+    #: Its module holds what makes the app, not the app.
+    factory: bool = False
 
 
 SERVICES = (
@@ -32,6 +34,7 @@ SERVICES = (
     Service("realtime", 41827, {"ws_ping_interval": 30, "ws_ping_timeout": 90, "ws_max_size": 1048576, "proxy_headers": True}),
     Service("flowrun", 46093, {"proxy_headers": True}),
     Service("mail", 33917, {"proxy_headers": True}),
+    Service("functions", 37619, {"proxy_headers": True}, factory=True),  # only in a single process: it owns its database (docker/aio/service.sh)
     Service("control", 31748, {"proxy_headers": True}),  # last: it writes down who is up the moment it starts
 )
 
@@ -53,5 +56,10 @@ class Server(uvicorn.Server):
 def open_service(service: Service) -> tuple[Server, contextvars.Context]:
     """Import *service*'s app in a context of its own and make its server. Whatever it serves must run in that context too."""
     context = context_of(service.name)
-    app = context.run(lambda: importlib.import_module(f"{service.name}.app").app)
+
+    def load() -> Any:
+        app = importlib.import_module(f"{service.name}.app").app
+        return app() if service.factory else app
+
+    app = context.run(load)
     return Server(uvicorn.Config(app, port=service.port, **{**COMMON, **service.options})), context

@@ -33,6 +33,12 @@ services:
     volumes:
       - ./apps/flowrun/flowrun:/srv/apps/flowrun/flowrun
     command: ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--port", "46093", "--reload", "--reload-dir", "/srv/apps/flowrun/flowrun"]
+  functions:
+    volumes:
+      - ./apps/functions/functions:/srv/apps/functions/functions
+    command: ["/srv/apps/functions/.venv/bin/uvicorn", "functions.app:app", "--factory", "--host", "0.0.0.0", "--port", "37619", "--reload", "--reload-dir", "/srv/apps/functions/functions"]
+    environment:
+      FUNCTIONS_PRIVATE_WEBHOOKS: "true"   # to a server on this machine
   mail:
     environment:
       WEB_CONCURRENCY: "1"

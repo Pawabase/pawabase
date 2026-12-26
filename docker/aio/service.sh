@@ -55,10 +55,14 @@ env_mail() {
   export MAIL_DATABASE_URL="$(address mail "${MAIL_DB_PASSWORD:-}")" MAIL_GENERATE_SCHEMAS=true MAIL_REDIS_URL="$REDIS" MAIL_SECRET="$INSTANCE_SECRET" MAIL_SERVICE_KEY="${MAIL_SERVICE_KEY:-}" \
     MAIL_IDHUB_URL=http://idhub:38471 MAIL_CONTROL_URL=http://control:31748 MAIL_FLOWRUN_URL="$(url_of flowrun 46093)"   # MAIL_SMTP_*, MAIL_SENDER and MAIL_SENDLY_* are the container's own
 }
+env_functions() {
+  export FUNCTIONS_DATA=/data/functions FUNCTIONS_REDIS_URL="$REDIS" FUNCTIONS_IDHUB_URL=http://idhub:38471 FUNCTIONS_SERVICE_KEY="${FUNCTIONS_SERVICE_KEY:-}" FUNCTIONS_SECRET="$INSTANCE_SECRET" \
+    FUNCTIONS_PROJECT_URL="$PUBLIC_URL" FUNCTIONS_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:-}" FUNCTIONS_PROJECT_REF="${PROJECT_REF:-local}" FUNCTIONS_AT_ONCE="${FUNCTIONS_AT_ONCE:-4}"
+}
 env_control() {
   export CONTROL_DATABASE_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_GENERATE_SCHEMAS=true CONTROL_REDIS_URL="$REDIS" \
     CONTROL_SERVICE_KEY="$CONTROL_SERVICE_KEY" CONTROL_DATA_URL="$(address control "${CONTROL_DB_PASSWORD}")" CONTROL_SECRET="$INSTANCE_SECRET" \
-    CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE="${EDGE_SEED:+self-hosted}" CONTROL_OFF="${PAWABASE_OFF:-}" CONTROL_MAIL_URL="$(url_of mail 33917)"
+    CONTROL_PUBLIC_URL="$PUBLIC_URL" CONTROL_PROJECT_REF="${PROJECT_REF:-local}" CONTROL_EDGE_PUBLIC_KEYS="$EDGE_PUBLIC_KEYS" CONTROL_STUDIO_MODE="${EDGE_SEED:+self-hosted}" CONTROL_OFF="${PAWABASE_OFF:-}" CONTROL_MAIL_URL="$(url_of mail 33917)" CONTROL_FUNCTIONS_URL="$(url_of functions 37619)"
 }
 env_logs() {
   if on_sqlite; then   # one small file: a day of single requests and log lines, a week of totals by the minute, a month by the hour
@@ -100,6 +104,9 @@ case "$1" in
   mail)
     common "$MAIL_WORKERS"; env_mail
     run_py mail .venv/bin/uvicorn mail.app:app $UV --port 33917 --proxy-headers ;;
+  functions)   # one process, whatever the size
+    common 1; env_functions
+    run_py functions .venv/bin/uvicorn functions.app:app --factory $UV --port 37619 --proxy-headers ;;
   control)
     common "$CONTROL_WORKERS"; env_control
     wait_for 38471; run_py control .venv/bin/uvicorn control.app:app $UV --port 31748 --proxy-headers ;;
@@ -107,7 +114,8 @@ case "$1" in
     on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
   services)   # all of them in the same processes (PAWABASE_SHARED, see profile.sh)
-    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun mail control logs; do "env_$part"; done
+    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun mail functions control logs; do "env_$part"; done
+    [ "$PAWABASE_SHARED" = 1 ] || export PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions"   # it owns its database, so only one process can run it: then it has its own
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
     run_py together .venv/bin/python -m together ;;
   gateway)

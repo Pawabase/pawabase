@@ -1,0 +1,14 @@
+# A project without Functions: the service is not started, and everything else is told so.
+#   PAWABASE_OFF=functions docker compose -f compose.yml -f docker/compose/without-functions.yml up -d
+name: pawabase-instance
+
+services:
+  functions:
+    profiles: ["functions"]   # a profile nobody asks for
+  tablo:
+    environment:
+      TABLO_OFF: ${PAWABASE_OFF:-functions}   # what Studio is told
+  control:
+    environment:
+      CONTROL_FUNCTIONS_URL: ""
+      CONTROL_OFF: ${PAWABASE_OFF:-functions}
