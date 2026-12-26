@@ -74,14 +74,14 @@ async fn a_function_asks_as_whoever_called() {
     world.function("ask", ASK, json!({})).await;
     world.function("ask-all", ASK, json!({"admin": true})).await;
     let ada = world.person("ada", &["editor"]);
-    let seen = ada.post("/functions/v1/ask", json!({"as": "pawabase", "path": "tasks"})).await.json();
+    let seen = ada.post("/functions/v1/ask", json!({"as": "pawabase", "path": "tasks"})).await.json()[0].take();
     assert_eq!((seen["caller"].as_str(), seen["credential"].as_str(), seen["depth"].as_i64()), (Some("ada"), Some(r#"Function { name: "ask" }"#), Some(1)), "{seen}");
     assert!(seen["path"].as_str().unwrap().starts_with("/rest/v1/tasks"));
     assert!(!seen["headers"].to_string().contains("x-call") && !seen["headers"].to_string().contains("x-word"));
     // admin is off until it is allowed, whoever asks
     let refused = world.admin.post("/functions/v1/ask", json!({"as": "admin", "path": "tasks"})).await.json();
     assert!(refused.to_string().contains("admin is off for this function"), "{refused}");
-    let all = ada.post("/functions/v1/ask-all", json!({"as": "admin", "path": "tasks"})).await.json();
+    let all = ada.post("/functions/v1/ask-all", json!({"as": "admin", "path": "tasks"})).await.json()[0].take();
     assert_eq!((all["caller"].clone(), all["credential"].as_str()), (Value::Null, Some(r#"Secret { id: "function:ask-all" }"#)), "{all}");
 }
 

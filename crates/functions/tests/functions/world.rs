@@ -12,7 +12,7 @@ pub struct World { pub app: Arc<App>, pub admin: Client, pub anyone: Client }
 /// Answers with who it was asked as.
 async fn echo(ctx: Ctx, request: Request) -> Json<Value> {
     let headers: Vec<String> = request.headers().keys().map(ToString::to_string).collect();
-    Json(json!({"path": request.uri().to_string(), "credential": format!("{:?}", ctx.credential), "caller": ctx.caller.map(|c| c.id), "depth": ctx.depth, "headers": headers}))
+    Json(json!({"data": [{"path": request.uri().to_string(), "credential": format!("{:?}", ctx.credential), "caller": ctx.caller.map(|c| c.id), "depth": ctx.depth, "headers": headers}], "page": 1, "per_page": 50, "total": 1}))
 }
 async fn user(_: kernel::Admin, At(id): At<String>) -> Response {
     if id == "u1" { Json(json!({"id": "u1", "email": "ada@example.com", "roles": ["editor"]})).into_response() } else { StatusCode::NOT_FOUND.into_response() }
