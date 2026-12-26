@@ -27,11 +27,13 @@ impl Files {
                 tx.commit().await?;
                 return Err(error);
             }
+            if !used { self.forget_pictures(&blob).await; }
             tx.execute("DELETE FROM files.loose WHERE blob = $1", &[&blob]).await?;
             tx.commit().await?;
         }
         if !all { return Ok(()); }
         client.execute("DELETE FROM files.shares WHERE expires_at < now() - interval '30 days' OR revoked_at < now() - interval '30 days'", &[]).await?;
+        self.trim_pictures().await?;
         // left by a program that was stopped in the middle
         let mut left = tokio::fs::read_dir(&self.tmp).await?;
         while let Some(file) = left.next_entry().await? {

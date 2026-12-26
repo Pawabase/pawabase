@@ -54,6 +54,8 @@ impl Upload<'_> {
 
 /// Lets go of what arrived unless it found its place.
 pub struct Arriving { files: Arc<Files>, pub blob: String, file: PathBuf, placed: bool }
+impl Arriving { /// Someone else writes it, and has until it is due.
+    pub fn leave(&mut self) { self.placed = true; } }
 impl Drop for Arriving {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.file);

@@ -2564,7 +2564,6 @@ dependencies = [
  "futures",
  "hex",
  "hmac 0.12.1",
- "http 1.6.0",
  "image",
  "pawabase-kernel",
  "reqwest",
@@ -2574,7 +2573,6 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-util",
- "tower 0.5.3",
  "tracing",
  "webp",
 ]

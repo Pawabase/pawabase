@@ -16,7 +16,6 @@ deadpool-postgres.workspace = true
 futures.workspace = true
 hex.workspace = true
 hmac.workspace = true
-http.workspace = true
 image = { version = "0.25", default-features = false, features = ["avif", "bmp", "gif", "jpeg", "png", "webp"] }
 kernel.workspace = true
 reqwest.workspace = true
@@ -31,4 +30,3 @@ webp = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 kernel = { workspace = true, features = ["testing"] }
-tower = { workspace = true, features = ["util"] }

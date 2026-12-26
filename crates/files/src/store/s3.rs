@@ -11,13 +11,14 @@ const TRIES: u32 = 3;
 
 pub struct S3 { http: Client, keys: Keys, /// `https://host`, without a path.
     origin: String, host: String, /// What stands before a blob's name in an address, slashes included.
-    before: String }
+    before: String, bucket: String, bucket_in_path: bool }
 impl S3 {
     pub fn open(settings: &Storage) -> Result<Self> {
         let bucket = settings.bucket.clone().context("S3_BUCKET is not set")?;
         let (Some(access), Some(secret)) = (settings.access_key.clone(), settings.secret_key.clone()) else { bail!("S3_BUCKET is set: S3_ACCESS_KEY and S3_SECRET_KEY are needed too") };
         // an address of one's own names the bucket in its path, which every S3-compatible store understands
-        let (address, bucket) = match &settings.endpoint { Some(endpoint) => (endpoint.clone(), format!("/{bucket}")), None => (format!("https://{bucket}.s3.{}.amazonaws.com", settings.region), String::new()) };
+        let address = settings.endpoint.clone().unwrap_or_else(|| format!("https://{bucket}.s3.{}.amazonaws.com", settings.region));
+        let bucket_in_path = settings.endpoint.is_some();
         let url = Url::parse(&address).with_context(|| format!("S3_ENDPOINT, {address}"))?;
         let host = url.host_str().context("S3_ENDPOINT has no host")?;
         let host = url.port().map_or(host.to_owned(), |port| format!("{host}:{port}"));
@@ -25,7 +26,7 @@ impl S3 {
         Ok(Self {
             http: Client::builder().connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).build()?,
             keys: Keys { access, secret, region: settings.region.clone() }, origin: format!("{}://{host}", url.scheme()), host,
-            before: format!("{}{}{}/", url.path().trim_end_matches('/'), crate::names::encode(&bucket), if prefix.is_empty() { String::new() } else { format!("/{}", crate::names::encode(prefix)) }),
+            before: format!("{}{}{}/", url.path().trim_end_matches('/'), if bucket_in_path { format!("/{}", crate::names::encode(&bucket)) } else { String::new() }, if prefix.is_empty() { String::new() } else { format!("/{}", crate::names::encode(prefix)) }), bucket, bucket_in_path,
         })
     }
     fn path(&self, blob: &str) -> String { format!("{}{blob}", self.before) }
@@ -75,6 +76,16 @@ impl Store for S3 {
     async fn size(&self, blob: &str) -> Result<Option<u64>> {
         let response = self.send(Method::HEAD, blob, &[], None).await?;
         match response.status() { StatusCode::NOT_FOUND => Ok(None), s if s.is_success() => Ok(response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok())), _ => Err(wrong(response).await) }
+    }
+    async fn copy(&self, from: &str, to: &str) -> Result<bool> {
+        let source = if self.bucket_in_path { self.path(from) } else { format!("/{}{}", self.bucket, self.path(from)) };
+        let response = self.send(Method::PUT, to, &[("x-amz-copy-source", source)], None).await?;
+        match response.status() {
+            StatusCode::NOT_FOUND => Ok(false),
+            // a copy can fail after its answer began, and then says so in there
+            s if s.is_success() => { let text = response.text().await?; if text.contains("<Error>") { bail!("the store could not copy: {}", text.chars().take(300).collect::<String>()) } Ok(true) }
+            _ => Err(wrong(response).await),
+        }
     }
     async fn delete(&self, blob: &str) -> Result<()> { let response = self.send(Method::DELETE, blob, &[], None).await?; if response.status().is_success() || response.status() == StatusCode::NOT_FOUND { Ok(()) } else { Err(wrong(response).await) } }
     fn direct(&self, blob: &str, what: Direct<'_>, lasts: Duration) -> Option<String> {

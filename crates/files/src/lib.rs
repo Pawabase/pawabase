@@ -1,11 +1,14 @@
 //! `/storage/v1`: buckets of files, kept in a folder or in S3; links to them; pictures in other sizes.
 
 mod bucket;
+mod links;
 mod list;
 mod manage;
 mod names;
 mod object;
+mod picture;
 mod serve;
+mod shares;
 mod sniff;
 mod store;
 mod sweep;
@@ -13,7 +16,7 @@ mod upload;
 
 use std::{path::PathBuf, sync::{Arc, atomic::AtomicU64}, time::Duration};
 use arc_swap::ArcSwap;
-use axum::{Router, extract::DefaultBodyLimit, routing::{get, post}};
+use axum::{Router, extract::DefaultBodyLimit, routing::{self, get, post}};
 use kernel::{App, Result, db::Migrations};
 use tokio::sync::{Notify, Semaphore};
 use crate::{bucket::Buckets, store::Store};
@@ -38,9 +41,13 @@ pub struct Files {
     store: Arc<dyn Store>,
     /// Files on their way in.
     tmp: PathBuf,
+    /// Pictures made of others.
+    cache: PathBuf,
+    pictures: Arc<Semaphore>,
     buckets: ArcSwap<Buckets>,
     uploads: Semaphore,
     sweep: Notify,
+    link_key: [u8; 32],
     refused: AtomicU64,
 }
 
@@ -48,23 +55,31 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> { insta
 pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Router<Arc<App>>> {
     let tmp = app.settings.data.join("files/tmp");
     tokio::fs::create_dir_all(&tmp).await?;
+    let cache = app.settings.data.join("files/cache");
+    tokio::fs::create_dir_all(&cache).await?;
     let files = Arc::new(Files {
-        store: store::open(&app.settings).await?, tmp, buckets: ArcSwap::from_pointee(Buckets::load(&app.db().await?).await?),
-        uploads: Semaphore::new(limits.uploads), sweep: Notify::new(), refused: AtomicU64::new(0), limits, app: app.clone(),
+        store: store::open(&app.settings).await?, tmp, cache, pictures: picture::line(), buckets: ArcSwap::from_pointee(Buckets::load(&app.db().await?).await?),
+        uploads: Semaphore::new(limits.uploads), sweep: Notify::new(), link_key: links::key(&app.settings.secret), refused: AtomicU64::new(0), limits, app: app.clone(),
     });
     tokio::spawn(sweep::run(Arc::downgrade(&files), files.limits.sweep));
     // sizes are the buckets' to limit, and nothing of a file is held in memory
     let object = get(object::get).put(object::put).post(object::put).delete(object::delete).layer(DefaultBodyLimit::disable());
     Ok(Router::new()
+        .route("/storage/v1/signed/{bucket}/{*key}", get(links::open).put(links::put).layer(DefaultBodyLimit::disable()))
+        .route("/storage/v1/sign/{bucket}/{*key}", post(links::sign))
+        .route("/storage/v1/complete/{bucket}/{*key}", post(links::complete))
+        .route("/storage/v1/share/{token}", get(shares::open))
         .route("/storage/v1/buckets", get(list::buckets))
         .route("/storage/v1/object/{bucket}/{*key}", object)
-        .route("/storage/v1/files/{bucket}/{*key}", get(object::get))
+        .route("/storage/v1/files/{bucket}/{*key}", get(object::show))
         .route("/storage/v1/list/{bucket}", get(list::files))
         .route("/storage/v1/move/{bucket}/{*key}", post(object::rename))
         .route("/storage/v1/copy/{bucket}/{*key}", post(object::copy))
         .route("/storage/v1/manage/buckets", get(manage::buckets).post(manage::create))
         .route("/storage/v1/manage/buckets/{bucket}", get(manage::bucket).patch(manage::change).delete(manage::delete))
         .route("/storage/v1/manage/buckets/{bucket}/objects", get(manage::objects))
+        .route("/storage/v1/manage/buckets/{bucket}/shares", get(shares::list).post(shares::make))
+        .route("/storage/v1/manage/buckets/{bucket}/shares/{id}", routing::delete(shares::end))
         .route("/storage/v1/manage/stats", get(manage::stats))
         .with_state(files))
 }

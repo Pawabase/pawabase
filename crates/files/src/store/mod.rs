@@ -21,6 +21,8 @@ pub trait Store: Send + Sync {
     async fn get(&self, blob: &str, first: u64, last: u64) -> anyhow::Result<Option<Stream>>;
     /// Its size, if it is there.
     async fn size(&self, blob: &str) -> anyhow::Result<Option<u64>>;
+    /// Another blob with the same bytes, or false when there are none.
+    async fn copy(&self, from: &str, to: &str) -> anyhow::Result<bool>;
     async fn delete(&self, blob: &str) -> anyhow::Result<()>;
     /// An address at the store itself, where it has any.
     fn direct(&self, _blob: &str, _what: Direct<'_>, _lasts: Duration) -> Option<String> { None }

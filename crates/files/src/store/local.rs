@@ -31,5 +31,10 @@ impl Store for Folder {
         Ok(Some(ReaderStream::with_capacity(file.take((last + 1).saturating_sub(first)), 64 << 10).boxed()))
     }
     async fn size(&self, blob: &str) -> Result<Option<u64>> { match fs::metadata(self.path(blob)).await { Ok(m) => Ok(Some(m.len())), Err(e) if e.kind() == ErrorKind::NotFound => Ok(None), Err(e) => Err(e.into()) } }
+    async fn copy(&self, from: &str, to: &str) -> Result<bool> {
+        let (from, to) = (self.path(from), self.path(to));
+        fs::create_dir_all(to.parent().expect("a folder")).await?;
+        match fs::hard_link(from, to).await { Ok(()) => Ok(true), Err(e) if e.kind() == ErrorKind::NotFound => Ok(false), Err(e) => Err(e.into()) }
+    }
     async fn delete(&self, blob: &str) -> Result<()> { match fs::remove_file(self.path(blob)).await { Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()), _ => Ok(()) } }
 }

@@ -1,6 +1,6 @@
 //! One file: reading, writing, deleting, moving and copying it.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use axum::{Json, body::Body, extract::{FromRequest, Multipart, Path, Query, Request, State}, http::{HeaderMap, Method, StatusCode, header}, response::Response};
 use chrono::{DateTime, Utc};
 use deadpool_postgres::GenericClient;
@@ -8,7 +8,7 @@ use kernel::{Ctx, Error, Open, Result, events::Events};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::Row;
-use crate::{Files, bucket::{Action, Bucket, Judge}, names, serve::{Cache, How}, upload::Upload};
+use crate::{Files, bucket::{Action, Bucket, Judge}, names, picture::Wish, serve::{Cache, How}, upload::Upload};
 
 type S = State<Arc<Files>>;
 pub type At = Path<(String, String)>;
@@ -73,16 +73,24 @@ impl Files {
     }
 }
 
-#[derive(Deserialize)] pub struct Asked { download: Option<String> }
-impl Asked {
-    /// `?download` saves the file under its own name, `?download=name` under another.
-    pub fn save(&self) -> Option<String> { self.download.clone().filter(|d| !matches!(d.as_str(), "0" | "false")).map(|d| if matches!(d.as_str(), "1" | "true") { String::new() } else { d }) }
+/// `?download` saves the file under its own name, `?download=name` under another.
+pub fn save(asked: Option<String>) -> Option<String> { asked.filter(|d| !matches!(d.as_str(), "0" | "false")).map(|d| if matches!(d.as_str(), "1" | "true") { String::new() } else { d }) }
+#[derive(Deserialize)] pub struct Asked { pub download: Option<String> }
+pub async fn get(State(files): S, ctx: Open, Path((bucket, key)): At, Query(asked): Query<Asked>, method: Method, headers: HeaderMap) -> Result<Response> { files.send(&ctx, &bucket, &key, asked, None, method, &headers).await }
+/// The same, and pictures in another size: `?width=200&format=auto`.
+pub async fn show(State(files): S, ctx: Open, Path((bucket, key)): At, Query(mut query): Query<HashMap<String, String>>, method: Method, headers: HeaderMap) -> Result<Response> {
+    let wish = Wish::read(&query)?;
+    files.send(&ctx, &bucket, &key, Asked { download: query.remove("download") }, wish, method, &headers).await
 }
-pub async fn get(State(files): S, ctx: Open, Path((bucket, key)): At, Query(asked): Query<Asked>, method: Method, headers: HeaderMap) -> Result<Response> {
-    let bucket = files.bucket(&bucket).await?;
-    let object = files.seen(&Judge::new(&files.app, &ctx), &bucket, &key, Action::Read).await?;
-    let cache = if bucket.public { Cache::Public(bucket.cache_seconds) } else { Cache::Private(bucket.cache_seconds) };
-    files.serve(&object, How { head: method == Method::HEAD, save: asked.save(), cache }, &headers).await
+impl Files {
+    #[allow(clippy::too_many_arguments)]
+    async fn send(&self, ctx: &Ctx, bucket: &str, key: &str, asked: Asked, wish: Option<Wish>, method: Method, headers: &HeaderMap) -> Result<Response> {
+        let bucket = self.bucket(bucket).await?;
+        let object = self.seen(&Judge::new(&self.app, ctx), &bucket, key, Action::Read).await?;
+        let cache = if bucket.public { Cache::Public(bucket.cache_seconds) } else { Cache::Private(bucket.cache_seconds) };
+        let how = How { head: method == Method::HEAD, save: save(asked.download), cache };
+        match wish { Some(wish) => self.picture(&object, wish, how, headers).await, None => self.serve(&object, how, headers).await }
+    }
 }
 
 fn text(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<String> { headers.get(name)?.to_str().ok().map(str::to_owned) }
