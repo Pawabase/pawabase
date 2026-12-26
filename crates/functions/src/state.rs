@@ -108,6 +108,7 @@ impl Functions {
             }
             let key: Option<String> = client.query_opt("SELECT shown FROM pb.api_keys WHERE kind = 'publishable' AND revoked_at IS NULL ORDER BY created_at LIMIT 1", &[]).await?.map(|r| r.get(0));
             env.insert("PAWABASE_URL".into(), app.settings.public_url.clone());
+            env.insert("PAWABASE_PROJECT".into(), "project".into()); // the client wants one; a server has only this one
             env.insert("PAWABASE_KEY".into(), key.unwrap_or_default());
             Ok(env)
         }).await

@@ -35,6 +35,16 @@ type Start = Shared<BoxFuture<'static, Option<Arc<Live>>>>;
 
 /// One process.
 struct Live { http: reqwest::Client, word: String, running: AtomicUsize, used: Mutex<Instant>, over: AtomicBool, pid: Option<u32> }
+enum Lost { /// Nothing of the call was run, so it may be sent again.
+    Unreached, Failed(Failure) }
+impl From<Failure> for Lost { fn from(failure: Failure) -> Self { Self::Failed(failure) } }
+impl Live {
+    /// The line to it broke. When it died, that is known a moment later: until then, the next call would be sent to it too.
+    async fn lost(&self, error: &reqwest::Error) -> Lost {
+        for _ in 0..100 { if self.over.load(Ordering::Acquire) { break; } sleep(Duration::from_millis(10)).await; }
+        if error.is_connect() { Lost::Unreached } else { Failure::Crashed("the functions process ended while it ran".into()).into() }
+    }
+}
 struct Running<'a>(&'a Live);
 impl Drop for Running<'_> { fn drop(&mut self) { self.0.running.fetch_sub(1, Ordering::AcqRel); *lock(&self.0.used) = Instant::now(); } }
 
@@ -63,22 +73,32 @@ impl Runtime {
 
     /// Runs one packed call. `patience`: how long to wait for the process to start.
     pub async fn run(self: &Arc<Self>, packed: Bytes, time: Duration, patience: Duration) -> Result<Reply, Failure> {
+        match self.once(packed.clone(), time, patience).await {
+            // it had died and we did not know yet: the call never reached it
+            Err(Lost::Unreached) => self.once(packed, time, patience).await,
+            other => other,
+        }.map_err(|lost| match lost { Lost::Failed(failure) => failure, Lost::Unreached => Failure::NotStarted })
+    }
+    /// Waits until there is a process to run calls in.
+    pub async fn ready(self: &Arc<Self>, patience: Duration) -> bool { timeout(patience, self.start()).await.ok().flatten().is_some() }
+
+    async fn once(self: &Arc<Self>, packed: Bytes, time: Duration, patience: Duration) -> Result<Reply, Lost> {
         let started = self.start();
         let live = timeout(patience, started).await.ok().flatten().ok_or(Failure::NotStarted)?;
         live.running.fetch_add(1, Ordering::AcqRel);
         let _running = Running(&live);
-        let gone = |_| Failure::Crashed("the functions process ended while it ran".into());
         // it waits for a place, then runs: either may take the whole time
-        let reply = live.http.post("http://functions/run").header(wire::WORD, &live.word).header(wire::TIME, time.as_millis() as u64).timeout(time * 2 + Duration::from_secs(3)).body(packed).send().await.map_err(gone)?;
+        let reply = live.http.post("http://functions/run").header(wire::WORD, &live.word).header(wire::TIME, time.as_millis() as u64).timeout(time * 2 + Duration::from_secs(3)).body(packed).send().await;
+        let reply = match reply { Ok(reply) => reply, Err(error) => return Err(live.lost(&error).await) };
         let (status, headers) = (reply.status().as_u16(), reply.headers().clone());
-        let body = reply.bytes().await.map_err(gone)?;
+        let body = match reply.bytes().await { Ok(body) => body, Err(error) => return Err(live.lost(&error).await) };
         match headers.get(wire::ENDED).map(|v| v.as_bytes()) {
             None if headers.contains_key(wire::LOGS) => Ok(Reply { status, headers, body }),
-            None => Err(Failure::Crashed("the function ended without an answer".into())),
-            Some(b"time") => Err(Failure::Time),
-            Some(b"busy") => Err(Failure::Busy),
-            Some(b"too_large") => Err(Failure::TooLarge),
-            Some(_) => Err(Failure::Crashed(String::from_utf8_lossy(&body).into_owned())),
+            None => Err(Failure::Crashed("the function ended without an answer".into()).into()),
+            Some(b"time") => Err(Failure::Time.into()),
+            Some(b"busy") => Err(Failure::Busy.into()),
+            Some(b"too_large") => Err(Failure::TooLarge.into()),
+            Some(_) => Err(Failure::Crashed(String::from_utf8_lossy(&body).into_owned()).into()),
         }
     }
 

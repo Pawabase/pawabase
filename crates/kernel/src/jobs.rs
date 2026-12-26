@@ -67,11 +67,9 @@ impl Jobs {
         let kinds: Vec<&str> = app.jobs.handlers.read().unwrap().keys().copied().collect();
         let client = app.db().await?;
         // one whose server died has a lock that ran out
-        let sql = "WITH next AS (
-                     SELECT id FROM (
-                       (SELECT id, due_at FROM pb.jobs WHERE state = 'waiting' AND due_at <= now() AND kind = ANY($2) ORDER BY due_at LIMIT $1 FOR UPDATE SKIP LOCKED)
-                       UNION ALL (SELECT id, due_at FROM pb.jobs WHERE state = 'running' AND locked_until < now() AND kind = ANY($2) ORDER BY locked_until LIMIT $1 FOR UPDATE SKIP LOCKED)
-                     ) due ORDER BY due_at LIMIT $1)
+        let sql = "WITH due AS (SELECT id, due_at FROM pb.jobs WHERE state = 'waiting' AND due_at <= now() AND kind = ANY($2) ORDER BY due_at LIMIT $1 FOR UPDATE SKIP LOCKED),
+                     lost AS (SELECT id, due_at FROM pb.jobs WHERE state = 'running' AND locked_until < now() AND kind = ANY($2) ORDER BY locked_until LIMIT $1 FOR UPDATE SKIP LOCKED),
+                     next AS (SELECT id FROM (SELECT * FROM due UNION ALL SELECT * FROM lost) both_of_them ORDER BY due_at LIMIT $1)
                    UPDATE pb.jobs j SET state = 'running', attempts = attempts + 1, started_at = now(), locked_until = now() + make_interval(secs => $3)
                    FROM next WHERE j.id = next.id RETURNING j.id, j.kind, j.target, j.payload, j.started_by, j.event_id, j.depth, j.attempts, j.max_attempts, j.created_at";
         let rows = client.query(&client.prepare_cached(sql).await?, &[&most, &kinds, &(LONGEST.as_secs_f64() + 30.0)]).await?;

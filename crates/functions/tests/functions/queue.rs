@@ -7,7 +7,7 @@ use crate::world::World;
 const COUNT: &str = "export default async (req: Request, ctx: any) => { const data = await req.json(); await ctx.sql`INSERT INTO ran (what, trigger) VALUES (${JSON.stringify(data)}, ${JSON.stringify(ctx.trigger)})`; if (data?.fail) throw new Error('not now'); return { done: data } }";
 async fn world(name: &str) -> World {
     let world = World::new(name).await;
-    world.sql("CREATE TABLE public.ran (id serial PRIMARY KEY, what text, trigger text, at timestamptz DEFAULT clock_timestamp()); GRANT ALL ON public.ran, SEQUENCE public.ran_id_seq TO pawabase_sql").await;
+    world.sql("CREATE TABLE public.ran (id serial PRIMARY KEY, what text, trigger text, at timestamptz DEFAULT clock_timestamp()); GRANT ALL ON public.ran TO pawabase_sql; GRANT ALL ON SEQUENCE public.ran_id_seq TO pawabase_sql").await;
     world.function("count", COUNT, json!({"sql": true})).await;
     world
 }

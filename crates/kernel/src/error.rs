@@ -32,11 +32,16 @@ impl Error {
 impl std::fmt::Display for Error { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{}: {}", self.code, self.message) } }
 impl std::error::Error for Error {}
 
+/// Left on the answer, for the request log.
+#[derive(Clone, Debug)]
+pub struct Said { pub code: &'static str, pub message: String }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let said = Said { code: self.code, message: self.message.clone() };
         let mut body = json!({"error": self.code, "message": self.message});
         if let Some(details) = self.details { body["details"] = details; }
         let mut response = (self.status, Json(body)).into_response();
+        response.extensions_mut().insert(said);
         if let Some(seconds) = self.retry_after { response.headers_mut().insert("retry-after", HeaderValue::from(seconds)); }
         response
     }

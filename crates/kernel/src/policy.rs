@@ -136,10 +136,15 @@ impl Cond {
                     let Operand::Literal(Value::String(pattern)) = &right else { return wrong(format!("{here}: the pattern must be written out")) };
                     if let Err(e) = Regex::new(pattern) { return wrong(format!("{here}: not a pattern: {e}")); }
                 }
+                if op == Op::In && matches!(&right, Operand::Literal(v) if !v.is_array()) { return wrong(format!("{here}: expected a list on the right")); }
                 if op == Op::Grants && left.is_record() { return wrong(format!("{here}: what is held must come from $auth")); }
                 if left.is_record() && right.is_record() && matches!(op, Op::In | Op::StartsWith | Op::EndsWith) { return wrong(format!("{here}: cannot compare two fields this way")); }
-                let test = Self::Test(op, left, right);
-                if key == "not_in" { Self::Not(Box::new(test)) } else { test }
+                if key != "not_in" { Self::Test(op, left, right) } else {
+                    // something not known about the caller is not "not in the list"
+                    let mut all: Vec<Self> = [&left, &right].into_iter().filter(|o| matches!(o, Operand::Path(_)) && !o.is_record()).map(|o| Self::Exists(o.clone())).collect();
+                    all.push(Self::Not(Box::new(Self::Test(op, left, right))));
+                    if all.len() == 1 { all.remove(0) } else { Self::All(all) }
+                }
             }
             other => return wrong(format!("{at}: there is no condition called \"{other}\"")),
         })
