@@ -43,7 +43,7 @@ move() {
   step "Getting ready"
   move_clear; small_swap 3500; docker_login
   docker exec pawabase cat /aio/release.json | tr -d ' \n' | sed 's/.*"parts":{\([^}]*\)}.*/\1/' | tr ',' '\n' | tr -d '"' | while IFS=: read -r part version; do
-    [ "$part" = studio ] || set_version "$part" "$version"
+    [ "$part" = studio ] || ! runs "$part" || set_version "$part" "$version"
   done
   $COMPOSE pull --quiet
   step "Making the new database"
