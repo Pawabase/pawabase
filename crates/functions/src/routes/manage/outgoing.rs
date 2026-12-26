@@ -88,8 +88,11 @@ pub async fn create(
         Some(&new.description),
     )?;
     let (id, secret) = (kernel::id(), new_secret());
+    // one without a name goes by its id, which no one had to think up and so is not checked
+    if let Some(name) = &new.name {
+        names::name(name)?;
+    }
     let name = new.name.clone().unwrap_or_else(|| id.to_lowercase());
-    names::name(&name)?;
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
     let client = app.db().await?;
     let made = client
