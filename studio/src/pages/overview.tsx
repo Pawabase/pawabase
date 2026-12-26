@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { overview } from "@/api/project";
-import { bytes, count, took } from "@/lib/format";
+import { bytes, count, took, plural } from "@/lib/format";
 import { useConnection } from "@/lib/connection";
 import { connectSnippets } from "@/lib/snippets";
 import { Bars } from "@/ui/chart";
@@ -23,8 +23,8 @@ export default function Overview() {
       </Card>
       <div className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line lg:grid-cols-4">
         <Figure to="/users" label="Users" value={count(data.users)} />
-        <Figure to="/tables" label="Database" value={bytes(data.database.bytes)} note={`${count(data.database.tables)} tables`} />
-        <Figure to="/files" label="Files" value={bytes(data.files.bytes)} note={`${count(data.files.count)} files`} />
+        <Figure to="/tables" label="Database" value={bytes(data.database.bytes)} note={plural(data.database.tables, "table")} />
+        <Figure to="/files" label="Files" value={bytes(data.files.bytes)} note={plural(data.files.count, "file")} />
         <Figure to="/jobs" label="Jobs" value={count(data.jobs.waiting + data.jobs.running)} note={data.jobs.failed_today ? <span className="text-danger">{count(data.jobs.failed_today)} failed today</span> : "waiting or running"} />
       </div>
       <Card title="Connect your app">
