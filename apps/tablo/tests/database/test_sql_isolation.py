@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import pytest
 from gatekit import PawabaseError
 from tablo.database.console import fetch_read_only
+from tablo.database.internal import _documents
 from tablo.engine import isolation
 from tablo.engine.isolation import developer_source, role_name, role_url
 from tablo.engine.source import DataSourcePool
@@ -168,3 +169,10 @@ async def test_a_user_with_createrole_is_enough(world, database_url):
         await world.admin.client.execute_script(
             f'DROP OWNED BY {name} CASCADE; DROP OWNED BY "{role_name(world.mine)}" CASCADE; DROP ROLE "{role_name(world.mine)}"; DROP ROLE {name}'
         )
+
+
+async def test_json_columns_are_found_by_their_type(world):
+    """Text that only looks like JSON stays text."""
+    sql = await developer_source(world.platform, world.state)
+    query = """SELECT '["a"]'::jsonb AS list, '{"b": 1}'::json AS thing, '[not json' AS words, 1 AS n"""
+    assert await _documents(sql, query, await sql.fetch(query)) == {"list": {"type": "json"}, "thing": {"type": "json"}}
