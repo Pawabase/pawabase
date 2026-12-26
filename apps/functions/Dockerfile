@@ -11,13 +11,18 @@ RUN npm run build
 FROM node:22-slim AS esbuild
 RUN npm install --no-audit --no-fund --prefix /esbuild esbuild@0.25.8 && cp "$(find /esbuild/node_modules/@esbuild -name esbuild -type f | head -1)" /usr/local/bin/esbuild
 
+# Spin has its own name for each processor. Only the one being built for is fetched
+FROM scratch AS spin-amd64
+ADD https://github.com/spinframework/spin/releases/download/v4.4.0/spin-v4.4.0-static-linux-amd64.tar.gz /spin.tgz
+FROM scratch AS spin-arm64
+ADD https://github.com/spinframework/spin/releases/download/v4.4.0/spin-v4.4.0-static-linux-aarch64.tar.gz /spin.tgz
+FROM spin-${TARGETARCH} AS spin
+
 # What it takes to make the parts below stays here: only the results go into the image
 FROM python:3.12-slim AS made
-ARG TARGETARCH=amd64
-ARG SPIN=4.4.0
 RUN pip install --no-cache-dir uv==0.11.32
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
-ADD https://github.com/spinframework/spin/releases/download/v${SPIN}/spin-v${SPIN}-static-linux-${TARGETARCH}.tar.gz /tmp/spin.tgz
+COPY --from=spin /spin.tgz /tmp/spin.tgz
 RUN tar xzf /tmp/spin.tgz -C /usr/local/bin spin
 COPY packages/gatekit /srv/packages/gatekit
 WORKDIR /srv/apps/functions

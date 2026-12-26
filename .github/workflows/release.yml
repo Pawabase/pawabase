@@ -93,7 +93,7 @@ jobs:
 
   release:
     needs: [check, join, stack]
-    if: always() && needs.check.result == 'success' && (needs.stack.result == 'success' || needs.stack.result == 'skipped') && (needs.join.result == 'success' || needs.join.result == 'skipped')
+    if: always() && needs.check.result == 'success' && (needs.stack.result == 'success' || needs.check.outputs.service == 'yes') && (needs.join.result == 'success' || needs.check.outputs.service == 'no')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
