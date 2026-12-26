@@ -226,7 +226,7 @@ The first one is the outermost: it sees the request first and the answer last.
 Limit by anything:
 
 ```rust
-Limit::per_minute(10).by(|req| req.header("x-api-key").map(str::to_owned))
+Limit::per_minute(10).by(|req| req.header("x-api-key"))
 Limit::new(5, "15m")                      // five in fifteen minutes
 ```
 

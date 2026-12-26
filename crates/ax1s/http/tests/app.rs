@@ -101,6 +101,7 @@ async fn mistakes_are_answered_clearly() {
 
     for path in ["/panic", "/secret"] {
         let reply = app.get(path).await;
+        assert_eq!(reply.header("x-way"), Some("ab"));
         assert_eq!(reply.status(), 500);
         assert_eq!(reply.json::<Value>()["message"], "Something went wrong.");
     }

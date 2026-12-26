@@ -29,7 +29,6 @@ ax1s-scheduler = { path = "crates/scheduler", version = "0.1.0" }
 ax1s-cache = { path = "crates/cache", version = "0.1.0" }
 ax1s-dns = { path = "crates/dns", version = "0.1.0" }
 
-async-compression = { version = "0.4", features = ["tokio", "gzip", "brotli"] }
 brotli = "8"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }

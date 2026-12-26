@@ -1,7 +1,8 @@
 //! What happens around a handler: each layer sees the request first and the answer last.
 
-use crate::{IntoResponse, Request, Response, handler::Endpoint};
-use std::{pin::Pin, sync::Arc};
+use crate::{Error, IntoResponse, Request, Response, handler::Endpoint};
+use futures_util::FutureExt;
+use std::{panic::AssertUnwindSafe, pin::Pin, sync::Arc};
 
 pub(crate) type Answering<'a> = Pin<Box<dyn Future<Output = Response> + Send + 'a>>;
 
@@ -75,7 +76,17 @@ impl Next {
                 self.at += 1;
                 layer.call(req, self).await
             }
-            None => chain.end.call(req).await,
+            // A panic in a handler is that request's trouble, and not the connection's. It is caught
+            // here, so that the layers still see an answer.
+            None => calm(chain.end.call(req)).await,
         }
     }
+}
+
+/// The answer, or a 500 when making it panicked.
+pub(crate) async fn calm(answer: impl Future<Output = Response>) -> Response {
+    AssertUnwindSafe(answer)
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| Error::internal("A handler panicked.").into_response())
 }

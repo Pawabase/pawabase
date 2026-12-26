@@ -2,16 +2,15 @@
 
 use crate::{
     Error, IntoResponse, Next, Request, Response, Result, Status,
-    chain::{Answering, Chain, Layer},
+    chain::{Answering, Chain, Layer, calm},
     context::{Context, Pattern},
     handler::Endpoint,
     routes::Routes,
     shared::{Shared, short},
 };
-use futures_util::FutureExt;
 use http::{HeaderValue, Method, header::ALLOW};
 use smallvec::SmallVec;
-use std::{net::SocketAddr, panic::AssertUnwindSafe, sync::Arc};
+use std::{net::SocketAddr, sync::Arc};
 
 /// The app as it runs. Nothing in it changes any more.
 pub(crate) struct Router {
@@ -100,10 +99,7 @@ impl Router {
             },
         };
         req.extensions_mut().insert(context);
-        // A panic in a handler is that request's trouble, and not the connection's.
-        AssertUnwindSafe(Next::new(chain).run(req)).catch_unwind().await.unwrap_or_else(|_| {
-            Error::internal("A handler panicked.").into_response()
-        })
+        calm(Next::new(chain).run(req)).await
     }
 
     fn find<'a>(&'a self, req: &'a Request) -> Option<matchit::Match<'a, 'a, &'a Target>> {
