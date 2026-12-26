@@ -1,7 +1,6 @@
-"""Metrics you can ask for by name, and logs you can search: what Studio's Metrics, Logs and Alarms read.
+"""Metrics you can ask for by name, and logs you can search: what alarms watch and log search reads.
 
-Everything here reads what the platform already records; nothing writes. A metric is a number over a window of
-time (``requests`` in the last hour), or the same number bucketed into a chart. Alarms use the first form.
+Everything here reads what the platform already records; nothing writes. A metric is one number over a window of time (``requests`` in the last hour).
 """
 
 from __future__ import annotations
@@ -17,13 +16,12 @@ from control.container import Control
 from control.delivery.secrets.models import Secret
 from control.observe import feeds, mail
 from control.observe.activity.models import ActivityEvent
-from control.observe.health.system_health import aware, percentile
+from control.observe.common import aware
 from control.observe.requests import areas
 from control.observe.requests.ingest import REQUESTS_METRIC
 from control.observe.requests.models import MetricCounter, RequestLog
 
 ROW_CAP = 20000
-WORKER_TTL = timedelta(seconds=45)
 
 
 def _spec(label: str, unit: str, description: str, *, instant: bool = False) -> dict[str, Any]:
@@ -40,21 +38,18 @@ METRICS: dict[str, dict[str, Any]] = {
     "latency_p95": _spec(
         "Latency, 95th percentile", "ms", "Time under which 95% of requests were answered."
     ),
-    "jobs_failed": _spec("Failed jobs", "count", "Background jobs that failed."),
-    "job_failure_rate": _spec("Job failure rate", "%", "Share of finished jobs that failed."),
+    "jobs_failed": _spec("Failed background work", "count", "Runs started by an event, a schedule or the queue that failed for good."),
+    "job_failure_rate": _spec("Background failure rate", "%", "Share of finished background work that failed."),
     "jobs_waiting": _spec(
-        "Jobs waiting", "count", "Jobs queued or waiting to retry, right now.", instant=True
+        "Work waiting", "count", "Background work queued or waiting to be tried again, right now.", instant=True
     ),
-    "flow_runs": _spec("Flow runs", "count", "Flow executions."),
-    "flow_failures": _spec("Failed flow runs", "count", "Flow executions that failed."),
+    "function_runs": _spec("Function runs", "count", "Times a function ran."),
+    "function_failures": _spec("Failed function runs", "count", "Function runs that failed."),
     "events": _spec("Events", "count", "Events published."),
     "mail_sent": _spec("Mail sent", "count", "Messages handed to the mail provider."),
     "mail_failed": _spec("Mail failed", "count", "Messages the provider refused."),
     "webhook_failures": _spec(
         "Failed webhook deliveries", "count", "Outbound deliveries that gave up."
-    ),
-    "workers_alive": _spec(
-        "Workers alive", "count", "Queue workers that reported in recently.", instant=True
     ),
     "secrets_due": _spec(
         "Secrets due for rotation",
@@ -63,198 +58,71 @@ METRICS: dict[str, dict[str, Any]] = {
         instant=True,
     ),
 }
+#: What alarms made before functions replaced flows watch, and what they watch now.
+RENAMED = {"flow_runs": "function_runs", "flow_failures": "function_failures"}
+
+
+def spec_of(metric: str) -> dict[str, Any]:
+    """What is said about *metric*, also when an alarm still watches one that is gone."""
+    return METRICS.get(RENAMED.get(metric, metric)) or _spec(metric, "count", "This is no longer measured.")
+
+
+def percentile(values: list[float], fraction: float) -> float | None:
+    ordered = sorted(value for value in values if value is not None)
+    return round(ordered[min(len(ordered) - 1, int(len(ordered) * fraction))], 2) if ordered else None
 
 
 def aware_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _bucket(
-    points: list[tuple[datetime | None, float]], start: datetime, period: timedelta, count: int
-) -> list[float]:
-    out = [0.0] * count
-    for moment, amount in points:
-        moment = aware(moment)
-        if moment is None or moment < start:
-            continue
-        index = int((moment - start) / period)
-        if 0 <= index < count:
-            out[index] += amount
-    return out
+async def _requests(metric: str, start: datetime) -> float | None:
+    """The metrics made from the per-minute request counters."""
+    rows = await MetricCounter.filter(name=REQUESTS_METRIC, window__gte=start).values("tags", "value", "count")
+    total = sum(row["count"] for row in rows)
+    if metric == "latency_avg":
+        return round(sum(row["value"] for row in rows) / total, 2) if total else None
+    if metric == "requests":
+        return float(total)
+    failed = sum(row["count"] for row in rows if ("status=4xx" if metric == "errors_4xx" else "status=5xx") in row["tags"])
+    if metric == "error_rate":
+        return round(failed / total * 100, 2) if total else None
+    return float(failed)
 
 
-async def _points(
-    n: Control, metric: str, start: datetime
-) -> list[tuple[datetime | None, float, float]]:
-    """Raw (time, amount, weight) rows behind a metric. The weight is what an average is divided by."""
-    if metric in ("requests", "errors_5xx", "errors_4xx", "error_rate", "latency_avg"):
-        rows = await MetricCounter.filter(name=REQUESTS_METRIC, window__gte=start).values(
-            "window", "tags", "value", "count"
-        )
-        out = []
-        for row in rows:
-            tags = row["tags"]
-            if (
-                metric == "requests"
-                or metric == "errors_5xx"
-                and "status=5xx" in tags
-                or metric == "errors_4xx"
-                and "status=4xx" in tags
-            ):
-                out.append((row["window"], row["count"], 0))
-            elif metric == "error_rate":
-                out.append(
-                    (row["window"], row["count"] if "status=5xx" in tags else 0, row["count"])
-                )
-            elif metric == "latency_avg":
-                out.append((row["window"], row["value"], row["count"]))
-        return out
-    if metric == "latency_p95":
-        rows = (
-            await RequestLog.filter(started_at__gte=start.isoformat())
-            .order_by("-id")
-            .limit(ROW_CAP)
-            .values("started_at", "duration_ms")
-        )
-        out = []
-        for row in rows:
-            try:
-                out.append((datetime.fromisoformat(row["started_at"]), row["duration_ms"], 0))
-            except ValueError:
-                continue
-        return out
-    if metric in ("jobs_failed", "job_failure_rate"):
-        rows = await feeds.rows(n, "jobs", since=start, cap=ROW_CAP, status=("failed", "succeeded"))
-        return [(r["created_at"], 1 if r["status"] == "failed" else 0, 1) for r in rows]
-    if metric in ("flow_runs", "flow_failures"):
-        rows = await feeds.rows(n, "flow_runs", since=start, cap=ROW_CAP)
-        return [
-            (r["created_at"], 1 if metric == "flow_runs" or r["status"] == "failed" else 0, 0)
-            for r in rows
-        ]
-    if metric == "events":
-        rows = (
-            await ActivityEvent.filter(occurred_at__gte=start)
-            .limit(ROW_CAP)
-            .values(created_at="occurred_at")
-        )
-        return [(r["created_at"], 1, 0) for r in rows]
-    if metric in ("mail_sent", "mail_failed"):
-        want = "sent" if metric == "mail_sent" else "failed"
-        rows, _ = await mail.messages(n, since=start, status=want)
-        return [(r["created_at"], 1, 0) for r in rows]
-    if metric == "webhook_failures":
-        rows = await feeds.rows(n, "webhook_deliveries", since=start, cap=ROW_CAP, status="failed")
-        return [(r["created_at"], 1, 0) for r in rows]
-    return []
+async def _functions(n: Control, metric: str, minutes: int) -> float | None:
+    told = await feeds.functions_lately(n, minutes)
+    work = told["work"]
+    if metric == "job_failure_rate":
+        return round(work["failed"] / work["finished"] * 100, 2) if work["finished"] else None
+    return float({
+        "function_runs": told["runs"]["total"], "function_failures": told["runs"]["failed"], "jobs_failed": work["failed"], "jobs_waiting": work["waiting"],
+        "webhook_failures": told["deliveries"]["failed"],
+    }[metric])  # fmt: skip
 
 
-async def instant(n: Control, metric: str) -> float | None:
+async def _secrets_due() -> float:
     now = aware_now()
-    if metric == "jobs_waiting":
-        return float(len(await feeds.rows(n, "jobs", status=("queued", "retrying"))))
-    if metric == "workers_alive":
-        rows = [w.last_seen for w in await feeds.workers(n) if w.kind == "worker" and w.status == "running"]
-        return float(sum(1 for seen in rows if seen and aware(seen) >= now - WORKER_TTL))
-    if metric == "secrets_due":
-        due = 0
-        for secret in await Secret.all():
-            since = secret.rotated_at or secret.created_at
-            if (
-                secret.rotate_every_days
-                and since
-                and (now - aware(since)).days >= secret.rotate_every_days
-            ):
-                due += 1
-        return float(due)
-    return None
-
-
-def _combine(
-    metric: str,
-    points: list[tuple[datetime | None, float, float]],
-    start: datetime,
-    period: timedelta,
-    count: int,
-) -> list[float | None]:
-    """One value per bucket, or None where a bucket has nothing to average."""
-    amounts = _bucket([(t, a) for t, a, _ in points], start, period, count)
-    weights = _bucket([(t, w) for t, _, w in points], start, period, count)
-    if metric in ("error_rate", "latency_avg", "job_failure_rate"):
-        return [
-            round(a / w * (100 if metric != "latency_avg" else 1), 2) if w else None
-            for a, w in zip(amounts, weights, strict=True)
-        ]
-    if metric == "latency_p95":
-        groups: list[list[float]] = [[] for _ in range(count)]
-        for moment, amount, _ in points:
-            moment = aware(moment)
-            if moment is None or moment < start:
-                continue
-            index = int((moment - start) / period)
-            if 0 <= index < count:
-                groups[index].append(amount)
-        return [percentile(g, 0.95) for g in groups]
-    return [round(a, 2) for a in amounts]
-
-
-async def series(n: Control, metric: str, minutes: int, period_minutes: int) -> dict[str, Any]:
-    """A metric over the last ``minutes``, one value per ``period_minutes``."""
-    if metric not in METRICS:
-        raise KeyError(metric)
-    period = timedelta(minutes=max(1, period_minutes))
-    count = max(1, min(int(minutes / max(1, period_minutes)), 500))
-    end = aware_now().replace(second=0, microsecond=0)
-    start = end - period * count + timedelta(minutes=1)
-    spec = METRICS[metric]
-    if spec["instant"]:
-        value = await instant(n, metric)
-        return {
-            "metric": metric,
-            **spec,
-            "points": [],
-            "latest": value,
-            "start": start.isoformat(),
-            "end": end.isoformat(),
-        }
-    values = _combine(metric, await _points(n, metric, start), start, period, count)
-    points = [{"t": (start + period * i).isoformat(), "value": v} for i, v in enumerate(values)]
-    present = [v for v in values if v is not None]
-    return {
-        "metric": metric,
-        **spec,
-        "period_minutes": period_minutes,
-        "points": points,
-        "latest": next((v for v in reversed(values) if v is not None), None),
-        "max": max(present) if present else None,
-        "min": min(present) if present else None,
-        "average": round(sum(present) / len(present), 2) if present else None,
-        "start": start.isoformat(),
-        "end": end.isoformat(),
-    }
+    held = [(secret.rotated_at or secret.created_at, secret.rotate_every_days) for secret in await Secret.all()]
+    return float(sum(1 for since, days in held if days and since and (now - aware(since)).days >= days))
 
 
 async def value(n: Control, metric: str, minutes: int) -> float | None:
-    """One number for the last ``minutes``: the sum, or the average, rate or percentile the metric means."""
-    if METRICS[metric]["instant"]:
-        return await instant(n, metric)
+    """One number for the last ``minutes``: the count, average, rate or percentile the metric means. ``None`` when there is nothing to tell it from."""
     start = aware_now() - timedelta(minutes=minutes)
-    points = await _points(n, metric, start)
-    if not points:
-        return (
-            0.0
-            if metric not in ("latency_avg", "latency_p95", "error_rate", "job_failure_rate")
-            else None
-        )
-    amounts = sum(a for _, a, _ in points)
-    weights = sum(w for _, _, w in points)
-    if metric in ("error_rate", "job_failure_rate"):
-        return round(amounts / weights * 100, 2) if weights else None
-    if metric == "latency_avg":
-        return round(amounts / weights, 2) if weights else None
+    metric = RENAMED.get(metric, metric)
+    if metric in ("requests", "errors_5xx", "errors_4xx", "error_rate", "latency_avg"):
+        return await _requests(metric, start)
     if metric == "latency_p95":
-        return percentile([a for _, a, _ in points], 0.95)
-    return round(amounts, 2)
+        times = await RequestLog.filter(started_at__gte=start.isoformat()).order_by("-id").limit(ROW_CAP).values_list("duration_ms", flat=True)
+        return percentile(list(times), 0.95)
+    if metric == "events":
+        return float(await ActivityEvent.filter(occurred_at__gte=start).count())
+    if metric in ("mail_sent", "mail_failed"):
+        return float((await mail.summary(n, start)).by_status.get(metric.removeprefix("mail_"), 0))
+    if metric == "secrets_due":
+        return await _secrets_due()
+    return await _functions(n, metric, minutes) if metric in METRICS else None
 
 
 # ── logs ─────────────────────────────────────────────────────────────────
@@ -265,7 +133,7 @@ ALIASES = {"service": "area"}
 
 
 def parse_query(text: str) -> dict[str, Any]:
-    """``level:error source:flow:orders.pay "timed out" -healthcheck`` into filters and terms."""
+    """``level:error source:access "timed out" -healthcheck`` into filters and terms."""
     filters: dict[str, str] = {}
     terms: list[str] = []
     excluded: list[str] = []
@@ -322,27 +190,6 @@ async def search_logs(
     start = after or (aware_now() - timedelta(minutes=minutes))
     area = query["filters"].get("area")
     entries: list[dict[str, Any]] = []
-    # Flow runs write their own logs; they belong to ``flows``, so another area skips reading them at all.
-    runs = (
-        await feeds.in_full(n, await feeds.or_empty(feeds.rows(n, "flow_runs", since=start, cap=2000, include="logs"), set()))
-        if area in (None, "flows")
-        else []
-    )
-    for run in runs:
-        for item in run.logs or []:
-            entry = dict(item) if isinstance(item, dict) else {"message": str(item)}
-            entries.append(
-                {
-                    "at": str(
-                        entry.get("timestamp") or entry.get("at") or run.created_at.isoformat()
-                    ),
-                    "level": str(entry.get("level") or "info").lower(),
-                    "message": str(entry.get("message", "")),
-                    "source": f"flow:{run.flow}",
-                    "area": "flows",
-                    "request": run.request_id or "",
-                }
-            )
     requests = RequestLog.filter(started_at__gte=start.isoformat())
     if area:
         # Narrowed in the database by path prefix, so the 5,000-row window is spent on this area's requests.

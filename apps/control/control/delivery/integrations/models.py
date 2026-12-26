@@ -11,7 +11,7 @@ from control.platform.fields import AnyJSONField, ulid_pk
 class Integration(Model):
     """One integration (``bachs``) in one environment.
 
-    The logic of an integration is Pawabase's own code, so nothing here is a flow, route or hook the owner can open and change. What the
+    The logic of an integration is Pawabase's own code, so there is nothing here the owner can open and change. What the
     owner may shape is ``config``: limits and rules the integration's code reads. ``credentials`` is the provider's key and signing secret,
     sealed with the installation's key and never shown again. ``state`` is what Pawabase keeps while running it (counters).
     """

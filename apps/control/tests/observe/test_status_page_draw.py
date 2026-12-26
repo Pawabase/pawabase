@@ -43,7 +43,6 @@ async def test_a_part_that_does_not_answer_its_health_check_is_down():
 
     assert await status.probe(Silent(), "data") is False
     assert await status.probe(Answering(), "storage") is True
-    assert await status.probe(Silent(), "manual") is True  # nothing is watched, so nothing can be down
 
 
 def test_the_page_draws_every_part_with_ninety_days_and_shows_no_traffic_numbers():

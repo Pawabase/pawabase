@@ -1,4 +1,4 @@
-"""Environment analytics: persisted request counts, events and flow runs over time."""
+"""Environment analytics: persisted request counts, events and function runs over time."""
 
 from datetime import UTC, datetime
 

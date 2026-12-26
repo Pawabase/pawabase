@@ -88,10 +88,6 @@ class Install(BaseModel):
         max_length=300,
         description="The signing secret of a webhook endpoint you made in the Bachs dashboard. Leave out to have one made for you.",
     )
-    replace_legacy: bool = Field(
-        default=False,
-        description="Remove the first version's editable flows, routes, webhook and secrets, which Pawabase now runs itself.",
-    )
 
 
 class Webhook(BaseModel):
@@ -184,9 +180,9 @@ class Settings(BaseModel):
     require_email: bool | None = Field(
         default=None, description="Refuse a payment started without the buyer's email."
     )
-    before_start_flow: str | None = Field(
+    before_start_function: str | None = Field(
         default=None,
-        description="The name of your flow that is asked about each payment first. Empty: none.",
+        description="The name of your function that is asked about each payment first. Empty: none.",
     )
     max_pending_per_user: int | None = Field(
         default=None, description="Unpaid payments one person may have open at once. 0 is no limit."
@@ -268,7 +264,7 @@ def register(r: Router) -> None:
         summary="Install Bachs payments: the project's tables, Pawabase's built-in endpoints and the webhook",
     )
     async def bachs_install(ctx: HttpContext, payload: Install):
-        """Check the key, then add the two tables (or reuse yours, if you already have usable ones) and connect the webhook. The payment logic is Pawabase's own; no flow, route or hook is created. Refuses, changing nothing, if a table of that name exists but can't be used as it is."""
+        """Check the key, then add the two tables (or reuse yours, if you already have usable ones) and connect the webhook. The payment logic is Pawabase's own; nothing else is created. Refuses, changing nothing, if a table of that name exists but can't be used as it is."""
         manage(ctx)
         n = control_of(ctx)
         try:
@@ -277,7 +273,6 @@ def register(r: Router) -> None:
                 api_key=payload.api_key,
                 public_url=payload.public_url,
                 webhook_secret=payload.webhook_secret,
-                replace_legacy=payload.replace_legacy,
             )
         except IntegrationError as exc:
             raise _problem(exc) from exc
@@ -362,7 +357,7 @@ def register(r: Router) -> None:
         summary="Change the project's rules for Bachs payments",
     )
     async def bachs_settings(ctx: HttpContext, payload: Settings):
-        """Limits, accepted currencies, allowed redirect hosts, checkout expiry, whether an email is required, and the project's own before-start flow. Anything left out stays as it was."""
+        """Limits, accepted currencies, allowed redirect hosts, checkout expiry, whether an email is required, and the project's own before-start function. Anything left out stays as it was."""
         manage(ctx)
         try:
             saved = await service.save_settings(control_of(ctx), payload.model_dump(exclude_unset=True))
@@ -412,7 +407,7 @@ def register(r: Router) -> None:
         summary="Start a real (sandbox, if the key is a sandbox key) payment to try the whole path",
     )
     async def bachs_test(ctx: HttpContext, payload: TestPayment):
-        """Start a payment through the built-in path, the way your app will, and return its checkout link. Your before-start flow, if you set one, is asked too."""
+        """Start a payment through the built-in path, the way your app will, and return its checkout link. Your before-start function, if you set one, is asked too."""
         manage(ctx)
         try:
             result = await service.test_payment(control_of(ctx), payload.model_dump())
@@ -445,7 +440,7 @@ def register(r: Router) -> None:
         summary="Refund a paid payment, in full or in part",
     )
     async def bachs_refund(ctx: HttpContext, reference: str, payload: Refund):
-        """One refund a payment. Bachs finishes it in the background; `bachs.refund.paid` or `bachs.refund.failed` tells your flows how it went."""
+        """One refund a payment. Bachs finishes it in the background; `bachs.refund.paid` or `bachs.refund.failed` tells your functions how it went."""
         manage(ctx)
         try:
             result = await service.refund_payment(

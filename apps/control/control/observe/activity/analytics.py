@@ -1,7 +1,7 @@
 """An environment's traffic and activity over time, for Studio's overview.
 
 Everything here is read from what the platform already records: request
-counters (:mod:`control.observe.requests.ingest`), the events seen and flowrun's flow runs (none while flowrun cannot be reached). Each range
+counters (:mod:`control.observe.requests.ingest`), the events seen and the functions' runs (none while Functions cannot be reached). Each range
 is cut into equal buckets aligned to the step, and the same span before it is
 summed for the "vs previous period" comparisons.
 """
@@ -61,14 +61,14 @@ def _totals() -> dict[str, float]:
         "bytes_in": 0,
         "bytes_out": 0,
         "events": 0,
-        "flow_runs": 0,
-        "flow_failures": 0,
+        "function_runs": 0,
+        "function_failures": 0,
     }
 
 
 def _summary(totals: dict[str, float]) -> dict[str, Any]:
     requests = int(totals["requests"])
-    runs = int(totals["flow_runs"])
+    runs = int(totals["function_runs"])
     return {
         "requests": requests,
         "errors": int(totals["errors"]),
@@ -77,9 +77,9 @@ def _summary(totals: dict[str, float]) -> dict[str, Any]:
         "bytes_in": int(totals["bytes_in"]),
         "bytes_out": int(totals["bytes_out"]),
         "events": int(totals["events"]),
-        "flow_runs": runs,
-        "flow_failures": int(totals["flow_failures"]),
-        "flow_success_rate": round((runs - totals["flow_failures"]) / runs * 100, 1)
+        "function_runs": runs,
+        "function_failures": int(totals["function_failures"]),
+        "function_success_rate": round((runs - totals["function_failures"]) / runs * 100, 1)
         if runs
         else None,
     }
@@ -87,7 +87,6 @@ def _summary(totals: dict[str, float]) -> dict[str, Any]:
 
 async def environment_analytics(
     n: Control,
-    
     range_name: str = DEFAULT_RANGE,
     window: tuple[datetime, datetime] | None = None,
 ) -> dict[str, Any]:
@@ -116,8 +115,8 @@ async def environment_analytics(
             "bytes_in": 0,
             "bytes_out": 0,
             "events": 0,
-            "flow_runs": 0,
-            "flow_failures": 0,
+            "function_runs": 0,
+            "function_failures": 0,
         }
         for i in range(count)
     ]
@@ -179,24 +178,15 @@ async def environment_analytics(
         if bucket is not None:
             bucket["events"] += row["n"]
 
-    down: set[str] = set()
-    stats: dict[str, Any] = {"buckets": [], "top_flows": [], "failures": []}
     try:
-        stats = await feeds.ask(
-            n, "flowrun", "/platform/v1/flow-stats",
-            params={"since": since.isoformat(), "start": start.isoformat(), "step_seconds": str(int(step.total_seconds()))},
-        )
-    except feeds.SourceDown as exc:
-        if n.has(exc.service):  # one this project left out is not one that is down
-            down.add(exc.service)
-    for item in stats["buckets"]:
+        work = await feeds.functions(n, since, start=start, step=int(step.total_seconds()))
+    except feeds.SourceDown:
+        work = feeds.NOTHING
+    for item in work["runs"]["buckets"]:
         bucket, totals = place(datetime.fromtimestamp(item["t"], UTC))
-        if totals is not None:
-            totals["flow_runs"] += item["runs"]
-            totals["flow_failures"] += item["failed"]
-        if bucket is not None:
-            bucket["flow_runs"] += item["runs"]
-            bucket["flow_failures"] += item["failed"]
+        for target in filter(None, (bucket, totals)):
+            target["function_runs"] += item["runs"]
+            target["function_failures"] += item["failed"]
 
     top_events = (
         await ActivityEvent.filter(occurred_at__gte=start)
@@ -206,8 +196,6 @@ async def environment_analytics(
         .limit(6)
         .values("name", "total")
     )
-    top_flows = [(item["name"], item["count"]) for item in stats["top_flows"]]
-    failures = stats["failures"]
     return {
         "range": range_name,
         "step_seconds": int(step.total_seconds()),
@@ -217,6 +205,6 @@ async def environment_analytics(
         "previous": _summary(previous),
         "series": series,
         "top_events": [{"name": r["name"], "count": r["total"]} for r in top_events],
-        "top_flows": [{"name": flow, "count": total} for flow, total in top_flows],
-        "recent_failures": failures,
+        "top_functions": work["top"],
+        "recent_failures": work["failures"],
     }

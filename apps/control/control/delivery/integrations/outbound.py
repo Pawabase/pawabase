@@ -1,4 +1,4 @@
-"""Outbound HTTP for flows and webhook delivery.
+"""Outbound HTTP for integrations.
 
 Sillo's :class:`~sillo.http.client.HTTPClient` is used for service-to-service
 calls. Outbound calls to arbitrary third parties need the exact status code
@@ -40,8 +40,7 @@ def check_target(
 ) -> None:
     """Refuse non-HTTP URLs, and private or loopback targets unless allowed.
 
-    Flows and webhooks are configured by developers but can be pointed
-    anywhere. Refusing internal addresses keeps them from reaching the
+    An address a developer sets can point anywhere. Refusing internal addresses keeps them from reaching the
     platform's own services or the cloud metadata endpoint. ``allow_hosts``
     names hosts the operator trusts (matched exactly, case-insensitively).
     """

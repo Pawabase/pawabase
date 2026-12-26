@@ -325,8 +325,7 @@ async def test_turning_billing_on_adds_tables_routes_and_webhook_events(billing)
     status = await api.studio.get(f"{ENV}/integrations/bachs")
     assert status["billing"]["enabled"] is True
     assert "POST /bachs/subscriptions" in status["billing"]["routes"]
-    # Nothing editable appears, and turning it on again changes nothing.
-    assert (await api.studio.get(f"{ENV}/flows"))["data"] == []
+    # Turning it on again changes nothing.
     again = await api.studio.post(f"{ENV}/integrations/bachs/billing")
     assert again["created_tables"] == []
 

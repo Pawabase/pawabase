@@ -206,7 +206,7 @@ def control(database_url, idhub, outbound, monkeypatch):
         tablo_url="http://tablo.test",
         storage_api_url="http://storage_api.test",
         realtime_url="http://realtime.test",
-        flowrun_url="http://flowrun.test",
+        functions_url="http://functions.test",
         mail_url="http://mail.test",
         ai_url="http://ai.test",
     )

@@ -43,13 +43,7 @@ class Reply:
         return json.loads(self.content) if self.content else None
 
 
-OWNED_ELSEWHERE = (
-    "/resources",
-    "/flows",
-    "/routes",
-    "/inbound-hooks",
-    "/events",
-)
+OWNED_ELSEWHERE = ("/resources", "/events")
 
 
 def _elsewhere(path: str) -> str | None:
@@ -60,12 +54,12 @@ def _elsewhere(path: str) -> str | None:
     if any(part in target for part in OWNED_ELSEWHERE) and target.startswith("/platform/v1/"):
         if "/mail" in target or "/secrets" in target or "/integrations" in target or "/domains" in target:
             return None
-        return "tablo" if "/resources" in target else "flowrun"
+        return "tablo" if "/resources" in target else "functions"
     return None
 
 
 class Http:
-    """Calls control, and answers tablo's and flowrun's paths from the stand-in so old tests keep their assertions."""
+    """Calls control, and answers tablo's and Functions' paths from the stand-in so old tests keep their assertions."""
 
     def __init__(self, inner: AsyncTestClient, instance: FakeInstance, default_headers: dict[str, str] | None = None) -> None:
         self.inner, self.instance, self.default_headers = inner, instance, default_headers or {}
@@ -75,7 +69,7 @@ class Http:
         owner = _elsewhere(path)
         path = for_control(path)
         if owner:
-            url = ("http://tablo:29653" if owner == "tablo" else "http://flowrun:46093") + path
+            url = ("http://tablo:29653" if owner == "tablo" else "http://functions:37619") + path
             request = httpx.Request(method, url, headers=headers, json=kwargs.get("json"), content=kwargs.get("content"), params=kwargs.get("params"))
             answer = self.instance.handle(request)
             return Reply(answer.status_code, answer.content, dict(answer.headers))
@@ -213,7 +207,7 @@ async def api(control, idhub, instance):
 
     async def emit(type_, data, **kwargs):
         event = await original(type_, data, **kwargs)
-        instance.flowrun.remember(event)
+        instance.functions.remember(event)
         return event
 
     control.events.emit = emit  # type: ignore[method-assign]

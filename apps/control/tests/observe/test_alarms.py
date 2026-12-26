@@ -1,14 +1,13 @@
 """Alarms, metrics and log search."""
 
-from datetime import UTC, datetime, timedelta
-
-from tests.observe.conftest import WORLD, FlowRun, JobRun
+from control.observe.health import insights
+from tests.observe.conftest import WORLD
 
 ENV = "/platform/v1/envs/development"
 
 
-async def _failed_job(job_id):
-    await JobRun.create(id=job_id, queue="default", job="X", status="failed")
+def _failed_job():
+    WORLD.functions = {"work": {"finished": 1, "failed": 1}}
 
 
 async def _alarm(api, **extra):
@@ -30,13 +29,13 @@ async def test_an_alarm_fires_mails_the_recipients_and_recovers(api):
     assert first["alarm"]["state"] == "ok" and first["changed"]["to_state"] == "ok"
     assert len(WORLD.mail.rows) == 0  # the first look is not news
 
-    await _failed_job("a")
+    _failed_job()
     fired = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert fired["alarm"]["state"] == "alarm" and fired["changed"]["notified"] is True
     mail = WORLD.mail.rows[0]
     assert mail["to"] == ["ops@example.com"] and "[ALARM] jobs failing" in mail["subject"] and mail["source"] == "alerts"
 
-    await JobRun.filter(id="a").delete()
+    WORLD.functions = {}
     healed = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert healed["alarm"]["state"] == "ok"
     assert len(WORLD.mail.rows) == 2
@@ -46,7 +45,7 @@ async def test_an_alarm_fires_mails_the_recipients_and_recovers(api):
 
 async def test_several_breaches_in_a_row_are_needed_when_asked(api):
     rule = await _alarm(api, name="patient", breaches_needed=2)
-    await _failed_job("b")
+    _failed_job()
     one = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert one["alarm"]["state"] == "ok" and one["alarm"]["breach_count"] == 1
     two = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
@@ -56,44 +55,15 @@ async def test_several_breaches_in_a_row_are_needed_when_asked(api):
 async def test_a_muted_alarm_changes_state_without_mailing(api):
     rule = await _alarm(api, name="quiet")
     await api.studio.patch(f"{ENV}/alarms/{rule['id']}", json={"mute_minutes": 30})
-    await _failed_job("c")
+    _failed_job()
     result = await api.studio.post(f"{ENV}/alarms/{rule['id']}/check")
     assert result["alarm"]["state"] == "alarm" and result["alarm"]["muted"] is True
     assert result["changed"]["notified"] is False
     assert len(WORLD.mail.rows) == 0
 
 
-async def test_metric_series_and_the_catalog(api):
-    await _failed_job("d")
-    series = await api.studio.get(
-        f"{ENV}/metric-series", params={"metric": "jobs_failed", "minutes": 60, "period": 10}
-    )
-    assert sum(p["value"] for p in series["points"]) == 1 and series["unit"] == "count"
-    instant = await api.studio.get(f"{ENV}/metric-series", params={"metric": "jobs_waiting"})
-    assert instant["instant"] is True and instant["latest"] == 0
-    names = {m["name"] for m in (await api.studio.get(f"{ENV}/metric-catalog"))["data"]}
-    assert {"requests", "error_rate", "latency_p95", "secrets_due"} <= names
-
-
-async def test_log_search_reads_flow_logs_and_filters_them(api):
-    now = datetime.now(UTC)
-    await FlowRun.create(
-        id="r1",
-        flow="orders.pay",
-        trigger="http",
-        status="failed",
-        logs=[
-            {
-                "level": "info",
-                "message": "charging card",
-                "timestamp": (now - timedelta(seconds=5)).isoformat(),
-            },
-            {"level": "error", "message": "card declined by bank", "timestamp": now.isoformat()},
-        ],
-    )
-    everything = await api.studio.get(f"{ENV}/logs", params={"q": "source:flow"})
-    assert everything["matched"] == 2 and everything["levels"] == {"info": 1, "error": 1}
-    errors = await api.studio.get(f"{ENV}/logs", params={"q": 'level:error "declined"'})
-    assert [e["message"] for e in errors["data"]] == ["card declined by bank"]
-    none = await api.studio.get(f"{ENV}/logs", params={"q": "declined -bank"})
-    assert none["matched"] == 0
+async def test_an_alarm_made_for_flows_watches_functions_now(api):
+    rule = await _alarm(api, name="older", metric="function_failures")
+    WORLD.functions = {"runs": {"total": 4, "failed": 2}}
+    assert (await api.studio.post(f"{ENV}/alarms/{rule['id']}/check"))["alarm"]["last_value"] == 2
+    assert insights.RENAMED["flow_failures"] == "function_failures"

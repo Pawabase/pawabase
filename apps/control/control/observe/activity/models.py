@@ -23,7 +23,7 @@ class AuditEntry(Stamped):
 
 
 class ActivityEvent(Stamped):
-    """That an event was published, without its payload: what the event counts are made from. flowrun keeps the events themselves."""
+    """That an event was published, without its payload: what the event counts are made from. Functions keeps the latest events themselves."""
 
     event_id = fields.CharField(max_length=64, unique=True)
     name = fields.CharField(max_length=200)

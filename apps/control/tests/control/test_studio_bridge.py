@@ -79,7 +79,7 @@ async def test_the_explorer_catalog_combines_the_compiled_and_runtime_apis(studi
     assert [item["id"] for item in catalog["documents"]] == ["application", "runtime"]
     runtime = catalog["documents"][1]["document"]
     assert "/auth/v1/user" in runtime["paths"]
-    assert "/flows/v1/manage/events" in runtime["paths"]
+    assert "/functions/v1/{name}" in runtime["paths"]
     assert "/internal/v1/secrets" not in runtime["paths"]
 
 
@@ -95,8 +95,7 @@ def test_the_explorer_catalog_infers_concrete_environment_endpoints():
         }
     }
     paths = {
-        "/flows/v1/{name}": operation,
-        "/hooks/v1/{slug}": operation,
+        "/functions/v1/{name}": operation,
         "/storage/v1/object/{bucket}/{key}": {
             "get": {"operationId": "storage.download"},
             "put": {"operationId": "storage.upload"},
@@ -109,18 +108,11 @@ def test_the_explorer_catalog_infers_concrete_environment_endpoints():
     expanded = _expand_runtime_paths(
         paths,
         {
-            "flows": [
-                {
-                    "name": "checkout",
-                    "definition": {"nodes": [{"data": {"block": "trigger.http", "config": {}}}]},
-                }
-            ],
-            "hooks": [{"slug": "stripe"}],
+            "functions": [{"name": "checkout"}],
             "buckets": [{"name": "receipts"}],
         },
     )
-    assert "/flows/v1/checkout" in expanded
-    assert "/hooks/v1/stripe" in expanded
+    assert "/functions/v1/checkout" in expanded
     assert "/storage/v1/object/receipts/{key}" in expanded
     storage = expanded["/storage/v1/object/receipts/{key}"]
     assert {"post", "put", "head"}.issubset(storage)
@@ -178,10 +170,10 @@ async def test_the_explorer_can_call_any_public_endpoint_and_nothing_else(studio
         )
 
     for allowed in (
-        "/flows/v1/ping",
+        "/functions/v1/ping",
         "/health/v1",
         "/auth/v1/user",
-        "/flows/v1/nightly",
+        "/functions/v1/nightly",
         "/realtime/v1/channels/room/history",
         "/v1/status",
         "/rest/v1/todos",
@@ -200,9 +192,9 @@ async def test_the_explorer_can_call_any_public_endpoint_and_nothing_else(studio
         "/admin/v1/users",
         "/internal/v1/keys/resolve",
         "/rest/../platform/v1/x",
-        "/flows//v1/x",
+        "/functions//v1/x",
         "health",
-        "/flows/v1/..",
+        "/functions/v1/..",
         "/rest/v1/a\\b",
     ):
         assert (await call(refused)).status_code == 400, refused

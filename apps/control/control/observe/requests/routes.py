@@ -11,7 +11,7 @@ from sillo.exceptions import HTTPException
 from tortoise.expressions import Q
 
 from control.container import control_of
-from control.observe import feeds
+
 from control.observe.common import dump, minutes_param, page_params
 from control.observe.requests import areas, route_stats
 from control.observe.requests import bandwidth as bandwidth_report
@@ -70,20 +70,12 @@ def register(r: Router) -> None:
         rows = await query.order_by("-id").offset(offset).limit(limit)
         return {"data": [{**dump(row), "area": areas.area_of(row.path)} for row in rows]}
 
-    @r.get(f"{base}/requests/{{request_id}}", tags=["observability"], summary="One correlated request with flows, events and user logs")
+    @r.get(f"{base}/requests/{{request_id}}", tags=["observability"], summary="One request with its steps and logs")
     async def request_trace(ctx: HttpContext, request_id: str):
         await opened(ctx)
-        n = control_of(ctx)
-        down: set[str] = set()
         request_rows = await RequestLog.filter(request_id=request_id).order_by("id")
-        runs = await feeds.in_full(n, await feeds.or_empty(feeds.rows(n, "flow_runs", request_id=request_id), down))
-        runs.sort(key=lambda run: run.created_at or datetime.min.replace(tzinfo=UTC))
-        events = await feeds.or_empty(feeds.rows(n, "events", request_id=request_id), down)
-        events.reverse()
-        jobs = await feeds.or_empty(feeds.rows(n, "jobs", request_id=request_id), down)
-        jobs.reverse()
-        if not (request_rows or runs or events or jobs):
-            raise HTTPException(status_code=404, detail="no such request trace")
+        if not request_rows:
+            raise HTTPException(status_code=404, detail="no such request")
         logs: list[dict[str, Any]] = []
         seen: set[Any] = set()
 
@@ -93,7 +85,7 @@ def register(r: Router) -> None:
             item.update({k: v for k, v in extra.items() if v is not None})
             item["source"] = source
             stamp = (item.get("timestamp") or item.get("at"), item.get("level"), item.get("message"))
-            if stamp in seen:  # a flow's own log is also noted on the request it ran in
+            if stamp in seen:
                 return
             seen.add(stamp)
             logs.append(item)
@@ -101,9 +93,6 @@ def register(r: Router) -> None:
         for row in request_rows:
             for entry in (row.notes or {}).get("logs", []):
                 add_log(entry, "request")
-        for run in runs:
-            for entry in run.logs or []:
-                add_log(entry, f"flow:{run.flow}", flow=run.flow, run_id=run.id)
         logs.sort(key=lambda item: str(item.get("timestamp") or item.get("at") or ""))
         spans = []
         for row in request_rows:
@@ -111,31 +100,24 @@ def register(r: Router) -> None:
                 spans.append({**item, "service": row.service})
         db = [item for item in spans if item.get("kind") == "db"]
         failed_spans = [item for item in spans if item.get("status") == "error"]
-        primary = request_rows[0] if request_rows else None
+        primary = request_rows[0]
         return {
             "request_id": request_id,
             "requests": [dump(row) for row in request_rows],
             "spans": spans,
-            "flow_runs": [run.dump() for run in runs],
-            "events": [event.dump() for event in events],
-            "jobs": [job.dump() for job in jobs],
             "logs": logs,
-            "error": primary.error if primary else None,
-            "traceback": (primary.notes or {}).get("traceback") if primary else None,
-            "unavailable": sorted(down),
+            "error": primary.error,
+            "traceback": (primary.notes or {}).get("traceback"),
             "summary": {
                 "services": sorted({row.service for row in request_rows}),
                 "duration_ms": round(sum(row.duration_ms for row in request_rows), 3),
-                "flows": len(runs),
-                "events": len(events),
-                "jobs": len(jobs),
                 "logs": len(logs),
                 "spans": len(spans),
                 "db_queries": len(db),
                 "db_ms": round(sum(item.get("duration_ms", 0) for item in db if item.get("parent") is None), 3),
                 "slowest_span": max(spans, key=lambda item: item.get("duration_ms", 0), default=None),
                 "failed_spans": len(failed_spans),
-                "failed": any(row.status >= 500 for row in request_rows) or any(run.status == "failed" for run in runs),
+                "failed": any(row.status >= 500 for row in request_rows),
             },
         }
 

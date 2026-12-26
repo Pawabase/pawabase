@@ -3,7 +3,7 @@
 Four shapes reach a caller, depending on who refused the request:
 
 * **Gateway envelope** ``{"error": code, "message": ...}``: the gateway (bad key, quota, rate limit) and the data plane's own
-  failures (unknown filter field, unique violation, a flow's ``error.raise``).
+  failures (unknown filter field, unique violation).
 * **Bare string**: a framework ``HTTPException`` (``"Not found"``, ``"Authentication required"``).
 * **Validation array**: a request body that failed validation (422), one entry per field.
 * **Query validation** ``{"detail": [...]}``: a bad query parameter (422) and framework-level refusals such as 405.

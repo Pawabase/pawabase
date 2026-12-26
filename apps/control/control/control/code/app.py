@@ -35,8 +35,6 @@ WORDS = ("project", "variable", "seed")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 ENVIRONMENT = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-#: Kinds with a signing secret that code may give, from a variable: written, never read back.
-WRITE_ONLY = {"webhook": "secret", "inbound_hook": "secret"}
 #: A secret's value in code: one variable and nothing else, so no credential is ever written down.
 ONLY_REFERENCE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
@@ -103,9 +101,7 @@ def _text(value: Any) -> str:
     return str(value)
 
 
-def read(
-    files: Mapping[str, str], blocks: dict[str, list[str]]
-) -> tuple[App, list[tuple[str, int, str]]]:
+def read(files: Mapping[str, str]) -> tuple[App, list[tuple[str, int, str]]]:
     """The app declarations of the files, and the problems in them as ``(file, line, message)``.
     Files that do not parse are left to the definitions reader to report."""
     app = App()
@@ -113,7 +109,7 @@ def read(
     seen_project = False
     for file, text in sorted(files.items()):
         try:
-            items = syntax.parse(text, blocks, file)
+            items = syntax.parse(text, file)
         except syntax.PwaError:
             continue
         for item in items:

@@ -174,7 +174,7 @@ class AppwriteSource:
             "manual",
             "other",
             "functions",
-            "Appwrite Functions aren't moved: rebuild each as a flow (behind a route, on an event, or on a schedule)",
+            "Appwrite Functions aren't moved: write each again as a function (called over HTTP, on an event, or on a schedule)",
         )
         return snapshot
 

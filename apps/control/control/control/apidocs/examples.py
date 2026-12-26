@@ -107,7 +107,7 @@ _BY_NAME: dict[str, Any] = {
     "endpoint": "https://example.com/webhooks",
     "min_amount": "100",
     "max_amount": "500000",
-    "before_start_flow": "check-cart",
+    "before_start_function": "check-cart",
     "confirm": "orders",
     # lists and mappings, by the field's name
     "permissions": ["orders:read", "orders:write"],
@@ -131,12 +131,9 @@ _BY_NAME: dict[str, Any] = {
 
 #: Where a field's name means different things in different bodies: the example by the body's schema title, then field.
 _BY_MODEL: dict[str, dict[str, Any]] = {
-    "PromoteRequest": {"include": ["resources", "flows"]},
+    "PromoteRequest": {"include": ["resources", "policies"]},
     "SnapshotBody": {"include": ["definitions", "settings"]},
     "SnapshotRestore": {"include": ["definitions"]},
-    "SubscriptionBody": {"target": "notify-customer"},
-    "InboundHookBody": {"target": "payment.received"},
-    "ScheduleBody": {"target": "nightly-report"},
     "MoveBody": {"source": "invoices/2026/1042.pdf", "target": "invoices/2026/1042-paid.pdf"},
     "TextDocument": {
         "source": "help/refunds",

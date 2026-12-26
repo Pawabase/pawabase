@@ -31,12 +31,10 @@ class EnvDocs:
     project_name: str
     resources: dict[str, Any]
     specs: dict[str, Spec]
-    flows: dict[str, Any]
-    routes: list[Any]
     environment: Any
 
 
-def of_rows(*, project_ref: str = "", settings: dict[str, Any], project_name: str, resources: list[dict[str, Any]], flows: list[dict[str, Any]], routes: list[dict[str, Any]]) -> EnvDocs:
+def of_rows(*, project_ref: str = "", settings: dict[str, Any], project_name: str, resources: list[dict[str, Any]]) -> EnvDocs:
     held = {row["name"]: SimpleNamespace(**{**row, "description": row.get("description") or ""}) for row in resources if row.get("name")}
     specs = {
         name: Spec(
@@ -49,24 +47,5 @@ def of_rows(*, project_ref: str = "", settings: dict[str, Any], project_name: st
         )
         for name, row in ((r["name"], r) for r in resources if r.get("name"))
     }
-    flow_map = {
-        row["name"]: SimpleNamespace(name=row["name"], description=row.get("description") or "", definition=row.get("definition") or {})
-        for row in flows
-        if row.get("name")
-    }
-    route_rows = [
-        SimpleNamespace(
-            method=row.get("method") or "GET",
-            path=row.get("path") or "/",
-            handler=row.get("handler") or "",
-            handler_type=row.get("handler_type") or "flow",
-            policy=row.get("policy"),
-            description=row.get("description") or "",
-            rate_limit=row.get("rate_limit"),
-            cache_ttl=row.get("cache_ttl"),
-            input_fields=row.get("input_fields") or [],
-        )
-        for row in routes
-    ]
     environment = SimpleNamespace(name=project_ref, slug=project_ref, project_id="")
-    return EnvDocs(settings, project_name, held, specs, flow_map, route_rows, environment)
+    return EnvDocs(settings, project_name, held, specs, environment)

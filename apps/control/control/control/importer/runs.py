@@ -22,7 +22,6 @@ from control.control.importer import build, transfer
 from control.control.importer.model import Snapshot, SourceError
 from control.control.importer.models import ImportRun
 from control.control.importer.sources import open_source
-from control.control.services import ServiceError, services_of
 
 logger = logging.getLogger("pawabase.importer")
 

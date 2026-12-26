@@ -10,7 +10,6 @@ PREFIX = {
     "tablo": "/rest/v1/manage",
     "storage_api": "/storage/v1/manage",
     "realtime": "/realtime/v1/manage",
-    "flowrun": "/flows/v1/manage",
     "mail": "/mail/v1/manage",
     "functions": "/functions/v1/manage",
     "idhub": "/auth/v1/manage",
@@ -23,10 +22,6 @@ AREAS = {
     "tablo": ("schemas", "transformers", "resources", "schema", "database", "types", "openapi"),
     "storage_api": ("buckets", "storage-insights", "storage-used"),
     "realtime": ("realtime-channels", "push"),
-    "flowrun": (
-        "routes", "flows", "flow-runs", "flow-insights", "subscriptions", "webhooks", "webhook-deliveries", "inbound-hooks", "inbound-calls", "schedules", "events",
-        "events-graph", "jobs", "failed-jobs", "queues", "retry-policies", "blocks", "workers",
-    ),
     "mail": ("mail", "mail-templates"),
     "functions": ("functions", "function-values", "triggers", "function-events", "function-jobs", "function-webhooks"),
 }  # fmt: skip
@@ -75,7 +70,6 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/rest", "tablo"), ("/schemas/v1", "tablo"), ("/internal/v1/sql", "tablo"), ("/internal/v1/search", "tablo"), ("/internal/v1/schema", "tablo"),
     ("/storage/v1", "storage_api"), ("/files/v1", "storage_api"),
     ("/realtime/v1", "realtime"), ("/internal/v1/publish", "realtime"), ("/internal/v1/realtime", "realtime"), ("/push/v1", "realtime"),
-    ("/flows/v1", "flowrun"), ("/hooks/v1", "flowrun"), ("/internal/v1/jobs", "flowrun"), ("/internal/v1/hook-secrets", "flowrun"),
     ("/mail/v1/send", "mail"), ("/mail/v1/templates", "mail"), ("/mail/v1/hooks", "mail"), ("/mail/v1/manage/mail", "mail"), ("/mail/v1/manage/mail-templates", "mail"),
     ("/internal/v1/mail", "mail"), ("/functions/v1", "functions"),
 )  # fmt: skip

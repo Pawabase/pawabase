@@ -695,7 +695,7 @@ class SupabaseSource:
                 "manual",
                 "other",
                 f"{row['schema']}.{row['name']}",
-                "a view isn't moved: make it a route with a flow, or a dashboard query",
+                "a view isn't moved: make it a function, or a dashboard query",
             )
         functions = await self.fetch(
             f"""SELECT n.nspname AS schema, p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -707,7 +707,7 @@ class SupabaseSource:
                 "manual",
                 "other",
                 f"{row['schema']}.{row['name']}()",
-                "a database function (or RPC) isn't moved: rebuild it as a flow behind a route",
+                "a database function (or RPC) isn't moved: write it again as a function",
             )
         for row in await self.fetch(
             f"""SELECT n.nspname AS schema, c.relname AS table, t.tgname AS name FROM pg_trigger t
@@ -718,7 +718,7 @@ class SupabaseSource:
                 "manual",
                 "other",
                 f"{row['schema']}.{row['table']} trigger {row['name']}",
-                "a trigger isn't moved: subscribe a flow to the table's events instead",
+                "a trigger isn't moved: run a function on the table's events instead",
             )
         if await self._exists("supabase_functions", "hooks"):
             hooks = await self.fetch("SELECT COUNT(*) AS n FROM supabase_functions.hooks")
@@ -733,7 +733,7 @@ class SupabaseSource:
             "manual",
             "other",
             "edge functions",
-            "Supabase Edge Functions live outside the database and aren't moved: rebuild each as a flow",
+            "Supabase Edge Functions live outside the database and aren't moved: write each again as a function",
         )
 
     # ── auth ────────────────────────────────────────────────────────────

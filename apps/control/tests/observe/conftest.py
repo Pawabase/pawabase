@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -17,6 +16,8 @@ from tortoise.context import _current_context
 
 from control.app import create_app
 from control.observe import registry
+from control.observe.feeds import NOTHING
+from control.observe.health import advisor
 from control.manage import owner
 
 
@@ -34,18 +35,14 @@ class World:
     """Rows the other services would hold."""
 
     def __init__(self) -> None:
-        self.jobs: dict[str, list[dict[str, Any]]] = {}
-        self.flow_runs: dict[str, list[dict[str, Any]]] = {}
-        self.events: dict[str, list[dict[str, Any]]] = {}
-        self.webhook_deliveries: dict[str, list[dict[str, Any]]] = {}
-        self.webhooks: dict[str, list[dict[str, Any]]] = {}
         self.resources: dict[str, list[dict[str, Any]]] = {}
         self.records: dict[str, dict[str, list[dict[str, Any]]]] = {}
         self.keys: dict[str, list[dict[str, Any]]] = {}
         self.users: dict[str, list[dict[str, Any]]] = {}
         self.buckets: dict[str, list[dict[str, Any]]] = {}
         self.policies: dict[str, list[dict[str, Any]]] = {}
-        self.workers: list[dict[str, Any]] = []
+        #: What Functions answers about the last while (functions/store.py, ``summary``), laid over an idle project's.
+        self.functions: dict[str, Any] = {}
         self.mail = FakeMail()
         self.project: dict[str, Any] = {"project_name": "Pawabase", "settings": {}, "auth": {}}
         self.down: set[str] = set()
@@ -78,61 +75,29 @@ def _params(request: httpx.Request) -> dict[str, str]:
     return {key: values[-1] for key, values in parse_qs(urlparse(str(request.url)).query).items()}
 
 
-_MANAGE = re.compile(r"^/(rest/v1|flows/v1|storage/v1|realtime/v1|ai/v1|agent|auth/v1)/manage(/.*)?$")
+_MANAGE = re.compile(r"^/(rest/v1|storage/v1|realtime/v1|ai/v1|agent|auth/v1)/manage(/.*)?$")
 
 
 def _legacy(path: str) -> str:
-    """A management path as this stand-in reads it: ``/flows/v1/manage/x`` is ``/platform/v1/envs/development/x``."""
+    """A management path as this stand-in reads it: ``/rest/v1/manage/x`` is ``/platform/v1/envs/development/x``."""
     kept = re.match(r"^/platform/v1/(keys|key-scopes|policies)(/.*)?$", path)
     if kept:
         return f"/platform/v1/envs/development/{kept.group(1)}{kept.group(2) or ''}"
     found = _MANAGE.match(path)
-    if found and (found.group(2) or "") == "/workers":
-        return "/platform/v1/workers"
     if found:
         return ("/admin/v1/envs/development" if found.group(1) == "auth/v1" and (found.group(2) or "").startswith("/users") else "/platform/v1/envs/development") + (found.group(2) or "")
     return path
 
 
-def _when(row: dict[str, Any]) -> datetime | None:
-    stamp = row.get("created_at")
-    if stamp is None:
-        return None
-    moment = stamp if isinstance(stamp, datetime) else datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
-
-
-def _flow_stats(rows: list[dict[str, Any]], query: dict[str, str]) -> httpx.Response:
-    """What flowrun's ``/flow-stats`` answers: runs per step since a time, the busiest flows and latest failures from another."""
-    since = datetime.fromisoformat(query["since"])
-    start = datetime.fromisoformat(query["start"])
-    step = int(query["step_seconds"])
-    buckets: dict[int, list[int]] = {}
-    flows: dict[str, int] = {}
-    failures = []
-    for row in sorted(rows, key=lambda r: _when(r) or since, reverse=True):
-        moment = _when(row) or since
-        if moment < since:
-            continue
-        bucket = buckets.setdefault(int(moment.timestamp() // step * step), [0, 0])
-        bucket[0] += 1
-        bucket[1] += row.get("status") == "failed"
-        if moment >= start:
-            flows[row.get("flow")] = flows.get(row.get("flow"), 0) + 1
-            if row.get("status") == "failed" and len(failures) < 5:
-                failures.append({"id": row.get("id"), "flow": row.get("flow"), "error": (row.get("error") or "")[:200], "at": moment.isoformat()})
-    return _json(200, {
-        "buckets": [{"t": t, "runs": v[0], "failed": v[1]} for t, v in sorted(buckets.items())],
-        "top_flows": [{"name": f, "count": n} for f, n in sorted(flows.items(), key=lambda item: (-item[1], item[0]))[:6]],
-        "failures": failures,
-    })
+def summary() -> dict[str, Any]:
+    return {key: {**value, **WORLD.functions.get(key, {})} if isinstance(value, dict) else WORLD.functions.get(key, value) for key, value in NOTHING.items()}
 
 
 def handle(request: httpx.Request) -> httpx.Response:
     path = _legacy(request.url.path)
     env = request.headers.get("x-environment") or "development"
     host = (request.url.host or "").split(":")[0]
-    service = {"idhub": "idhub", "tablo": "tablo", "storage_api": "storage_api", "realtime": "realtime", "flowrun": "flowrun", "ai": "ai", "mail": "mail", "backups": "backups"}.get(host, owner(path))
+    service = {"idhub": "idhub", "tablo": "tablo", "storage_api": "storage_api", "realtime": "realtime", "functions": "functions", "ai": "ai", "mail": "mail", "backups": "backups"}.get(host, owner(path))
     if service in WORLD.down:
         return httpx.Response(503, json={"detail": f"{service} is down"})
     if service == "mail":
@@ -141,6 +106,8 @@ def handle(request: httpx.Request) -> httpx.Response:
     body = json.loads(request.content) if request.content else {}
     query = _params(request)
 
+    if path == "/internal/v1/summary":
+        return _json(200, summary())
     if path == "/internal/v1/storage/usage":
         return _json(200, {"driver": WORLD.storage_driver, "bytes": WORLD.storage_bytes.get(env, 0), "truncated": False})
     if path == "/internal/v1/sql":
@@ -154,8 +121,6 @@ def handle(request: httpx.Request) -> httpx.Response:
         if method == "PATCH":
             WORLD.project["settings"].update(body.get("settings") or {})
         return _json(200, WORLD.project)
-    if path == "/platform/v1/workers":
-        return _json(200, {"data": WORLD.workers})
     if path == "/platform/v1/envs" and method == "GET":
         return _json(200, {"data": [{"name": "development", "is_default": True, "settings": {}}, {"name": "production", "is_default": False, "settings": {}}]})
     if path == "/platform/v1/envs" and method == "POST":
@@ -167,32 +132,6 @@ def handle(request: httpx.Request) -> httpx.Response:
         rest = parts[4:]
         kind = rest[0] if rest else ""
         name = rest[1] if len(rest) > 1 else None
-        if kind == "flow-stats":
-            return _flow_stats(WORLD.flow_runs.get(env, []), query)
-        if kind in ("jobs", "flow-runs", "events", "webhook-deliveries", "webhooks", "schedules", "failed-jobs", "queues"):
-            store = {
-                "jobs": WORLD.jobs, "failed-jobs": WORLD.jobs, "flow-runs": WORLD.flow_runs, "events": WORLD.events,
-                "webhook-deliveries": WORLD.webhook_deliveries, "webhooks": WORLD.webhooks, "schedules": {}, "queues": {},
-            }[kind]
-            rows = list(store.get(env, []) if isinstance(store, dict) else [])
-            if kind == "failed-jobs":
-                rows = [row for row in rows if row.get("status") == "failed"]
-            if query.get("status"):
-                wanted = query["status"]
-                rows = [row for row in rows if row.get("status") == wanted or (wanted == "succeeded" and row.get("status") == "completed")]
-            if query.get("request_id"):
-                rows = [row for row in rows if row.get("request_id") == query["request_id"]]
-            if query.get("job_id"):
-                rows = [row for row in rows if row.get("job_id") == query["job_id"]]
-            if query.get("since"):
-                floor = datetime.fromisoformat(query["since"].replace("Z", "+00:00"))
-                rows = [row for row in rows if _when(row) is None or _when(row) >= floor]
-            if query.get("count") == "1":
-                return _json(200, {"total": len(rows)})
-            if name:
-                found = next((row for row in rows if str(row.get("id")) == name or row.get("name") == name), None)
-                return _json(200, found) if found else _json(404, {"detail": "not found"})
-            return _json(200, {"data": rows, "total": len(rows)})
         if kind == "resources":
             rows = WORLD.resources.setdefault(env, [])
             if method == "POST" and name is None:
@@ -269,7 +208,7 @@ def handle(request: httpx.Request) -> httpx.Response:
                 WORLD.policies[env] = [row for row in rows if row.get("name") != name]
                 return _json(204, {})
             return _json(200, {"data": rows, "total": len(rows)})
-        if kind in ("schemas", "routes", "flows", "subscriptions", "schedules", "inbound-hooks", "openapi"):
+        if kind in ("schemas", "openapi"):
             if kind == "openapi":
                 return _json(200, {"openapi": "3.0.0", "paths": {}})
             return _json(200, {"data": [], "total": 0})
@@ -309,48 +248,6 @@ def handle(request: httpx.Request) -> httpx.Response:
     if path.startswith("/storage/v1"):
         return _json(200, {"files": [], "data": []})
     return _json(404, {"detail": "not found"})
-
-
-class _Store:
-    def __init__(self, kind: str) -> None:
-        self.kind = kind
-
-    async def create(self, **fields: Any) -> SimpleNamespace:
-        fields.setdefault("created_at", datetime.now(UTC))
-        fields.setdefault("updated_at", datetime.now(UTC))
-        WORLD.rows(self.kind).append(fields)
-        return SimpleNamespace(**fields)
-
-    def filter(self, **fields: Any) -> _Query:
-        return _Query(self.kind, fields)
-
-
-class _Query:
-    def __init__(self, kind: str, fields: dict[str, Any]) -> None:
-        self.kind, self.fields = kind, fields
-
-    def _match(self) -> list[dict[str, Any]]:
-        found = []
-        for env, rows in getattr(WORLD, self.kind).items():
-            for row in rows:
-                if all(row.get(key) == value for key, value in self.fields.items()):
-                    found.append(row)
-        return found
-
-    async def delete(self) -> int:
-        gone = 0
-        for env, rows in list(getattr(WORLD, self.kind).items()):
-            keep = [row for row in rows if not all(row.get(key) == value for key, value in self.fields.items())]
-            gone += len(rows) - len(keep)
-            getattr(WORLD, self.kind)[env] = keep
-        return gone
-
-
-JobRun = _Store("jobs")
-FlowRun = _Store("flow_runs")
-EventLog = _Store("events")
-WebhookDelivery = _Store("webhook_deliveries")
-WebhookEndpoint = _Store("webhooks")
 
 
 async def remember(api: Any, records: list[dict[str, Any]]) -> None:
@@ -478,6 +375,7 @@ class Api:
 @pytest.fixture
 def outbound():
     WORLD.__init__()
+    advisor._cache.clear()
     return httpx.MockTransport(handle)
 
 

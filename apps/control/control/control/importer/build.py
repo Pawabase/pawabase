@@ -46,10 +46,9 @@ class Earlier:
     )  #: (kind, name) of every declaration written
 
     def add_files(self, files: dict[str, str]) -> None:
-        blocks = pwa_project.blocks()
         for name, text in files.items():
             try:
-                items = syntax.parse(text, blocks, name)
+                items = syntax.parse(text, name)
             except syntax.PwaError:
                 continue
             for item in items:
@@ -78,17 +77,17 @@ def _comment(lines: list[str]) -> str:
     return "\n".join(out) + "\n" if out else ""
 
 
-def _print(word: str, data: dict[str, Any], blocks: dict[str, list[str]]) -> str:
+def _print(word: str, data: dict[str, Any]) -> str:
     kind = kinds.BY_WORD[word]
-    return syntax.print_declaration(word, kinds.canonical(kind, data), blocks)
+    return syntax.print_declaration(word, kinds.canonical(kind, data))
 
 
-def _existing(files: dict[str, str], blocks: dict[str, list[str]]) -> dict[str, set[str]]:
+def _existing(files: dict[str, str]) -> dict[str, set[str]]:
     """The names each kind already has in the environment's code."""
     out: dict[str, set[str]] = {}
     for name, text in files.items():
         try:
-            items = syntax.parse(text, blocks, name)
+            items = syntax.parse(text, name)
         except syntax.PwaError:
             continue
         for item in items:
@@ -161,9 +160,8 @@ def avoid_clashes(
 class _Policies:
     """Named policies, one per distinct condition, named after what they guard."""
 
-    def __init__(self, taken: set[str], blocks: dict[str, list[str]]) -> None:
+    def __init__(self, taken: set[str]) -> None:
         self.taken = set(taken)
-        self.blocks = blocks
         self.by_condition: dict[str, str] = {}
         self.texts: list[str] = []
 
@@ -189,13 +187,12 @@ class _Policies:
             + _print(
                 "policy",
                 {"name": name, "description": what[:300], "condition": rule.condition},
-                self.blocks,
             )
         )
         return name
 
 
-def _resource(table: Table, policies: _Policies, blocks: dict[str, list[str]]) -> str:
+def _resource(table: Table, policies: _Policies) -> str:
     fields: list[dict[str, Any]] = []
     if table.keys == "remap" and not table.keyless:
         legacy: dict[str, Any] = {
@@ -240,10 +237,10 @@ def _resource(table: Table, policies: _Policies, blocks: dict[str, list[str]]) -
     notes = [f"From {table.source_name} ({table.rows} rows)"]
     if table.keys == "remap" and not table.keyless:
         notes.append("Ids became Pawabase ids; the old one is kept in legacy_id")
-    return _comment(notes) + _print("resource", data, blocks)
+    return _comment(notes) + _print("resource", data)
 
 
-def _bucket(bucket: Bucket, policies: _Policies, blocks: dict[str, list[str]]) -> str:
+def _bucket(bucket: Bucket, policies: _Policies) -> str:
     data: dict[str, Any] = {
         "name": bucket.name,
         "description": f"Moved from bucket {bucket.source_name}",
@@ -266,16 +263,16 @@ def _bucket(bucket: Bucket, policies: _Policies, blocks: dict[str, list[str]]) -
             f"files_{bucket.name}_{op}", rule, f"Who may {op} files in {bucket.name}"
         )
     return _comment([f"From bucket {bucket.source_name} ({bucket.files} files)"]) + _print(
-        "bucket", data, blocks
+        "bucket", data
     )
 
 
-def _take_single(files: dict[str, str], word: str, blocks: dict[str, list[str]]) -> dict[str, Any]:
+def _take_single(files: dict[str, str], word: str) -> dict[str, Any]:
     """Remove the one ``word {}`` declaration from *files* (if any) and return its data."""
     found: dict[str, Any] = {}
     for name, text in list(files.items()):
         try:
-            items = syntax.parse(text, blocks, name)
+            items = syntax.parse(text, name)
         except syntax.PwaError:
             continue
         for item in items:
@@ -289,13 +286,13 @@ def _take_single(files: dict[str, str], word: str, blocks: dict[str, list[str]])
 
 
 def _take(
-    files: dict[str, str], wanted: set[tuple[str, str]], blocks: dict[str, list[str]]
+    files: dict[str, str], wanted: set[tuple[str, str]]
 ) -> None:
     """Remove every declaration named in *wanted* (with its comments) from *files*; a file left with nothing but
     comments goes too."""
     for name, text in list(files.items()):
         try:
-            items = syntax.parse(text, blocks, name)
+            items = syntax.parse(text, name)
         except syntax.PwaError:
             continue
         cut: list[tuple[int, int]] = []
@@ -334,12 +331,11 @@ def generate(
 ) -> tuple[dict[str, str], dict[str, str], list[str]]:
     """The environment's *files* with the moved project added: ``(all files, new files, renames)``. *snapshot* is updated
     with the names used. With *earlier*, what an earlier move made is replaced in place."""
-    blocks = pwa_project.blocks()
     files = dict(files)
     earlier = earlier or Earlier()
     reuse_names(snapshot, earlier)
-    _take(files, earlier.declared, blocks)
-    existing = _existing(files, blocks)
+    _take(files, earlier.declared)
+    existing = _existing(files)
     ours = set(earlier.tables.values()) | set(earlier.buckets.values())
     renamed = avoid_clashes(snapshot, existing, tables_in_db, ours)
     title = _TITLES.get(snapshot.source, snapshot.source)
@@ -347,16 +343,15 @@ def generate(
     header = _comment([f"Moved from {title} project {snapshot.project} on {stamp}."])
     policies = _Policies(
         existing.get("policy", set()) | {"public", "service", "authenticated", "owner", "deny"},
-        blocks,
     )
 
     roles = [
-        _print("role", {"name": name, "description": description[:300]}, blocks)
+        _print("role", {"name": name, "description": description[:300]})
         for name, description in sorted(snapshot.roles.items())
         if name not in existing.get("role", set())
     ]
-    resources = [_resource(t, policies, blocks) for t in snapshot.tables]
-    buckets = [_bucket(b, policies, blocks) for b in snapshot.buckets]
+    resources = [_resource(t, policies) for t in snapshot.tables]
+    buckets = [_bucket(b, policies) for b in snapshot.buckets]
 
     generated: dict[str, str] = {}
     prefix = snapshot.source
@@ -367,11 +362,11 @@ def generate(
     if buckets:
         generated[f"{prefix}_storage.pwa"] = header + "\n" + "\n".join(buckets)
     if snapshot.auth:
-        current = _take_single(files, "auth", blocks)
+        current = _take_single(files, "auth")
         generated[f"{prefix}_auth.pwa"] = (
             header
             + _comment([f"The environment's sign-in settings, with {title}'s on top."])
-            + _print("auth", merged_auth(current, snapshot.auth), blocks)
+            + _print("auth", merged_auth(current, snapshot.auth))
         )
     for name, text in list(generated.items()):
         stem, n = name, 2

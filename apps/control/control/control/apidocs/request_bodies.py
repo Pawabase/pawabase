@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from control.control.apidocs.examples import ULID
 
@@ -39,12 +39,12 @@ JSON: dict[str, dict[str, Any]] = {
         "example": {"captcha_token": "pass_7d1f0c9b2a4e4c5f9d3e"},
         "fields": {"captcha_token": "The pass from the bot protection widget."},
     },
-    "POST /flows/v1/{name}": {
-        "description": "Any JSON. The flow receives it as `input`.",
+    "POST /functions/v1/{name}": {
+        "description": "Anything. The function reads it from the request.",
         "example": {"order_id": ULID, "note": "Leave at the front desk."},
     },
     "POST /hooks/v1/{env}/{slug}": {
-        "description": "Whatever the sending service posts. It is checked against the hook's signature header, then passed to its flow as it is.",
+        "description": "Whatever the sending service posts. It is checked against the hook's signature header, then passed on as it is.",
         "example": {
             "event": "payment.succeeded",
             "data": {"reference": "ord_1042", "amount": 2500},

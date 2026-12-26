@@ -1,7 +1,7 @@
 """Bachs billing: refunds, subscriptions and payouts. Pawabase's own code, like :mod:`.payments`; see :mod:`.bachs`.
 
 The rule is the one payments follow: a delivery from Bachs is only a nudge. Whatever it names is read back from Bachs with the API key, and
-the project's rows are written from that answer, never from the delivery. Each outcome is announced once, to the project's flows, by whoever
+the project's rows are written from that answer, never from the delivery. Each outcome is announced once, to the project's functions, by whoever
 moved the row.
 
 * **Refunds** start from the owner (Studio or the management API), never from the buyer. One refund a payment; Bachs finishes it

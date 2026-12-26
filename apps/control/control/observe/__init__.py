@@ -1,4 +1,4 @@
-"""What happened on the instance: requests, traces, metrics, alarms, audit, activity, status pages, dashboards and MCP."""
+"""What happened on the instance: requests, metrics, alarms, audit, activity, status pages, dashboards and MCP."""
 
 from __future__ import annotations
 

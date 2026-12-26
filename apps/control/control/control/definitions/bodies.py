@@ -6,9 +6,9 @@ sent. A field added to a body there must be added here, or it is left out of cod
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,62}$"
 NAME = r"^[a-z][a-z0-9_-]{0,62}$"
@@ -69,43 +69,6 @@ class ResourceBody(BaseModel):
     apply_schema: bool = False
 
 
-class RouteBody(BaseModel):
-    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "POST"
-    path: str
-    name: str = ""
-    description: str = ""
-    policy: Any = None
-    input_fields: list[dict[str, Any]] | None = None
-    input_schema: str | None = None
-    response_schema: str | None = None
-    transformer: Any = None
-    handler_type: Literal["flow", "function"] = "flow"
-    handler: str = Field(min_length=1)
-    rate_limit: dict[str, int] = Field(default_factory=dict)
-    cache_ttl: int = Field(default=0, ge=0, le=86400)
-    tags: list[str] = Field(default_factory=list)
-    enabled: bool = True
-
-
-class FlowBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    definition: dict[str, Any]
-    enabled: bool = True
-    timeout: float = Field(default=60.0, gt=0, le=900)
-    record_runs: bool = True
-    #: Labels to group and find flows by: trimmed, lower-case, no duplicates.
-    tags: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(
-        default_factory=list, max_length=20
-    )
-
-    @field_validator("tags")
-    @classmethod
-    def _tidy_tags(cls, value: list[str]) -> list[str]:
-        tidy = [tag.strip().lower() for tag in value if tag.strip()]
-        return list(dict.fromkeys(tidy))
-
-
 class BucketBody(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
     description: str = ""
@@ -144,55 +107,6 @@ class MailTemplateBody(BaseModel):
     favorite: bool = False
     #: ``[{name, description, sample}]``: the values the template reads.
     variables: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class SubscriptionBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    event: str = Field(min_length=1, max_length=128)
-    target_type: Literal["flow", "function", "realtime"]
-    target: str = ""
-    condition: Any = None
-    enabled: bool = True
-
-
-class WebhookBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    url: str = Field(pattern=r"^https?://")
-    events: list[str] = Field(default_factory=lambda: ["*"])
-    headers: dict[str, str] = Field(default_factory=dict)
-    enabled: bool = True
-    max_attempts: int = Field(default=5, ge=1, le=10)
-    secret: str | None = Field(default=None, min_length=16)
-
-
-class InboundHookBody(BaseModel):
-    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
-    name: str = ""
-    description: str = ""
-    verification: Literal[
-        "none", "hmac-sha256", "hmac-sha512", "hmac-sha256-ts", "pawabase", "token"
-    ] = "hmac-sha256"
-    signature_header: str = "x-signature"
-    target_type: Literal["event", "flow"] = "event"
-    target: str = Field(min_length=1)
-    enabled: bool = True
-    secret: str | None = Field(default=None, min_length=16)
-
-
-class ScheduleBody(BaseModel):
-    name: str = Field(pattern=NAME_PATTERN)
-    description: str = ""
-    cron: str | None = None
-    interval_seconds: int | None = Field(default=None, ge=10)
-    target_type: Literal["flow", "function", "event"]
-    target: str = Field(min_length=1)
-    payload: Any = None
-    enabled: bool = True
-    timezone: str | None = None
-    overlap: Literal["allow", "skip"] = "allow"
-    catch_up: bool = False
 
 
 class RoleBody(BaseModel):

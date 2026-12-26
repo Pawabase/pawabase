@@ -37,13 +37,6 @@ NOT_CREDENTIAL = {
 
 #: Request fields that are never part of the code.
 NEVER = {"id", "secret", "provision_table", "apply_schema"}
-#: Kinds whose ``secret`` is the *name* of an environment secret, not a credential: it belongs in code, and
-#: leaving it out of a replace would clear it.
-SECRET_IS_A_NAME = {"connection"}
-
-
-def _never(kind: Kind) -> set[str]:
-    return NEVER - {"secret"} if kind.word in SECRET_IS_A_NAME else NEVER
 
 
 @dataclass(frozen=True)
@@ -61,19 +54,13 @@ _DEFINITION_BODY: dict[str, type[BaseModel]] = {
     "schemas": bodies.SchemaBody,
     "policies": bodies.PolicyBody,
     "resources": bodies.ResourceBody,
-    "routes": bodies.RouteBody,
-    "flows": bodies.FlowBody,
     "buckets": bodies.BucketBody,
     "mail-templates": bodies.MailTemplateBody,
-    "subscriptions": bodies.SubscriptionBody,
-    "webhooks": bodies.WebhookBody,
-    "inbound-hooks": bodies.InboundHookBody,
-    "schedules": bodies.ScheduleBody,
 }
 
 
-def _definition(word: str, path: str, file: str, item_key: str = "name") -> Kind:
-    return Kind(word, path, _DEFINITION_BODY[path], file, item_key=item_key)
+def _definition(word: str, path: str, file: str) -> Kind:
+    return Kind(word, path, _DEFINITION_BODY[path], file)
 
 
 #: In the order things are created: what is named comes before what names it.
@@ -96,13 +83,7 @@ ALL: tuple[Kind, ...] = (
     _definition("resource", "resources", "tables"),
     Kind("mail_kit", "mail/kit", bodies.KitBody, "mail", style="single"),
     _definition("mail_template", "mail-templates", "mail"),
-    _definition("flow", "flows", "flows"),
-    _definition("route", "routes", "api", item_key="id"),
     _definition("bucket", "buckets", "storage"),
-    _definition("subscription", "subscriptions", "events"),
-    _definition("webhook", "webhooks", "api"),
-    _definition("inbound_hook", "inbound-hooks", "api", item_key="slug"),
-    _definition("schedule", "schedules", "events"),
     Kind(
         "realtime_channel",
         "realtime-channels",
@@ -171,24 +152,6 @@ def keep_credentials(new: Any, live: Any) -> Any:
     return out
 
 
-def flow_definition(definition: Any) -> dict[str, Any]:
-    """A flow graph as code knows it: steps and connections, without where the canvas drew them."""
-    definition = definition or {}
-    nodes = []
-    for node in definition.get("nodes") or []:
-        data = node.get("data") or {}
-        block = str(data.get("block") or node.get("type"))
-        config = dict(data.get("config") or {})
-        nodes.append({"id": node.get("id"), "data": {"block": block, "config": config}})
-    edges = []
-    for edge in definition.get("edges") or []:
-        entry = {"source": edge.get("source"), "target": edge.get("target")}
-        if edge.get("sourceHandle") not in (None, "", "next"):
-            entry["sourceHandle"] = edge["sourceHandle"]
-        edges.append(entry)
-    return {"nodes": nodes, "edges": edges}
-
-
 def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
     """One declaration in the form it is compared and printed in: defaults left out, names kept.
 
@@ -199,10 +162,7 @@ def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict
     if kind.style == "secret":
         return {k: v for k, v in data.items() if k in ("name", "description") and v}
     assert kind.model is not None
-    never = _never(kind)
-    clean = {k: v for k, v in data.items() if v is not None and k not in never}
-    if kind.word == "ai_provider":
-        clean.setdefault("key", "-")  # write-only: the environment holds it
+    clean = {k: v for k, v in data.items() if v is not None and k not in NEVER}
     try:
         out = kind.model.model_validate(clean).model_dump(
             mode="json", exclude_defaults=True, by_alias=True
@@ -211,51 +171,24 @@ def canonical(kind: Kind, data: dict[str, Any], *, strict: bool = False) -> dict
         if strict:
             raise
         out = {k: v for k, v in clean.items() if k in kind.model.model_fields}
-    out = {k: v for k, v in out.items() if k not in never and v not in (None,)}
+    out = {k: v for k, v in out.items() if k not in NEVER and v not in (None,)}
     name_property = syntax.NAME_PROPERTY.get(kind.word, "name")
-    for key in (name_property, "method", "path"):
-        named = key == name_property or key in kind.model.model_fields
-        if clean.get(key) not in (None, "") and named:
-            out[key] = clean[key]
-    if kind.word == "flow":
-        out["definition"] = flow_definition(out.get("definition"))
+    if clean.get(name_property) not in (None, ""):
+        out[name_property] = clean[name_property]
     if kind.word == "resource":
         if out.get("table") == out.get("name"):
             out.pop("table", None)
         if not out.get("indexes"):
             out.pop("indexes", None)
-    if kind.word == "inbound_hook" and out.get("name") == out.get("slug"):
-        out.pop("name", None)
-    if kind.word == "ai_provider" and out.get("key") == "-":
-        out.pop("key")
     return out
 
 
 def shape(kind: Kind, data: dict[str, Any]) -> Any:
-    """What makes two declarations the same: order of a flow's steps and connections doesn't."""
-    out = canonical(kind, data)
-    if kind.word == "flow":
-        definition = out["definition"]
-        out = {
-            **out,
-            "definition": {
-                "nodes": sorted(definition["nodes"], key=lambda n: str(n["id"])),
-                "edges": sorted(
-                    definition["edges"],
-                    key=lambda e: (
-                        str(e["source"]),
-                        str(e.get("sourceHandle", "")),
-                        str(e["target"]),
-                    ),
-                ),
-            },
-        }
-    return out
+    """What makes two declarations the same."""
+    return canonical(kind, data)
 
 
 def key_of(kind: Kind, data: dict[str, Any]) -> str:
-    if kind.word == "route":
-        return f"{str(data.get('method', 'POST')).upper()} {data.get('path')}"
     if kind.style in ("env", "single"):
         return kind.word
     if kind.word in ("org_role", "org_permission"):

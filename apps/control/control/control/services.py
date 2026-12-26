@@ -15,7 +15,7 @@ from control.container import Control
 from control.manage import owner
 
 #: Every service with a document of its own, in the order their paths are listed.
-DOCUMENTED = ("idhub", "tablo", "storage_api", "realtime", "flowrun", "mail", "functions")
+DOCUMENTED = ("idhub", "tablo", "storage_api", "realtime", "mail", "functions")
 
 
 class ServiceError(Exception):

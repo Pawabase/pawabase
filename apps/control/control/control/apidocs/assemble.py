@@ -43,21 +43,11 @@ async def environment_state(n: Control) -> Any:
     found = await project_row(n)
     api = PlatformApi(n)
     resources = rows_of(await api.call("GET", "resources"))
-    try:
-        flows = rows_of(await api.call("GET", "flows"))
-    except ServiceError:
-        flows = []
-    try:
-        routes = rows_of(await api.call("GET", "routes"))
-    except ServiceError:
-        routes = []
     return of_rows(
         project_ref=n.settings.project_ref,
         settings=found.get("settings") or {},
         project_name=found.get("project_name") or n.settings.project_name,
         resources=resources,
-        flows=flows,
-        routes=routes,
     )
 
 

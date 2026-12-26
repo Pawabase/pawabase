@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import re
@@ -20,15 +19,12 @@ from jinja2 import TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import ValidationError
 from sillo.exceptions import HTTPException
-from sillo.work.scheduler import CronTrigger
 from gatekit.policy.engine import PolicyError, validate_condition
 
 from control.container import Control
 from control.control.code import app as apps
 from control.control.code import kinds, syntax
 from control.control.code.models import CodeDeploy, CodeFile
-from control.control.definitions import blocks as block_catalogue
-from control.control.definitions.blocks import validate_flow
 from control.control.definitions.client import PlatformApi, problem_text, rows_of
 from control.control.definitions.dashboards import validate_dashboard
 from control.control.definitions.fields import SchemaError, validate_fields
@@ -39,14 +35,14 @@ from control.control.services import ServiceError
 #: What an alarm can watch (control's ``observe`` keeps the same list, with each one's unit).
 METRICS = (
     "requests", "errors_5xx", "errors_4xx", "error_rate", "latency_avg", "latency_p95", "jobs_failed", "job_failure_rate", "jobs_waiting",
-    "flow_runs", "flow_failures", "events", "mail_sent", "mail_failed", "webhook_failures", "workers_alive", "secrets_due",
+    "function_runs", "function_failures", "events", "mail_sent", "mail_failed", "webhook_failures", "secrets_due",
 )  # fmt: skip
 _jinja = SandboxedEnvironment(autoescape=True)
 
 HISTORY = 30
 #: How new code is laid out. While a file's worth of code is under SPLIT it stays in one file
-#: (``flows.pwa``). Past that, things whose names start alike, GROUP or more of them, get a file per
-#: feature (``flows_orders.pwa``). Anything over ALONE has its own file, and a file that has reached
+#: (``tables.pwa``). Past that, things whose names start alike, GROUP or more of them, get a file per
+#: feature (``tables_orders.pwa``). Anything over ALONE has its own file, and a file that has reached
 #: FULL takes no more: an editor stays quick on many small files and stalls on one enormous one.
 SPLIT = 40_000
 GROUP = 3
@@ -56,7 +52,7 @@ FULL = 150_000
 
 def check(files: dict[str, str], variables: dict[str, Any] | None = None) -> dict[str, Any]:
     """What an app declares and needs, read from its files alone, before any environment exists."""
-    app, wrong = apps.read(files, blocks())
+    app, wrong = apps.read(files)
     values = apps.resolve(app, variables, None)
     declared, errors = read(files, {**{n: "x" for n in app.variables}, **values})
     errors += [_error(file, line, message) for file, line, message in wrong]
@@ -65,7 +61,6 @@ def check(files: dict[str, str], variables: dict[str, Any] | None = None) -> dic
         for d in declared.values():
             errors.extend(_error(d.file, d.line, problem) for problem in problems(d))
             warnings.extend(_warning(d.file, d.line, caution) for caution in cautions(d))
-        errors.extend(dangling(declared))
     counts: dict[str, int] = {}
     for word, _ in declared:
         counts[word] = counts.get(word, 0) + 1
@@ -89,10 +84,6 @@ class DeployError(Exception):
         self.status = status
         self.code = code
         self.details = details
-
-
-def blocks() -> dict[str, list[str]]:
-    return {block["key"]: list(block["handles"]) for block in block_catalogue.catalogue()}
 
 
 @dataclass
@@ -177,10 +168,9 @@ def read(
     """The definitions in the files, as written. Each is checked with *values* filled in."""
     declared: dict[tuple[str, str], Declared] = {}
     errors: list[dict[str, Any]] = []
-    known = blocks()
     for file, text in sorted(files.items()):
         try:
-            items = syntax.parse(text, known, file)
+            items = syntax.parse(text, file)
         except syntax.PwaError as exc:
             errors.append(exc.to_dict())
             continue
@@ -217,28 +207,13 @@ def read(
 # ── pull ────────────────────────────────────────────────────────────────
 
 
-def _print(kind: kinds.Kind, row: dict[str, Any], known: dict[str, list[str]]) -> str:
-    data = kinds.canonical(kind, row)
-    if kind.word == "route":
-        data = {
-            "method": data.pop("method", row.get("method", "POST")),
-            "path": data.pop("path", row.get("path")),
-            **data,
-        }
-    return syntax.print_declaration(kind.word, data, known)
+def _print(kind: kinds.Kind, row: dict[str, Any]) -> str:
+    return syntax.print_declaration(kind.word, kinds.canonical(kind, row))
 
 
-def _feature(kind: kinds.Kind, key: str, row: dict[str, Any]) -> str:
-    """The first word of a name: ``orders`` for ``orders.show`` or ``orders_refund``. A route goes
-    by what handles it, so it sits in a file named like its flow's."""
-    name = key
-    if kind.word == "route":
-        handler = row.get("handler")
-        name = handler.split(":")[-1] if isinstance(handler, str) and handler else ""
-        if not name:
-            parts = str(row.get("path", "")).split("/")
-            name = next((part for part in parts if part and not part.startswith("{")), "")
-    words = [word for word in re.split(r"[^A-Za-z0-9]+", name) if word]
+def _feature(key: str) -> str:
+    """The first word of a name: ``orders`` for ``orders.show`` or ``orders_refund``."""
+    words = [word for word in re.split(r"[^A-Za-z0-9]+", key) if word]
     return words[0].lower()[:40] if words else ""
 
 
@@ -258,9 +233,9 @@ def _place(files: dict[str, str], new: list[tuple[kinds.Kind, str, dict[str, Any
     for kind, key, row, block in new:
         if len(block) <= ALONE:
             sizes[kind.file] += len(block)
-            alike[kind.file, _feature(kind, key, row)] += 1
+            alike[kind.file, _feature(key)] += 1
     for kind, key, row, block in new:
-        feature = _feature(kind, key, row)
+        feature = _feature(key)
         if len(block) > ALONE:
             own = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{kind.file}_{key}").strip("_")[:60]
             name, n = f"{own}.pwa", 1
@@ -283,12 +258,11 @@ def render(
 ) -> dict[str, str]:
     """The files of an environment: *stored* text brought up to date with what is live. A declaration
     that matches once its ``${VARIABLES}`` are filled with *values* keeps them as written."""
-    known = blocks()
     written: set[tuple[str, str]] = set()
     files: dict[str, str] = {}
     for name, text in sorted(stored.items()):
         try:
-            items = syntax.parse(text, known, name)
+            items = syntax.parse(text, name)
         except syntax.PwaError:
             files[name] = text
             continue
@@ -307,14 +281,14 @@ def render(
             written.add((item.kind, key))
             if kinds.shape(kind, apps.fill(item.data, values or {})) != kinds.shape(kind, row):
                 out.append(text[at : item.body_start])
-                out.append(_print(kind, row, known).rstrip("\n"))
+                out.append(_print(kind, row).rstrip("\n"))
                 at = item.end
         out.append(text[at:])
         body = "".join(out).strip("\n")
         files[name] = body + "\n" if body else ""
 
     new = [
-        (kind, key, row, _print(kind, row, known))
+        (kind, key, row, _print(kind, row))
         for kind in kinds.ALL
         for key, row in live.items.get(kind.word, {}).items()
         if (kind.word, key) not in written
@@ -335,13 +309,13 @@ async def stored_values() -> dict[str, str]:
 
 def values_for(files: dict[str, str], given: dict[str, Any] | None) -> dict[str, str]:
     """The variables the files would see, with *given* laid over their defaults."""
-    return apps.resolve(apps.read(files, blocks())[0], given, None)
+    return apps.resolve(apps.read(files)[0], given, None)
 
 
 def _values(
     files: dict[str, str], given: Any, stored: dict[str, str]
 ) -> tuple[apps.App, dict[str, str], list[tuple[str, int, str]]]:
-    app, problems = apps.read(files, blocks())
+    app, problems = apps.read(files)
     return app, apps.resolve(app, given, stored), problems
 
 
@@ -355,23 +329,22 @@ async def _seed_rows(n: Control, live: Live) -> str:
             continue
         if rows:
             plain = json.loads(json.dumps(rows, default=str))
-            out.append(syntax.print_declaration("seed", {"name": name, "rows": plain}, blocks()))
+            out.append(syntax.print_declaration("seed", {"name": name, "rows": plain}))
     return "\n".join(out)
 
 
 async def pull(
     n: Control, *, data: bool = False
 ) -> dict[str, Any]:
-    await block_catalogue.refresh(n)
     live = await gather(PlatformApi(n))
     stored = await stored_files()
     _, values, _ = _values(stored, None, await stored_values())
     files = render(live, stored, values)
     if data:
         # Seeds already written stay as they are; tables without one are added from what is there.
-        written = apps.read(files, blocks())[0].seeds
+        written = apps.read(files)[0].seeds
         rows = await _seed_rows(n, live)
-        extra = [d for d in syntax.parse(rows, blocks()) if d.key not in written]
+        extra = [d for d in syntax.parse(rows) if d.key not in written]
         if extra:
             files["data.pwa"] = (
                 files.get("data.pwa", "") + "\n".join(rows[d.start : d.end] for d in extra) + "\n"
@@ -383,21 +356,11 @@ async def pull(
 
 
 def problems(d: Declared) -> list[str]:
-    """What would only fail when it runs: a flow the engine can't walk, a condition it can't read."""
+    """What would only fail when it is used, such as a condition that can't be read."""
     found: list[str] = []
     conditions: list[tuple[str, Any]] = []
-    if d.kind.word == "flow":
-        definition = d.data["definition"]
-        if not definition["nodes"]:
-            return [f"flow `{d.key}` has no steps"]
-        found += [f"flow `{d.key}`: {problem}" for problem in validate_flow(definition)]
-        conditions += [
-            (f"flow `{d.key}`, step `{node['id']}`", node["data"]["config"].get("condition"))
-            for node in definition["nodes"]
-            if node["data"]["block"] in ("control.if", "control.while")
-        ]
-    elif d.kind.word in ("policy", "subscription"):
-        conditions.append((f"{d.kind.word} `{d.key}`", d.data.get("condition")))
+    if d.kind.word == "policy":
+        conditions.append((f"policy `{d.key}`", d.data.get("condition")))
     elif d.kind.word in syntax.FIELD_KINDS:
         try:
             validate_fields(d.data.get("fields") or [])
@@ -415,8 +378,6 @@ def problems(d: Declared) -> list[str]:
             env_settings.validate(dict(d.data))
         except HTTPException as exc:
             found.append(str(exc.detail))
-    elif d.kind.word == "schedule":
-        found += [f"schedule `{d.key}`: {problem}" for problem in _schedule_problems(d.data)]
     elif d.kind.word == "mail_template":
         for part in ("subject", "preheader", "html", "text"):
             try:
@@ -433,24 +394,8 @@ def problems(d: Declared) -> list[str]:
     return found
 
 
-def _schedule_problems(data: dict[str, Any]) -> list[str]:
-    """The checks the schedules API makes, so a plan refuses what a deploy would."""
-    if bool(data.get("cron")) == bool(data.get("interval_seconds")):
-        return ["give exactly one of cron or interval_seconds"]
-    if data.get("cron"):
-        try:
-            CronTrigger(data["cron"], timezone=data.get("timezone") or None)
-        except Exception as exc:  # the scheduler's own errors say what is wrong
-            return [f"cron: {exc}"]
-    elif data.get("timezone"):
-        return ["timezone applies to a cron schedule"]
-    return []
-
-
 def cautions(d: Declared) -> list[str]:
-    """What is likely a mistake but doesn't stop a deploy: a property the kind doesn't have (it would be
-    ignored), a block setting that isn't one, or a required one left out. Flows drawn on the canvas may
-    be unfinished, so these only warn."""
+    """What is likely a mistake but doesn't stop a deploy: a property the kind doesn't have (it would be ignored)."""
     found: list[str] = []
     model = d.kind.model
     if model is not None:
@@ -460,50 +405,7 @@ def cautions(d: Declared) -> list[str]:
             found.append(
                 f"{d.kind.word} `{d.key}`: `{key}` isn't one of its properties (it has {names})"
             )
-    if d.kind.word != "flow":
-        return found
-    for node in d.data["definition"]["nodes"]:
-        block = node["data"]["block"]
-        spec = _block_settings().get(block)
-        if spec is None:
-            continue
-        config = node["data"].get("config") or {}
-        where = f"flow `{d.key}`, step `{node['id']}`"
-        for key in sorted(set(config) - set(spec)):
-            names = ", ".join(spec) or "none"
-            found.append(f"{where}: `{block}` has no setting `{key}` (it has {names})")
-        for key, setting in spec.items():
-            if setting.get("required") and "default" not in setting and key not in config:
-                found.append(f"{where}: `{block}` needs `{key}`")
     return found
-
-
-def dangling(declared: dict[tuple[str, str], Declared]) -> list[dict[str, Any]]:
-    """Subscriptions, schedules and inbound hooks that start a flow no file declares."""
-    out = []
-    for (word, key), d in declared.items():
-        if (
-            word in ("subscription", "schedule", "inbound_hook")
-            and d.data.get("target_type") == "flow"
-        ):
-            target = d.data.get("target")
-            if ("flow", target) not in declared:
-                out.append(
-                    _error(
-                        d.file,
-                        d.line,
-                        f"{word} `{key}` starts the flow `{target}`, which isn't declared",
-                    )
-                )
-    return out
-
-
-@functools.cache
-def _block_settings() -> dict[str, dict[str, dict[str, Any]]]:
-    return {
-        block["key"]: {setting["name"]: setting for setting in block["config"]}
-        for block in block_catalogue.catalogue()
-    }
 
 
 def _losses(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -595,7 +497,6 @@ class Prepared:
     declared: dict[tuple[str, str], Declared]
     live: Live
     secrets: dict[str, str]  #: secret name -> the value to write
-    signing: dict[tuple[str, str], str]  #: hook -> the signing secret its code gave
     seeds: list[apps.Seed]  #: those whose table is empty
     report: dict[str, Any]
 
@@ -621,14 +522,12 @@ async def prepare(
     declared, errors = read(files, values)
     errors += [_error(file, line, message) for file, line, message in wrong]
     hidden = {name for name, variable in app.variables.items() if variable.secret}
-    await block_catalogue.refresh(n)
     api = PlatformApi(n)
     live = await gather(api)
     current = live.items.get("secret", {})
 
     warnings: list[dict[str, Any]] = []
     secrets: dict[str, str] = {}
-    signing: dict[tuple[str, str], str] = {}
     for (word, key), d in declared.items():
         missing = [
             n
@@ -661,21 +560,6 @@ async def prepare(
                     }
                 )
             continue
-        given = d.data.get(apps.WRITE_ONLY.get(word, ""))
-        if given is not None:
-            match = apps.ONLY_REFERENCE.match(str(given))
-            if match is None or match.group(1) not in app.variables:
-                errors.append(
-                    _error(
-                        d.file,
-                        d.line,
-                        f'{word} `{key}`: its secret is written as "${{NAME}}", naming a declared variable',
-                    )
-                )
-                continue
-            if match.group(1) in values:
-                signing[word, key] = values[match.group(1)]
-            d.data = {k: v for k, v in d.data.items() if k != apps.WRITE_ONLY[word]}
         errors.extend(
             _error(
                 d.file,
@@ -700,19 +584,6 @@ async def prepare(
                 )
             errors.extend(_error(d.file, d.line, problem) for problem in problems(d))
             warnings.extend(_warning(d.file, d.line, caution) for caution in cautions(d))
-            if (
-                word == "route"
-                and d.data.get("handler_type", "flow") == "flow"
-                and ("flow", d.data.get("handler")) not in declared
-            ):
-                errors.append(
-                    _error(
-                        d.file,
-                        d.line,
-                        f"route {d.key} runs the flow `{d.data.get('handler')}`, which isn't declared",
-                    )
-                )
-        errors.extend(dangling(declared))
         for seed in app.seeds.values():
             if ("resource", seed.table) not in declared:
                 errors.append(
@@ -751,7 +622,7 @@ async def prepare(
         "revision": live.revision(),
         **app.describe({**{k: "" for k in current}, **values}),
     }
-    return Prepared(app, values, declared, live, secrets, signing, seeds, report)
+    return Prepared(app, values, declared, live, secrets, seeds, report)
 
 
 async def plan(
@@ -783,47 +654,12 @@ async def _insert(api: PlatformApi, seed: apps.Seed, values: dict[str, str]) -> 
 # ── deploy ──────────────────────────────────────────────────────────────
 
 
-def _layout(definition: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
-    """Keep where the canvas had each step; lay new ones out below."""
-    old = {n.get("id"): n for n in (live or {}).get("nodes") or []}
-    depth: dict[str, int] = {}
-    for edge in definition["edges"]:
-        depth[edge["target"]] = depth.get(edge["source"], 0) + 1
-    nodes, lanes = [], {}
-    for node in definition["nodes"]:
-        before = old.get(node["id"])
-        if before:
-            data = {**(before.get("data") or {}), **node["data"]}
-            nodes.append({**before, "data": data})
-            continue
-        level = depth.get(node["id"], 0)
-        lane = lanes.get(level, 0)
-        lanes[level] = lane + 1
-        nodes.append(
-            {**node, "type": "block", "position": {"x": 80 + lane * 300, "y": 60 + level * 130}}
-        )
-    edges = [
-        {"id": f"{e['source']}-{e.get('sourceHandle', 'next')}-{e['target']}", **e}
-        for e in definition["edges"]
-    ]
-    return {"nodes": nodes, "edges": edges}
-
-
-async def _secret_value(api: PlatformApi, reference: str) -> str:
-    name = reference.removeprefix("secret:")
-    value = await _current_secret(api, name)
-    if not value:
-        raise DeployError(f"the secret `{name}` has no value: set it in Studio first")
-    return value
-
-
 async def _apply(
     api: PlatformApi,
     change: dict[str, Any],
     d: Declared | None,
     row: dict[str, Any] | None,
     revealed: dict[str, Any],
-    signing: str | None = None,
 ) -> None:
     kind = kinds.BY_WORD[change["kind"]]
     action = change["action"]
@@ -841,14 +677,8 @@ async def _apply(
         await api.call("PATCH", "", {kind.word: kinds.keep_credentials(d.data, row or {})})
         return
     body = kinds.canonical(kind, d.data)
-    if signing is not None:
-        body[apps.WRITE_ONLY[kind.word]] = signing
-    if kind.word == "flow":
-        body["definition"] = _layout(body["definition"], (row or {}).get("definition"))
     if kind.word == "resource":
         body["provision_table" if action == "create" else "apply_schema"] = True
-    if kind.word == "ai_provider" and str(d.data.get("key", "")).startswith("secret:"):
-        body["key"] = await _secret_value(api, d.data["key"])
     if kind.style == "put":
         name = kind.item_key
         target = kind.path if kind.word == "role" else f"{kind.path}/{change['key']}"
@@ -868,8 +698,7 @@ async def _apply(
             if (
                 action == "create"
                 and made.get(secret_key)
-                and signing is None  # a secret that was given is not news to whoever gave it
-                and kind.word in ("webhook", "inbound_hook", "machine")
+                and kind.word == "machine"
             ):
                 revealed[f"{kind.word}:{change['key']}"] = made[secret_key]
 
@@ -961,7 +790,6 @@ async def deploy(
                     d,
                     live.items.get(word, {}).get(key),
                     revealed,
-                    ready.signing.get((word, key)),
                 )
         except ServiceError as exc:
             raise DeployError(

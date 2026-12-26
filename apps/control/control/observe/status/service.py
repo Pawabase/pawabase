@@ -1,7 +1,7 @@
 """The public status page: the project's own services, how each is doing now, and the history behind it.
 
 A component is one thing the project's people depend on. Most are the project's own services (the data API, sign-in, storage, realtime,
-flows) and the workers behind jobs and schedules: each is asked for its health every minute, and its recent real requests say whether it is slow or failing. Samples roll up into a daily uptime for the last ninety days.
+functions): each is asked for its health every minute, and its recent real requests say whether it is slow or failing. Samples roll up into a daily uptime for the last ninety days.
 The page exists without any setup; turning it off is a choice.
 """
 
@@ -18,7 +18,7 @@ from typing import Any
 from gatekit import plan
 
 from control.container import Control
-from control.observe import feeds, registry
+from control.observe import registry
 from control.observe.requests.models import RequestLog
 from control.observe.status.models import StatusPage, StatusSample
 
@@ -32,23 +32,20 @@ def bind(n: Control) -> None:
 
 log = logging.getLogger("pawabase.status")
 
-#: A component's source and the service that answers for it. ``workers`` is not a service of its own.
-SERVICES = {"data": "tablo", "auth": "idhub", "storage": "storage_api", "realtime": "realtime", "flows": "flowrun"}
-#: What an older page called its parts: both stood for the data API.
-LEGACY = {"gateway": "data", "api": "data"}
-SOURCES = ("data", "auth", "storage", "realtime", "flows", "workers", *LEGACY)
-PROBED = ("data", "auth", "storage", "realtime", "flows", "workers")
+#: A component's source and the service that answers for it.
+SERVICES = {"data": "tablo", "auth": "idhub", "storage": "storage_api", "realtime": "realtime", "functions": "functions"}
+#: What an older page called its parts.
+LEGACY = {"gateway": "data", "api": "data", "flows": "functions", "workers": "functions"}
+SOURCES = (*SERVICES, *LEGACY)
 DEFAULT_COMPONENTS = [
     {"name": "Data API", "source": "data", "description": "Tables and the REST API"},
     {"name": "Sign-in", "source": "auth", "description": "Accounts, sessions and tokens"},
     {"name": "Storage", "source": "storage", "description": "Uploading and serving files"},
     {"name": "Realtime", "source": "realtime", "description": "Live channels and push"},
-    {"name": "Flows", "source": "flows", "description": "Flows, events and webhooks"},
-    {"name": "Jobs and schedules", "source": "workers", "description": "Background jobs and scheduled runs"},
+    {"name": "Functions", "source": "functions", "description": "Functions, schedules and webhooks"},
 ]
 HISTORY_DAYS = 90
 ORDER = {"operational": 0, "degraded": 1, "outage": 2}
-WORKER_TTL = timedelta(seconds=45)
 #: A service is judged on its last quarter hour of traffic, once it had enough to judge by.
 RECENT = timedelta(minutes=15)
 ENOUGH = 20
@@ -72,33 +69,19 @@ def invalidate() -> None:
     _cache["until"] = 0.0
 
 
-async def workers_ok(n: Control) -> bool:
-    now = datetime.now(UTC)
-    try:
-        rows = await feeds.workers(n)
-    except feeds.SourceDown:
-        return False
-    return any(row.alive or (row.last_seen and aware(row.last_seen) >= now - WORKER_TTL) for row in rows if (row.kind or "worker") == "worker" or row.status == "running")
-
-
 def watched(n: Control | None) -> tuple[str, ...]:
     """The parts this instance runs. One left out on purpose (``PAWABASE_OFF``) is not a part that is down."""
     off = {part.strip() for part in (n.settings.off if n else "").split(",")}
-    return tuple(source for source in PROBED if SERVICES.get(source, "flowrun") not in off)
+    return tuple(source for source, service in SERVICES.items() if service not in off)
 
 
 async def probe(n: Control, source: str) -> bool:
     """Whether one component is answering right now."""
     try:
-        if source in SERVICES:
-            reply = await asyncio.wait_for(n.call(SERVICES[source], "GET", "/healthz"), 4)
-            healthy = reply.status_code == 200
-            return healthy and await workers_ok(n) if source == "flows" else healthy
-        if source == "workers":
-            return await workers_ok(n)
+        reply = await asyncio.wait_for(n.call(SERVICES[source], "GET", "/healthz"), 4)
+        return reply.status_code == 200
     except Exception:  # noqa: BLE001 - whatever stopped the answer, it is not answering
         return False
-    return True
 
 
 async def sample_local(n: Control) -> None:
@@ -170,9 +153,9 @@ def normalise(components: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     kept = []
     for item in components or []:
         source = LEGACY.get(item.get("source", ""), item.get("source", ""))
-        if source in PROBED:
+        if source in SERVICES:
             kept.append({**item, "source": source})
-    if [c["source"] for c in kept] == ["data", "auth", "realtime", "workers"]:
+    if [c["source"] for c in kept] == ["data", "auth", "realtime", "functions"]:
         return DEFAULT_COMPONENTS  # the four a page used to start with: now the parts are watched one by one
     return kept or DEFAULT_COMPONENTS
 

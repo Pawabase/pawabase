@@ -14,7 +14,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("/rest/", "data"),
     ("/schemas/v1/", "data"),
     ("/storage/v1/", "storage"),
-    ("/flows/v1/", "flows"),
+    ("/functions/v1/", "functions"),
     ("/hooks/v1/", "hooks"),
     ("/docs/v1/", "docs"),
     ("/health/v1/", "health"),
