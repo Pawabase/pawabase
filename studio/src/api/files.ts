@@ -4,7 +4,7 @@ import type { Condition } from "@/lib/policy";
 
 export const FILE_ACTIONS = ["read", "write", "delete", "list"] as const;
 export type FileAction = (typeof FILE_ACTIONS)[number];
-export type Bucket = { name: string; public: boolean; policies: Partial<Record<FileAction, Condition>>; max_size: number | null; types: string[]; objects?: number; bytes?: number };
+export type Bucket = { name: string; public: boolean; policies: Partial<Record<FileAction, Condition>>; max_size: number | null; types: string[]; files?: number; bytes?: number };
 export type FileEntry = { key: string; size: number; content_type: string; modified: string | number | null };
 export type Listing = { files: FileEntry[]; prefixes: string[]; cursor: string };
 export type FileStats = { count: number; bytes: number };

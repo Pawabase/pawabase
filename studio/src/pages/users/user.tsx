@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { Ban, ChevronLeft, CircleCheck, Ellipsis, LogOut, Trash2 } from "lucide-react";
+import { Ban, ChevronLeft, CircleCheck, Ellipsis, LogOut, ShieldOff, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { changeUser, deleteUser, history, roles, signOutUser, user, userSessions, type User } from "@/api/auth";
-import { methodName, providerName } from "@/lib/providers";
+import { changeUser, deleteUser, history, removeMfa, roles, signOutUser, user, userSessions, type User } from "@/api/auth";
+import { methodName, sayKind, waysIn } from "@/lib/providers";
 import { useAction, useList } from "@/lib/query";
 import { useUrl } from "@/lib/url";
 import { Button, Card, confirm, CopyButton, Empty, ErrorNote, Facts, Field, IconButton, Input, List, Loading, Menu, Page, Password, State, Switch, Table, Tags, Textarea, Time } from "@/ui";
@@ -15,6 +15,7 @@ export default function UserPage() {
   const refresh = [["user", id], ["users"]];
   const block = useAction((blocked: boolean) => changeUser(id, { blocked }), { refresh, done: "Saved" });
   const out = useAction(() => signOutUser(id), { refresh, done: "Signed out everywhere" });
+  const plain = useAction(() => removeMfa(id), { refresh, done: "Second step removed" });
   const drop = useAction(() => deleteUser(id), { refresh: [["users"], ["overview"]], done: "User deleted", after: () => void go({ to: "/users" }) });
   const one = found.data;
   return (
@@ -22,6 +23,7 @@ export default function UserPage() {
       title={<span className="flex items-center gap-1"><Link to="/users" aria-label="All users" className="-ml-1.5 grid size-7 place-items-center rounded-chip text-faint hover:bg-hover hover:text-fg"><ChevronLeft size={17} /></Link><span className="truncate">{one?.email ?? "User"}</span></span>}
       actions={one && <Menu label="User" trigger={(props) => <IconButton {...props} icon={Ellipsis} label="More" />} items={[
         { label: "Sign out everywhere", icon: LogOut, onSelect: () => out.run() },
+        ...(one.mfa_enabled ? [{ label: "Remove second step", icon: ShieldOff, onSelect: async () => { if (await confirm({ title: `Remove the second step of ${one.email}?`, text: "For someone who lost their phone. They sign in without it until they set it up again.", action: "Remove" })) plain.run(); } }] : []),
         one.blocked ? { label: "Unblock", icon: CircleCheck, onSelect: () => block.run(false) } : { label: "Block", icon: Ban, onSelect: async () => { if (await confirm({ title: `Block ${one.email}?`, text: "They are signed out and cannot sign in until you unblock them.", action: "Block" })) block.run(true); } },
         { label: "Delete user", icon: Trash2, danger: true, onSelect: async () => { if (await confirm({ title: `Delete ${one.email}?`, text: "Their account is gone for good. Rows they own stay.", action: "Delete user", type: one.email })) drop.run(); } },
       ]} />}
@@ -33,7 +35,7 @@ export default function UserPage() {
             <Facts items={[
               ["State", one.blocked ? <State tone="danger">Blocked</State> : <State tone="ok">Active</State>],
               ["Id", <span className="flex items-center gap-1"><code className="truncate text-xs">{one.id}</code><CopyButton text={one.id} /></span>],
-              ["Signs in with", (one.providers ?? []).map(providerName).join(", ") || "–"],
+              ["Signs in with", waysIn(one)],
               ["Second step", one.mfa_enabled ? "On" : "Off"],
               ["Last sign-in", <Time at={one.last_sign_in_at} />],
               ["Joined", <Time at={one.created_at} />],
@@ -51,7 +53,7 @@ function Profile({ one }: { one: User }) {
   const [password, setPassword] = useState("");
   const read = (text: string) => { try { const value = JSON.parse(text) as unknown; return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null; } catch { return null; } };
   const [app, own] = [read(form.app), read(form.own)];
-  const save = useAction(() => changeUser(one.id, { email: form.email, name: form.name || null, roles: form.roles, email_verified: form.email_verified, ...(form.app !== start.app && app && { app_metadata: app }), ...(form.own !== start.own && own && { user_metadata: own }), ...(password && { password }) }), { refresh: [["user", one.id], ["users"]], done: "Saved", after: () => setPassword("") });
+  const save = useAction(() => changeUser(one.id, { email: form.email, name: form.name, roles: form.roles, email_verified: form.email_verified, ...(form.app !== start.app && app && { app_metadata: app }), ...(form.own !== start.own && own && { user_metadata: own }), ...(password && { password }) }), { refresh: [["user", one.id], ["users"]], done: "Saved", after: () => setPassword("") });
   const changed = !!password || JSON.stringify(form) !== JSON.stringify(start);
   return (
     <Card title="Profile" footer={<Button variant="primary" busy={save.busy} disabled={!changed || !app || !own} onClick={() => save.run()}>Save</Button>}>
@@ -96,11 +98,12 @@ function SignIns({ id }: { id: string }) {
   const url = useUrl();
   const query = useList(history({ user: id, page: url.page, per_page: 10 }));
   return (
-    <section className="flex flex-col gap-2"><h2 className="px-1 text-body">Sign-ins</h2>
-      <List query={query} id={(entry) => entry.id ?? entry.at} empty={<Empty title="No sign-ins yet" />} columns={[
+    <section className="flex flex-col gap-2"><h2 className="px-1 text-body">History</h2>
+      <List query={query} id={(entry) => entry.id ?? entry.at} empty={<Empty title="Nothing yet" />} columns={[
         { head: "When", cell: (entry) => <Time at={entry.at} /> },
-        { head: "With", cell: (entry) => methodName(entry.method) },
-        { head: "Result", cell: (entry) => (entry.success ? <State tone="ok">Signed in</State> : <State tone="danger">{entry.reason || "Refused"}</State>) },
+        { head: "What", cell: (entry) => sayKind(entry.kind) },
+        { head: "With", cell: (entry) => <span className="text-muted">{methodName(entry.method)}</span> },
+        { head: "Result", cell: (entry) => (entry.success ? <State tone="ok">Succeeded</State> : <State tone="danger">{entry.reason || "Refused"}</State>) },
         { head: "Address", cell: (entry) => <span className="text-muted">{entry.ip ?? "–"}</span> },
       ]} />
     </section>

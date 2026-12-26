@@ -9,7 +9,6 @@ import { useUrl } from "@/lib/url";
 import { confirm, Empty, ErrorNote, Field, Filter, IconButton, Input, List, Loading, Page, SearchBox, Sheet, State, Switch, Table, Time, Toolbar } from "@/ui";
 import { UserTabs } from "./tabs";
 
-const size = (one: Org) => (typeof one.members === "number" ? one.members : one.members?.length);
 export default function Orgs() {
   const url = useUrl();
   const [q, suspended, open] = [url.get("q"), url.get("suspended"), url.get("org")];
@@ -23,7 +22,7 @@ export default function Orgs() {
       <List query={query} filters={["q", "suspended"]} id={(one) => one.id} onOpen={(one) => url.set({ org: one.id, page: url.page })} empty={<Empty icon={Building2} title="No organisations yet" text="People make them in your app." />} columns={[
         { head: "Name", cell: (one) => <span className="font-medium">{one.name}</span> },
         { head: "Short name", cell: (one) => <code className="text-xs text-muted">{one.slug}</code> },
-        { head: "Members", right: true, cell: (one) => count(size(one)) },
+        { head: "Members", right: true, cell: (one) => count(one.members) },
         { head: "State", cell: (one) => (one.suspended ? <State tone="danger">Suspended</State> : <State tone="ok">Active</State>) },
         { head: "Made", cell: (one) => <Time at={one.created_at} /> },
       ]} />
@@ -41,7 +40,7 @@ function OrgForm({ one, onClose }: { one: Org; onClose: () => void }) {
   const refresh = [["orgs"], ["org", one.id]];
   const save = useAction(() => changeOrg(one.id, { name: form.name, max_members: form.max ? Number(form.max) : null, require_mfa: form.require_mfa, suspended: form.suspended }), { form: true, refresh, done: "Saved", after: onClose });
   const drop = useAction(() => deleteOrg(one.id), { refresh, done: "Deleted", after: onClose });
-  const members = Array.isArray(one.members) ? one.members : [];
+  const members = one.people ?? [];
   return (
     <Sheet wide title={one.name} onClose={onClose} onSubmit={() => save.run()} busy={save.busy} error={save.error} disabled={!form.name} actions={<IconButton icon={Trash2} label="Delete organisation" busy={drop.busy} onClick={async () => { if (await confirm({ title: `Delete ${one.name}?`, text: "Its members keep their accounts.", action: "Delete", type: one.slug })) drop.run(); }} />}>
       <div className="grid gap-4 sm:grid-cols-2">

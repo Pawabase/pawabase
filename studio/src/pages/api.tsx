@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BookOpen, Download } from "lucide-react";
 import { openapi, OPERATIONS, tables, typescript, type Table as TableInfo } from "@/api/tables";
 import { functions } from "@/api/functions";
+import { changesOf } from "@/api/realtime";
 import { look, typeName } from "@/lib/columns";
 import { useConnection } from "@/lib/connection";
 import { describe } from "@/lib/policy";
@@ -54,7 +55,7 @@ export default function ApiDocs() {
                 <Card title="A link that stops working">{show({ method: "POST", path: "/storage/v1/sign/avatars/ada.png", body: { method: "GET", expires_in: 3600 }, signedIn: true, js: 'const { url } = await pawabase.storage\n  .from("avatars")\n  .createSignedUrl("ada.png", { expiresIn: 3600 });' })}</Card>
               </> : topic === "realtime" ? <>
                 <Card title="Send a message">{show({ method: "POST", path: "/realtime/v1/publish", body: { channel: "chat:lobby", event: "message", payload: { text: "Hello" } }, js: 'await pawabase.realtime.publish("chat:lobby", "message", { text: "Hello" });' })}</Card>
-                <Card title="Rows that stay up to date">{show({ method: "GET", path: "/realtime/v1/sse", query: { channels: shown[0]?.name ?? "orders" }, js: `const open = pawabase.realtime.live("${shown[0]?.name ?? "orders"}", { sort: "-created_at", limit: 20 });\nopen.onChange(({ data }) => render(data));` })}</Card>
+                <Card title="Rows that stay up to date">{show({ method: "GET", path: "/realtime/v1/sse", query: { channels: changesOf(shown[0]?.name ?? "orders") }, js: `const open = pawabase.realtime.live("${shown[0]?.name ?? "orders"}", { sort: "-created_at", limit: 20 });\nopen.onChange(({ data }) => render(data));` })}</Card>
               </> : topic === "" ? <Card title="Connect"><div className="grid gap-4 sm:grid-cols-2"><Field label="Address"><Copyable text={base} /></Field><Field label="Publishable key"><Copyable text={key} /></Field></div><Snippets items={connectSnippets(base, key)} /></Card>
               : <Empty icon={BookOpen} title="This is not in the API" />}
           </div>

@@ -43,7 +43,7 @@ function PolicySheet({ policy, onClose }: { policy?: Policy; onClose: () => void
   const [description, setDescription] = useState(policy?.description ?? "");
   const [condition, setCondition] = useState<Condition>(policy?.condition ?? { all: [{ authenticated: true }] });
   const refresh = [["policies"], ["tables"], ["buckets"]];
-  const save = useAction(() => { const body = { name: name.trim(), description, condition }; return policy ? changePolicy(policy.name, body) : createPolicy(body); }, { form: true, refresh, done: "Saved", after: onClose });
+  const save = useAction(() => { const body = { description, condition }; return policy ? changePolicy(policy.name, body) : createPolicy({ name: name.trim(), ...body }); }, { form: true, refresh, done: "Saved", after: onClose });
   const drop = useAction(() => deletePolicy(policy!.name), { refresh, done: "Deleted", after: onClose });
   const missing = unfinished(condition);
   return (
@@ -52,7 +52,7 @@ function PolicySheet({ policy, onClose }: { policy?: Policy; onClose: () => void
       actions={policy && <IconButton icon={Trash2} label={policy.used_by.length ? "In use, so it cannot be deleted" : "Delete"} disabled={policy.used_by.length > 0} busy={drop.busy} onClick={async () => { if (await confirm({ title: `Delete ${policy.name}?`, action: "Delete" })) drop.run(); }} />}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name"><Input autoFocus={!policy} placeholder="team_members" value={name} onChange={(event) => setName(event.target.value.replace(/\s+/g, "_").toLowerCase())} /></Field>
+        <Field label="Name"><Input disabled={!!policy} placeholder="team_members" value={name} onChange={(event) => setName(event.target.value.replace(/\s+/g, "_").toLowerCase())} /></Field>
         <Field label="Description" optional><Input value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
       </div>
       <section className="flex flex-col gap-2"><h3 className="text-ui font-medium">Allowed when</h3><ConditionEditor value={condition} onChange={setCondition} self={policy?.name} />{missing && <p className="text-xs text-faint">{missing}</p>}</section>

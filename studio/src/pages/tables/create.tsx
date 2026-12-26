@@ -102,7 +102,7 @@ export function ColumnSheet({ table, column, tables, onClose, onDelete }: { tabl
     <Sheet title={column ? column.name : "New column"} onClose={onClose} onSubmit={() => save.run()} busy={save.busy} error={save.error} disabled={!form.name || (linked && !form.references?.table)} actions={column && !key && onDelete && <IconButton icon={Trash2} label="Delete column" onClick={onDelete} />}>
       <Field label="Name"><Input autoFocus={!column} value={form.name} onChange={(event) => set({ name: name(event.target.value) })} /></Field>
       <Field label="Type"><Select value={form.type} options={TYPES.some((type) => type.value === form.type) ? TYPES : [form.type, ...TYPES]} onChange={(type) => set({ type })} disabled={key} /></Field>
-      <Field label="Default" optional hint="As SQL: now(), 0, 'new'"><Input className="font-mono text-xs" value={form.default ?? ""} onChange={(event) => set({ default: event.target.value })} /></Field>
+      <Field label="Default" optional hint="A value, or now()"><Input className="font-mono text-xs" value={form.default ?? ""} onChange={(event) => set({ default: event.target.value })} /></Field>
       <Switch label="Required" checked={!form.nullable} onChange={(required) => set({ nullable: !required })} disabled={key} />
       <Switch label="Unique" checked={form.unique} onChange={(unique) => set({ unique })} disabled={key} />
       <Switch label="Links to a table" checked={linked} onChange={(on) => { setLinked(on); if (on && !form.references) set({ references: { table: "", column: "id", on_delete: "cascade" } }); }} />

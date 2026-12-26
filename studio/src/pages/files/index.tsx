@@ -23,7 +23,7 @@ export default function Files() {
       <List query={paged(query, url.page, (bucket) => bucket.name.includes(q) && (!open || (open === "yes") === bucket.public))} filters={["q", "open"]} id={(bucket) => bucket.name} onOpen={(bucket) => void go({ to: "/files/$bucket", params: { bucket: bucket.name } })} empty={<Empty icon={Folder} title="No buckets yet" text="A bucket holds files and says who may use them."><Button variant="primary" onClick={() => setAdding(true)}>New bucket</Button></Empty>} columns={[
         { head: "Name", cell: (bucket) => <span className="font-medium">{bucket.name}</span> },
         { head: "Open to", cell: (bucket) => <span className="text-muted">{bucket.public ? "Anyone with the address" : "Who its rules allow"}</span> },
-        { head: "Files", right: true, cell: (bucket) => count(bucket.objects) },
+        { head: "Files", right: true, cell: (bucket) => count(bucket.files) },
         { head: "Size", right: true, cell: (bucket) => bytes(bucket.bytes) },
         { head: "Largest file", right: true, cell: (bucket) => (bucket.max_size ? bytes(bucket.max_size) : "Any") },
       ]} />

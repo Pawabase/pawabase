@@ -1,21 +1,22 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Inbox, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { functions } from "@/api/functions";
-import { changeSource, createSource, deleteSource, incoming, KINDS, received, replayReceived, type Kind, type Received, type Source } from "@/api/webhooks";
+import { changeSource, createSource, deleteSource, incoming, KINDS, message, received, replayReceived, type Kind, type Received, type Source } from "@/api/webhooks";
 import { useConnection } from "@/lib/connection";
 import { pretty } from "@/lib/format";
 import { useAction, useList } from "@/lib/query";
 import { useUrl } from "@/lib/url";
 import { Part } from "@/runs/Runs";
-import { Button, Code, confirm, Copyable, Empty, Facts, Field, Filter, IconButton, Input, List, Password, SearchBox, Select, Sheet, State, Time, Toolbar, type Tone } from "@/ui";
+import { Button, Code, confirm, Copyable, Empty, ErrorNote, Facts, Field, Filter, IconButton, Input, List, Loading, paged, Password, SearchBox, Select, Sheet, State, Time, Toolbar, type Tone } from "@/ui";
 
 const STATES: Record<string, [Tone, string]> = { waiting: ["quiet", "Waiting"], running: ["info", "Running"], done: ["ok", "Handled"], failed: ["danger", "Failed"], refused: ["danger", "Refused"], cancelled: ["quiet", "Cancelled"], accepted: ["ok", "Accepted"] };
 export function Incoming({ adding, onAdd }: { adding: boolean; onAdd: (on: boolean) => void }) {
   const url = useUrl();
   const base = useConnection().url;
   const [q, kind] = [url.get("q"), url.get("kind")];
-  const query = useList(incoming({ q, kind, page: url.page }));
+  const all = useQuery(incoming({ per_page: 200 }));
+  const query = paged({ ...all, data: all.data?.data } as UseQueryResult<Source[]>, url.page, (one) => one.name.includes(q.toLowerCase()) && (!kind || one.kind === kind));
   const chosen = query.data?.data.find((one) => one.name === url.get("open"));
   return (
     <>
@@ -54,8 +55,6 @@ export function ReceivedList() {
   const all = useQuery(incoming({ per_page: 200 }));
   const query = useList(received({ source, state, page: url.page }));
   const [open, setOpen] = useState<Received | null>(null);
-  const again = useAction((id: string) => replayReceived(id), { refresh: [["webhooks"], ["runs"]], done: "Handled again", after: () => setOpen(null) });
-  const mark = (one: Received) => <State tone={STATES[one.state]?.[0] ?? "quiet"}>{STATES[one.state]?.[1] ?? one.state}</State>;
   return (
     <>
       <Toolbar>
@@ -69,14 +68,24 @@ export function ReceivedList() {
         { head: "State", cell: mark },
         { head: "Problem", cell: (one) => <span className="text-faint">{one.error}</span> },
       ]} />
-      {open && (
-        <Sheet wide title={open.source} onClose={() => setOpen(null)} actions={<Button small busy={again.busy} disabled={open.state === "refused"} onClick={() => again.run(open.id)}>Handle again</Button>}>
-          <Facts items={[["State", mark(open)], ["Event", open.event ?? "–"], ["When", <Time at={open.at} />], ["From", open.ip ?? "–"]]} />
-          {open.error && <Part title="Problem"><p className="text-ui text-danger">{open.error}</p></Part>}
-          {open.headers && <Part title="Headers"><Code plain className="max-h-48">{Object.entries(open.headers).map(([name, value]) => `${name}: ${value}`).join("\n")}</Code></Part>}
-          {open.body !== undefined && <Part title="Body"><Code className="max-h-96">{pretty(open.body) ?? ""}</Code></Part>}
-        </Sheet>
-      )}
+      {open && <ReceivedSheet one={open} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+const mark = (one: Received) => <State tone={STATES[one.state]?.[0] ?? "quiet"}>{STATES[one.state]?.[1] ?? one.state}</State>;
+function ReceivedSheet({ one, onClose }: { one: Received; onClose: () => void }) {
+  const { data, error } = useQuery(message(one.id));
+  const again = useAction(() => replayReceived(one.id), { refresh: [["webhooks"], ["runs"]], done: "Handled again", after: onClose });
+  return (
+    <Sheet wide title={one.source} onClose={onClose} actions={<Button small busy={again.busy} disabled={one.state === "refused"} onClick={() => again.run()}>Handle again</Button>}>
+      <Facts items={[["State", mark(one)], ["Event", one.event ?? "–"], ["When", <Time at={one.at} />], ["From", one.ip ?? "–"]]} />
+      {one.error && <Part title="Problem"><p className="text-ui text-danger">{one.error}</p></Part>}
+      {error ? <ErrorNote error={error} /> : !data ? <Loading rows={4} /> : (
+        <>
+          <Part title="Headers"><Code plain className="max-h-48">{Object.entries(data.headers ?? {}).map(([name, value]) => `${name}: ${value}`).join("\n")}</Code></Part>
+          <Part title="Body"><Code className="max-h-96">{pretty(data.body) ?? ""}</Code></Part>
+        </>
+      )}
+    </Sheet>
   );
 }

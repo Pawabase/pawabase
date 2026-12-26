@@ -14,6 +14,7 @@ export function AccessTab({ table }: { table: Table }) {
   const changed = exposed !== table.exposed || JSON.stringify(form) !== JSON.stringify(table.settings);
   const save = useAction(() => changeTable(table.name, exposed ? { exposed, settings: form } : { exposed }), { refresh: [["tables"], ["policies"], ["rows", table.name]], done: "Saved" });
   const names = table.columns.map((column) => column.name);
+  const words = table.columns.filter((column) => column.type === "text" || column.type.startsWith("character varying")).map((column) => column.name);
   const wrong = [...form.search, ...form.hidden, ...form.readonly].find((name) => !names.includes(name));
   const missing = wrong ? `There is no column called ${wrong}.` : Object.values(form.operations).map((rule) => (rule === false ? null : unfinished(rule))).find(Boolean);
   return (
@@ -31,7 +32,7 @@ export function AccessTab({ table }: { table: Table }) {
           </Card>
           <Card title="Fields">
             <Field label="Owner field" hint="Filled in with the id of who adds the row."><Select value={form.owner_field ?? ""} onChange={(name) => set({ owner_field: name || null })} options={[{ value: "", label: "None" }, ...names]} /></Field>
-            <Field label="Searched"><Tags value={form.search} onChange={(search) => set({ search })} suggest={names} placeholder="Fields that search looks in" /></Field>
+            <Field label="Searched"><Tags value={form.search} onChange={(search) => set({ search })} suggest={words} placeholder="Fields that search looks in" /></Field>
             <Field label="Hidden from apps"><Tags value={form.hidden} onChange={(hidden) => set({ hidden })} suggest={names} placeholder="Only a secret key sees these" /></Field>
             <Field label="Not changed by apps"><Tags value={form.readonly} onChange={(readonly) => set({ readonly })} suggest={names} placeholder="Only a secret key writes these" /></Field>
           </Card>

@@ -30,7 +30,7 @@ export default function Logs() {
       <Toolbar>
         <SearchBox value={url.get("q")} onChange={(next) => url.set({ q: next })} placeholder="Search logs" />
         <Filter any="Any part" value={url.get("service")} onChange={(next) => url.set({ service: next })} options={SERVICES} />
-        <Filter any="Any level" value={url.get("level")} onChange={(next) => url.set({ level: next })} options={[{ value: "info", label: "Info" }, { value: "warn", label: "Warnings" }, { value: "error", label: "Errors" }]} />
+        <Filter any="Any level" value={url.get("level")} onChange={(next) => url.set({ level: next })} options={[{ value: "warning", label: "Refused and broken" }, { value: "error", label: "Broken" }]} />
         <Filter any="Any answer" value={url.get("status")} onChange={(next) => url.set({ status: next })} options={[{ value: "2xx", label: "2xx Worked" }, { value: "3xx", label: "3xx Sent on" }, { value: "4xx", label: "4xx Refused" }, { value: "5xx", label: "5xx Broke" }]} />
         <Filter any="Any method" value={url.get("method")} onChange={(next) => url.set({ method: next })} options={["GET", "POST", "PATCH", "PUT", "DELETE"]} />
         <Filter any="Any time" value={url.get("since")} onChange={(next) => url.set({ since: next })} options={[{ value: "hour", label: "Last hour" }, { value: "day", label: "Last day" }, { value: "week", label: "Last week" }]} />
@@ -52,7 +52,7 @@ export default function Logs() {
             </>
           )}
       </div>
-      {open && <Sheet title={`${open.method} ${open.path}`} onClose={() => setOpen(null)}><Facts items={[["When", moment(open.at)], ["Answer", <span className={tone(open.status)}>{open.status}</span>], ["Took", took(open.ms)], ["Part", SERVICES.find((one) => one.value === open.service)?.label ?? open.service], ["Who", open.actor ?? "Nobody signed in"], ["Address", open.ip ?? "–"], ...(open.error ? [["Problem", <span className="text-danger">{open.error}</span>] as [string, ReactNode]] : []), ["Id", <code className="text-xs">{open.id}</code>]]} /></Sheet>}
+      {open && <Sheet title={`${open.method} ${open.path}`} onClose={() => setOpen(null)}><Facts items={[["When", moment(open.at)], ["Answer", <span className={tone(open.status)}>{open.status}</span>], ["Took", took(open.ms)], ["Part", SERVICES.find((one) => one.value === open.service)?.label ?? open.service], ["Who", open.actor ?? "Nobody signed in"], ["Address", open.ip ?? "–"], ...(open.error ? [["Problem", <span className="text-danger">{open.error}</span>] as [string, ReactNode]] : []), ["Device", open.agent ?? "–"], ["Request", <code className="text-xs">{open.request ?? open.id}</code>]]} /></Sheet>}
     </Page>
   );
 }

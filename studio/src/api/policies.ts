@@ -10,6 +10,6 @@ export type Tried = { allowed: boolean; sql?: string; params?: unknown[] };
 
 export const policies = queryOptions({ queryKey: ["policies"], queryFn: () => get<{ data: Policy[] }>("/rest/v1/manage/policies", { per_page: 200 }).then((answer) => answer.data) });
 export const createPolicy = (body: Pick<Policy, "name" | "condition" | "description">) => post("/rest/v1/manage/policies", body);
-export const changePolicy = (name: string, body: Partial<Pick<Policy, "name" | "condition" | "description">>) => patch(`/rest/v1/manage/policies/${part(name)}`, body);
+export const changePolicy = (name: string, body: Partial<Pick<Policy, "condition" | "description">>) => patch(`/rest/v1/manage/policies/${part(name)}`, body);
 export const deletePolicy = (name: string) => remove(`/rest/v1/manage/policies/${part(name)}`);
 export const tryPolicy = (body: { policy: Condition; table?: string; record?: Row; caller: PolicyCaller }) => post<Tried>("/rest/v1/manage/policies/try", body);

@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Plus, UserRound } from "lucide-react";
 import { useState } from "react";
 import { createUser, roles, users } from "@/api/auth";
-import { PROVIDERS, providerName } from "@/lib/providers";
+import { PROVIDERS, waysIn } from "@/lib/providers";
 import { useAction, useList } from "@/lib/query";
 import { useUrl } from "@/lib/url";
 import { Button, Empty, Field, Filter, Input, List, Page, Password, SearchBox, Sheet, State, Switch, Tags, Time, Toolbar } from "@/ui";
@@ -21,7 +21,7 @@ export default function Users() {
       <Toolbar>
         <SearchBox value={q} onChange={(next) => url.set({ q: next })} placeholder="Search by email or name" />
         <Filter any="Any role" value={role} onChange={(next) => url.set({ role: next })} options={(known.data ?? []).map((one) => ({ value: one.key, label: one.name || one.key }))} />
-        <Filter any="Any sign-in" value={provider} onChange={(next) => url.set({ provider: next })} options={[{ value: "email", label: "Email" }, ...Object.entries(PROVIDERS).map(([value, label]) => ({ value, label }))]} />
+        <Filter any="Any sign-in" value={provider} onChange={(next) => url.set({ provider: next })} options={[...Object.entries(PROVIDERS).map(([value, label]) => ({ value, label }))]} />
         <Filter any="Blocked or not" value={blocked} onChange={(next) => url.set({ blocked: next })} options={[{ value: "false", label: "Not blocked" }, { value: "true", label: "Blocked" }]} />
       </Toolbar>
       <List
@@ -30,7 +30,7 @@ export default function Users() {
         columns={[
           { head: "User", cell: (user) => <span className="flex flex-col leading-tight"><span className="truncate font-medium">{user.email}</span>{user.name && <span className="truncate text-xs text-faint">{user.name}</span>}</span> },
           { head: "Roles", cell: (user) => <span className="text-muted">{user.roles.join(", ") || "–"}</span> },
-          { head: "Signs in with", cell: (user) => <span className="text-muted">{(user.providers ?? []).map(providerName).join(", ") || "–"}</span> },
+          { head: "Signs in with", cell: (user) => <span className="text-muted">{waysIn(user)}</span> },
           { head: "State", cell: (user) => (user.blocked ? <State tone="danger">Blocked</State> : user.email_verified ? <State tone="ok">Active</State> : <State tone="warn">Email not confirmed</State>) },
           { head: "Last sign-in", cell: (user) => <Time at={user.last_sign_in_at} /> },
           { head: "Joined", cell: (user) => <Time at={user.created_at} /> },

@@ -30,7 +30,8 @@ export function TryPanel({ name, source, onProblems }: { name: string; source?: 
         <div className="flex flex-col gap-3 border-t border-line pt-3">
           <div className="flex justify-between text-ui"><State tone={answer.status < 400 ? "ok" : "danger"}>{answer.status}</State><span className="text-faint tabular-nums">{took(answer.ms)}</span></div>
           <Code className="max-h-72">{pretty(answer.body) ?? ""}</Code>
-          {answer.logs.length > 0 && <LogLines lines={answer.logs} />}
+          {answer.error && <p className="text-ui text-danger">{answer.error}</p>}
+          {answer.logs?.length > 0 && <LogLines lines={answer.logs} />}
         </div>
       )}
     </div>

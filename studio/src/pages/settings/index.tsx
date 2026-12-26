@@ -98,7 +98,7 @@ function PersonSheet({ onClose }: { onClose: () => void }) {
     </Sheet>
   );
 }
-const PLACES = ["table", "policy", "function", "trigger", "value", "bucket", "user", "role", "org", "provider", "template", "webhook", "channel", "key", "admin", "settings"];
+const PLACES: [string, string][] = [["table", "Tables"], ["column", "Columns"], ["index", "Indexes"], ["policy", "Policies"], ["sql", "SQL"], ["function", "Functions"], ["user", "Users"], ["files", "Files"], ["webhook", "Webhooks"], ["realtime", "Realtime"], ["key", "Keys"], ["admin", "Team"], ["settings", "Settings"]];
 /** `table.changed` as a sentence starts: "Table changed". */
 const say = (action: string) => action.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 function Activity() {
@@ -110,7 +110,7 @@ function Activity() {
   return (
     <>
       <Toolbar>
-        <Filter any="Any change" value={action} onChange={(next) => url.set({ action: next })} options={PLACES.map((value) => ({ value, label: say(value) }))} />
+        <Filter any="Any change" value={action} onChange={(next) => url.set({ action: next })} options={PLACES.map(([value, label]) => ({ value, label }))} />
         <Filter className="w-52" any="Anyone" value={actor} onChange={(next) => url.set({ actor: next })} options={(team.data ?? []).map((one) => one.email)} />
       </Toolbar>
       <List query={query} filters={["action", "actor"]} id={(entry) => String(entry.id)} onOpen={setOpen} empty={<Empty icon={History} title="Nothing has been changed yet" />} columns={[

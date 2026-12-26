@@ -84,7 +84,7 @@ function Results({ result }: { result: Result }) {
   return (
     <>
       <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line px-4 text-ui text-faint">
-        <span>{plural(result.count ?? result.rows.length, "row")} in {took(result.ms)}{result.rows.length < result.count ? `, the first ${count(result.rows.length)} shown` : ""}</span><span className="flex-1" />{result.rows.length > 0 && <IconButton small icon={Download} label="Download as CSV" onClick={file} />}
+        <span>{result.more ? "The first " : ""}{plural(result.count ?? result.rows.length, "row")} in {took(result.ms)}{result.rows.length > 0 && result.rows.length < result.count ? `, the first ${count(result.rows.length)} shown` : ""}</span><span className="flex-1" />{result.rows.length > 0 && <IconButton small icon={Download} label="Download as CSV" onClick={file} />}
       </div>
       {result.columns.length === 0 ? <Empty title="Done" /> : (
         <div className="min-h-0 flex-1 overflow-auto">

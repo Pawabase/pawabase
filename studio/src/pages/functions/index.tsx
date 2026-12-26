@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Code, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { createFunction, functions, removeValue, setValue, values, type Access } from "@/api/functions";
+import { createFunction, functions, removeValue, setValue, values, type Access, type Fn } from "@/api/functions";
 import { count } from "@/lib/format";
-import { useAction, useList } from "@/lib/query";
+import { useAction } from "@/lib/query";
 import { useUrl } from "@/lib/url";
 import { Button, confirm, Empty, Field, Filter, IconButton, Input, List, Page, paged, Password, SearchBox, Sheet, Tabs, Time, Toolbar } from "@/ui";
 import { AccessPicker, sayAccess } from "./access";
@@ -25,7 +25,8 @@ function Fns({ adding, onAdd }: { adding: boolean; onAdd: (on: boolean) => void 
   const url = useUrl();
   const go = useNavigate();
   const [q, access] = [url.get("q"), url.get("access")];
-  const query = useList(functions({ q, access, page: url.page }));
+  const all = useQuery(functions({ per_page: 200 }));
+  const query = paged({ ...all, data: all.data?.data } as UseQueryResult<Fn[]>, url.page, (fn) => (!q || `${fn.name} ${fn.description}`.toLowerCase().includes(q.toLowerCase())) && (!access || (access === "roles" ? Array.isArray(fn.access) : fn.access === access)));
   return (
     <>
       <Toolbar>

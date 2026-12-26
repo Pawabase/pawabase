@@ -36,7 +36,7 @@ const matches = (row: Any, field: string, text: string) => {
     default: return String(mine) === value;
   }
 };
-const run = (target: string, by: string) => { const made: Any = { ...db.runs.find((one) => one.kind === "function" && one.state === "done")!, id: db.uuid(), target, started_by: by, created_at: db.ago(0), finished_at: db.ago(0) }; db.runs.unshift(made); return { id: made.id }; };
+const run = (target: string, by: string) => { const made: Any = { ...db.runs.find((one) => one.kind === "job" && one.state === "done")!, id: db.uuid(), target, started_by: by, created_at: db.ago(0), finished_at: db.ago(0) }; db.runs.unshift(made); return { id: made.id }; };
 const check = (source: string) => { const lines = source.split("\n"); const at = lines.findIndex((line) => line.includes("syntax error")); return at < 0 ? [] : [{ line: at + 1, column: 1, message: "Expected a statement here." }]; };
 
 const routes: [string, RegExp, Answer][] = [];
@@ -50,7 +50,7 @@ on("POST", "/auth/v1/studio/first", token);
 
 on("GET", "/control/v1/overview", () => ({ version: "0.1.0", database: { bytes: 48_234_496, connections: 7, tables: db.tables.length }, users: db.users.length, functions: db.functions.length, files: { count: db.files.length, bytes: db.files.reduce((sum, file) => sum + file.size, 0) }, jobs: { waiting: 3, running: 1, failed_today: db.runs.filter((one) => one.state === "failed").length }, requests: db.minutes() }));
 on("GET", "/control/v1/logs", ({ query }) => {
-  const found = where(db.logs, query, { q: has("path", "actor", "error"), service: same("service"), method: same("method"), status: (row, value) => String(row.status).startsWith(value[0]!), level: (row, value) => (value === "error" ? row.status >= 500 : value === "warn" ? row.status >= 400 && row.status < 500 : row.status < 400), since: (row, value) => row.at >= value });
+  const found = where(db.logs, query, { q: has("path", "actor", "error"), service: same("service"), method: same("method"), status: (row, value) => String(row.status).startsWith(value[0]!), level: (row, value) => (value === "error" ? row.status >= 500 : value !== "warning" || row.status >= 400), since: (row, value) => row.at >= value });
   const from = query.get("before") ? found.findIndex((row) => row.id === query.get("before")) + 1 : 0;
   const data = found.slice(from, from + (Number(query.get("limit")) || 50));
   return { data, next: from + data.length < found.length ? data.at(-1)!.id : null };
@@ -111,11 +111,12 @@ on("GET", "/rest/v1/:table", ({ params, query }) => {
 on("POST", "/rest/v1/:table", ({ params, body }) => { const one = table(params[0]!); for (const column of one.columns) if (!column.nullable && !column.default && body[column.name] === undefined) throw new Refused(422, "validation_failed", `${column.name} is required.`, { field: column.name }); const made = { ...Object.fromEntries(one.columns.map((column: Any) => [column.name, column.name === "id" ? db.uuid() : column.default === "now()" ? db.ago(0) : null])), ...body }; db.rows[one.name]!.unshift(made); return made; });
 on("PATCH", "/rest/v1/:table/:id", ({ params, body }) => Object.assign(find(db.rows[params[0]!] ?? [], table(params[0]!).primary_key, params[1]!), body));
 
-on("GET", "/auth/v1/manage/users", ({ query }) => page(where(db.users, query, { q: has("email", "name"), role: (row, value) => row.roles.includes(value), provider: (row, value) => row.providers.includes(value), blocked: same("blocked") }), query));
-on("POST", "/auth/v1/manage/users", ({ body }) => { if (db.users.some((one) => one.email === body.email)) throw new Refused(409, "already_exists", "Someone has this email already."); const { password: _, ...rest } = body; const made = { id: db.uuid(), name: null, roles: [], providers: ["email"], app_metadata: {}, user_metadata: {}, blocked: false, mfa_enabled: false, created_at: db.ago(0), last_sign_in_at: null, ...rest }; db.users.unshift(made); return made; });
+on("GET", "/auth/v1/manage/users", ({ query }) => page(where(db.users, query, { q: has("email", "name"), role: (row, value) => row.roles.includes(value), provider: (row, value) => row.identities.some((one: db.Any) => one.provider === value), blocked: same("blocked") }), query));
+on("POST", "/auth/v1/manage/users", ({ body }) => { if (db.users.some((one) => one.email === body.email)) throw new Refused(409, "already_exists", "Someone has this email already."); const { password: _, ...rest } = body; const made = { id: db.uuid(), name: null, roles: [], has_password: !!body.password, identities: [], app_metadata: {}, user_metadata: {}, blocked: false, mfa_enabled: false, created_at: db.ago(0), last_sign_in_at: null, ...rest }; db.users.unshift(made); return made; });
 on("GET", "/auth/v1/manage/users/:id", ({ params }) => find(db.users, "id", params[0]!));
 on("PATCH", "/auth/v1/manage/users/:id", ({ params, body }) => { const { password: _, ...rest } = body; return Object.assign(find(db.users, "id", params[0]!), rest); });
 on("DELETE", "/auth/v1/manage/users/:id", ({ params }) => drop(db.users, "id", params[0]!));
+on("DELETE", "/auth/v1/manage/users/:id/mfa", ({ params }) => { find(db.users, "id", params[0]!).mfa_enabled = false; });
 on("POST", "/auth/v1/manage/users/:id/sign-out", ({ params }) => { find(db.users, "id", params[0]!).last_sign_in_at = null; });
 on("GET", "/auth/v1/manage/users/:id/sessions", ({ params }) => ({ data: db.sessions(find(db.users, "id", params[0]!)) }));
 on("GET", "/auth/v1/manage/history", ({ query }) => page(where(db.history, query, { user: same("user_id"), kind: same("kind"), success: same("success") }), query));
@@ -124,16 +125,17 @@ on("POST", "/auth/v1/manage/roles", ({ body }) => void db.roles.push(body));
 on("PATCH", "/auth/v1/manage/roles/:key", ({ params, body }) => void Object.assign(find(db.roles, "key", params[0]!), body));
 on("DELETE", "/auth/v1/manage/roles/:key", ({ params }) => drop(db.roles, "key", params[0]!));
 on("GET", "/auth/v1/manage/orgs", ({ query }) => page(where(db.orgs, query, { q: has("name", "slug"), suspended: same("suspended") }).map(({ people, ...one }) => ({ ...one, members: people.length })), query));
-on("GET", "/auth/v1/manage/orgs/:id", ({ params }) => { const { people, ...one } = find(db.orgs, "id", params[0]!); return { ...one, members: people }; });
+on("GET", "/auth/v1/manage/orgs/:id", ({ params }) => { const { people, ...one } = find(db.orgs, "id", params[0]!); return { ...one, members: people.length, people }; });
 on("PATCH", "/auth/v1/manage/orgs/:id", ({ params, body }) => void Object.assign(find(db.orgs, "id", params[0]!), body));
 on("DELETE", "/auth/v1/manage/orgs/:id", ({ params }) => drop(db.orgs, "id", params[0]!));
 on("GET", "/auth/v1/manage/settings", () => db.authSettings);
 on("PATCH", "/auth/v1/manage/settings", ({ body }) => Object.assign(db.authSettings, body));
 on("GET", "/auth/v1/manage/providers", () => ({ data: db.providers }));
-on("PUT", "/auth/v1/manage/providers/:name", ({ params, body }) => { const { client_secret, ...rest } = body; const old = db.providers.find((one) => one.name === params[0]); if (old) Object.assign(old, rest, client_secret && { has_secret: true }); else db.providers.push({ name: params[0], has_secret: !!client_secret, ...rest }); });
-on("GET", "/auth/v1/manage/templates", () => ({ data: db.templates.map(({ name, subject }) => ({ name, subject })) }));
+on("PUT", "/auth/v1/manage/providers/:name", ({ params, body }) => { const { client_secret, ...rest } = body; const old = db.providers.find((one) => one.name === params[0]); if (old) Object.assign(old, rest, { configured: true }, client_secret && { has_secret: true }); else db.providers.push({ name: params[0], has_secret: !!client_secret, configured: true, callback_url: `http://localhost:4401/auth/v1/callback/${params[0]}`, ...rest }); });
+on("GET", "/auth/v1/manage/templates", () => ({ data: db.templates.map(({ name, subject, changed }) => ({ name, subject, changed })) }));
 on("GET", "/auth/v1/manage/templates/:name", ({ params }) => find(db.templates, "name", params[0]!));
-on("PUT", "/auth/v1/manage/templates/:name", ({ params, body }) => void Object.assign(find(db.templates, "name", params[0]!), body));
+on("PUT", "/auth/v1/manage/templates/:name", ({ params, body }) => void Object.assign(find(db.templates, "name", params[0]!), body, { changed: true }));
+on("DELETE", "/auth/v1/manage/templates/:name", ({ params }) => void Object.assign(find(db.templates, "name", params[0]!), find(db.firstTemplates, "name", params[0]!), { changed: false }));
 on("POST", "/auth/v1/manage/email/test", () => undefined);
 on("GET", "/auth/v1/manage/admins", () => ({ data: db.admins }));
 on("POST", "/auth/v1/manage/admins", ({ body }) => void db.admins.push({ id: db.uuid(), email: body.email, created_at: db.ago(0), last_sign_in_at: null }));
@@ -180,7 +182,8 @@ on("GET", `${W}/incoming`, ({ query }) => page(where(db.incoming, query, { q: ha
 on("POST", `${W}/incoming`, ({ body }) => { const { secret: _, ...rest } = body; db.incoming.push({ ...rest, created_at: db.ago(0), last_at: null }); });
 on("PATCH", `${W}/incoming/:name`, ({ params, body }) => { const { secret: _, ...rest } = body; Object.assign(find(db.incoming, "name", params[0]!), rest); });
 on("DELETE", `${W}/incoming/:name`, ({ params }) => drop(db.incoming, "name", params[0]!));
-on("GET", `${W}/received`, ({ query }) => page(where(db.received, query, { source: same("source"), state: same("state") }), query));
+on("GET", `${W}/received`, ({ query }) => page(where(db.received, query, { source: same("source"), state: same("state") }).map(({ body: _, headers: __, ...row }) => row), query));
+on("GET", `${W}/received/:id`, ({ params }) => find(db.received, "id", params[0]!));
 on("POST", `${W}/received/:id/replay`, ({ params }) => { find(db.received, "id", params[0]!).state = "done"; });
 
 const R = "/realtime/v1";
@@ -195,16 +198,17 @@ on("GET", `${R}/sse`, ({ query, request, response }) => {
   const one = { channel: query.get("channels") ?? "", send: (frame: unknown) => void response.write(`data: ${JSON.stringify(frame)}\n\n`) };
   listeners.add(one);
   one.send({ type: "welcome", connection_id: db.uuid() });
-  const table = db.rows[one.channel];
+  const name = one.channel.startsWith("resource:") ? one.channel.slice(9) : "";
+  const table = db.rows[name];
   let i = 0;
-  const beat = setInterval(() => { if (table?.length) one.send({ type: "message", id: db.uuid(), channel: one.channel, event: "updated", payload: { record: table[i++ % table.length] }, from: "server", sent_at: db.ago(0) }); else response.write(": still here\n\n"); }, 1500);
+  const beat = setInterval(() => { if (table?.length) one.send({ type: "message", id: db.uuid(), channel: one.channel, event: "updated", payload: { resource: name, change: "updated", record: table[i++ % table.length] }, from: "server", sent_at: db.ago(0) }); else response.write(": still here\n\n"); }, 1500);
   request.on("close", () => { clearInterval(beat); listeners.delete(one); });
   return response;
 });
 
 const S = "/storage/v1";
 const held = (bucket: string) => db.files.filter((file) => file.bucket === bucket);
-on("GET", `${S}/manage/buckets`, ({ query }) => page(db.buckets.map((bucket) => ({ ...bucket, objects: held(bucket.name).length, bytes: held(bucket.name).reduce((sum, file) => sum + file.size, 0) })), query));
+on("GET", `${S}/manage/buckets`, ({ query }) => page(db.buckets.map((bucket) => ({ ...bucket, files: held(bucket.name).length, bytes: held(bucket.name).reduce((sum, file) => sum + file.size, 0) })), query));
 on("POST", `${S}/manage/buckets`, ({ body }) => void db.buckets.push(body));
 on("PATCH", `${S}/manage/buckets/:name`, ({ params, body }) => void Object.assign(find(db.buckets, "name", params[0]!), body));
 on("DELETE", `${S}/manage/buckets/:name`, ({ params }) => drop(db.buckets, "name", params[0]!));

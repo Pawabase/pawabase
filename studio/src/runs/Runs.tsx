@@ -11,7 +11,7 @@ import { ListChecks } from "lucide-react";
 export const RUN_STATES: Record<RunState, [Tone, string]> = { waiting: ["quiet", "Waiting"], running: ["info", "Running"], done: ["ok", "Done"], failed: ["danger", "Failed"], cancelled: ["quiet", "Cancelled"] };
 const STARTED: Record<string, string> = { call: "A call", queue: "The queue", schedule: "A schedule", event: "An event", studio: "Studio", replay: "Run again", webhook: "A webhook" };
 export const startedBy = (by: string) => STARTED[by] ?? STARTED[by.split(":")[0]!] ?? by;
-const KINDS: Record<string, string> = { function: "Function", mail: "Email", webhook: "Webhook" };
+const KINDS: Record<string, string> = { mail: "Email", webhook: "Webhook" };
 export const RunMark = ({ state }: { state: RunState }) => <State tone={RUN_STATES[state]?.[0] ?? "quiet"}>{RUN_STATES[state]?.[1] ?? state}</State>;
 
 /** Calls and jobs, newest first. */
@@ -22,7 +22,7 @@ export function RunList({ query: filters, named = true, empty = "Nothing has run
     <>
       <List query={query} filters={names} id={(one) => one.id} onOpen={(one) => url.set({ run: one.id, page: url.page })} empty={<Empty icon={ListChecks} title={empty} />} columns={[
         { head: "When", cell: (one) => <Time at={one.created_at} /> },
-        ...(named ? [{ head: "What", cell: (one: { target: string; kind: string }) => <span><span className="font-medium">{one.target}</span>{one.kind !== "function" && <span className="ml-2 text-faint">{KINDS[one.kind] ?? one.kind}</span>}</span> }] : []),
+        ...(named ? [{ head: "What", cell: (one: { target: string; kind: string }) => <span><span className="font-medium">{one.target}</span>{KINDS[one.kind] && <span className="ml-2 text-faint">{KINDS[one.kind]}</span>}</span> }] : []),
         { head: "State", cell: (one) => <RunMark state={one.state} /> },
         { head: "Started by", cell: (one) => <span className="text-muted">{startedBy(one.started_by)}</span> },
         { head: "Tries", right: true, cell: (one) => `${one.attempts} of ${one.max_attempts}` },
@@ -44,7 +44,7 @@ export function RunSheet({ id, onClose, onOther }: { id: string; onClose: () => 
   const replay = useAction(() => replayRun(id), { refresh, done: "Started again", after: (made) => { setAgain(true); if (made?.id && made.id !== id) onOther?.(made.id); } });
   const cancel = useAction(() => cancelRun(id), { refresh, done: "Cancelled" });
   return (
-    <Sheet wide title={data?.target ?? "Run"} onClose={onClose} actions={data && (data.state === "waiting" || data.state === "running" ? <Button small busy={cancel.busy} onClick={() => cancel.run()}>Cancel</Button> : <Button small busy={replay.busy} disabled={again} onClick={() => replay.run()}>Run again</Button>)}>
+    <Sheet wide title={data?.target ?? "Run"} onClose={onClose} actions={data && (data.state === "waiting" || data.state === "running" ? <Button small busy={cancel.busy} onClick={() => cancel.run()}>Cancel</Button> : data.kind !== "call" && <Button small busy={replay.busy} disabled={again} onClick={() => replay.run()}>Run again</Button>)}>
       {error ? <ErrorNote error={error} /> : !data ? <Loading /> : (
         <>
           <Facts items={[
@@ -53,7 +53,7 @@ export function RunSheet({ id, onClose, onOther }: { id: string; onClose: () => 
           ]} />
           {data.error && <Part title="Problem"><pre className="rounded-control bg-danger/[0.08] px-3.5 py-3 text-xs whitespace-pre-wrap text-danger">{data.error}</pre></Part>}
           <Part title="Logs">{data.logs?.length ? <LogLines lines={data.logs} /> : <p className="text-ui text-faint">It wrote nothing.</p>}</Part>
-          <Part title="Given"><Code className="max-h-72">{pretty(data.payload) ?? "null"}</Code></Part>
+          {data.kind !== "call" && <Part title="Given"><Code className="max-h-72">{pretty(data.payload) ?? "null"}</Code></Part>}
           {data.result !== null && data.result !== undefined && <Part title="Answered"><Code className="max-h-72">{pretty(data.result)}</Code></Part>}
         </>
       )}

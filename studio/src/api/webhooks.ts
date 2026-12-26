@@ -24,4 +24,6 @@ export const createSource = (body: { name: string; kind: Kind; secret?: string; 
 export const changeSource = (name: string, body: { kind?: Kind; secret?: string; function?: string | null }) => patch(`${at}/incoming/${part(name)}`, body);
 export const deleteSource = (name: string) => remove(`${at}/incoming/${part(name)}`);
 export const received = (query: Query) => queryOptions({ queryKey: ["webhooks", "received", query], queryFn: () => get<Page<Received>>(`${at}/received`, { per_page: PER_PAGE, ...query }), refetchInterval: 15_000 });
+/** With its headers and body, which a list leaves out. */
+export const message = (id: string) => queryOptions({ queryKey: ["webhooks", "message", id], queryFn: () => get<Received>(`${at}/received/${part(id)}`) });
 export const replayReceived = (id: string) => post(`${at}/received/${part(id)}/replay`);

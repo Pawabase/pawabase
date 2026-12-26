@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { tables } from "@/api/tables";
@@ -7,7 +7,7 @@ import { pretty, took } from "@/lib/format";
 import { useAction, useList } from "@/lib/query";
 import { useUrl } from "@/lib/url";
 import { Part } from "@/runs/Runs";
-import { Button, Code, confirm, Copyable, Dialog, Empty, ErrorNote, Facts, Field, Filter, IconButton, Input, List, Loading, SearchBox, Sheet, State, Switch, Tags, Time, Toolbar, type Tone } from "@/ui";
+import { Button, Code, confirm, Copyable, Dialog, Empty, ErrorNote, Facts, Field, Filter, IconButton, Input, List, Loading, paged, SearchBox, Sheet, State, Switch, Tags, Time, Toolbar, type Tone } from "@/ui";
 
 export const STATES: Record<string, [Tone, string]> = { waiting: ["quiet", "Waiting"], running: ["info", "Sending"], done: ["ok", "Delivered"], failed: ["danger", "Failed"], cancelled: ["quiet", "Cancelled"] };
 const Mark = ({ state }: { state: string }) => <State tone={STATES[state]?.[0] ?? "quiet"}>{STATES[state]?.[1] ?? state}</State>;
@@ -15,7 +15,8 @@ const Mark = ({ state }: { state: string }) => <State tone={STATES[state]?.[0] ?
 export function Outgoing({ adding, onAdd }: { adding: boolean; onAdd: (on: boolean) => void }) {
   const url = useUrl();
   const [q, on, open] = [url.get("q"), url.get("on"), url.get("open")];
-  const query = useList(outgoing({ q, enabled: on, page: url.page }));
+  const all = useQuery(outgoing({ per_page: 200 }));
+  const query = paged({ ...all, data: all.data?.data } as UseQueryResult<Endpoint[]>, url.page, (one) => (!q || `${one.url} ${one.description}`.toLowerCase().includes(q.toLowerCase())) && (!on || String(one.enabled) === on));
   const [secret, setSecret] = useState<string | null>(null);
   const chosen = query.data?.data.find((one) => one.id === open);
   const flip = useAction((one: Endpoint) => changeEndpoint(one.id, { enabled: !one.enabled }), { refresh: [["webhooks", "outgoing"]] });

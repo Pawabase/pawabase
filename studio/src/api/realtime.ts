@@ -2,14 +2,16 @@ import { queryOptions } from "@tanstack/react-query";
 import { failure, get, post, put, remove, send, part } from "./http";
 import type { Condition } from "@/lib/policy";
 
-/** `subscribe` and `publish` are policies; `false` is nobody without a secret key. `history` is how many messages are kept. */
-export type ChannelRule = { pattern: string; subscribe: Condition; publish: Condition; presence: boolean; history: number };
+/** `subscribe` and `publish` are policies; `false` is nobody without a secret key. For `presence` and `history`, `null` is whoever may subscribe. */
+export type ChannelRule = { pattern: string; subscribe: Condition; publish: Condition; presence: Condition | null; history: Condition | null; keep: number; keep_seconds: number; description: string };
+/** The channel a table's changes are told on, to those its own policies let read them. */
+export const changesOf = (table: string) => `resource:${table}`;
 export type RealtimeStats = { connections: number; channels: number; messages: number };
 export type Frame = { type: string; id?: string; channel?: string; event?: string; payload?: unknown; from?: string | null; sent_at?: string; [name: string]: unknown };
 
 const at = "/realtime/v1/manage";
 export const rules = queryOptions({ queryKey: ["channels"], queryFn: () => get<{ data: ChannelRule[] }>(`${at}/channels`, { per_page: 200 }).then((answer) => answer.data) });
-export const saveRule = ({ pattern, ...rule }: ChannelRule) => put(`${at}/channels/${part(pattern)}`, rule);
+export const saveRule = ({ pattern, subscribe, publish, presence, history, keep, keep_seconds, description }: ChannelRule) => put(`${at}/channels/${part(pattern)}`, { subscribe, publish, presence, history, keep, keep_seconds, description });
 export const deleteRule = (pattern: string) => remove(`${at}/channels/${part(pattern)}`);
 export const realtimeStats = queryOptions({ queryKey: ["realtime-stats"], queryFn: () => get<RealtimeStats>(`${at}/stats`), refetchInterval: 15_000 });
 export const publish = (body: { channel: string; event: string; payload: unknown }) => post("/realtime/v1/publish", body);

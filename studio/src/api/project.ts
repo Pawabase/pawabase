@@ -6,7 +6,7 @@ export type Overview = {
   version: string; database: { bytes: number; connections: number; tables: number }; users: number; functions: number;
   files: { count: number; bytes: number }; jobs: { waiting: number; running: number; failed_today: number }; requests: Minute[];
 };
-export type Log = { id: string; at: string; method: string; path: string; status: number; ms: number; ip: string | null; actor: string | null; error: string | null; service: string };
+export type Log = { id: string; at: string; method: string; path: string; status: number; ms: number; ip: string | null; actor: string | null; error: string | null; service: string; request?: string; agent?: string | null };
 /** `shown` is the whole key when it is publishable, else how it starts. */
 export type Key = { id: string; name: string; kind: "publishable" | "secret"; shown: string; created_at: string; created_by: string | null };
 export type AuditEntry = { id: string | number; at: string; actor: string | null; action: string; target: string; details: Record<string, unknown>; ip: string | null };
