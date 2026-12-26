@@ -29,7 +29,6 @@ services:
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
       TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
-      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
@@ -58,7 +57,6 @@ services:
       IDHUB_DB_PASSWORD: ${IDHUB_DB_PASSWORD:?}
       TABLO_DB_PASSWORD: ${TABLO_DB_PASSWORD:?}
       STORAGE_API_DB_PASSWORD: ${STORAGE_API_DB_PASSWORD:?}
-      FLOWRUN_DB_PASSWORD: ${FLOWRUN_DB_PASSWORD:?}
       CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?}
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
@@ -224,34 +222,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Flows and routes built by dragging. Optional, and left out of new projects: docker/compose/without-flowrun.yml.
-  flowrun:
-    <<: *service
-    build: {context: ., dockerfile: apps/flowrun/Dockerfile}
-    image: ${PAWABASE_REGISTRY:-pawabase}/flowrun:${FLOWRUN_VERSION:-latest}
-    ports: ["127.0.0.1:${FLOWRUN_HOST_PORT:-46093}:46093"]
-    environment:
-      WEB_CONCURRENCY: ${FLOWRUN_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
-      LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
-      LOGS_TOKEN: ${LOGS_TOKEN:?}
-      LOGS_PROJECT: ${PROJECT_REF:-local}
-      EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
-      FLOWRUN_OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}   # hosts flows and webhooks may call although they resolve to a private address
-      FLOWRUN_WORKER_CONCURRENCY: ${FLOWRUN_WORKER_CONCURRENCY:-24}
-      FLOWRUN_WORKER_PROCESSES: ${FLOWRUN_WORKER_PROCESSES:-1}   # worker processes, each running the concurrency above
-      FLOWRUN_INLINE_WORKER: ${FLOWRUN_INLINE_WORKER:-false}   # small servers: jobs, and the scheduler, inside the service instead of processes of their own
-      FLOWRUN_INLINE_SCHEDULER: ${FLOWRUN_INLINE_SCHEDULER:-false}
-      FLOWRUN_DATABASE_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
-      FLOWRUN_GENERATE_SCHEMAS: "true"
-      FLOWRUN_REDIS_URL: redis://:${REDIS_PASSWORD}@cache:22917/0
-      FLOWRUN_IDHUB_URL: http://idhub:38471
-      FLOWRUN_DATA_URL: postgres://flowrun:${FLOWRUN_DB_PASSWORD}@pgbouncer:6432/pawabase
-      FLOWRUN_CONTROL_URL: http://control:31748
-      FLOWRUN_MAIL_URL: http://mail:33917
-      FLOWRUN_ISSUER: ${PUBLIC_URL:-http://localhost}
-      FLOWRUN_SERVICE_KEY: ${FLOWRUN_SERVICE_KEY:-}
-
-  # Email your apps and flows send, templates, and what became of each message. Nothing depends on it: leave it out with docker/compose/without-mail.yml.
+  # Email your apps and functions send, templates, and what became of each message. Nothing depends on it: leave it out with docker/compose/without-mail.yml.
   mail:
     <<: *service
     build: {context: ., dockerfile: apps/mail/Dockerfile}
@@ -270,7 +241,6 @@ services:
       MAIL_SERVICE_KEY: ${MAIL_SERVICE_KEY:-}
       MAIL_IDHUB_URL: http://idhub:38471
       MAIL_CONTROL_URL: http://control:31748
-      MAIL_FLOWRUN_URL: http://flowrun:46093
       # What mail goes out with until a provider is saved in Studio (Mail, Setup): an SMTP server, or a Sendly key.
       MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-}
       MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
@@ -371,7 +341,6 @@ services:
       tablo: {condition: service_healthy}
       storage_api: {condition: service_healthy}
       realtime: {condition: service_healthy}
-      flowrun: {condition: service_healthy, required: false}   # left out by docker/compose/without-flowrun.yml
       control: {condition: service_healthy}
 
 volumes:

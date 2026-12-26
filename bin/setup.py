@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ENV = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("idhub", "tablo", "storage_api", "flowrun", "control", "realtime", "mail")
+SERVICES = ("idhub", "tablo", "storage_api", "control", "realtime", "mail")
 #: Services that keep nothing in the database: a key to call the others with, and no password.
 KEYED = (*SERVICES, "functions")
 ROLES = ("anon", "authenticated", "service_role")
@@ -43,14 +43,14 @@ def sign(seed: str, kid: str, role: str, ttl: int = TEN_YEARS, sub: str = "") ->
 
 
 def make() -> dict[str, str]:
-    """A new instance. It starts without Flowrun: take it out of PAWABASE_OFF to build flows. One that exists keeps what it runs."""
+    """A new instance."""
     token = secrets.token_urlsafe
     private = Ed25519PrivateKey.generate()
     seed = b64(private.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()))
     public = b64(private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
     kid = f"k{secrets.token_hex(3)}"
     values = {"PROJECT_REF": "local", "PUBLIC_URL": "http://localhost", "ALLOWED_ORIGINS": "http://localhost:43519,http://127.0.0.1:43519", "POSTGRES_PASSWORD": token(24), "REDIS_PASSWORD": token(24),
-              "PAWABASE_OFF": "flowrun", "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32)}  # OBJECTS_* (the S3 bucket) are the owner's to fill in
+              "INSTANCE_SECRET": token(32), "ADMIN_TOKEN": token(32), "STORAGE_API_SECRET": token(32)}  # OBJECTS_* (the S3 bucket) are the owner's to fill in
     for name in SERVICES:
         values[f"{name.upper()}_DB_PASSWORD"] = token(24)
     values["LOGS_DB_PASSWORD"] = token(24)

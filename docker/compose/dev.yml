@@ -27,12 +27,6 @@ services:
     volumes:
       - ./apps/realtime/realtime:/srv/apps/realtime/realtime
     command: ["/srv/apps/realtime/.venv/bin/uvicorn", "realtime.app:app", "--host", "0.0.0.0", "--port", "41827", "--reload", "--reload-dir", "/srv/apps/realtime/realtime"]
-  flowrun:
-    environment:
-      WEB_CONCURRENCY: "1"
-    volumes:
-      - ./apps/flowrun/flowrun:/srv/apps/flowrun/flowrun
-    command: ["/srv/apps/flowrun/.venv/bin/uvicorn", "flowrun.app:app", "--host", "0.0.0.0", "--port", "46093", "--reload", "--reload-dir", "/srv/apps/flowrun/flowrun"]
   functions:
     volumes:
       - ./apps/functions/functions:/srv/apps/functions/functions

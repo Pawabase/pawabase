@@ -2,7 +2,7 @@
 
 Sends your project's email: templates, scheduled sending, retries, and what became of every message. Optional: the other services run without it, and sign-in email does not go through it.
 
-Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, flows and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
+Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, functions and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
 
 ## Run it
 

@@ -9,10 +9,11 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
   - **Events**: a function runs when a row is added, changed or deleted, when someone signs up, or on an event your code sends. **Schedules**: by a cron expression, or every so many seconds. Work that fails is tried again, and kept with its error if it never succeeds. A function cannot start itself for ever.
   - **Webhooks**: signed messages to other servers about the project's events, with every delivery and its answer.
   - **The project from inside a function**: `user`, `pawabase` (the client as whoever called, under their policies), `can()` to ask a policy, and `cache`, `emit()` and `queue()`. `admin` (past every policy) and `sql` are off until you allow them for the function. The code never holds a key.
-- **Flowrun is optional, and off in new projects** (`PAWABASE_OFF=flowrun` in `.env`; the all-in-one image takes `-e PAWABASE_ON=flowrun`). A project that has it keeps it, with its flows, routes, subscriptions, schedules and webhooks. It now starts with fewer processes.
-- `PAWABASE_OFF` in `.env` is the one place that says which parts a project runs without, for compose, for `docker/vm` and for the all-in-one image. `docker/compose/without-functions.yml` and `without-flowrun.yml` are new.
+- **Flows are gone, and Flowrun with them.** Functions do that work now: code that runs on a request, an event or a schedule, and signed webhooks to other servers. Custom routes, inbound webhooks and event subscriptions went too; a function anyone may call takes their place. A project that has flows **loses them when it is updated**: nothing is carried over to functions. What Flowrun kept stays in the database, in the `flows` schema, and nothing uses it.
+- Payments ask a **function** before a checkout starts (`before_start_function`), where they asked a flow.
+- `PAWABASE_OFF` in `.env` is the one place that says which parts a project runs without, for compose, for `docker/vm` and for the all-in-one image. `docker/compose/without-functions.yml` is new.
 - Backups, restores and the move to Postgres take functions along, with their triggers, values and webhooks.
-- Imports from Supabase and Appwrite no longer need Flowrun. One that stopped half way says so and can be started again.
+- An import from Supabase or Appwrite that stopped half way says so and can be started again.
 
 ## 1.5.0: sign-in email through Cloud (2026-12-26)
 

@@ -2,7 +2,7 @@
 
 Reads the instance's logs and samples Postgres; what Studio's Analytics shows.
 
-Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, flows and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
+Part of [Pawabase](https://github.com/Pawabase/pawabase), a developer platform for building complete systems: data and APIs, sign-in, files, realtime, functions and Studio, on your own Postgres. This image is one service of a Pawabase instance; it is not meant to be run alone.
 
 ## Run it
 

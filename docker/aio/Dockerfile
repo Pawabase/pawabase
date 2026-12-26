@@ -9,7 +9,6 @@ ARG IDHUB_VERSION=latest
 ARG TABLO_VERSION=latest
 ARG STORAGE_API_VERSION=latest
 ARG REALTIME_VERSION=latest
-ARG FLOWRUN_VERSION=latest
 ARG MAIL_VERSION=latest
 ARG FUNCTIONS_VERSION=latest
 ARG CONTROL_VERSION=latest
@@ -21,7 +20,6 @@ FROM ${REGISTRY}/idhub:${IDHUB_VERSION} AS idhub
 FROM ${REGISTRY}/tablo:${TABLO_VERSION} AS tablo
 FROM ${REGISTRY}/storage_api:${STORAGE_API_VERSION} AS storage_api
 FROM ${REGISTRY}/realtime:${REALTIME_VERSION} AS realtime
-FROM ${REGISTRY}/flowrun:${FLOWRUN_VERSION} AS flowrun
 FROM ${REGISTRY}/mail:${MAIL_VERSION} AS mail
 FROM ${REGISTRY}/functions:${FUNCTIONS_VERSION} AS functions
 FROM ${REGISTRY}/control:${CONTROL_VERSION} AS control
@@ -36,7 +34,6 @@ COPY --from=idhub /srv/apps/idhub /srv/apps/idhub
 COPY --from=tablo /srv/apps/tablo /srv/apps/tablo
 COPY --from=storage_api /srv/apps/storage_api /srv/apps/storage_api
 COPY --from=realtime /srv/apps/realtime /srv/apps/realtime
-COPY --from=flowrun /srv/apps/flowrun /srv/apps/flowrun
 COPY --from=mail /srv/apps/mail /srv/apps/mail
 COPY --from=functions /srv/apps/functions /srv/apps/functions
 COPY --from=control /srv/apps/control /srv/apps/control
@@ -72,7 +69,7 @@ RUN pip install --no-cache-dir uv==0.11.32 && cd /srv/apps/together \
 COPY apps/together/together /srv/apps/together/together
 
 # compiled ahead, so a small CPU does not spend its first start on it
-RUN for s in idhub tablo storage_api realtime flowrun mail functions control logs together; do python -m compileall -q /srv/apps/$s/$s; done
+RUN for s in idhub tablo storage_api realtime mail functions control logs together; do python -m compileall -q /srv/apps/$s/$s; done
 # the runner too: compiling it takes more memory than a small server has
 RUN cd /srv/apps/functions && FUNCTIONS_DATA=/tmp/functions .venv/bin/python -m functions.warm && rm -rf /tmp/functions
 

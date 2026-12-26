@@ -35,7 +35,6 @@ Later files win. Overlays are independent unless noted, so combine freely. Relat
 | `backup.yml` | A sidecar that runs `pg_dump` on a schedule and copies the files volume into the `backups` volume. | see the top of `backup/backup.sh` |
 | `monitoring.yml` | cAdvisor, Prometheus and Grafana (provisioned with an instance dashboard). | `GRAFANA_PORT` |
 | `without-mail.yml` | A project without Mail: the service is not started, Studio hides it, and everything else keeps working. Sign-in email is not affected. | |
-| `without-flowrun.yml` | A project without Flowrun (flows, custom routes): functions do what it did, with less memory. New projects start this way: `PAWABASE_OFF=flowrun` in `.env` picks this overlay by itself. | |
 | `without-functions.yml` | A project without Functions. | |
 | `ci.yml` | A throwaway instance: database on tmpfs, no restarts. Generate secrets with `bin/setup.py` first. | |
 

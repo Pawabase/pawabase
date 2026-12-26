@@ -8,9 +8,6 @@ services:
   tablo:
     environment:
       TABLO_OFF: ${PAWABASE_OFF:-mail}   # what Studio is told
-  flowrun:
-    environment:
-      FLOWRUN_MAIL_URL: ""
   control:
     environment:
       CONTROL_MAIL_URL: ""

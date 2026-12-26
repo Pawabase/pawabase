@@ -6,16 +6,16 @@ env_value() { sed -n "s/^$1=//p" .env | head -1; }
 # A server made before mail was a service of its own has no key for it, and only Cloud can sign one: it runs without Mail until .env has both.
 has_mail() { [ -n "$(env_value MAIL_SERVICE_KEY)" ] && [ -n "$(env_value MAIL_DB_PASSWORD)" ]; }
 has_functions() { [ -n "$(env_value FUNCTIONS_SERVICE_KEY)" ]; }   # the same for Functions
-# The parts this project leaves out: what PAWABASE_OFF in .env names (Flowrun, in new projects), and what has no key.
+# The parts this project leaves out: what PAWABASE_OFF in .env names, and what has no key.
 runs() { case ",$PAWABASE_OFF," in *",$1,"*) return 1 ;; esac; }
 off_parts() {
-  PAWABASE_OFF="$(env_value PAWABASE_OFF | tr ',' '\n' | grep -xE 'flowrun|functions|mail' | paste -sd, - || true)"
+  PAWABASE_OFF="$(env_value PAWABASE_OFF | tr ',' '\n' | grep -xE 'functions|mail' | paste -sd, - || true)"
   has_mail || ! runs mail || PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}mail"
   has_functions || ! runs functions || PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions"
   export PAWABASE_OFF
 }
 off_parts
-for part in flowrun functions mail; do runs "$part" || COMPOSE="$COMPOSE -f docker/compose/without-$part.yml"; done
+for part in functions mail; do runs "$part" || COMPOSE="$COMPOSE -f docker/compose/without-$part.yml"; done
 ! runs mail || COMPOSE="$COMPOSE --profile mail"
 version_var() { printf '%s_VERSION' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 installed_version() { sed -n "s/^$(version_var "$1")=//p" versions.env | head -1; }

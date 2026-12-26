@@ -51,6 +51,8 @@ restore() {
   curl -fsS --retry 3 -o "$FILE" "$1" || say "The backup could not be fetched."
   [ "$(sha256sum "$FILE" | cut -d' ' -f1)" = "$2" ] || say "The backup is damaged."
   if ! single; then   # one transaction: all of it or nothing
+    # a backup made when Flowrun was a service gives rights to its login, which a newer server does not have
+    echo "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'flowrun') THEN CREATE ROLE flowrun NOLOGIN; END IF; END \$\$;" | sql
     $COMPOSE exec -T db pg_restore -p 24583 -U postgres -d pawabase --clean --if-exists --single-transaction < "$FILE"
     if with_functions && [ "$(echo "SELECT to_regclass('functions_copy.copy') IS NOT NULL" | sql)" = t ]; then
       echo "SELECT data FROM functions_copy.copy" | sql | base64 -d | functions_copy load

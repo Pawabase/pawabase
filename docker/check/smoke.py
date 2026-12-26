@@ -1,9 +1,9 @@
 """Uses a running instance the way an app does, through its gateway. Standard library only.
 
-    smoke.py make    signs a person up, makes a table and a bucket, writes to both, and has a function (or, with "flows", a flow) do its part
+    smoke.py make    signs a person up, makes a table and a bucket, writes to both, and has a function do its part
     smoke.py find    the same person, row and file are still there (after an update), and everything `make` does still works
 
-Add "functions" and "flows" for the parts it runs, "studio" to open Studio, "mail" when it has Mail. ROWS is how many rows an earlier `make` left when it was not asked for the same parts.
+Add "functions" when it has Functions, "studio" to open Studio, "mail" when it has Mail. ROWS is how many rows an earlier `make` left when it was not asked for the same parts.
 SECRET_KEY and PUBLISHABLE_KEY are the instance's own keys; URL is its address (default http://localhost).
 """
 
@@ -71,13 +71,11 @@ def make(suffix: str) -> None:
     check("upload a file", answer[0] in range(200, 300), answer)
     if "functions" in sys.argv:
         function(suffix, table)
-    if "flows" in sys.argv:
-        flow_of(suffix, table)
     find(suffix, wanted())
 
 
 def wanted() -> int:
-    return 1 + 3 * ("functions" in sys.argv) + ("flows" in sys.argv)
+    return 1 + 3 * ("functions" in sys.argv)
 
 
 FUNCTION = """import { ulid } from "ulid";
@@ -106,17 +104,6 @@ def function(suffix: str, table: str) -> None:
     check("add one", answer[0] in range(200, 300), answer)
 
 
-def flow_of(suffix: str, table: str) -> None:
-    flow = {"name": f"log{suffix}", "definition": {
-        "nodes": [{"id": "t", "data": {"block": "trigger.http", "config": {}}},
-                  {"id": "w", "data": {"block": "resource.create", "config": {"resource": table, "data": {"title": "from a flow"}}}}],
-        "edges": [{"id": "e", "source": "t", "target": "w"}]}}
-    answer = call("POST", "/flows/v1/manage/flows", flow)
-    check("make a flow", answer[0] in range(200, 300), answer)
-    answer = call("POST", f"/flows/v1/log{suffix}", {})
-    check("run it", answer[0] in range(200, 300), answer)
-
-
 def sign_in(person: dict) -> str:
     answer = call("POST", "/auth/v1/token", {"grant_type": "password", **person}, key=PUBLIC)
     token = answer[1].get("access_token", "") if isinstance(answer[1], dict) else ""
@@ -126,7 +113,7 @@ def sign_in(person: dict) -> str:
 
 def find(suffix: str, wanted: int) -> None:
     token = sign_in({**PERSON, "email": f"ada{suffix}@example.com"})
-    for _ in range(15):  # a flow or a function may be a moment behind
+    for _ in range(15):  # a function may be a moment behind
         answer = call("GET", f"/rest/v1/notes{suffix}", key=PUBLIC, token=token)
         if len(rows(answer)) >= wanted:
             break
@@ -164,7 +151,7 @@ if __name__ == "__main__":
     if "studio" in sys.argv:
         studio()
         mail("mail" in sys.argv)
-    for service in ("idhub", "tablo", "storage_api", "realtime", "control", "logs", *(["functions"] if "functions" in sys.argv else []), *(["flowrun"] if "flows" in sys.argv else [])):
+    for service in ("idhub", "tablo", "storage_api", "realtime", "control", "logs", *(["functions"] if "functions" in sys.argv else [])):
         check(f"{service} is healthy", call("GET", f"/healthz/{service}")[0] == 200)
     print("FAILED: " + ", ".join(failed) if failed else "all good")
     sys.exit(bool(failed))

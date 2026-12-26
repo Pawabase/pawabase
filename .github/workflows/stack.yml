@@ -41,7 +41,7 @@ jobs:
             { grep -v '^EDGE_SEED=' .env; echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"; } > /opt/pawabase/.env
             tar -xzf /tmp/bundle.tgz -C /opt/pawabase
           else
-            # before Mail and Functions, which have keys of their own, and with Flowrun, as every project was
+            # before Mail and Functions, which have keys of their own
             grep -v -e '^EDGE_SEED=' -e '^MAIL_' -e '^FUNCTIONS_' -e '^PAWABASE_OFF=' .env > /opt/pawabase/.env; git show "$OLD_PARTS:docker/aio/release.json" | versions >> /opt/pawabase/.env
             curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/deploy-v$OLD_DEPLOY/bundle.tgz" | tar -xz -C /opt/pawabase
           fi
@@ -51,7 +51,7 @@ jobs:
       - if: matrix.from == 'updated'
         name: Use it, then update it
         run: |
-          python3 docker/check/smoke.py make flows
+          python3 docker/check/smoke.py make
           # the server's own (old) script installs the new bundle; it is not published yet, so its download is answered from here
           mkdir -p /tmp/bin
           printf '#!/bin/sh\ncase "$*" in *deploy-v%s/bundle.tgz*) exec cat /tmp/bundle.tgz;; esac\nexec /usr/bin/curl "$@"\n' "$DEPLOY" > /tmp/bin/curl; chmod +x /tmp/bin/curl
@@ -86,7 +86,7 @@ jobs:
       - name: Use it
         run: |
           export STUDIO_KEY="$(python3 bin/setup.py key service_role 600)"
-          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail functions ;; moved) python3 docker/check/smoke.py find studio mail functions ;; *) ROWS=2 python3 docker/check/smoke.py find studio flows ;; esac
+          case "${{ matrix.from }}" in fresh) python3 docker/check/smoke.py make studio mail functions ;; moved) python3 docker/check/smoke.py find studio mail functions ;; *) python3 docker/check/smoke.py find studio ;; esac
       - name: Back it up and put it back
         run: |
           cd /opt/pawabase

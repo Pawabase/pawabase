@@ -47,13 +47,9 @@ env_realtime() {
   export REALTIME_DATABASE_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_GENERATE_SCHEMAS=true REALTIME_REDIS_URL="$REDIS" \
     REALTIME_IDHUB_URL=http://idhub:38471 REALTIME_DATA_URL="$(address realtime "${REALTIME_DB_PASSWORD}")" REALTIME_SERVICE_KEY="$REALTIME_SERVICE_KEY"
 }
-env_flowrun() {
-  export FLOWRUN_DATABASE_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_GENERATE_SCHEMAS=true FLOWRUN_REDIS_URL="$REDIS" FLOWRUN_IDHUB_URL=http://idhub:38471 \
-    FLOWRUN_DATA_URL="$(address flowrun "${FLOWRUN_DB_PASSWORD}")" FLOWRUN_CONTROL_URL=http://control:31748 FLOWRUN_MAIL_URL="$(url_of mail 33917)" FLOWRUN_ISSUER="$PUBLIC_URL" FLOWRUN_SERVICE_KEY="$FLOWRUN_SERVICE_KEY"
-}
 env_mail() {
   export MAIL_DATABASE_URL="$(address mail "${MAIL_DB_PASSWORD:-}")" MAIL_GENERATE_SCHEMAS=true MAIL_REDIS_URL="$REDIS" MAIL_SECRET="$INSTANCE_SECRET" MAIL_SERVICE_KEY="${MAIL_SERVICE_KEY:-}" \
-    MAIL_IDHUB_URL=http://idhub:38471 MAIL_CONTROL_URL=http://control:31748 MAIL_FLOWRUN_URL="$(url_of flowrun 46093)"   # MAIL_SMTP_*, MAIL_SENDER and MAIL_SENDLY_* are the container's own
+    MAIL_IDHUB_URL=http://idhub:38471 MAIL_CONTROL_URL=http://control:31748   # MAIL_SMTP_*, MAIL_SENDER and MAIL_SENDLY_* are the container's own
 }
 env_functions() {
   export FUNCTIONS_DATA=/data/functions FUNCTIONS_REDIS_URL="$REDIS" FUNCTIONS_IDHUB_URL=http://idhub:38471 FUNCTIONS_SERVICE_KEY="${FUNCTIONS_SERVICE_KEY:-}" FUNCTIONS_SECRET="$INSTANCE_SECRET" \
@@ -98,9 +94,6 @@ case "$1" in
   realtime)
     common "$REALTIME_WORKERS"; env_realtime
     wait_for 38471; run_py realtime .venv/bin/uvicorn realtime.app:app $UV --port 41827 --ws-ping-interval 30 --ws-ping-timeout 90 --ws-max-size 1048576 --proxy-headers ;;
-  flowrun)
-    common "$FLOWRUN_WORKERS"; env_flowrun
-    wait_for 38471; run_py flowrun .venv/bin/uvicorn flowrun.app:app $UV --port 46093 --proxy-headers ;;
   mail)
     common "$MAIL_WORKERS"; env_mail
     run_py mail .venv/bin/uvicorn mail.app:app $UV --port 33917 --proxy-headers ;;
@@ -114,14 +107,13 @@ case "$1" in
     on_sqlite || wait_for 24583; export WEB_CONCURRENCY="$LOGS_WORKERS"; env_logs
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
   services)   # all of them in the same processes (PAWABASE_SHARED, see profile.sh)
-    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime flowrun mail functions control logs; do "env_$part"; done
+    common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime mail functions control logs; do "env_$part"; done
     [ "$PAWABASE_SHARED" = 1 ] || export PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions"   # it owns its database, so only one process can run it: then it has its own
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
     run_py together .venv/bin/python -m together ;;
   gateway)
     for p in 38471 29653 35219 31748; do wait_for $p; done; is_off realtime || wait_for 41827
-    PARTS=()   # flows make routes of their own; the logs service reads the request log and keeps it short
-    is_off flowrun || { wait_for 46093; PARTS+=(--providers.http.endpoint=http://flowrun:46093/internal/v1/gateway-routes --providers.http.pollInterval=3s --providers.http.pollTimeout=3s); }
+    PARTS=()   # the logs service reads the request log and keeps it short
     is_off logs || PARTS+=(--accesslog=true --accesslog.format=json --accesslog.filepath=/front-logs/access.log \
       --accesslog.fields.defaultmode=keep --accesslog.fields.headers.defaultmode=drop --accesslog.fields.headers.names.User-Agent=keep \
       --accesslog.fields.headers.names.X-Forwarded-For=keep --accesslog.fields.headers.names.X-Pb-Role=keep --accesslog.fields.headers.names.X-Pb-Key=keep \

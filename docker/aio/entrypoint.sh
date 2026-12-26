@@ -11,7 +11,7 @@ ENVF=/data/.env
 GIVEN_OFF="${PAWABASE_OFF:-}"
 mkdir -p /data/pg /data/redis /data/files /data/storage /data/logs /front-logs /var/log/postgresql /etc/traefik/dynamic
 # the services find each other by name; here they are all on this machine
-grep -q " idhub " /etc/hosts 2>/dev/null || echo "127.0.0.1 db cache idhub tablo storage_api realtime flowrun mail functions control logs gateway " >> /etc/hosts
+grep -q " idhub " /etc/hosts 2>/dev/null || echo "127.0.0.1 db cache idhub tablo storage_api realtime mail functions control logs gateway " >> /etc/hosts
 
 if [ ! -s "$ENVF" ]; then
   echo "first start: making this instance's secrets and keys"
@@ -25,8 +25,7 @@ if [ -n "${ADMIN_PASSWORD:-}" ]; then
   grep -v '^ADMIN_TOKEN=' "$ENVF" > "$ENVF.new" || true; echo "ADMIN_TOKEN=$ADMIN_PASSWORD" >> "$ENVF.new"; mv "$ENVF.new" "$ENVF"; chmod 600 "$ENVF"
 fi
 set -a; . "$ENVF"; set +a
-# What is left out: what the container was given and what /data/.env says (Flowrun, in a new project), without what PAWABASE_ON asks for
-# (docker run -e PAWABASE_ON=flowrun). A part whose key is not there was made by an older version of Pawabase Cloud, which keeps the seed.
+# What is left out: what the container was given and what /data/.env says, without what PAWABASE_ON asks for. A part whose key is not there was made by an older version of Pawabase Cloud, which keeps the seed.
 PAWABASE_OFF="$GIVEN_OFF,${PAWABASE_OFF:-}"
 [ -n "${MAIL_SERVICE_KEY:-}" ] || { echo "pawabase: no MAIL_SERVICE_KEY, so Mail is left out"; PAWABASE_OFF="$PAWABASE_OFF,mail"; }
 [ -n "${FUNCTIONS_SERVICE_KEY:-}" ] || { echo "pawabase: no FUNCTIONS_SERVICE_KEY, so Functions is left out"; PAWABASE_OFF="$PAWABASE_OFF,functions"; }
@@ -66,6 +65,6 @@ fi
 # leave out the parts PAWABASE_OFF names
 WITHOUT="$PAWABASE_OFF"
 [ "$PAWABASE_DB" = sqlite ] && WITHOUT="$WITHOUT,db"
-[ "$PAWABASE_SHARED" -gt 0 ] && WITHOUT="$WITHOUT,idhub,tablo,storage_api,realtime,flowrun,mail,control,logs$([ "$PAWABASE_SHARED" -gt 1 ] || echo ,functions)" || WITHOUT="$WITHOUT,services"
+[ "$PAWABASE_SHARED" -gt 0 ] && WITHOUT="$WITHOUT,idhub,tablo,storage_api,realtime,mail,control,logs$([ "$PAWABASE_SHARED" -gt 1 ] || echo ,functions)" || WITHOUT="$WITHOUT,services"
 awk -v off=",${WITHOUT}," '/^\[/{name=$0; gsub(/^\[program:|\]$/, "", name); skip=index(off, "," name ",") > 0} !skip' /aio/supervisord.conf > /tmp/supervisord.conf
 exec /usr/bin/supervisord -n -c /tmp/supervisord.conf

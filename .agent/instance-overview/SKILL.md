@@ -15,7 +15,6 @@ One instance = one project = one environment. No `{env}` in any path. Nothing is
 | tablo | 29653 | REST API for every table, schema plans |
 | storage_api | 35219 | buckets, rules, links; files local or S3 |
 | realtime | 41827 | record changes, channels, presence |
-| flowrun | 46093 | flows and custom routes. Optional, and off in new projects (`PAWABASE_OFF=flowrun`): nothing may need it |
 | functions | 37619 | your own JavaScript and TypeScript, sandboxed, with events, schedules, retries and webhooks. Optional; keeps its data in one SQLite file |
 | mail | 33917 | `/mail/v1`: sending, templates, the mail log. Optional: nothing may need it |
 | control | 31748 | `/ops/v1`, secrets, domains, integrations, `/studio/v1`, `/status`, AI gateway, MCP |
@@ -31,7 +30,7 @@ Infrastructure: `db` Postgres 16 + pgvector on 24583, `pgbouncer` 6432, `cache` 
 
 ## Database
 
-One database `pawabase` with schemas `public` (users' tables), `meta`, `idhub`, `storage`, `flows`, `control`, `mail`, `realtime`, `logs`, and one
+One database `pawabase` with schemas `public` (users' tables), `meta`, `idhub`, `storage`, `control`, `mail`, `realtime`, `logs`, and one
 role per app. Apps reach it through PgBouncer in transaction mode. Two exceptions go straight to `db`: tablo's LISTEN/NOTIFY schema watcher
 and the logs leader lock.
 

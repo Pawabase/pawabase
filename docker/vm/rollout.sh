@@ -31,7 +31,7 @@ if single; then   # one container that owns its files, so there is never a secon
   exit 0
 fi
 case "$SERVICE" in idhub|tablo|storage_api|realtime|control|logs|gateway) ;;
-  mail|flowrun|functions) runs "$SERVICE" || { echo "this project has no $SERVICE" >&2; exit 2; } ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
+  mail|functions) runs "$SERVICE" || { echo "this project has no $SERVICE" >&2; exit 2; } ;; *) echo "not a service that updates this way: $SERVICE" >&2; exit 2 ;; esac
 PREVIOUS="$(installed_version "$SERVICE")"
 [ "$PREVIOUS" = "$VERSION" ] && { echo "$SERVICE is already $VERSION"; exit 0; }
 

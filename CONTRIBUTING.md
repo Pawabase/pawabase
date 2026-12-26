@@ -18,7 +18,7 @@ make test                                   # gatekit and every Python app
 cd apps/studio && npm ci && npm test        # Studio (vitest) and: npx tsc --noEmit
 ```
 
-tablo, flowrun and storage_api test against a throwaway database in the instance's Postgres, so `bin/pawabase up` first and set
+tablo and storage_api test against a throwaway database in the instance's Postgres, so `bin/pawabase up` first and set
 `<APP>_TEST_POSTGRES` as the app's tests say.
 
 ## Rules of the house
