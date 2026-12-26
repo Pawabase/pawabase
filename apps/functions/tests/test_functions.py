@@ -116,3 +116,13 @@ async def test_typescript_is_built_and_a_mistake_is_named(tmp_path):
     assert failed.value.problems[0]["line"] == 3 and json.dumps(failed.value.problems)
     with pytest.raises(BuildFailed, match='no package called "nope"'):
         await build("import x from 'nope'; export default x", settings, npm)
+
+
+@pytest.mark.skipif(not ESBUILD, reason="needs esbuild")
+async def test_a_function_cannot_take_in_a_file_of_the_machine(tmp_path):
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"key": "sk_live"}')
+    settings = Settings(data=str(tmp_path), esbuild=ESBUILD)
+    for path in (str(secret), "/etc/hosts", "../../secret.json"):
+        with pytest.raises(BuildFailed):
+            await build(f'import x from "{path}"; export default () => x', settings, Packages(settings.data, settings.registry))

@@ -73,8 +73,9 @@ async def build(source: str, settings: Settings, packages: Packages, *, pins: di
         await esbuild(
             source, settings, folder, "--minify-syntax", "--minify-whitespace", "--keep-names", "--legal-comments=none", "--platform=browser", "--main-fields=browser,module,main",
             "--conditions=worker,browser", '--define:process.env.NODE_ENV="production"', "--define:import.meta.url=\"file:///function.js\"",
-            *(f"--external:{module}" for module in (*NODE, "node:*", OURS)),
+            *(f"--external:{module}" for module in (*NODE, "node:*", OURS)), "--metafile=meta.json",
         )  # fmt: skip
+        inside(folder)
         code = (folder / "out.js").read_text()
     if len(code.encode()) > MAX_CODE:
         raise failed(f"With its packages the function is larger than {MAX_CODE >> 20} MB.")
@@ -84,9 +85,19 @@ async def build(source: str, settings: Settings, packages: Packages, *, pins: di
 async def imports(source: str, settings: Settings, folder: Path) -> list[str]:
     """The npm packages *source* imports, itself."""
     await esbuild(source, settings, folder, "--packages=external", "--metafile=meta.json")
-    found = json.loads((folder / "meta.json").read_text())
+    found = inside(folder)
     names = {one["path"] for file in found["inputs"].values() for one in file["imports"] if one.get("external")}
     return sorted({package_of(name) for name in names if name not in NODE and not name.startswith("node:") and package_of(name) != OURS})
+
+
+def inside(folder: Path) -> dict[str, Any]:
+    """What esbuild read, refused when any of it is a file of this machine: ``import x from "/data/…"`` would put it in the function."""
+    found = json.loads((folder / "meta.json").read_text())
+    root = folder.resolve()
+    for path in found["inputs"]:
+        if path not in ("function.ts", "<stdin>") and not (root / path.split(":", 1)[-1] if path.startswith("disabled:") else root / path).resolve().is_relative_to(root):
+            raise failed("A function is one file: it can import npm packages, not files.")
+    return found
 
 
 async def esbuild(source: str, settings: Settings, folder: Path, *options: str) -> None:

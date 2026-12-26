@@ -176,3 +176,19 @@ async def test_webhooks_do_not_reach_private_addresses(api):
 async def test_only_a_secret_key_sees_any_of_it(api):
     for method, path in (("GET", "/triggers"), ("GET", "/function-events"), ("POST", "/function-events"), ("GET", "/function-jobs"), ("GET", "/function-webhooks")):
         assert (await api.http.request(method, f"/functions/v1/manage{path}", headers=api.idhub.headers(), json={"type": "a.b"})).status_code == 401, path
+
+
+async def test_a_copy_puts_back_the_functions_values_schedules_and_webhooks_of_that_moment(api):
+    await api.make()
+    await on(api, kind="schedule", cron="0 9 * * *")
+    await api.manage("PUT", "/function-values/SECRET", json={"value": "sk_first"})
+    key = api.idhub.headers(secret=True)
+    assert (await api.http.get("/internal/v1/copy")).status_code in (401, 403)
+    copy = (await api.http.get("/internal/v1/copy", headers=key)).json()
+    assert "sk_first" not in json.dumps(copy)
+    await api.manage("DELETE", "/functions/hello")
+    await api.make("later")
+    await api.manage("PUT", "/function-values/SECRET", json={"value": "two"})
+    assert (await api.http.put("/internal/v1/copy", headers=key, json={**copy, "vals": [{**row, "new_column": 1} for row in copy["vals"]]})).status_code == 200
+    (one,) = (await api.manage("GET", "/functions")).json()["data"]
+    assert (one["name"], one["schedules"]) == ("hello", 1) and await api.service.store.values() == {"SECRET": "sk_first"}

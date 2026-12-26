@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
-from gatekit import CAUSE_HEADER, Principal
+from gatekit import CAUSE_HEADER, Principal, manage
 from gatekit.errors import PawabaseError
 from gatekit.principal import policy_auth
 from pydantic import BaseModel, Field
@@ -160,6 +160,19 @@ def mount(app: SilloApp, f: Functions) -> None:
 
     async def admin(ctx: HttpContext, path: str):
         return await forward(f, ctx, path, admin=True)
+
+    async def copy(ctx: HttpContext):
+        """What a backup of the project keeps of this service (functions/copy.py). The gateway does not lead here."""
+        manage(ctx)
+        if ctx.method == "PUT":
+            await f.store.put_back(json.loads(await ctx.body))
+            f.worker.wake.set()
+            return {"ok": True}
+        return await f.store.copy()
+
+    internal = Router(prefix="/internal/v1")
+    internal.route("/copy", methods=["GET", "PUT"], handler=copy, exclude_from_schema=True)
+    app.mount_router(internal)
 
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
     r.route("/caller/{path:path}", methods=methods, handler=caller, exclude_from_schema=True)

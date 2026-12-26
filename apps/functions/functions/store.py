@@ -44,6 +44,7 @@ ADDED = {
 #: What a function in the database holds as JSON, and what as yes or no.
 WRITTEN, YES_NO = ("packages", "lock", "roles"), ("admin", "sql")
 DATA_KEPT = 16_000
+COPIED = ("functions", "vals", "triggers", "webhooks")
 
 
 def now() -> str:
@@ -103,6 +104,27 @@ class Store:
 
     def open(self, sealed: str) -> str:
         return decrypt(sealed, self.key)
+
+    # ── a copy, for a backup of the project ──
+
+    async def copy(self) -> dict[str, list[dict[str, Any]]]:
+        """Everything a person made. Values and secrets stay sealed; history is left out."""
+        return {table: await self.sql(f"SELECT * FROM {table}") for table in COPIED}
+
+    async def put_back(self, copy: dict[str, list[dict[str, Any]]]) -> None:
+        """Replace what is here with *copy*. What it holds that this version does not know is dropped."""
+        def write(db: sqlite3.Connection) -> None:
+            for table in COPIED:
+                known = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                db.execute(f"DELETE FROM {table}")
+                for row in copy.get(table, []):
+                    row = {name: value for name, value in row.items() if name in known}
+                    db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+            db.execute("DELETE FROM jobs WHERE state IN ('waiting', 'running')")  # work of what was here before
+
+        await self.together(write)
+        self._values, self._listeners = None, None
+        self._deployed.clear()
 
     # ── functions ──
 
