@@ -18,6 +18,8 @@ from sillo.helpers.crypto import decrypt, derive_key, encrypt
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS functions (name TEXT PRIMARY KEY, source TEXT NOT NULL, code TEXT NOT NULL, access TEXT NOT NULL DEFAULT 'key',
     version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, deployed_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS versions (function TEXT NOT NULL, version INTEGER NOT NULL, source TEXT NOT NULL, code TEXT NOT NULL, packages TEXT NOT NULL, lock TEXT NOT NULL,
+    at TEXT NOT NULL, back_to INTEGER, PRIMARY KEY (function, version));
 CREATE TABLE IF NOT EXISTS vals (name TEXT PRIMARY KEY, sealed TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, function TEXT NOT NULL, at TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
     status INTEGER NOT NULL, failed INTEGER NOT NULL, ms REAL NOT NULL, logs TEXT NOT NULL);
@@ -61,6 +63,10 @@ CREATE INDEX IF NOT EXISTS jobs_ready ON jobs (kind, target, due) WHERE state = 
 #: What a function in the database holds as JSON, and what as yes or no.
 WRITTEN, YES_NO = ("packages", "lock", "roles"), ("admin", "sql")
 DATA_KEPT = 16_000
+#: How many deploys of a function can be gone back to.
+VERSIONS_KEPT = 30
+#: What is deployed now is the latest of a function's versions.
+KEEP_CURRENT = "INSERT OR IGNORE INTO versions (function, version, source, code, packages, lock, at) SELECT name, version, source, code, packages, lock, deployed_at FROM functions"
 COPIED = ("functions", "vals", "triggers", "webhooks", "incoming")
 
 
@@ -83,6 +89,7 @@ class Store:
                 if column not in there:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.db.executescript(INDEXES)
+        self.db.execute(KEEP_CURRENT)
         self.lock = threading.Lock()
         self.key = base64.urlsafe_b64encode(derive_key(secret, salt=b"pawabase:functions:v1", iterations=200_000)[0])
         self.keep_runs, self.keep_events = keep_runs, keep_events
@@ -139,6 +146,8 @@ class Store:
                     row = {name: value for name, value in row.items() if name in known}
                     db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
             db.execute("DELETE FROM jobs WHERE state IN ('waiting', 'running')")  # work of what was here before
+            db.execute("DELETE FROM versions")
+            db.execute(KEEP_CURRENT)
 
         await self.together(write)
         self._values, self._listeners = None, None
@@ -151,7 +160,8 @@ class Store:
         rows = await self.sql(
             "SELECT f.name, f.access, f.roles, f.version, f.created_at, f.deployed_at, count(r.id) AS calls, coalesce(sum(r.failed), 0) AS failures, avg(r.ms) AS ms, "
             "(SELECT max(at) FROM runs WHERE function = f.name) AS last_run, (SELECT count(*) FROM triggers t WHERE t.function = f.name AND t.kind = 'event') AS events, "
-            "(SELECT count(*) FROM triggers t WHERE t.function = f.name AND t.kind = 'schedule') AS schedules "
+            "(SELECT count(*) FROM triggers t WHERE t.function = f.name AND t.kind = 'schedule') AS schedules, "
+            "(SELECT count(*) FROM incoming i WHERE i.function = f.name) AS webhooks "
             "FROM functions f LEFT JOIN runs r ON r.function = f.name AND r.at > ? GROUP BY f.name ORDER BY f.name", since,
         )  # fmt: skip
         return [{**row, "roles": json.loads(row["roles"])} for row in rows]
@@ -171,16 +181,36 @@ class Store:
 
     async def create(self, name: str, source: str, code: str, packages: dict[str, str], lock: dict[str, str], access: str) -> bool:
         """False when the name is taken."""
-        made = await self.sql(
-            "INSERT INTO functions (name, source, code, packages, lock, access, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING name",
-            name, source, code, json.dumps(packages), json.dumps(lock), access, now(), now(),
-        )  # fmt: skip
-        return bool(made)
+        def work(db: sqlite3.Connection) -> bool:
+            made = db.execute(
+                "INSERT INTO functions (name, source, code, packages, lock, access, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING name",
+                (name, source, code, json.dumps(packages), json.dumps(lock), access, now(), now()),
+            ).fetchall()
+            db.execute(f"{KEEP_CURRENT} WHERE name = ?", (name,))
+            return bool(made)
 
-    async def deploy(self, name: str, source: str, code: str, packages: dict[str, str], lock: dict[str, str]) -> None:
-        await self.sql("UPDATE functions SET source = ?, code = ?, packages = ?, lock = ?, version = version + 1, deployed_at = ? WHERE name = ?",
-                       source, code, json.dumps(packages), json.dumps(lock), now(), name)  # fmt: skip
+        return await self.together(work)
+
+    async def deploy(self, name: str, source: str, code: str, packages: dict[str, str], lock: dict[str, str], back_to: int | None = None) -> None:
+        """Put new code in place as the next version. *back_to* is the version it was taken from, when it is an earlier one."""
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("UPDATE functions SET source = ?, code = ?, packages = ?, lock = ?, version = version + 1, deployed_at = ? WHERE name = ?",
+                       (source, code, json.dumps(packages), json.dumps(lock), now(), name))  # fmt: skip
+            db.execute(f"{KEEP_CURRENT} WHERE name = ?", (name,))
+            db.execute("UPDATE versions SET back_to = ? WHERE function = ? AND version = (SELECT version FROM functions WHERE name = ?)", (back_to, name, name))
+            db.execute("DELETE FROM versions WHERE function = ? AND version <= (SELECT version FROM functions WHERE name = ?) - ?", (name, name, VERSIONS_KEPT))
+
+        await self.together(work)
         self._deployed.pop(name, None)
+
+    async def versions(self, name: str) -> list[dict[str, Any]]:
+        """Its latest deploys, newest first, without their code."""
+        rows = await self.sql("SELECT version, at, back_to, packages, length(source) AS size FROM versions WHERE function = ? ORDER BY version DESC", name)
+        return [{**row, "packages": json.loads(row["packages"])} for row in rows]
+
+    async def version(self, name: str, version: int) -> dict[str, Any] | None:
+        rows = await self.sql("SELECT * FROM versions WHERE function = ? AND version = ?", name, version)
+        return {**rows[0], "packages": json.loads(rows[0]["packages"]), "lock": json.loads(rows[0]["lock"])} if rows else None
 
     async def allow(self, name: str, changes: dict[str, Any]) -> None:
         """Who may call it (``access``, ``roles``) and what it may do (``admin``, ``sql``)."""
@@ -193,6 +223,7 @@ class Store:
     async def delete(self, name: str) -> None:
         def work(db: sqlite3.Connection) -> None:
             db.execute("DELETE FROM functions WHERE name = ?", (name,))
+            db.execute("DELETE FROM versions WHERE function = ?", (name,))
             db.execute("DELETE FROM runs WHERE function = ?", (name,))
             db.execute("DELETE FROM triggers WHERE function = ?", (name,))
             db.execute("DELETE FROM jobs WHERE kind = 'function' AND target = ?", (name,))
@@ -377,6 +408,15 @@ class Store:
         only = "" if failed is None else f" AND failed = {int(failed)}"
         rows = await self.sql(f"SELECT * FROM runs WHERE function = ?{only} ORDER BY id DESC LIMIT ?", function, limit)
         return [{**row, "failed": bool(row["failed"]), "logs": json.loads(row["logs"])} for row in rows]
+
+    async def over_time(self, function: str, since: str, step: int) -> dict[str, Any]:
+        """Its runs from *since* on, per *step* seconds, and how long they took: half were faster than ``middle``, 95 in 100 faster than ``slow``."""
+        bars = await self.sql("SELECT CAST(strftime('%s', at) AS INTEGER) / ? * ? AS t, count(*) AS total, sum(failed) AS failed FROM runs WHERE function = ? AND at >= ? "
+                              "GROUP BY 1 ORDER BY 1", step, step, function, since)  # fmt: skip
+        count = sum(bar["total"] for bar in bars)
+        at = "SELECT ms FROM runs WHERE function = ? AND at >= ? ORDER BY ms LIMIT 1 OFFSET ?"
+        middle, slow = [(await self.sql(at, function, since, int(count * part)))[0]["ms"] if count else None for part in (0.5, 0.95)]
+        return {"step": step, "data": bars, "middle": middle, "slow": slow}
 
     # ── what the rest of the project asks: how the work is going ──
 

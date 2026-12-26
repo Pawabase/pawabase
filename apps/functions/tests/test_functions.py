@@ -126,3 +126,31 @@ async def test_a_function_cannot_take_in_a_file_of_the_machine(tmp_path):
     for path in (str(secret), "/etc/hosts", "../../secret.json"):
         with pytest.raises(BuildFailed):
             await build(f'import x from "{path}"; export default () => x', settings, Packages(settings.data, settings.registry))
+
+
+async def test_an_earlier_version_can_be_deployed_again(api):
+    await api.make(source="export default () => 'one'")
+    await api.manage("PATCH", "/functions/hello", json={"source": "export default () => 'two'"})
+    await api.manage("PATCH", "/functions/hello", json={"access": "public"})  # not a deploy
+    assert [row["version"] for row in (await api.manage("GET", "/functions/hello/versions")).json()["data"]] == [2, 1]
+    old = (await api.manage("GET", "/functions/hello/versions/1")).json()
+    assert "one" in old["source"] and "code" not in old
+    assert (await api.manage("POST", "/functions/hello/versions/1/restore")).json()["version"] == 3
+    latest = (await api.manage("GET", "/functions/hello/versions")).json()["data"][0]
+    assert (latest["version"], latest["back_to"]) == (3, 1)
+    await api.http.get("/functions/v1/hello")
+    assert "one" in api.runner.asked[-1][0]["code"]
+    assert (await api.manage("POST", "/functions/hello/versions/9/restore")).status_code == 404
+    await api.manage("DELETE", "/functions/hello")
+    await api.make(source="export default () => 'new'")
+    assert [row["version"] for row in (await api.manage("GET", "/functions/hello/versions")).json()["data"]] == [1]
+
+
+async def test_how_its_runs_went_over_time(api):
+    await api.make(access="public")
+    assert (await api.manage("GET", "/functions/hello/timeline")).json()["middle"] is None
+    for ms in (10, 20, 30):
+        await api.service.store.record("hello", "GET", "/", 500 if ms == 30 else 200, ms == 30, ms, [])
+    said = (await api.manage("GET", "/functions/hello/timeline?hours=24")).json()
+    assert sum(bar["total"] for bar in said["data"]) == 3 and sum(bar["failed"] for bar in said["data"]) == 1
+    assert (said["middle"], said["slow"]) == (20, 30)

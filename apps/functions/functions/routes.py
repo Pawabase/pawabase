@@ -13,6 +13,7 @@ from sillo import HttpContext, Router, SilloApp, created, json, no_content
 from sillo.core.http.response import BaseResponse
 
 from functions.build import BuildFailed, Built, build
+from functions.history import span_of
 from functions.runtime import HOP, Answer
 from functions.service import Functions, service_of
 
@@ -79,6 +80,14 @@ async def found(f: Functions, name: str) -> dict[str, Any]:
     return function
 
 
+async def deployed_before(f: Functions, name: str, version: int) -> dict[str, Any]:
+    await found(f, name)
+    old = await f.store.version(name, version)
+    if old is None:
+        raise PawabaseError(f"Version {version} of {name} is not kept.", status=404, code="not_found")
+    return old
+
+
 def shown(function: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in function.items() if key not in ("code", "lock")}
 
@@ -138,6 +147,33 @@ def register(r: Router) -> None:
         answer = await f.run(function, code=code, method=payload.method, headers=headers, body=body, path=f"/{path}" if path else "", query=query)
         return {"status": answer.status, "headers": dict(answer.headers), "body": answer.body[:200_000].decode("utf-8", "replace"),
                 "logs": answer.logs, "failed": answer.failed, "ms": round(answer.ms, 1)}  # fmt: skip
+
+    @r.get("/functions/{name}/timeline", tags=["functions"], summary="How many ran and failed over the last `hours`, and how long they took")
+    async def over_time(ctx: HttpContext, name: str):
+        manage(ctx)
+        f = service_of(ctx)
+        await found(f, name)
+        return await f.store.over_time(name, *span_of(ctx))
+
+    @r.get("/functions/{name}/versions", tags=["functions"], summary="Its latest deploys")
+    async def versions(ctx: HttpContext, name: str):
+        manage(ctx)
+        f = service_of(ctx)
+        await found(f, name)
+        return {"data": await f.store.versions(name)}
+
+    @r.get("/functions/{name}/versions/{version:int}", tags=["functions"], summary="One deploy with its code")
+    async def version(ctx: HttpContext, name: str, version: int):
+        manage(ctx)
+        return shown(await deployed_before(service_of(ctx), name, version))
+
+    @r.post("/functions/{name}/versions/{version:int}/restore", tags=["functions"], summary="Deploy an earlier version again, as the next one")
+    async def restore(ctx: HttpContext, name: str, version: int):
+        manage(ctx)
+        f = service_of(ctx)
+        old = await deployed_before(f, name, version)
+        await f.store.deploy(name, old["source"], old["code"], old["packages"], old["lock"], back_to=version)
+        return shown(await found(f, name))
 
     @r.get("/functions/{name}/runs", tags=["functions"], summary="Its latest runs, with what they logged")
     async def runs(ctx: HttpContext, name: str):
