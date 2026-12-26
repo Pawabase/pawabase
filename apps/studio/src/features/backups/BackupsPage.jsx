@@ -3,11 +3,12 @@ import { cloudOnly, WHY } from "@/shared/components/CloudOnly";
 import { useCallback, useEffect, useState } from "react";
 import { fn } from "@/app/cloud/pawabase";
 import Layout from "@/app/shell/Layout";
-import { Alert, Badge, Button, Card, Loading, Modal, PageHead, Table, useAction, when, EmptyState } from "@/shared/components/ui";
+import GoBack from "@/features/backups/GoBack";
+import { Alert, Badge, Button, Loading, Modal, PageHead, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 
 /*
  * Backups. Pawabase Cloud takes them, straight from the project's database, and keeps them for you: if the project's server is lost, they are
- * not. The page is one list. Back up now starts one in the background; Restore puts one back (a backup of today's data is taken first).
+ * not. Above them, going back to a moment (GoBack). The rest is one list. Back up now starts one in the background; Restore puts one back (a backup of today's data is taken first).
  */
 
 const size = (bytes) => (bytes > 1073741824 ? `${(bytes / 1073741824).toFixed(1)} GB` : bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -53,15 +54,13 @@ function Backups({ env }) {
     <Layout title="Backups">
       <PageHead
         title="Backups"
-        description="Pawabase takes a backup of this project's database every day and keeps them for you, apart from the project's own server."
+        description={[last && `Last backup ${when(last.created_at)}, ${size(last.size_bytes)}.`, state.data?.keep.days ? `One a day, kept ${state.data.keep.days} days.` : null].filter(Boolean).join(" ") || "Copies of this project's database, kept apart from its server."}
         actions={<Button variant="primary" disabled={busy || running} onClick={async () => { if (await run(() => fn("backups.take", { project: env }), "Backup started")) load(); }}>Back up now</Button>}
       />
       <Loading state={state}>
         {() => (
-        <>
-        <Card title="Latest" description={last ? `Last complete backup ${when(last.created_at)}, ${size(last.size_bytes)}.` : "No complete backup yet."}>
-          <p className="m-0 text-muted">The newest {state.data?.keep} complete backups are kept; older ones are removed.</p>
-        </Card>
+        <div className="flex flex-col gap-5">
+        <GoBack project={env} />
             <Table
               framed
               rows={rows}
@@ -83,7 +82,7 @@ function Backups({ env }) {
                 ) },
               ]}
             />
-        </>
+        </div>
         )}
       </Loading>
       {dialog?.restore && <ConfirmRestore project={env} row={dialog.restore} onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />}
