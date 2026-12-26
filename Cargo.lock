@@ -2231,6 +2231,25 @@ dependencies = [
 [[package]]
 name = "pawabase-realtime"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "axum",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "pawabase-kernel",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tower 0.5.3",
+ "tracing",
+]
 
 [[package]]
 name = "pawabase-sandbox"
