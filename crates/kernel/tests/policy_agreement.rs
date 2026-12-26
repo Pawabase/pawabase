@@ -60,7 +60,7 @@ async fn sql_and_memory_agree(name: &str, seed: u64) {
         let written = condition(&mut rng, 3);
         let Ok(cond) = Cond::read(&written) else { continue };
         for caller in callers() {
-            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}));
+            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}), &json!({}));
             ctx["input"] = json!({"status": "draft"});
             let mut params = Params::default();
             let made = cond.to_sql(&ctx, &policies, &catalog.tables["things"], "t", &mut params);
@@ -84,7 +84,7 @@ async fn sql_and_memory_agree(name: &str, seed: u64) {
 #[test]
 fn what_is_missing_never_matches() {
     let none = Policies::new();
-    let yes = |cond: Value, record: Value| { let mut ctx = policy_context(None, &Credential::None, json!({})); ctx["record"] = record; Cond::read(&cond).unwrap().evaluate(&ctx, &none).unwrap() };
+    let yes = |cond: Value, record: Value| { let mut ctx = policy_context(None, &Credential::None, json!({}), &json!({})); ctx["record"] = record; Cond::read(&cond).unwrap().evaluate(&ctx, &none).unwrap() };
     assert!(!yes(json!({"eq": ["$record.owner_id", "$auth.user_id"]}), json!({"owner_id": null})), "nobody owns what nobody owns");
     assert!(!yes(json!({"org": true}), json!({"org_id": null})));
     assert!(yes(json!({"eq": ["$record.gone_at", null]}), json!({"gone_at": null})), "a written null finds nulls");
@@ -109,7 +109,7 @@ fn cases_for_the_old_engine() {
         let written = condition(&mut rng, 3);
         let Ok(cond) = Cond::read(&written) else { continue };
         for caller in callers() {
-            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}));
+            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}), &json!({}));
             ctx["input"] = json!({"status": "draft"});
             ctx["record"] = rows.choose(&mut rng).unwrap().clone();
             let policies = Policies::from([("mine".to_owned(), Cond::read(&json!({"any": [{"owner": true}, {"eq": ["$record.status", "public"]}]})).unwrap())]);

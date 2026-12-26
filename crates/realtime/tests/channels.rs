@@ -41,10 +41,11 @@ async fn people_talk_see_each_other_and_read_what_was_said() {
 async fn a_channel_is_closed_to_whoever_its_rule_does_not_name() {
     let s = server("rt_rules", quick()).await;
     let (mut nobody, mut ada) = (s.open(None).await, s.open(Some("ada")).await);
-    // without a rule
+    // without a rule a channel is open to whoever is signed in
     assert_eq!(nobody.join("private:x").await["error"], "forbidden");
     assert_eq!(ada.join("private:x").await["ok"], true);
-    assert_eq!(ada.join("open:x").await["error"], "forbidden");
+    assert_eq!(nobody.join("open:x").await["error"], "forbidden");
+    assert_eq!(ada.join("open:x").await["ok"], true);
     assert_eq!(s.server_socket().await.join("open:x").await["ok"], true);
     // the exact rule before the wide one; a person's own channel
     s.rule("*", json!({"subscribe": true, "publish": true})).await;
