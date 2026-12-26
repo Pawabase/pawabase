@@ -25,7 +25,7 @@ pub async fn stream(studio: &Studio, query: &Asked, only: Option<&str>) -> Resul
     let limit = number(query, "limit", 100, 1, 500);
     let bad = || Error::invalid("before is not a place this list gave out.");
     let before = asked(query, "before")
-        .map(|b| -> Result<(DateTime<Utc>, i32, i64)> {
+        .map(|b| -> Result<Place> {
             let mut p = b.split('|');
             let mut next = || p.next().ok_or_else(bad);
             Ok((
@@ -35,7 +35,7 @@ pub async fn stream(studio: &Studio, query: &Asked, only: Option<&str>) -> Resul
             ))
         })
         .transpose()?;
-    let mut found: Vec<((DateTime<Utc>, i32, i64), Value)> = Vec::new();
+    let mut found: Vec<(Place, Value)> = Vec::new();
     for (requests, mut wheres, mut with) in
         about(asked(query, "q").unwrap_or(""), since, until, only)?
     {

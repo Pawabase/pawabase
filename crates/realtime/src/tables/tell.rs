@@ -105,6 +105,7 @@ pub fn tell_missed(realtime: &Realtime) {
 
 #[cfg(test)]
 mod tests {
+    use crate::connections::identity::Identity;
     use kernel::{Credential, Ctx, testing};
 
     use super::*;
