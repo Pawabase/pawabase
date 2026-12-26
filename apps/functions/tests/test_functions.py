@@ -4,8 +4,8 @@ import json
 import httpx
 import pytest
 
-from functions.build import BuildFailed, build, problems
-from functions.packages import Packages
+from functions.deploy.build import BuildFailed, build, problems
+from functions.deploy.packages import Packages
 from functions.settings import Settings
 
 from .conftest import ESBUILD
@@ -94,7 +94,7 @@ async def test_a_function_that_used_too_much_memory_says_so(api):
 
 async def test_too_many_at_once_wait_and_are_then_refused(api, monkeypatch):
     await api.make()
-    monkeypatch.setattr("functions.runtime.WAIT_SECONDS", 0.01)
+    monkeypatch.setattr("functions.runtime.manager.WAIT_SECONDS", 0.01)
     api.service.runtime.room = asyncio.Semaphore(0)
     assert (await api.http.get("/functions/v1/hello", headers=api.idhub.headers())).status_code == 503
 

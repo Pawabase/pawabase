@@ -13,8 +13,9 @@ from redis.asyncio import Redis
 from sillo import HttpContext
 
 from functions.bridge import Call, Calls
-from functions.packages import Packages
-from functions.runtime import Answer, Runtime
+from functions.deploy.packages import Packages
+from functions.runtime.manager import Runtime
+from functions.runtime.protocol import Answer
 from functions.settings import Settings
 from functions.store import Store
 from functions.webhooks.store import Webhooks

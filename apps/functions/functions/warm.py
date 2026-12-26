@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from functions.runtime import Runtime
+from functions.runtime.manager import Runtime
 from functions.settings import Settings
 
 

@@ -12,9 +12,9 @@ from pydantic import BaseModel, Field
 from sillo import HttpContext, Router, SilloApp, created, json, no_content
 from sillo.core.http.response import BaseResponse
 
-from functions.build import BuildFailed, Built, build
+from functions.deploy.build import BuildFailed, Built, build
 from functions.history import span_of
-from functions.runtime import HOP, Answer
+from functions.runtime.protocol import HOP_HEADERS as HOP, Answer
 from functions.service import Functions, service_of
 
 NAME = r"^[a-z][a-z0-9-]{0,62}$"

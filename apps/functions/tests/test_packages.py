@@ -10,8 +10,8 @@ import tarfile
 import httpx
 import pytest
 
-from functions.packages import InstallFailed, Packages, package_of
-from functions.semver import best
+from functions.deploy.packages import InstallFailed, Packages, package_of
+from functions.deploy.semver import best
 
 
 @pytest.mark.parametrize("wanted,found", [

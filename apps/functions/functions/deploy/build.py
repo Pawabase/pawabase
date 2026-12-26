@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from functions.packages import InstallFailed, Packages, package_of
+from functions.deploy.packages import InstallFailed, Packages, package_of
 from functions.settings import Settings
 
 MAX_SOURCE = 256 * 1024
@@ -21,8 +21,12 @@ INSTALL_SECONDS = 90
 
 #: What the runner brings itself (runner/src/node.js): not looked for on npm.
 NODE = frozenset(
-    "assert assert/strict async_hooks buffer child_process cluster constants crypto dgram diagnostics_channel dns events fs fs/promises http http2 https module net os path "
-    "path/posix perf_hooks process punycode querystring stream stream/promises stream/web string_decoder timers timers/promises tls tty url util util/types v8 vm worker_threads zlib".split()
+    """
+    assert assert/strict async_hooks buffer child_process cluster constants crypto dgram diagnostics_channel
+    dns events fs fs/promises http http2 https module net os path path/posix perf_hooks process punycode
+    querystring stream stream/promises stream/web string_decoder timers timers/promises tls tty url util
+    util/types v8 vm worker_threads zlib
+    """.split()
 )
 OURS = "@pawabase/client"
 
@@ -43,7 +47,7 @@ class Built:
     code: str
     #: The packages it imports, with the version of each: ``{"zod": "3.25.1"}``.
     packages: dict[str, str] = field(default_factory=dict)
-    #: Every package under those, as :meth:`functions.packages.Packages.install` wrote it down.
+    #: Every package under those, as :meth:`functions.deploy.packages.Packages.install` wrote it down.
     lock: dict[str, str] = field(default_factory=dict)
 
 

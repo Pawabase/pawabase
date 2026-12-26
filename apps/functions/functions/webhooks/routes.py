@@ -18,7 +18,7 @@ from functions import history
 from functions.automation import PATTERN
 from functions.bridge import MAX_WAITING
 from functions.history import MANY, asked_again, limit_of, number, span_of
-from functions.runtime import HOP
+from functions.runtime.protocol import HOP_HEADERS as HOP
 from functions.service import Functions, service_of
 from functions.webhooks.verify import CHECKS, UNSIGNED, Refused, contents
 

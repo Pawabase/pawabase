@@ -15,7 +15,7 @@ from sillo.testclient import AsyncTestClient
 
 from functions import routes
 from functions.app import create_app
-from functions.build import Built
+from functions.deploy.build import Built
 from functions.service import Functions
 from functions.settings import Settings
 

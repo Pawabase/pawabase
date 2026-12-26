@@ -19,7 +19,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from functions.semver import best
+from functions.deploy.semver import best
 
 NAME = re.compile(r"^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-zA-Z0-9~_-][a-zA-Z0-9._~-]*$")
 MAX_PACKAGES = 200
@@ -191,7 +191,7 @@ def _matches(file: Path, dist: dict[str, Any]) -> bool:
     strong = [part for part in str(dist.get("integrity") or "").split() if part.startswith("sha512-")]
     if strong:
         return any(base64.b64encode(hashlib.sha512(raw).digest()).decode() == part[7:].split("?")[0] for part in strong)
-    return hashlib.sha1(raw).hexdigest() == dist.get("shasum")  # noqa: S324 - all that the registry has for old packages
+    return hashlib.sha1(raw).hexdigest() == dist.get("shasum")  # all that the registry has for old packages
 
 
 def _extract(archive: Path, to: Path, room: int) -> int:
