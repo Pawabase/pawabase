@@ -28,6 +28,8 @@ pub const SECRET: &str = "pb_sk_test";
 
 /// Settings for a project whose database is called `name`.
 pub fn settings(name: &str) -> Settings {
+    // the program chooses this when it starts; built together, the crates bring two to choose from
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let server = env::var("TEST_POSTGRES")
         .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:15440".into());
     Settings {
