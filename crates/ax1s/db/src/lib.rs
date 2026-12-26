@@ -59,3 +59,8 @@ pub use rows::Rows;
 pub use sql::{Bind, List, Sql, list};
 pub use tx::Tx;
 pub use value::{FromValue, Json, ToValue, Value};
+
+/// The examples of the README are tested too.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct Readme;

@@ -53,3 +53,8 @@ pub type Request = http::Request<Body>;
 
 /// An answer.
 pub type Response = http::Response<Body>;
+
+/// The examples of the README are tested too.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct Readme;
