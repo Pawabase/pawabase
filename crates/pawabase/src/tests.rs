@@ -54,3 +54,19 @@ async fn only_other_peoples_pages_are_kept_apart() {
         assert_eq!(rules.iter().any(|r| r.contains("sandbox")), apart, "{path}");
     }
 }
+
+#[tokio::test]
+async fn studio_opens_at_every_address_of_its_own() {
+    use tower::ServiceExt;
+    let built = std::env::temp_dir().join(format!("studio-{}", kernel::id()));
+    std::fs::create_dir_all(built.join("assets")).unwrap();
+    std::fs::write(built.join("index.html"), "<!doctype html>studio").unwrap();
+    std::fs::write(built.join("assets/a.js"), "1").unwrap();
+    let router = crate::studio::routes(&built);
+    for (path, cache) in [("/studio", "no-cache"), ("/studio/", "no-cache"), ("/studio/tables/notes", "no-cache"), ("/studio/assets/a.js", "public, max-age=31536000, immutable")] {
+        let answer = router.clone().oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
+        assert_eq!((answer.status().as_u16(), answer.headers()["cache-control"].to_str().unwrap()), (200, cache), "{path}");
+        assert!(answer.headers().contains_key("content-security-policy"), "{path}");
+    }
+    std::fs::remove_dir_all(built).unwrap();
+}

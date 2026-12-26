@@ -11,7 +11,9 @@ pub fn routes(built: &Path) -> Router {
     let set = |name, value: &'static str| SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value));
     // names in assets change with what is in them; the page itself is always asked for again
     let assets = Router::new().fallback_service(ServeDir::new(built.join("assets"))).layer(set(header::CACHE_CONTROL, "public, max-age=31536000, immutable"));
-    let pages = Router::new().fallback_service(ServeDir::new(built).fallback(ServeFile::new(built.join("index.html")))).layer(set(header::CACHE_CONTROL, "no-cache"));
-    Router::new().nest("/studio/assets", assets).nest("/studio", pages).route("/", get(|| async { Redirect::temporary("/studio/") }))
+    let index = ServeFile::new(built.join("index.html"));
+    // what is nested at /studio does not answer /studio/ itself
+    let pages = Router::new().route_service("/studio/", index.clone()).nest("/studio", Router::new().fallback_service(ServeDir::new(built).fallback(index))).layer(set(header::CACHE_CONTROL, "no-cache"));
+    Router::new().nest("/studio/assets", assets).merge(pages).route("/", get(|| async { Redirect::temporary("/studio/") }))
         .layer(set(header::CONTENT_SECURITY_POLICY, RULES)).layer(set(header::REFERRER_POLICY, "same-origin")).layer(set(header::X_FRAME_OPTIONS, "DENY"))
 }

@@ -46,7 +46,7 @@ impl Operand {
     fn is_null_literal(&self) -> bool { matches!(self, Self::Literal(Value::Null)) }
 }
 #[derive(Clone, Debug, PartialEq)]
-pub enum Cond { Const(bool), All(Vec<Cond>), Any(Vec<Cond>), Not(Box<Cond>), Test(Op, Operand, Operand), Exists(Operand), Truthy(Operand), Policy(String) }
+pub enum Cond { Const(bool), All(Vec<Cond>), Any(Vec<Cond>), Not(Box<Cond>), Test(Op, Operand, Operand), Exists(Operand), Listed(Operand), Truthy(Operand), Policy(String) }
 
 /// The names that need no definition.
 pub const BUILT_IN: [&str; 4] = ["public", "authenticated", "owner", "service"];
@@ -141,7 +141,11 @@ impl Cond {
                 if left.is_record() && right.is_record() && matches!(op, Op::In | Op::StartsWith | Op::EndsWith) { return wrong(format!("{here}: cannot compare two fields this way")); }
                 if key != "not_in" { Self::Test(op, left, right) } else {
                     // something not known about the caller is not "not in the list"
-                    let mut all: Vec<Self> = [&left, &right].into_iter().filter(|o| matches!(o, Operand::Path(_)) && !o.is_record()).map(|o| Self::Exists(o.clone())).collect();
+                    let mut all = Vec::new();
+                    if matches!(left, Operand::Path(_)) && !left.is_record() { all.push(Self::Exists(left.clone())); }
+                    // nor is anything "not in" what is no list; an empty field is an empty list
+                    if right.is_record() { all.push(Self::Any(vec![Self::Not(Box::new(Self::Exists(right.clone()))), Self::Listed(right.clone())])); }
+                    else if matches!(right, Operand::Path(_)) { all.push(Self::Listed(right.clone())); }
                     all.push(Self::Not(Box::new(Self::Test(op, left, right))));
                     if all.len() == 1 { all.remove(0) } else { Self::All(all) }
                 }
@@ -165,7 +169,7 @@ impl Cond {
             Self::All(list) | Self::Any(list) => for c in list { c.walk(policies, depth + 1, see)? },
             Self::Not(c) => c.walk(policies, depth + 1, see)?,
             Self::Test(_, l, r) => { see(l); see(r); }
-            Self::Exists(o) | Self::Truthy(o) => see(o),
+            Self::Exists(o) | Self::Listed(o) | Self::Truthy(o) => see(o),
             Self::Policy(name) => policies.get(name).ok_or_else(|| PolicyError(format!("there is no policy called \"{name}\"")))?.walk(policies, depth + 1, see)?,
         }
         Ok(())
@@ -190,8 +194,9 @@ impl Cond {
             Self::All(list) => { for c in list { if !c.eval(ctx, policies, depth + 1)? { return Ok(false); } } true }
             Self::Any(list) => { for c in list { if c.eval(ctx, policies, depth + 1)? { return Ok(true); } } false }
             Self::Not(c) => !c.eval(ctx, policies, depth + 1)?,
-            Self::Test(op, l, r) => compare(*op, &l.known(ctx), &r.known(ctx), l.is_null_literal() || r.is_null_literal()),
+            Self::Test(op, l, r) => compare(*op, &l.known(ctx), &r.known(ctx), writes_null(*op, l, r)),
             Self::Exists(o) => !o.known(ctx).is_null(),
+            Self::Listed(o) => o.known(ctx).is_array(),
             Self::Truthy(o) => truthy(&o.known(ctx)),
             Self::Policy(name) => policies.get(name).ok_or_else(|| PolicyError(format!("there is no policy called \"{name}\"")))?.eval(ctx, policies, depth + 1)?,
         })
@@ -232,6 +237,14 @@ impl Cond {
                     (_, true) => format!("{} IS NULL", f.sql),
                 }),
             },
+            Self::Listed(o) => match c.side(o)? {
+                Side::Known(v, _) => Where::of(v.is_array() != not),
+                Side::Field(f) => match f.kind {
+                    Kind::List(_) => leaf(format!("{} IS NOT NULL", f.sql), not),
+                    Kind::Json => leaf(format!("jsonb_typeof({}) = 'array'", f.sql), not),
+                    _ => Where::of(not),
+                },
+            },
             Self::Truthy(o) => match c.side(o)? {
                 Side::Known(v, _) => Where::of(truthy(&v) != not),
                 Side::Field(f) => leaf(match f.kind {
@@ -244,7 +257,7 @@ impl Cond {
                 }, not),
             },
             Self::Test(op, l, r) => {
-                let written_null = l.is_null_literal() || r.is_null_literal();
+                let written_null = writes_null(*op, l, r);
                 match (c.side(l)?, c.side(r)?) {
                     (Side::Known(a, _), Side::Known(b, _)) => Where::of(compare(*op, &a, &b, written_null) != not),
                     (Side::Field(f), Side::Known(v, _)) => finish(c.field_known(*op, &f, &v, written_null)?, not),
@@ -254,6 +267,10 @@ impl Cond {
             }
         })
     }
+}
+/// Whether a null is written in the policy itself: only such a one finds nulls.
+fn writes_null(op: Op, l: &Operand, r: &Operand) -> bool {
+    if op == Op::In { matches!(r, Operand::Literal(Value::Array(list)) if list.contains(&Value::Null)) } else { l.is_null_literal() || r.is_null_literal() }
 }
 fn finish(part: Where, not: bool) -> Where {
     match part { Where::If(text) => leaf(text, not), Where::All => Where::of(!not), Where::None => Where::of(not) }
@@ -440,6 +457,7 @@ impl Compiler<'_> {
                     let texts: Vec<String> = list.iter().filter_map(|v| field.kind.write(v, false)).collect();
                     if !texts.is_empty() { let place = self.params.list(texts); parts.push(format!("{} = ANY(({place})::{}[])", field.sql, field.ty)); }
                 }
+                if written_null { parts.push(Self::is_null(field)); }
                 match parts.len() { 0 => Where::None, 1 => Where::If(parts.remove(0)), _ => Where::If(format!("({})", parts.join(" OR "))) }
             }
             Op::Contains => match &field.kind {
@@ -580,7 +598,7 @@ fn compare(op: Op, a: &Value, b: &Value, written_null: bool) -> bool {
         Op::Ne => !equal(a, b),
         Op::Gt => order().is_some_and(|o| o.is_gt()), Op::Gte => order().is_some_and(|o| o.is_ge()),
         Op::Lt => order().is_some_and(|o| o.is_lt()), Op::Lte => order().is_some_and(|o| o.is_le()),
-        Op::In => !a.is_null() && b.as_array().is_some_and(|list| list.iter().any(|v| equal(a, v))),
+        Op::In => if a.is_null() { written_null } else { b.as_array().is_some_and(|list| list.iter().any(|v| equal(a, v))) },
         Op::Contains => match a {
             _ if b.is_null() => false,
             Value::Array(list) => list.iter().any(|v| equal(v, b)),
