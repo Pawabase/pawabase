@@ -2,8 +2,6 @@
 
 Small, fast Rust packages for building servers. Install the one you need, or all of them.
 
-> **Status: design.** This page shows how AX1S will look and feel. None of it is built yet, and names may change.
-
 ```rust
 use ax1s_http::{App, Path, Result};
 
@@ -25,17 +23,17 @@ async fn main() -> Result {
 | [`ax1s-http`](#http) | Server, routes, requests and responses |
 | [`ax1s-middleware`](#middleware) | CORS, compression, limits, timeouts, logging |
 | [`ax1s-validate`](#validate) | Checks input and says what is wrong |
-| [`ax1s-db`](#db) | Postgres: queries, rows, transactions |
+| [`ax1s-db`](#db) | Postgres, MySQL and SQLite: queries, rows, transactions |
 | [`ax1s-migrate`](#migrate) | Changes to the database, in order |
-| [`ax1s-queue`](#queue) | Background jobs, with retries and delays |
-| [`ax1s-scheduler`](#scheduler) | Cron and intervals, with time zones |
-| [`ax1s-cache`](#cache) | A cache in memory, with expiry |
+| [`ax1s-queue`](#queue) | Background jobs, with retries and delays, in memory, Redis or a database |
+| [`ax1s-scheduler`](#scheduler) | Cron and intervals, with time zones, on one server or many |
+| [`ax1s-cache`](#cache) | A cache in memory, Redis or a database |
 | [`ax1s-dns`](#dns) | DNS lookups, and a DNS server |
 
 Four things are true of all of them:
 
 - **Each works alone.** Use `ax1s-queue` in an Axum app, or `ax1s-dns` in a command-line tool.
-- **You choose what is behind it.** Memory while you develop, Postgres when you deploy, or your own.
+- **You choose what is behind it.** Memory while you develop; Redis, Postgres, MySQL or SQLite when you deploy; or your own.
 - **`?` works everywhere.** Any error becomes an `ax1s` error, with nothing to convert.
 - **Times are written the way you say them:** `"30s"`, `"5m"`, `"1h30m"`.
 
@@ -146,7 +144,7 @@ async fn list(Use(db): Use<Db>) -> Result<Json<Vec<User>>> {
 Forget a `.with(…)`, and the app says so when it starts, not when someone calls it:
 
 ```text
-GET /users needs a Db, and the app was not given one. Add .with(db).
+GET /users needs a Db, and the app was not given one. Add .with(…) with it.
 ```
 
 ### Answering
@@ -228,7 +226,7 @@ The first one is the outermost: it sees the request first and the answer last.
 Limit by anything:
 
 ```rust
-Limit::per_minute(10).by(|req| req.header("x-api-key"))
+Limit::per_minute(10).by(|req| req.header("x-api-key").map(str::to_owned))
 Limit::new(5, "15m")                      // five in fifteen minutes
 ```
 
@@ -236,7 +234,7 @@ Your own is a function:
 
 ```rust
 async fn admins_only(req: Request, next: Next) -> Result<Response> {
-    let user = current_user(&req).or_unauthorized("Sign in first.")?;
+    let user = current_user(&req).await.or_unauthorized("Sign in first.")?;
 
     if !user.admin {
         return Err(Error::forbidden("Only admins can do this."));
@@ -310,12 +308,15 @@ Everything that is wrong comes back at once:
 ## DB
 
 ```sh
-cargo add ax1s-db
+cargo add ax1s-db                       # Postgres
+cargo add ax1s-db --features mysql,sqlite
 ```
+
+The address chooses the database: `postgres://…`, `mysql://…`, `sqlite:shop.db` or `sqlite::memory:`. Everything below is the same for all three.
 
 ### Queries
 
-Write SQL with your values in it. They are sent to Postgres apart from the text, so they cannot change the query.
+Write SQL with your values in it. They are sent apart from the text, so they cannot change the query.
 
 ```rust
 use ax1s_db::{Db, Row, sql};
@@ -364,7 +365,7 @@ db.transaction(async |tx| {
 ### Many rows
 
 ```rust
-db.insert("users", &new_users).await?;               // one trip, however many
+db.insert("users", &new_users).await?;               // #[derive(Insert)] on the struct
 
 let mut rows = db.stream::<User>(sql!("select * from users"));
 while let Some(user) = rows.next().await { … }       // never all in memory
@@ -395,6 +396,8 @@ One file for each change:
 migrations/
   0001_users.sql
   0002_orders.sql
+  0003_index.postgres.sql               only for this database
+  0003_index.sql                        for the others
 ```
 
 ```sql
@@ -422,7 +425,7 @@ migrations.status(&db).await?;            // what ran, and what has not
 migrations.down(&db, 1).await?;           // undo the last one
 ```
 
-- Each runs in a transaction, so a failure leaves nothing half done.
+- Each runs in a transaction, so a failure leaves nothing half done. (MySQL saves changes to tables at once: there a file that failed halfway is named, and refused until you say it is right.)
 - Several servers can start at once: one runs them, the others wait.
 - A file that was changed after it ran is refused, with its name.
 
@@ -484,10 +487,12 @@ for job in queue.failed().await? {
 }
 ```
 
-Keep jobs in Postgres, so they outlive the program and many servers can share them:
+Keep them where they outlive the program, and where many servers can share them:
 
 ```rust
-let queue = Queue::postgres(&db).await?;
+let queue = Queue::redis("redis://localhost").await?;     // feature `redis`
+let queue = Queue::db(&db).await?;                        // features `postgres`, `mysql`, `sqlite`
+let queue = Queue::new(my_store);                         // or a store of your own
 ```
 
 A job whose server dies is run again by another. So a job can run twice, and should be safe to.
@@ -539,7 +544,7 @@ scheduler.stop().await;                   // lets what runs finish
 With several servers, only one runs each time:
 
 ```rust
-Scheduler::new().once_across(&db)
+Scheduler::new().once_across(&db)       // Postgres, MySQL or SQLite; or Redis
 ```
 
 ---
@@ -551,24 +556,35 @@ cargo add ax1s-cache
 ```
 
 ```rust
-let cache = Cache::new(10_000).ttl("5m");
+let cache = Cache::memory(10_000).ttl("5m");
+let cache = Cache::redis("redis://localhost").await?.ttl("5m");      // feature `redis`
+let cache = Cache::db(&db).await?.ttl("5m");                         // `postgres`, `mysql`, `sqlite`
 
-cache.set("user:42", user);
-cache.get("user:42");                     // Option<User>
-cache.remove("user:42");
+cache.set("user:42", &user).await?;
+let user: Option<User> = cache.get("user:42").await?;
+cache.remove("user:42").await?;
 ```
 
 Load what is missing. A hundred requests at once load it one time:
 
 ```rust
-let user = cache
+let user: User = cache
     .get_or("user:42", async || db.one(sql!("select * from users where id = 42")).await)
     .await?;
 ```
 
 ```rust
-cache.set_for("code:42", code, "30s");    // a time of its own
-cache.stats();                            // hits, misses, size
+cache.set_for("code:42", code, "30s").await?;     // a time of its own
+cache.tag("team:7").set("user:42", &user).await?; // and later: cache.remove_tag("team:7")
+cache.near(1_000, "5s")                           // a small copy in memory, in front of Redis
+```
+
+The fastest of all is `Memory`: typed, in this program only, and without `.await`:
+
+```rust
+let users = Memory::new(10_000).ttl("5m");
+users.set(42, user);
+users.get(&42);                                   // Option<User>
 ```
 
 When it is full, it lets go of what was not used lately.
@@ -631,41 +647,45 @@ Server::new()
 
 ## All together
 
+[`examples/shop`](examples/shop/src/main.rs) uses every package in one small program, on any of the three databases:
+
+```sh
+cargo run -p shop                                             # SQLite
+DATABASE_URL=postgres://localhost/shop cargo run -p shop      # or mysql://…
+```
+
 ```rust
 #[tokio::main]
 async fn main() -> Result {
-    let db = Db::connect(&env::var("DATABASE_URL")?).await?;
+    let db = Db::connect(env::var("DATABASE_URL")?).await?;
     migrations!("migrations").up(&db).await?;
 
-    let queue = Queue::postgres(&db).await?;
-    let worker = Worker::new(queue.clone()).on(send_welcome);
-    let clock = Scheduler::new().every("1h", "clean up", clean_up);
+    let queue = Queue::db(&db).await?;
+    let worker = Worker::new(queue.clone()).with(db.clone()).on(welcome);
+    let clock = Scheduler::new().once_across(&db).every("1h", "clean up", clean_up);
 
     let app = App::new()
         .wrap(Log::new())
         .wrap(Limit::per_minute(100))
         .with(db)
         .with(queue)
-        .post("/users", create_user);
+        .at("/users", users::routes());
 
     tokio::try_join!(app.listen("0.0.0.0:3000"), worker.run(), clock.run())?;
     Ok(())
 }
-
-async fn create_user(
-    Use(db): Use<Db>,
-    Use(queue): Use<Queue>,
-    Valid(new): Valid<NewUser>,
-) -> Result<(Status, Json<User>)> {
-    let user: User = db
-        .one(sql!("insert into users (name, email) values ({new.name}, {new.email}) returning *"))
-        .await?;
-
-    queue.push(WelcomeEmail { to: new.email }).await?;
-
-    Ok((Status::CREATED, Json(user)))
-}
 ```
+
+## Work on it
+
+```sh
+docker run -d -p 127.0.0.1:15501:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=ax1s postgres:17-alpine
+docker run -d -p 127.0.0.1:15502:6379 redis:7-alpine
+docker run -d -p 127.0.0.1:15503:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=ax1s mysql:8.4
+cargo test --workspace --all-features
+```
+
+`AX1S_POSTGRES`, `AX1S_REDIS` and `AX1S_MYSQL` name other servers. `compare/run.sh` measures `ax1s-http` beside Axum.
 
 ## Next
 

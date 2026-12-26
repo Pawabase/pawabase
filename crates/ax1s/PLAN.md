@@ -1,7 +1,7 @@
 # AX1S: build plan and handoff
 
-State on 2026-12-26: **nothing is built.** This folder has `README.md` (the syntax, a design) and this plan. It is not a git repo yet. The owner has seen the syntax but has not
-confirmed it in words; they asked for this plan next. The prompt for the next agent is at the end.
+State on 2026-12-27: **all ten packages are built**, and `examples/shop` uses them together. The owner added MySQL and SQLite to `db`, and Redis and databases behind `cache`, `queue` and
+`scheduler`. What follows is the plan it was built from; where it differs, the code and `README.md` are right. Next: "After the ten".
 
 ## What it is
 
