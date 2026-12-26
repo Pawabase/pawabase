@@ -166,6 +166,16 @@ impl Cond {
         Ok(())
     }
 
+    /// The policies it names itself.
+    pub fn policies(&self) -> Vec<&str> {
+        match self {
+            Self::Policy(name) => vec![name],
+            Self::All(list) | Self::Any(list) => list.iter().flat_map(Self::policies).collect(),
+            Self::Not(c) => c.policies(),
+            _ => vec![],
+        }
+    }
+
     /// Decides about what is in `ctx`, the record included (`ctx.record`).
     pub fn evaluate(&self, ctx: &Value, policies: &Policies) -> Result<bool, PolicyError> { self.eval(ctx, policies, 0) }
     fn eval(&self, ctx: &Value, policies: &Policies, depth: usize) -> Result<bool, PolicyError> {
