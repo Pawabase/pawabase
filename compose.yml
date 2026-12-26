@@ -1,0 +1,34 @@
+# Pawabase on one server: the program and its database. ./setup.sh writes .env, then: docker compose up -d
+name: ${NAME:-pawabase-core}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=${PG_SHARED_BUFFERS:-128MB}", "-c", "effective_cache_size=${PG_CACHE:-768MB}", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=64MB", "-c", "jit=off",
+              "-c", "random_page_cost=1.1", "-c", "wal_compression=on", "-c", "max_wal_size=1GB", "-c", "checkpoint_timeout=15min", "-c", "max_parallel_workers_per_gather=1", "-c", "autovacuum_max_workers=2",
+              "-c", "max_logical_replication_workers=0", "-c", "log_min_duration_statement=500", "-c", "log_parameter_max_length=0"]
+    environment: {POSTGRES_DB: pawabase, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run ./setup.sh first}", POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "postgres", "-d", "pawabase"], interval: 5s, timeout: 3s, retries: 30, start_interval: 500ms, start_period: 30s}
+    shm_size: 128m
+    restart: unless-stopped
+    networks: [inside]
+
+  pawabase:
+    image: ${IMAGE:-pawabase/core:dev}
+    build: .
+    depends_on: {postgres: {condition: service_healthy}}
+    env_file: .env
+    environment: {DATABASE_URL: "postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/pawabase", LISTEN: "0.0.0.0:8000"}
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8000}:8000"]
+    volumes: [data:/data]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [inside, outside]
+
+networks:
+  inside: {internal: true}   # the database reaches nothing and nothing reaches it
+  outside: {}
+volumes: {db: {}, data: {}}

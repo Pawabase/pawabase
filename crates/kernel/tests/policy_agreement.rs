@@ -98,3 +98,23 @@ fn a_wrong_policy_is_refused() {
     let circle = Policies::from([("a".to_owned(), Cond::read(&json!("b")).unwrap()), ("b".to_owned(), Cond::read(&json!({"not": "a"})).unwrap())]);
     assert!(Cond::read(&json!("a")).unwrap().evaluate(&json!({}), &circle).is_err());
 }
+/// Cases for `docs/old-engine.py`, which asks the Python engine that came before the same questions.
+#[test]
+#[ignore = "writes a file for docs/old-engine.py"]
+fn cases_for_the_old_engine() {
+    let mut rng = StdRng::seed_from_u64(99);
+    let rows = rows(&mut rng);
+    let mut out = String::new();
+    for _ in 0..4000 {
+        let written = condition(&mut rng, 3);
+        let Ok(cond) = Cond::read(&written) else { continue };
+        for caller in callers() {
+            let mut ctx = policy_context(caller.as_ref(), &Credential::Publishable { id: "k".into() }, json!({}));
+            ctx["input"] = json!({"status": "draft"});
+            ctx["record"] = rows.choose(&mut rng).unwrap().clone();
+            let policies = Policies::from([("mine".to_owned(), Cond::read(&json!({"any": [{"owner": true}, {"eq": ["$record.status", "public"]}]})).unwrap())]);
+            out += &format!("{}\n", json!({"condition": written, "context": ctx, "allowed": cond.evaluate(&ctx, &policies).unwrap()}));
+        }
+    }
+    std::fs::write(std::env::var("CASES").expect("CASES: where to write them"), out).unwrap();
+}

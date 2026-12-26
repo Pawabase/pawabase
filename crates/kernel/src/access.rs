@@ -73,7 +73,11 @@ pub async fn identify(State(app): State<Arc<App>>, mut request: Request, next: N
     if request.extensions().get::<Ctx>().is_none() {
         match read(&app, &request) { Ok(ctx) => { request.extensions_mut().insert(ctx); } Err(error) => return error.into_response() }
     }
-    next.run(request).await
+    let ctx = request.extensions().get::<Ctx>().cloned();
+    let mut response = next.run(request).await;
+    // for the request log
+    if let Some(ctx) = ctx { response.extensions_mut().insert(ctx); }
+    response
 }
 fn read(app: &App, request: &Request) -> Result<Ctx> {
     let headers = request.headers();
