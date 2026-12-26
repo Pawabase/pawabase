@@ -405,7 +405,7 @@ class ResourceStore:
 
     async def create(self, data: Mapping[str, Any], *, client: Any = None, as_given: bool = False) -> dict[str, Any]:
         # Declared defaults apply however the row arrives: REST requests get
-        # them from the compiled model, flows and functions call this directly.
+        # them from the compiled model, other callers use this directly.
         # A restore writes the row as given: no defaults, and the timestamps it already has.
         if as_given:
             values = self._clean(data, as_given=True)

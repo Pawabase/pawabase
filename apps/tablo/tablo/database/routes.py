@@ -53,7 +53,7 @@ class ImportBody(BaseModel):
     mode: Literal["insert", "upsert"] = "insert"
     #: Check every row and say what would happen, writing nothing.
     dry_run: bool = False
-    #: Run the resource's events, flows and realtime messages for each row. A bulk import usually should not.
+    #: Run the resource's events and realtime messages for each row. A bulk import usually should not.
     emit_events: bool = False
 
 
@@ -661,7 +661,7 @@ def _requested_schema(ctx: HttpContext) -> str | None:
 
 
 async def _opened_schema(state: Any, source: Any, schema: str | None) -> tuple[str | None, Any]:
-    """Confirm *schema* exists, and answer it with the connection to read it with. A schema other than the one tablo works in (auth, storage, flows...)
+    """Confirm *schema* exists, and answer it with the connection to read it with. A schema other than the one tablo works in (auth, storage...)
     is read through the read-only login that can enter it, when the instance has one. ``None`` keeps the old search-path behaviour."""
     if not schema:
         return None, source

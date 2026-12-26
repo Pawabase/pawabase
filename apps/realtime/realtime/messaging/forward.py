@@ -1,7 +1,7 @@
-"""Handing client publications to flows without making the publisher wait for it.
+"""Handing client publications to functions without making the publisher wait for it.
 
-A client publication becomes a ``realtime.message`` event that flows can react to. Posting it to the API inline would add the API's
-latency to every publish, and an API outage would stall publishers. Instead publications go into a bounded queue that a worker drains:
+A client publication becomes a ``realtime.message`` event that a function can answer. Posting it inline would add that
+latency to every publish, and an outage would stall publishers. Instead publications go into a bounded queue that a worker drains:
 when the queue is full the newest are dropped and counted, which is the right trade for realtime traffic.
 """
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from realtime.messaging.stats import Stats
 
-logger = logging.getLogger("pawabase.realtime.flows")
+logger = logging.getLogger("pawabase.realtime.forward")
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class Forwarded:
     user_id: str | None
 
 
-class FlowForwarder:
+class EventForwarder:
     def __init__(self, emit: Callable[..., Awaitable[Any]], stats: Stats, *, size: int) -> None:
         self.emit = emit
         self.stats = stats
@@ -40,7 +40,7 @@ class FlowForwarder:
 
     def start(self) -> None:
         if self._worker is None:
-            self._worker = asyncio.create_task(self._run(), name="realtime-flows")
+            self._worker = asyncio.create_task(self._run(), name="realtime-forward")
 
     async def stop(self, grace: float = 2.0) -> None:
         if self._worker is None:

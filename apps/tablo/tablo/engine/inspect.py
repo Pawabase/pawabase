@@ -61,7 +61,7 @@ async def list_schema_names(source: DataSource) -> list[str]:
     rows = await source.fetch(
         "SELECT nspname AS name FROM pg_namespace "
         f"WHERE nspname NOT IN ({hidden}) AND nspname NOT LIKE 'pg_temp_%' AND nspname NOT LIKE 'pg_toast_temp_%' "
-        "AND has_schema_privilege(oid, 'USAGE') "  # a schema this connection may not enter (auth, storage, flows...) is not offered: it could not be opened
+        "AND has_schema_privilege(oid, 'USAGE') "  # a schema this connection may not enter (auth, storage...) is not offered: it could not be opened
         "ORDER BY nspname"
     )
     names = [row["name"] for row in rows]
@@ -99,7 +99,7 @@ async def files_catalog(source: DataSource, opened: dict[str, DataSource]) -> di
 async def catalog(source: DataSource, reader: DataSource | None = None) -> dict[str, Any]:
     """Schemas and every base table in them that this connection can read. ``schema`` is the one Pawabase manages; the others are locked.
 
-    Anything the connection has no right to (the platform's own auth, storage and flows schemas) is left out, so every table offered can be opened.
+    Anything the connection has no right to (the platform's own auth and storage schemas) is left out, so every table offered can be opened.
     """
     own = source.schema or "public"
     looking = reader or source  # a read-only login that can enter every schema sees more than the one tablo works as

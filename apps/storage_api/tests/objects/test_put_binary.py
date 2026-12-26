@@ -1,6 +1,5 @@
-"""What flowrun's ``storage.put`` block needs of storage_api: an image stored with a secret key, served publicly, under the bucket's rules.
+"""An image stored with a secret key, served publicly, under the bucket's rules.
 
-Decoding base64 and data URLs is the block's own work and is tested in flowrun.
 """
 
 import pytest

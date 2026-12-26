@@ -39,7 +39,7 @@ async def test_a_person_is_forgotten(api):
 
 
 async def test_mail_works_with_every_other_service_down(api):
-    api.others.down |= {"control", "flowrun", "idhub"}
+    api.others.down |= {"control", "idhub"}
     await api.studio.put(f"{ENV}/mail/provider", json={"host": "127.0.0.1", "port": 1, "suppress": True})
     sent = await api.studio.post("/mail/v1/send", json={"to": "a@b.test", "subject": "Hi", "text": "Hi"})
     await api.mail.send_due()

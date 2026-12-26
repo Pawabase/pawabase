@@ -1,10 +1,10 @@
 # Mail
 
-Mail sends a project's email: from your apps, from flows, and from Studio. It keeps the templates, retries what fails, and shows what became of every message.
+Mail sends a project's email: from your apps, from your functions, and from Studio. It keeps the templates, retries what fails, and shows what became of every message.
 
 Port **33917**.
 
-It is optional. No other service needs it to start or to work: without it, control answers its questions about mail with "none", a flow step that sends an email fails and says why, and Studio hides the Mail pages. Sign-in email is idhub's own and never goes through here.
+It is optional. No other service needs it to start or to work: without it, control answers its questions about mail with "none", a function that sends an email fails and says why, and Studio hides the Mail pages. Sign-in email is idhub's own and never goes through here.
 
 ## What it does
 
@@ -21,7 +21,6 @@ Studio manages these under `/mail/v1/manage` (`mail/…`, `mail-templates`). `se
 
 - idhub, for the plan's limits. No answer means no limit.
 - control, for a secret, only when the provider names one (`secret://NAME`). No answer means the message waits and is tried again.
-- flowrun, for the flows that send a template. No answer means none are listed.
 
 ## Settings
 

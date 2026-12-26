@@ -27,7 +27,7 @@ def _time(text: str) -> dt.datetime:
 
 
 #: Which service answers a path: the edge has one route for a whole project, and its front door picks the service (pawabase-instance deploy/front/routes.yml).
-SERVICES = {"auth": "idhub", "platform": "idhub", ".well-known": "idhub", "admin": "idhub", "access": "idhub", "rest": "tablo", "schemas": "tablo", "storage": "storage_api", "files": "storage_api", "realtime": "realtime", "push": "realtime", "flows": "flowrun", "hooks": "flowrun", "ai": "ai",
+SERVICES = {"auth": "idhub", "platform": "idhub", ".well-known": "idhub", "admin": "idhub", "access": "idhub", "rest": "tablo", "schemas": "tablo", "storage": "storage_api", "files": "storage_api", "realtime": "realtime", "push": "realtime", "functions": "functions", "hooks": "control", "ai": "ai",
             "ops": "control", "mail": "mail", "mcp": "control", "dashboards": "control", "docs": "control", "studio": "control", "status": "control"}  # fmt: skip
 
 
@@ -43,8 +43,6 @@ def parse(line: bytes) -> Row | None:
         if not host or not router or router.endswith("@internal") or "DownstreamStatus" not in d or (d.get("RequestPath") or "").startswith(OWN + ("/healthz", "/logs/")):
             return None
         service = service_of(d.get("RequestPath") or "")
-        if service == "tablo" and (d.get("ServiceName") or "").startswith("flowrun"):  # a route of your own lives under /rest/v1, and a flow answers it
-            service = "flowrun"
         if service == "mail" and (d.get("ServiceName") or "").startswith("control"):  # secrets, domains and integrations are control's, under /mail/v1/manage
             service = "control"
         forwarded = (d.get("request_X-Forwarded-For") or "").split(",")[0].strip()

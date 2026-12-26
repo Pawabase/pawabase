@@ -148,7 +148,7 @@ class DataSource:
                         f'CREATE SCHEMA IF NOT EXISTS "{str(schema).replace(chr(34), "")}"'
                     )
                 quoted = str(schema).replace(chr(34), "")
-                for role, rights in (("flowrun", "SELECT, INSERT, UPDATE, DELETE"), ("control", "SELECT, INSERT, UPDATE, DELETE"), ("realtime", "SELECT")):
+                for role, rights in (("control", "SELECT, INSERT, UPDATE, DELETE"), ("realtime", "SELECT")):
                     try:
                         await client.execute_script(f'GRANT USAGE ON SCHEMA "{quoted}" TO {role}')
                         await client.execute_script(f'GRANT {rights} ON ALL TABLES IN SCHEMA "{quoted}" TO {role}')

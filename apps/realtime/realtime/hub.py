@@ -1,7 +1,7 @@
 """The realtime hub's shared state for one process: the pieces in this package, composed.
 
 ``Realtime`` owns no logic of its own that a smaller piece could hold. It wires :class:`ConfigStore` (rules), :class:`Authorizer` (decisions),
-:class:`Fanout` (delivery across instances), :class:`PresenceRegistry` (who is here), :class:`FlowForwarder` (publications to flows) and the
+:class:`Fanout` (delivery across instances), :class:`PresenceRegistry` (who is here), :class:`EventForwarder` (publications to functions) and the
 connection table together, and runs the housekeeping that needs all of them at once.
 """
 
@@ -32,7 +32,7 @@ from realtime.connections.errors import (
 from realtime.connections.identity import Identity, anonymous, identify
 from realtime.connections.limits import Quota, Strikes, TokenBucket
 from realtime.messaging.fanout import Fanout
-from realtime.messaging.flows import FlowForwarder, Forwarded
+from realtime.messaging.forward import EventForwarder, Forwarded
 from realtime.messaging.persistence import durable_history, purge_expired, store_durable
 from realtime.messaging.stats import Stats
 from realtime.platform.cluster import Cluster
@@ -82,7 +82,7 @@ class Realtime:
             platform.realtime_settings, ttl=settings.config_ttl, stale_ttl=settings.stale_config_ttl
         )
         self.authorizer = Authorizer(self.store, settings, self.stats)
-        self.flows = FlowForwarder(
+        self.forwarder = EventForwarder(
             platform.emit_event, self.stats, size=settings.forward_queue_size
         )
         self.live = LiveQueries(
@@ -105,11 +105,11 @@ class Realtime:
     async def start(self) -> None:
         await self.cluster.start()
         await self.fanout.start()
-        self.flows.start()
+        self.forwarder.start()
 
     async def stop(self) -> None:
         await self.drain()
-        await self.flows.stop(self.settings.drain_grace)
+        await self.forwarder.stop(self.settings.drain_grace)
         await self.hub.close()
         await self.fanout.stop()
         await self.cluster.stop()
@@ -216,8 +216,8 @@ class Realtime:
             raise ChannelRateLimited(channel, rate)
 
     def forward(self, connection: Connection, channel: str, event: str, payload: Any) -> bool:
-        """Offer a client publication to flows. Never waits; see :class:`FlowForwarder`."""
-        return self.flows.submit(
+        """Offer a client publication to functions, as an event. Never waits; see :class:`EventForwarder`."""
+        return self.forwarder.submit(
             Forwarded(channel, event, payload, connection.user_id)
         )
 
@@ -590,7 +590,7 @@ class Realtime:
             "channels": len(self.hub.rooms()),
             "subscriptions": self.hub.count(),
             "fanout": self.emitter.transport.__class__.__name__,
-            "flow_queue": self.flows.pending,
+            "forward_queue": self.forwarder.pending,
             "live_queries": len(self.live.queries),
             "live_query_updates": self.live.updates,
             "rules_cached": self.store.known(),

@@ -36,7 +36,7 @@ from tablo.structure import schema as structure
 
 PUBLIC = "public"
 #: What each service wrote, by schema. The project's own tables are in ``public``.
-SERVICES = ("meta", "idhub", "storage", "flows", "control", "mail", "realtime", "logs")
+SERVICES = ("meta", "idhub", "storage", "control", "mail", "realtime", "logs")
 KEYS = {"uuid": "uuid", "ulid": "character(26)", "integer": "bigint"}
 SHOWN = 20
 _PLAIN_DEFAULT = re.compile(r"^(?:-?\d+(?:\.\d+)?|'(?:[^']|'')*'|NULL|TRUE|FALSE)$", re.IGNORECASE)

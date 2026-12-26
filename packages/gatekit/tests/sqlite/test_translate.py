@@ -24,7 +24,7 @@ def test_only_the_spellings_that_differ_change(given, want):
 def test_an_address_names_a_folder_and_a_schema():
     address = Address.parse("sqlite:///data/sqlite?schema=idhub")
     assert str(address.file) == "/data/sqlite/idhub.db"
-    assert Address.parse("sqlite:///data/sqlite", schema="flows").schema == "flows"
+    assert Address.parse("sqlite:///data/sqlite", schema="storage").schema == "storage"
     assert address.url("meta") == "sqlite:///data/sqlite?schema=meta"
     assert not is_sqlite("postgres://x") and not is_sqlite("") and not is_sqlite(None)
 

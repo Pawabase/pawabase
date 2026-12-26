@@ -33,11 +33,11 @@ async def test_every_outcome_is_counted_once(api):
 async def test_opens_and_clicks_come_from_what_the_provider_reported(api):
     await _log("delivered", template="receipt", provider_response={"events": [{"id": "1", "type": "message.opened"}]})
     await _log("delivered", template="receipt", provider_response={"events": [{"id": "2", "type": "message.clicked"}]})
-    await _log("delivered", source="flow")
+    await _log("delivered", source="function")
     found = await _read(api)
     assert found["totals"]["opened"] == 2 and found["totals"]["clicked"] == 1
     assert [(t["name"], t["total"], t["opened"]) for t in found["templates"]] == [("receipt", 2, 2), ("", 1, 0)]
-    assert {s["name"] for s in found["sources"]} == {"api", "flow"}
+    assert {s["name"] for s in found["sources"]} == {"api", "function"}
 
 
 async def test_domains_reasons_and_addresses(api):
@@ -87,7 +87,7 @@ def test_reasons_in_the_words_of_mail_servers(error, reason):
 
 
 async def test_the_log_is_searched_and_filtered(api):
-    await _log("sent", "ada@example.com", subject="Your 100% receipt", source="flow")
+    await _log("sent", "ada@example.com", subject="Your 100% receipt", source="function")
     await _log("bounced", "bob@example.com", template="welcome")
     await _log("complained", "eve@example.com")
 
@@ -97,7 +97,7 @@ async def test_the_log_is_searched_and_filtered(api):
     assert await found(status="bounced,complained") == ["eve@example.com", "bob@example.com"]
     assert await found(q="BOB@") == ["bob@example.com"]
     assert await found(q="100%") == ["ada@example.com"] and await found(q="1_0") == []
-    assert await found(source="flow") == ["ada@example.com"]
+    assert await found(source="function") == ["ada@example.com"]
     assert await found(template="welcome", minutes=60) == ["bob@example.com"]
     page = await api.studio.get(f"{ENV}/mail/log", params={"limit": 2})
     assert len(page["data"]) == 2 and page["more"] is True
