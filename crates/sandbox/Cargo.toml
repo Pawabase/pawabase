@@ -25,3 +25,7 @@ spin-factor-wasi.workspace = true
 spin-factor-variables.workspace = true
 spin-factor-outbound-networking.workspace = true
 spin-factor-outbound-http.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

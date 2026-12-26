@@ -3,7 +3,7 @@
 //! One component (`runner.wasm`) runs every function. A call brings the function's code with it, so deploying needs no restart and one function never
 //! sees another's code or values. What a function asks of the project (`http://pawabase.internal/...`) never touches the network: [`Host`] answers it here.
 
-use std::{path::Path, sync::Arc, time::{Duration, Instant}};
+use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, anyhow};
 use bytes::Bytes;
@@ -20,13 +20,16 @@ use spin_factor_variables::VariablesFactor;
 use spin_factor_wasi::{DummyFilesMounter, WasiFactor};
 use spin_factors::RuntimeFactors;
 use spin_factors_executor::{ComponentLoader, FactorsExecutor, FactorsExecutorApp, TriggerDependenciesComposer};
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+use wasmtime::{InstanceAllocationStrategy, PoolingAllocationConfig};
 use wasmtime_wasi_http::p2::{HttpResult, bindings::{ProxyIndices, http::types::{ErrorCode, Scheme}}};
 
 /// Where a function finds the project. Requests to it are answered by [`Host`].
 pub const INTERNAL: &str = "pawabase.internal";
 const COMPONENT: &str = "runner";
 const MAX_INTERNAL: usize = 32 * 1024 * 1024;
+/// Kept in memory of each place between calls, so the next one there touches fewer new pages.
+const KEPT: usize = 1 << 20;
 
 /// What a running function may ask of the project.
 #[async_trait::async_trait]
@@ -79,10 +82,10 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    /// Loads the runner. Compiling it takes a while, so the result is kept at `compiled` and only made again when the runner or this program changed.
+    /// Loads the runner. Compiling it takes a while, so the result is kept in the folder `compiled` and only made again when the runner or this program changed.
     pub async fn load(runner: &Path, compiled: &Path, limits: Limits) -> Result<Self> {
         let mut config = spin_core::Config::default();
-        config.wasmtime_config().memory_init_cow(true);
+        config.wasmtime_config().memory_init_cow(true).allocation_strategy(InstanceAllocationStrategy::Pooling(pool(&limits)));
         let builder: EngineBuilder<_> = spin_core::Engine::builder(&config)?;
         let factors = Factors {
             otel: OtelFactor::new("4.4.0", false)?,
@@ -95,10 +98,12 @@ impl Sandbox {
         let locked = serde_json::json!({
             "spin_lock_version": 1, "metadata": {"name": "functions"}, "triggers": [],
             "components": [{"id": COMPONENT, "source": {"content_type": "application/wasm", "source": "file:///runner"},
-                            "metadata": {"allowed_outbound_hosts": ["*://*:*"]}}],
+                            "metadata": {"allowed_outbound_hosts": ["http://*:*", "https://*:*"]}}],
         });
         let app = App::new("functions", serde_json::from_value(locked)?);
-        let networking = Networking { block_private_networks: !limits.private_network, ..Default::default() };
+        // addresses that stand for an IPv4 one (NAT64, 6to4) count as public, whatever is behind them
+        let blocked = if limits.private_network { vec![] } else { vec!["64:ff9b::/96".parse()?, "2002::/16".parse()?] };
+        let networking = Networking { block_private_networks: !limits.private_network, blocked_ip_networks: blocked, ..Default::default() };
         let config = FactorsRuntimeConfig { outbound_networking: Some(networking), ..Default::default() };
         let loader = Loader { runner: runner.to_owned(), compiled: compiled.to_owned() };
         let app = executor.load_app(app, config, &loader, None, ()).await?;
@@ -111,24 +116,20 @@ impl Sandbox {
     /// Runs one call and waits for its whole answer.
     pub async fn call(&self, body: Bytes, time: Option<Duration>, host: Arc<dyn Host>) -> Result<http::Response<Bytes>, Failure> {
         let limit = time.unwrap_or(self.limits.time).min(self.limits.time);
-        let _place = tokio::time::timeout(limit, self.places.acquire()).await.map_err(|_| Failure::Busy)?.map_err(|_| Failure::Busy)?;
-        // the sandbox is also told its deadline, so code that never pauses ends too
-        let until = Instant::now() + limit;
-        match tokio::time::timeout(limit + Duration::from_millis(250), self.run(body, until, host)).await {
-            Err(_) => Err(Failure::Time),
-            Ok(Err(Failure::Crashed(_))) if Instant::now() >= until => Err(Failure::Time),
-            Ok(result) => result,
-        }
+        let place = tokio::time::timeout(limit, self.places.clone().acquire_owned()).await.map_err(|_| Failure::Busy)?.map_err(|_| Failure::Busy)?;
+        match tokio::time::timeout(limit, self.run(body, host, place)).await { Err(_) => Err(Failure::Time), Ok(result) => result }
     }
 
-    async fn run(&self, body: Bytes, until: Instant, host: Arc<dyn Host>) -> Result<http::Response<Bytes>, Failure> {
+    async fn run(&self, body: Bytes, host: Arc<dyn Host>, place: OwnedSemaphorePermit) -> Result<http::Response<Bytes>, Failure> {
         let crashed = |error: anyhow::Error| Failure::Crashed(format!("{error:#}"));
         let mut builder = self.app.prepare(COMPONENT).map_err(crashed)?;
         builder.store_builder().max_memory_size(self.limits.memory);
         builder.factor_builder::<OutboundHttpFactor>().ok_or_else(|| crashed(anyhow!("no http factor")))?
             .set_request_interceptor(Inside(host)).map_err(crashed)?;
         let (instance, mut store) = builder.instantiate(()).await.map_err(crashed)?;
-        store.set_deadline(until);
+        // code that never pauses is made to, every tick: others go on beside it, and it can be ended
+        store.as_mut().set_epoch_deadline(1);
+        store.as_mut().epoch_deadline_async_yield_and_update(1);
         let handler = self.handler.load(&mut store, &instance).map_err(|e| crashed(e.into()))?;
         let request = http::Request::post("http://functions.internal/")
             .body(Full::new(body).map_err(|never| match never {}).boxed_unsync()).map_err(|e| crashed(e.into()))?;
@@ -137,6 +138,7 @@ impl Sandbox {
         let request = wasi.new_incoming_request(Scheme::Http, request).map_err(|e| crashed(e.into()))?;
         let out = wasi.new_response_outparam(tell).map_err(|e| crashed(e.into()))?;
         let running = Running(tokio::spawn(async move {
+            let _place = place; // free again when the sandbox is gone, not when its caller stopped waiting
             handler.wasi_http_incoming_handler().call_handle(&mut store, request, out).await.map_err(anyhow::Error::from)
         }));
         match told.await {
@@ -173,7 +175,7 @@ struct Inside(Arc<dyn Host>);
 #[async_trait::async_trait]
 impl OutboundHttpInterceptor for Inside {
     async fn intercept(&self, request: InterceptRequest) -> HttpResult<InterceptOutcome> {
-        if request.uri().host() != Some(INTERNAL) {
+        if !request.uri().host().is_some_and(|host| host.trim_end_matches('.').eq_ignore_ascii_case(INTERNAL)) {
             return Ok(InterceptOutcome::Continue(request));
         }
         let (parts, body) = request.into_hyper_request().into_parts();
@@ -183,25 +185,52 @@ impl OutboundHttpInterceptor for Inside {
     }
 }
 
-struct Loader { runner: std::path::PathBuf, compiled: std::path::PathBuf }
+/// Room for the calls that run at once, made beforehand. Two more, for ones that are just ending.
+fn pool(limits: &Limits) -> PoolingAllocationConfig {
+    let calls = limits.at_once as u32 + 2;
+    let mut pool = PoolingAllocationConfig::default();
+    pool.total_component_instances(calls).total_core_instances(calls * 20).total_memories(calls * 2).total_tables(calls * 8).total_stacks(calls * 2)
+        .max_component_instance_size(10 << 20).max_core_instance_size(10 << 20).table_elements(100_000).max_tables_per_module(4)
+        .max_memory_size(limits.memory.next_multiple_of(64 << 10)).max_unused_warm_slots(calls).linear_memory_keep_resident(KEPT).table_keep_resident(64 << 10);
+    pool
+}
+
+/// A call as the runner reads it: two lengths, the head, the code, the body. The code goes as it is: as JSON, a large one would take twice as long to read.
+pub fn pack(head: &serde_json::Value, code: &str, body: &[u8]) -> Bytes {
+    let head = head.to_string();
+    let mut out = Vec::with_capacity(8 + head.len() + code.len() + body.len());
+    out.extend((head.len() as u32).to_be_bytes());
+    out.extend((code.len() as u32).to_be_bytes());
+    for part in [head.as_bytes(), code.as_bytes(), body] { out.extend(part); }
+    out.into()
+}
+
+struct Loader { runner: PathBuf, compiled: PathBuf }
+impl Loader {
+    /// Named after the runner it was made from: a newer program often brings a file with an older date.
+    fn kept(&self) -> Result<PathBuf> {
+        let about = std::fs::metadata(&self.runner).with_context(|| format!("no function runner at {}", self.runner.display()))?;
+        let changed = about.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis());
+        Ok(self.compiled.join(format!("runner-{}-{changed}.cwasm", about.len())))
+    }
+}
 #[async_trait::async_trait]
 impl ComponentLoader<Factors, ()> for Loader {
     async fn load_component(&self, engine: &wasmtime::Engine, _: &spin_app::AppComponent, _: &impl TriggerDependenciesComposer) -> Result<Component> {
-        let modified = |path: &Path| std::fs::metadata(path).and_then(|found| found.modified()).ok();
-        if modified(&self.compiled) >= modified(&self.runner) && self.compiled.exists() {
-            // SAFETY: only this program writes the file, in a folder of its own. Wasmtime refuses one made by another version or for another processor.
-            match unsafe { Component::deserialize_file(engine, &self.compiled) } {
-                Ok(component) => return Ok(component),
-                Err(error) => tracing::info!(%error, "making the function runner ready again"),
-            }
+        let kept = self.kept()?;
+        // SAFETY: only this program writes the file, in a folder of its own. Wasmtime refuses one made by another version or for another processor.
+        let open = || unsafe { Component::deserialize_file(engine, &kept) };
+        if kept.exists() {
+            match open() { Ok(component) => return Ok(component), Err(error) => tracing::info!(%error, "making the function runner ready again") }
         }
-        let wasm = std::fs::read(&self.runner).with_context(|| format!("no function runner at {}", self.runner.display()))?;
-        let engine = engine.clone();
-        let component = tokio::task::spawn_blocking(move || Component::new(&engine, wasm)).await??;
-        if let Some(folder) = self.compiled.parent() { std::fs::create_dir_all(folder)?; }
-        let part = self.compiled.with_extension("part");
-        std::fs::write(&part, component.serialize()?)?;
-        std::fs::rename(&part, &self.compiled)?;
-        Ok(component)
+        let wasm = std::fs::read(&self.runner)?;
+        let made = { let engine = engine.clone(); tokio::task::spawn_blocking(move || engine.precompile_component(&wasm)).await?? };
+        std::fs::create_dir_all(&self.compiled)?;
+        for old in std::fs::read_dir(&self.compiled)?.flatten() { if old.file_name().to_string_lossy().starts_with("runner-") { let _ = std::fs::remove_file(old.path()); } }
+        let part = self.compiled.join(format!("part-{}", std::process::id()));
+        std::fs::write(&part, made)?;
+        std::fs::rename(&part, &kept)?;
+        // from the file, so its pages are shared and can be let go of
+        Ok(open()?)
     }
 }
