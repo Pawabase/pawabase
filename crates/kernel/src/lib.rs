@@ -1,5 +1,23 @@
-//! What every part of Pawabase stands on: settings, the database, who is calling, policies, the list of tables, events and jobs.
-//! The parts (tablo, auth, functions, realtime, files) use this and never each other.
+//! What every part of Pawabase stands on.
+//!
+//! The parts (`tablo`, `auth`, `functions`, `realtime`, `files`, `mail`) use this crate and never
+//! each other. What two of them need belongs here, or is described here as a trait that one part
+//! fulfils and another asks for ([`post`] is an example).
+//!
+//! | Module                    | What it is for                                                 |
+//! |---------------------------|----------------------------------------------------------------|
+//! | [`app`]                   | What every request shares, and what runs beside them           |
+//! | [`access`], [`caller`]    | Who a request comes from                                       |
+//! | [`keys`], [`scopes`]      | The project's API keys and tokens, and what a key is limited to |
+//! | [`policy`]                | Who may do what, as data                                       |
+//! | [`catalog`]               | The project's tables, their settings and the policies          |
+//! | [`db`]                    | The database's connections and changes                         |
+//! | [`events`], [`jobs`]      | What happened, and the work nobody waits for                   |
+//! | [`post`]                  | Sending email, for parts that do not know how                  |
+//! | [`error`]                 | The one shape of everything that goes wrong                    |
+//! | [`net`], [`limits`]       | Asking other people's addresses; counting requests             |
+//! | [`crypto`]                | Sealing, hashing and random words                              |
+//! | [`settings`], [`trace`]   | What the server was started with; what it does while it answers |
 
 pub mod access;
 pub mod app;
@@ -17,14 +35,16 @@ pub mod policy;
 pub mod post;
 pub mod scopes;
 pub mod settings;
-pub mod trace;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod trace;
 
 pub use access::{Admin, Ctx, Open};
 pub use app::App;
 pub use caller::{Caller, Credential, Org};
 pub use error::{Error, Result};
 
-/// A new id: sorts by the time it was made.
-pub fn id() -> String { ulid::Ulid::new().to_string() }
+/// A new id. Ids sort by the time they were made, so "newest first" needs no other column.
+pub fn id() -> String {
+    ulid::Ulid::new().to_string()
+}
