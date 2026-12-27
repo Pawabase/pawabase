@@ -7,7 +7,7 @@ bin=${CARGO_TARGET_DIR:-target}/release
 trap 'kill $a $b' EXIT
 sleep 1
 list=$(seq -s, 1 100 | sed 's/,$//')
-ask() { oha -z 3s -c 64 --no-tui --output-format json "$@" | sed -n 's/.*"requestsPerSec": *\([0-9]*\).*/\1/p'; }
+ask() { oha -z 2s -c 64 --no-tui --output-format json "$@" | sed -n 's/.*"requestsPerSec": *\([0-9]*\).*/\1/p'; }
 for round in 1 2 3; do
   for port in 18801 18802; do
     [ $port = 18801 ] && name=ax1s || name=axum

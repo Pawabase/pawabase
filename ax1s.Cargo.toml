@@ -34,7 +34,6 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 croner = "5"
-deadpool-postgres = "0.14"
 fastrand = "2"
 flate2 = "1"
 futures-core = "0.3"
@@ -43,7 +42,6 @@ getrandom = "0.3"
 hashbrown = "0.17"
 http = "1"
 http-body = "1"
-http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "server-graceful", "service", "http1", "http2"] }
 matchit = "0.8"
