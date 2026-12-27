@@ -1,0 +1,89 @@
+//! Passkeys: what registering one and signing in with one share.
+//!
+//! A device keeps the key and who it is for, so signing in asks for no address, and says nothing
+//! about who has an account.
+
+use crate::engine::{Ctx, Error, Result};
+use ax1s_auth::PasskeySite;
+use ax1s_db::{Db, Record};
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+use url::Url;
+
+use crate::auth::{config::Settings, service::Svc, users::User};
+
+/// How many one account may have.
+pub const MOST: i64 = 20;
+
+/// The domain passkeys are for, and what checks them.
+///
+/// Passkeys belong to a domain: only pages there, of addresses an admin named, may use them.
+pub fn site(svc: &Svc, settings: &Settings) -> Result<(String, PasskeySite)> {
+    if !settings.methods.passkeys {
+        return Err(Error::forbidden("Passkeys are turned off.").code("passkeys_disabled"));
+    }
+    let unusable = || {
+        Error::conflict(
+            "Passkeys need the project's site address, or passkey_domain, \
+                in the settings.",
+        )
+        .code("passkeys_not_set_up")
+    };
+    let known: Vec<Url> = [&settings.site_url, &svc.app.settings.public_url]
+        .into_iter()
+        .chain(&settings.redirect_urls)
+        .filter_map(|u| Url::parse(u).ok())
+        .filter(|u| matches!(u.scheme(), "https" | "http"))
+        .collect();
+    let domain = if settings.passkey_domain.is_empty() {
+        known.first().and_then(Url::domain).ok_or_else(unusable)?.to_owned()
+    } else {
+        settings.passkey_domain.to_ascii_lowercase()
+    };
+    let origins: Vec<String> = known
+        .iter()
+        .filter(|u| {
+            u.domain().is_some_and(|host| {
+                host == domain
+                    || host.strip_suffix(&domain).is_some_and(|start| start.ends_with('.'))
+            })
+        })
+        .map(|u| u.origin().ascii_serialization())
+        .collect();
+    if origins.is_empty() {
+        return Err(unusable());
+    }
+    let site = PasskeySite::new(&domain, origins);
+    Ok((domain, site))
+}
+
+/// The answer to everything that is wrong with a passkey. What it is stays unsaid.
+pub fn refused() -> Error {
+    Error::invalid("That passkey could not be used.").code("invalid_passkey")
+}
+
+/// Whoever changes their passkeys: a full account, with its second step done.
+pub async fn owner(svc: &Svc, ctx: &Ctx, db: &Db) -> Result<User> {
+    let user = svc.me(db, ctx).await?;
+    svc.second_step(ctx, &user)?;
+    if user.anonymous {
+        return Err(Error::conflict("A guest makes a full account first.").code("anonymous"));
+    }
+    Ok(user)
+}
+
+/// What [`view`] needs, from `auth.passkeys`.
+pub const COLUMNS: &str = "id, name, device_type, backed_up, transports, created_at, last_used_at";
+
+/// As apps see it. The key itself is not in it.
+pub fn view(row: &Record) -> Value {
+    json!({
+        "id": row.get::<_, String>(0),
+        "name": row.get::<_, String>(1),
+        "device_type": row.get::<_, String>(2),
+        "backed_up": row.get::<_, bool>(3),
+        "transports": row.get::<_, Vec<String>>(4),
+        "created_at": row.get::<_, DateTime<Utc>>(5),
+        "last_used_at": row.get::<_, Option<DateTime<Utc>>>(6),
+    })
+}

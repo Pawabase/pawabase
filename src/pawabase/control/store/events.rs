@@ -1,0 +1,57 @@
+//! Reading the project's events. Parts write them through `crate::engine::events`.
+
+use crate::engine::Result;
+use ax1s_db::{Executor, Record, sql};
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+
+/// Which events to give.
+pub enum Kind<'a> {
+    Any,
+    /// Only this one, by its whole name.
+    Is(&'a str),
+    /// All whose names start so: `orders.`
+    StartsWith(&'a str),
+}
+
+/// Events, newest first, and what to send as `before` for the page after this one.
+pub async fn list(
+    db: &dyn Executor,
+    before: Option<i64>,
+    kind: Kind<'_>,
+    limit: i64,
+) -> Result<(Vec<Value>, Option<String>)> {
+    let (exact, prefix) = match kind {
+        Kind::Any => (None, None),
+        Kind::Is(name) => (Some(name), None),
+        Kind::StartsWith(start) => (None, Some(start)),
+    };
+    let rows = db
+        .all::<Record>(sql!(
+            "SELECT seq, id, type, data, actor, created_at, sent_at FROM pb.events
+            WHERE ({before}::bigint IS NULL OR seq < {before})
+                AND ({exact}::text IS NULL OR type = {exact})
+                AND ({prefix}::text IS NULL OR starts_with(type, {prefix}))
+            ORDER BY seq DESC LIMIT {limit}"
+        ))
+        .await?;
+    let next = if rows.len() as i64 == limit {
+        rows.last().map(|row| row.get::<_, i64>(0).to_string())
+    } else {
+        None
+    };
+    let data = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.get::<_, String>(1),
+                "type": row.get::<_, String>(2),
+                "data": row.get::<_, Value>(3),
+                "actor": row.get::<_, Option<String>>(4),
+                "at": row.get::<_, DateTime<Utc>>(5),
+                "sent_at": row.get::<_, Option<DateTime<Utc>>>(6),
+            })
+        })
+        .collect();
+    Ok((data, next))
+}

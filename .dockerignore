@@ -1,13 +1,6 @@
-.git
-.runs
+target
 **/node_modules
-**/dist
-**/.venv
-**/__pycache__
-**/.pytest_cache
+studio/dist
+.git
 .env
-*.log
-backups
-badges
-.github
-docs
+data

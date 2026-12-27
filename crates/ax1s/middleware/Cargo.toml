@@ -1,0 +1,38 @@
+[package]
+name = "ax1s-middleware"
+description = "CORS, compression, limits, timeouts, security headers and logging for ax1s-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+redis = ["dep:redis", "dep:sha2"]
+# Encrypted connections to Redis: `rediss://…`
+tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-http.workspace = true
+brotli.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+futures-core.workspace = true
+http-body.workspace = true
+redis = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

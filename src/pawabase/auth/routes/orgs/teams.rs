@@ -1,0 +1,168 @@
+//! Teams, and who is in them.
+
+use crate::engine::Json;
+use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, Sql, sql};
+use ax1s_http::{Path, Status, delete, get, patch, post};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::auth::{
+    orgs::{
+        Place, TEAM, check_slug, hold, may_change, may_give_through, no_team, note, team_role,
+        team_view,
+    },
+    service::{Body, Svc, title},
+};
+
+/// How many one organization may have.
+const MOST_TEAMS: i64 = 200;
+
+/// `GET /auth/v1/orgs/{slug}/teams`: all of them.
+#[get("/auth/v1/orgs/{slug}/teams")]
+pub async fn teams(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
+    let place = Place::enter(&svc, &ctx, &slug, None).await?;
+    let data: Vec<Value> = place
+        .db
+        .all::<Record>(Sql::numbered(
+            format!(
+                "SELECT {TEAM} FROM auth.org_teams t \
+                    WHERE t.org_id = $1 ORDER BY t.name, t.slug"
+            ),
+            &[&place.id()],
+        ))
+        .await?
+        .iter()
+        .map(team_view)
+        .collect();
+    Ok(Json(json!({"data": data})))
+}
+
+/// What a new one needs.
+#[derive(Deserialize)]
+pub struct NewTeam {
+    slug: String,
+    name: String,
+    #[serde(default)]
+    description: String,
+    role: Option<String>,
+}
+
+/// `POST /auth/v1/orgs/{slug}/teams`: makes one.
+#[post("/auth/v1/orgs/{slug}/teams")]
+pub async fn create_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path(org): Path<String>,
+    Body(new): Body<NewTeam>,
+) -> Result<(Status, Json<Value>)> {
+    let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
+    check_slug(&new.slug)?;
+    let (name, description) =
+        (title(&new.name)?, new.description.chars().take(500).collect::<String>());
+    may_give_through(&place.access, &place.settings, &place.roles().await?, new.role.as_deref())?;
+    let tx = place.db.begin().await?;
+    let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
+    let there: i64 = tx
+        .value(sql!("SELECT count(*) FROM auth.org_teams WHERE org_id = {access.org.id}"))
+        .await?;
+    if there >= MOST_TEAMS {
+        return Err(Error::conflict(format!("An organization has at most {MOST_TEAMS} teams."))
+            .code("team_limit"));
+    }
+    let row = tx
+        .maybe::<Record>(sql!("INSERT INTO auth.org_teams (org_id, slug, name, description, role) \
+                VALUES ({access.org.id}, {new.slug}, {name}, {description}, {new.role}) ON CONFLICT DO NOTHING \
+                RETURNING slug, name, description, role, 0::bigint, created_at"))
+        .await?
+        .ok_or_else(|| Error::conflict("There is a team with that slug.").code("slug_taken"))?;
+    note(&tx, &access.org, &place.user, "team_created", Some(&new.slug), json!({"role": new.role}))
+        .await?;
+    tx.commit().await?;
+    svc.app.events.wake();
+    Ok((Status::CREATED, Json(team_view(&row))))
+}
+
+/// What changes. A `role` of null takes the role away.
+#[derive(Deserialize)]
+pub struct TeamChange {
+    name: Option<String>,
+    description: Option<String>,
+    #[serde(default, deserialize_with = "crate::auth::service::sent")]
+    role: Option<Option<String>>,
+}
+
+/// `PATCH /auth/v1/orgs/{slug}/teams/{team}`: changes one.
+#[patch("/auth/v1/orgs/{slug}/teams/{team}")]
+pub async fn update_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path((org, team)): Path<(String, String)>,
+    Body(change): Body<TeamChange>,
+) -> Result<Json<Value>> {
+    let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
+    let (name, description) = (
+        change.name.as_deref().map(title).transpose()?,
+        change.description.map(|d| d.chars().take(500).collect::<String>()),
+    );
+    let roles = place.roles().await?;
+    let tx = place.db.begin().await?;
+    let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
+    if let Some(new) = &change.role {
+        may_change(
+            &access,
+            &place.settings,
+            &roles,
+            team_role(&tx, access.org.id, &team).await?.as_deref().unwrap_or_default(),
+        )?;
+        may_give_through(&access, &place.settings, &roles, new.as_deref())?;
+    }
+    let row = tx
+        .maybe::<Record>(Sql::numbered(
+            format!(
+                "UPDATE auth.org_teams t SET name = coalesce($3, name), \
+                    description = coalesce($4, description), role = CASE WHEN $5 THEN $6 ELSE \
+                    role END WHERE org_id = $1 AND slug = $2 \
+                    RETURNING {TEAM}"
+            ),
+            &[
+                &access.org.id,
+                &team,
+                &name,
+                &description,
+                &change.role.is_some(),
+                &change.role.clone().flatten(),
+            ],
+        ))
+        .await?
+        .ok_or_else(no_team)?;
+    note(&tx, &access.org, &place.user, "team_changed", Some(&team), json!({"role": change.role}))
+        .await?;
+    tx.commit().await?;
+    svc.app.events.wake();
+    Ok(Json(team_view(&row)))
+}
+
+/// `DELETE /auth/v1/orgs/{slug}/teams/{team}`: deletes one. Its members stay in the organization.
+#[delete("/auth/v1/orgs/{slug}/teams/{team}")]
+pub async fn delete_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path((org, team)): Path<(String, String)>,
+) -> Result<Status> {
+    let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
+    let tx = place.db.begin().await?;
+    if tx
+        .run(sql!(
+            "DELETE FROM auth.org_teams WHERE org_id = {place.access.org.id} AND slug = {team}"
+        ))
+        .await?
+        == 0
+    {
+        return Err(no_team());
+    }
+    note(&tx, &place.access.org, &place.user, "team_deleted", Some(&team), json!({})).await?;
+    tx.commit().await?;
+    svc.app.events.wake();
+    Ok(Status::NO_CONTENT)
+}
