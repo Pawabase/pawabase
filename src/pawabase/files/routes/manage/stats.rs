@@ -1,5 +1,6 @@
 //! `/storage/v1/manage/stats`: how much each bucket holds.
 
+use ax1s_db::{Record, sql};
 use std::sync::Arc;
 
 use crate::engine::Json;
@@ -16,14 +17,12 @@ use crate::files::state::Files;
 pub async fn show(files: Arc<Files>, _: Admin) -> Result<Json<Value>> {
     let rows = files
         .app
-        .db()
-        .await?
-        .query(
+        .db
+        .all::<Record>(sql!(
             "SELECT b.name, count(o.name), coalesce(sum(o.size), 0)::bigint \
              FROM files.buckets b LEFT JOIN files.objects o ON o.bucket = \
-             b.name GROUP BY b.name ORDER BY 3 DESC, 1",
-            &[],
-        )
+             b.name GROUP BY b.name ORDER BY 3 DESC, 1"
+        ))
         .await?;
     let (count, bytes) =
         rows.iter().fold((0, 0), |(c, b), r| (c + r.get::<_, i64>(1), b + r.get::<_, i64>(2)));

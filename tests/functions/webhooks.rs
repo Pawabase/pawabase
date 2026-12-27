@@ -47,9 +47,7 @@ async fn messages_go_out_signed_and_are_tried_again() {
         );
     }
     for kind in ["orders.created", "users.created"] {
-        Events::emit(&world.app.db().await.unwrap(), kind, &json!({"total": 5}), None, 0)
-            .await
-            .unwrap();
+        Events::emit(&world.app.db, kind, &json!({"total": 5}), None, 0).await.unwrap();
     }
     world.app.events.wake();
     let waiting = world

@@ -6,6 +6,7 @@
 use crate::engine::app::Changed;
 use crate::engine::db::SQL_ROLE;
 use crate::engine::{Error, Result};
+use ax1s_db::{Refused, sql};
 use ax1s_http::Status;
 use serde_json::{Value, json};
 
@@ -21,18 +22,19 @@ use crate::studio::tables::{missing, shape};
 /// It waits five seconds for the table at most: a change that waits holds up every request behind it. The errors people can do something about are said in
 /// their own words.
 pub async fn carry_out(studio: &Studio, table: &str, statements: &[String]) -> Result<()> {
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
-    tx.batch_execute("SET LOCAL lock_timeout = '5s'").await?;
+    let db = studio.db();
+    let tx = db.begin().await?;
+    tx.script("SET LOCAL lock_timeout = '5s'").await?;
     for sql in statements {
-        tx.batch_execute(sql).await.map_err(|e| {
-            match e.code().map(|c| c.code().to_owned()).as_deref() {
+        tx.script(sql).await.map_err(|e| {
+            let said = e.downcast_ref::<Refused>();
+            match said.map(|said| said.code.as_str()) {
                 Some("55P03") => {
                     Error::conflict("The table is busy. Try again in a moment.").code("try_again")
                 }
                 Some("23502") => Error::invalid(format!(
                     "{} has rows without a value. Give it a default, or fill them first.",
-                    e.as_db_error().and_then(|d| d.column()).unwrap_or("The column")
+                    said.and_then(|said| said.column.as_deref()).unwrap_or("The column")
                 )),
                 Some("23505") => {
                     Error::conflict("Some rows have the same value, so it cannot be unique.")
@@ -43,8 +45,8 @@ pub async fn carry_out(studio: &Studio, table: &str, statements: &[String]) -> R
         })?;
     }
     // everything in the project's tables belongs to the role that serves them
-    if tx.query_one("SELECT to_regclass($1) IS NOT NULL", &[&table_name(table)]).await?.get(0) {
-        tx.batch_execute(&format!("ALTER TABLE {} OWNER TO {SQL_ROLE}", table_name(table))).await?;
+    if tx.value(sql!("SELECT to_regclass({table_name(table)}) IS NOT NULL")).await? {
+        tx.script(&format!("ALTER TABLE {} OWNER TO {SQL_ROLE}", table_name(table))).await?;
     }
     tx.commit().await?;
     studio.app.changed(Changed::Catalog).await

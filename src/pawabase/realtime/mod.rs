@@ -68,7 +68,7 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Opti
 
 /// Reads the rules, shares the service with the rest of the server, and starts its three jobs.
 async fn start(app: &Arc<App>, limits: Limits) -> anyhow::Result<Arc<Realtime>> {
-    let rules = RuleSet::load(&app.db().await?).await?;
+    let rules = RuleSet::load(&app.db).await?;
     let realtime = Arc::new(Realtime {
         app: app.clone(),
         hub: Hub::default(),

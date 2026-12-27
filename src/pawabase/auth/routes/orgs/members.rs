@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::sql;
 use ax1s_http::{Path, Query, Status, delete, get, post, put};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,7 +23,7 @@ pub async fn members(
     Query(find): Query<Find>,
 ) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
-    members_of(&place.client, place.id(), None, &find).await.map(Json)
+    members_of(&place.db, place.id(), None, &find).await.map(Json)
 }
 
 /// The new role.
@@ -41,7 +42,7 @@ pub async fn set_role(
 ) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.manage")).await?;
     let roles = place.roles().await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let held = role_held(&tx, access.org.id, &member).await?;
     may_change(&access, &place.settings, &roles, &held)?;
@@ -49,10 +50,7 @@ pub async fn set_role(
     if held == OWNER && sent.role != OWNER {
         another_owner(&tx, access.org.id, &member).await?;
     }
-    tx.execute(
-        "UPDATE auth.org_members SET role = $3 WHERE org_id = $1 AND user_id = $2",
-        &[&access.org.id, &member, &sent.role],
-    )
+    tx.run(sql!("UPDATE auth.org_members SET role = {sent.role} WHERE org_id = {access.org.id} AND user_id = {member}"))
     .await?;
     note(
         &tx,
@@ -84,7 +82,7 @@ pub async fn remove_member(
         Place::enter(&svc, &ctx, &slug, Some("org:members.manage")).await?
     };
     let roles = place.roles().await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let held = role_held(&tx, access.org.id, &member).await?;
     if !leaving {
@@ -93,15 +91,11 @@ pub async fn remove_member(
     if held == OWNER {
         another_owner(&tx, access.org.id, &member).await?;
     }
-    tx.execute(
-        "DELETE FROM auth.org_members WHERE org_id = $1 AND user_id = $2",
-        &[&access.org.id, &member],
-    )
+    tx.run(sql!(
+        "DELETE FROM auth.org_members WHERE org_id = {access.org.id} AND user_id = {member}"
+    ))
     .await?;
-    tx.execute(
-        "UPDATE auth.sessions SET org_id = NULL WHERE user_id = $1 AND org_id = $2",
-        &[&member, &access.org.id],
-    )
+    tx.run(sql!("UPDATE auth.sessions SET org_id = NULL WHERE user_id = {member} AND org_id = {access.org.id}"))
     .await?;
     note(
         &tx,
@@ -142,14 +136,11 @@ pub async fn transfer(
     }
     let keep = sent.keep_role.unwrap_or_else(|| "admin".into());
     role(&place.roles().await?, &keep)?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     role_held(&tx, access.org.id, &sent.user_id).await?;
-    tx.execute(
-        "UPDATE auth.org_members SET role = CASE WHEN user_id = $2 THEN $4 ELSE $5 \
-            END WHERE org_id = $1 AND user_id IN ($2, $3)",
-        &[&access.org.id, &sent.user_id, &place.user.id, &OWNER, &keep],
-    )
+    tx.run(sql!("UPDATE auth.org_members SET role = CASE WHEN user_id = {sent.user_id} THEN {OWNER} ELSE {keep} \
+            END WHERE org_id = {access.org.id} AND user_id IN ({sent.user_id}, {place.user.id})"))
     .await?;
     note(&tx, &access.org, &place.user, "transferred", Some(&sent.user_id), json!({"kept": keep}))
         .await?;

@@ -48,7 +48,7 @@ pub async fn change(app: Arc<App>, ctx: Admin, Json(body): Json<Change>) -> Resu
         origins.read(&app).await?;
     }
     app.tell("project").await?;
-    audit(&app.db().await?, &ctx, "settings.changed", "project", saved).await?;
+    audit(&app.db, &ctx, "settings.changed", "project", saved).await?;
     show(app, ctx).await
 }
 

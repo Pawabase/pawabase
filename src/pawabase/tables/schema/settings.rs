@@ -8,6 +8,7 @@ use crate::engine::{
     crypto::sha256,
     policy::{Cond, ident},
 };
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::tables::query::search::search_vector;
@@ -72,25 +73,21 @@ pub(crate) async fn store_settings(
     given: Option<TableSettings>,
 ) -> Result<()> {
     let Some(s) = given else {
-        let client = app.db().await?;
-        client
-            .batch_execute(&format!(
-                "DROP TRIGGER IF EXISTS pb_events ON public.{}",
-                ident(&table.name)
-            ))
+        let db = &app.db;
+        db.script(&format!("DROP TRIGGER IF EXISTS pb_events ON public.{}", ident(&table.name)))
             .await?;
-        client.execute("DELETE FROM pb.tables WHERE name = $1", &[&table.name]).await?;
+        db.run(sql!("DELETE FROM pb.tables WHERE name = {table.name}")).await?;
         return Ok(());
     };
     check_settings(app, table, &s)?;
     let name = ident(&table.name);
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    tx.batch_execute("SET LOCAL lock_timeout = '5s'").await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
+    tx.script("SET LOCAL lock_timeout = '5s'").await?;
     if s.events != table.settings.events || !table.exposed {
-        tx.batch_execute(&format!("DROP TRIGGER IF EXISTS pb_events ON public.{name}")).await?;
+        tx.script(&format!("DROP TRIGGER IF EXISTS pb_events ON public.{name}")).await?;
         if s.events {
-            tx.batch_execute(&format!(
+            tx.script(&format!(
                 "CREATE TRIGGER pb_events AFTER INSERT OR UPDATE OR DELETE ON \
                  public.{name} FOR EACH ROW EXECUTE FUNCTION pb.capture()"
             ))
@@ -101,12 +98,10 @@ pub(crate) async fn store_settings(
         let mut new = table.clone();
         new.settings = s.clone();
         let index = search_index(&table.name);
-        tx.batch_execute(&format!("DROP INDEX IF EXISTS public.{index}")).await?;
+        tx.script(&format!("DROP INDEX IF EXISTS public.{index}")).await?;
         if let Some(looked_in) = search_vector(&new, "") {
-            tx.batch_execute(&format!(
-                "CREATE INDEX {index} ON public.{name} USING gin (({looked_in}))"
-            ))
-            .await?;
+            tx.script(&format!("CREATE INDEX {index} ON public.{name} USING gin (({looked_in}))"))
+                .await?;
         }
     }
     // "my own rows" is asked all the time: without an index each time reads the whole table
@@ -114,25 +109,20 @@ pub(crate) async fn store_settings(
         s.owner_field.as_ref().filter(|_| s.owner_field != table.settings.owner_field)
     {
         let has: bool = tx
-            .query_one(
+            .value(sql!(
                 "SELECT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON \
                  a.attrelid = i.indrelid AND a.attnum = i.indkey[0] WHERE \
-                 i.indrelid = ('public.' || quote_ident($1))::regclass AND \
-                 i.indpred IS NULL AND a.attname = $2::text)",
-                &[&table.name, owner],
-            )
-            .await?
-            .get(0);
+                 i.indrelid = ('public.' || quote_ident({table.name}))::regclass AND \
+                 i.indpred IS NULL AND a.attname = {owner}::text)"
+            ))
+            .await?;
         if !has {
-            tx.batch_execute(&format!("CREATE INDEX ON public.{name} ({})", ident(owner))).await?;
+            tx.script(&format!("CREATE INDEX ON public.{name} ({})", ident(owner))).await?;
         }
     }
-    tx.execute(
-        "INSERT INTO pb.tables (name, settings) VALUES ($1, $2) ON \
+    tx.run(sql!("INSERT INTO pb.tables (name, settings) VALUES ({table.name}, {serde_json::to_value(&s).map_err(Error::internal)?}) ON \
          CONFLICT (name) DO UPDATE SET settings = excluded.settings, \
-         updated_at = now()",
-        &[&table.name, &serde_json::to_value(&s).map_err(Error::internal)?],
-    )
+         updated_at = now()"))
     .await?;
     tx.commit().await?;
     Ok(())

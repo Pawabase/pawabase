@@ -1,8 +1,8 @@
 //! Reading the request log. [`crate::control::request_log`] is what writes it.
 
 use crate::engine::Result;
+use ax1s_db::{Executor, Record, Sql};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 /// Which lines of the log to give.
@@ -21,10 +21,10 @@ pub struct Wanted<'a> {
     pub limit: i64,
 }
 
-pub async fn list(client: &impl GenericClient, wanted: &Wanted<'_>) -> Result<Vec<Value>> {
+pub async fn list(db: &dyn Executor, wanted: &Wanted<'_>) -> Result<Vec<Value>> {
     let (low, high) = wanted.status;
-    let rows = client
-        .query(
+    let rows = db
+        .all::<Record>(Sql::numbered(
             // A filter that was not asked for is NULL, and lets every line through.
             "SELECT id, at, method, path, status, ms, ip, actor, error, service, request, agent
             FROM control.requests
@@ -50,7 +50,7 @@ pub async fn list(client: &impl GenericClient, wanted: &Wanted<'_>) -> Result<Ve
                 &wanted.text,
                 &wanted.limit,
             ],
-        )
+        ))
         .await?;
     Ok(rows
         .iter()

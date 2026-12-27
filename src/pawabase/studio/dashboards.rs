@@ -1,6 +1,7 @@
 //! Reusable field sets (`schemas`) and dashboards: Studio makes them, reads them and changes them, and the server only keeps them.
 
 use crate::engine::{Error, Result};
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, nothing};
@@ -49,13 +50,8 @@ pub async fn answer(studio: &Studio, method: &str, parts: &[&str], body: Value) 
             }
             let new = body["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&name).to_owned();
             if new != name {
-                studio
-                    .db()
-                    .await?
-                    .execute(
-                        "UPDATE studio.kept SET name = $3 WHERE kind = $1 AND name = $2",
-                        &[&kind_name, &name, &new],
-                    )
+                studio.db()
+                    .run(sql!("UPDATE studio.kept SET name = {new} WHERE kind = {kind_name} AND name = {name}"))
                     .await?;
             }
             let made = studio.keep(kind_name, &new, &now).await?;

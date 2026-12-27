@@ -7,13 +7,13 @@
 //! - [`Events::listen`] gets the same events after that is through, for what may be missed:
 //!   realtime.
 
+use ax1s_db::{Executor, Record, Tx, sql};
 use std::{
     sync::{Arc, RwLock},
     time::Duration,
 };
 
 use chrono::{DateTime, Utc};
-use deadpool_postgres::{GenericClient, Transaction};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
@@ -48,12 +48,7 @@ pub struct Event {
 pub trait Sink: Send + Sync {
     /// Put the work these events ask for into the queue, with `tx`. An error leaves the events for
     /// the next try.
-    async fn plan(
-        &self,
-        app: &Arc<App>,
-        events: &[Event],
-        tx: &Transaction<'_>,
-    ) -> anyhow::Result<()>;
+    async fn plan(&self, app: &Arc<App>, events: &[Event], tx: &Tx) -> crate::engine::Result<()>;
 }
 
 pub struct Events {
@@ -85,18 +80,15 @@ impl Events {
     /// Writes an event down and gives back its id. Pass the transaction of what happened, so that
     /// neither is there without the other, and call [`Events::wake`] once it is committed.
     pub async fn emit(
-        client: &impl GenericClient,
+        db: &dyn Executor,
         kind: &str,
         data: &Value,
         actor: Option<&str>,
         depth: i32,
     ) -> Result<String> {
         let id = crate::engine::id();
-        client
-            .execute(
-                "INSERT INTO pb.events (id, type, data, actor, depth) VALUES ($1, $2, $3, $4, $5)",
-                &[&id, &kind, data, &actor, &depth],
-            )
+        db
+            .run(sql!("INSERT INTO pb.events (id, type, data, actor, depth) VALUES ({id}, {kind}, {data}, {actor}, {depth})"))
             .await?;
         Ok(id)
     }
@@ -122,21 +114,20 @@ impl Events {
     }
 
     /// Sends one batch and gives back how many were in it.
-    async fn send(app: &Arc<App>) -> anyhow::Result<usize> {
-        let mut client = app.db().await?;
-        let tx = client.transaction().await?;
+    async fn send(app: &Arc<App>) -> crate::engine::Result<usize> {
+        let db = &app.db;
+        let tx = db.begin().await?;
         // SKIP LOCKED: servers that look at the same moment each take others.
-        let statement = tx
-            .prepare_cached(
+        let mut rows = tx
+            .all::<Record>(sql!(
                 "WITH next AS (
                     SELECT seq FROM pb.events WHERE sent_at IS NULL
-                    ORDER BY seq LIMIT $1 FOR UPDATE SKIP LOCKED
+                    ORDER BY seq LIMIT {BATCH} FOR UPDATE SKIP LOCKED
                 )
                 UPDATE pb.events e SET sent_at = now() FROM next WHERE e.seq = next.seq
-                RETURNING e.seq, e.id, e.type, e.data, e.actor, e.depth, e.created_at",
-            )
+                RETURNING e.seq, e.id, e.type, e.data, e.actor, e.depth, e.created_at"
+            ))
             .await?;
-        let mut rows = tx.query(&statement, &[&BATCH]).await?;
         if rows.is_empty() {
             return Ok(0);
         }

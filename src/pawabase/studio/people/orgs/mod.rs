@@ -4,6 +4,7 @@
 //! organization's own log and in the project's, and the answer is the whole organization as it is now.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done, later, nothing};
@@ -55,14 +56,13 @@ pub async fn create(studio: &Studio, body: Value) -> Result<Value> {
         ));
     }
     let most = body["max_members"].as_i64().filter(|m| *m > 0).map(|m| m.min(1_000_000) as i32);
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
+    let db = studio.db();
+    let tx = db.begin().await?;
     let id: i64 = tx
-        .query_opt(
-            "INSERT INTO auth.orgs (slug, name, max_members) VALUES ($1, \
-             $2, $3) ON CONFLICT (slug) DO NOTHING RETURNING id",
-            &[&slug, &name, &most],
-        )
+        .maybe::<Record>(sql!(
+            "INSERT INTO auth.orgs (slug, name, max_members) VALUES ({slug}, \
+             {name}, {most}) ON CONFLICT (slug) DO NOTHING RETURNING id"
+        ))
         .await?
         .ok_or_else(|| {
             Error::conflict("There is an organization with that short name already.")
@@ -71,21 +71,19 @@ pub async fn create(studio: &Studio, body: Value) -> Result<Value> {
         .get(0);
     if !owner.is_empty()
         && tx
-            .execute(
+            .run(sql!(
                 "INSERT INTO auth.org_members (org_id, user_id, role) SELECT \
-             $1, id, 'owner' FROM auth.users WHERE lower(email) = $2",
-                &[&id, &owner],
-            )
+             {id}, id, 'owner' FROM auth.users WHERE lower(email) = {owner}"
+            ))
             .await?
             == 0
     {
         return Err(Error::invalid(format!("Nobody here has the address {owner}.")));
     }
-    tx.execute(
+    tx.run(sql!(
         "INSERT INTO auth.org_audit (org_id, action, actor, target) \
-             VALUES ($1, 'created', 'admin', $2)",
-        &[&id, &slug],
-    )
+             VALUES ({id}, 'created', 'admin', {slug})"
+    ))
     .await?;
     tx.commit().await?;
     studio.audit("org.created", slug, json!({})).await?;
@@ -113,7 +111,7 @@ async fn org(studio: &Studio, slug: &str) -> Result<Value> {
     o["members"] = json!(members);
     o["invitations"] = json!(open);
     o["domains"] = json!([]);
-    o["roles"] = crate::auth::roles_of(&studio.db().await?, &org_settings(studio).await?, id)
+    o["roles"] = crate::auth::roles_of(studio.db(), &org_settings(studio).await?, id)
         .await?
         .iter()
         .map(crate::auth::Role::view)
@@ -136,10 +134,8 @@ async fn org(studio: &Studio, slug: &str) -> Result<Value> {
 async fn org_id(studio: &Studio, slug: &str) -> Result<i64> {
     studio
         .db()
+        .maybe_value(sql!("SELECT id FROM auth.orgs WHERE slug = {slug}"))
         .await?
-        .query_opt("SELECT id FROM auth.orgs WHERE slug = $1", &[&slug])
-        .await?
-        .map(|r| r.get(0))
         .ok_or_else(|| Error::not_found("There is no such organization."))
 }
 
@@ -181,7 +177,7 @@ pub async fn in_org(
     };
     let sql = "INSERT INTO auth.org_audit (org_id, action, actor, target, \
              data) VALUES ($1, $2, 'admin', $3, $4)";
-    studio.db().await?.execute(sql, &[&id, &action, &target, &data]).await?;
+    studio.db().run(Sql::numbered(sql, &[&id, &action, &target, &data])).await?;
     studio.audit(action, slug, json!({"target": target, "details": data})).await?;
     Ok(org(studio, slug).await?.into())
 }

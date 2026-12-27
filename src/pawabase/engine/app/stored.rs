@@ -1,5 +1,6 @@
 //! Small things the project stores by name: settings, secrets, and sessions that were ended.
 
+use ax1s_db::{Record, sql};
 use serde_json::Value;
 
 use super::{App, Changed};
@@ -12,22 +13,19 @@ impl App {
     /// A setting, or `None` when nobody ever changed it.
     pub async fn setting(&self, name: &str) -> crate::engine::Result<Option<Value>> {
         let row = self
-            .db()
-            .await?
-            .query_opt("SELECT value FROM pb.settings WHERE name = $1", &[&name])
+            .db
+            .maybe::<Record>(sql!("SELECT value FROM pb.settings WHERE name = {name}"))
             .await?;
         Ok(row.map(|row| row.get(0)))
     }
 
     /// Stores a setting. Whoever holds it in memory has to be told: see [`App::tell`].
     pub async fn set_setting(&self, name: &str, value: &Value) -> crate::engine::Result<()> {
-        self.db()
-            .await?
-            .execute(
-                "INSERT INTO pb.settings (name, value) VALUES ($1, $2)
-                ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = now()",
-                &[&name, value],
-            )
+        self.db
+            .run(sql!(
+                "INSERT INTO pb.settings (name, value) VALUES ({name}, {value})
+                ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = now()"
+            ))
             .await?;
         Ok(())
     }
@@ -37,16 +35,15 @@ impl App {
     /// Studio writes `secret://NAME` where one stands for a password, for example in the settings
     /// of a mail server.
     pub async fn secret(&self, name: &str) -> crate::engine::Result<Option<String>> {
-        let row = self
-            .db()
-            .await?
-            .query_opt("SELECT sealed FROM fn.env WHERE name = $1", &[&name])
-            .await?;
+        let row =
+            self.db.maybe::<Record>(sql!("SELECT sealed FROM fn.env WHERE name = {name}")).await?;
         let Some(row) = row else {
             return Ok(None);
         };
-        let plain =
-            self.seal.open(&format!("value {name}"), row.get(0)).map_err(Error::internal)?;
+        let plain = self
+            .seal
+            .open(&format!("value {name}"), &row.get::<_, Vec<u8>>(0))
+            .map_err(Error::internal)?;
         Ok(Some(String::from_utf8_lossy(&plain).into_owned()))
     }
 
@@ -63,14 +60,10 @@ impl App {
         if sessions.is_empty() {
             return Ok(());
         }
-        self.db()
-            .await?
-            .execute(
-                "INSERT INTO pb.revoked (session, until)
-                SELECT s, now() + make_interval(secs => $2) FROM unnest($1::text[]) s
-                ON CONFLICT (session) DO NOTHING",
-                &[&sessions, &((token_seconds + MARGIN_SECONDS) as f64)],
-            )
+        self.db
+            .run(sql!("INSERT INTO pb.revoked (session, until)
+                SELECT s, now() + make_interval(secs => {(token_seconds + MARGIN_SECONDS) as f64}) FROM unnest({sessions}::text[]) s
+                ON CONFLICT (session) DO NOTHING"))
             .await?;
         self.changed(Changed::Keys).await
     }

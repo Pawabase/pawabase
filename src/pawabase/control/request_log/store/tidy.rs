@@ -1,6 +1,7 @@
 //! Letting go of what is old.
 
 use crate::engine::{App, Result};
+use ax1s_db::Sql;
 
 /// What is deleted, one statement at a time.
 ///
@@ -20,9 +21,9 @@ const OLD: [&str; 8] = [
 ];
 
 pub async fn tidy(app: &App) -> Result<()> {
-    let client = app.db().await?;
+    let db = &app.db;
     for statement in OLD {
-        client.execute(statement, &[]).await?;
+        db.run(Sql::raw(statement)).await?;
     }
     Ok(())
 }

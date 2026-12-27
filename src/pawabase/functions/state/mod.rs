@@ -5,6 +5,7 @@ pub mod calls;
 pub mod kept;
 pub mod model;
 
+use ax1s_db::{Record, sql};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -94,15 +95,15 @@ impl Functions {
             return Ok(found.clone());
         }
         let changes = self.changes.load(Ordering::Acquire);
-        let client = app.db().await?;
-        let sql = client
-            .prepare_cached(
+        let db = &app.db;
+        let row = db
+            .maybe::<Record>(sql!(
                 "SELECT f.access, f.admin, f.sql, f.timeout, f.version, \
              v.code FROM fn.functions f JOIN fn.versions v ON v.function = f.name AND \
-             v.version = f.version WHERE f.name = $1",
-            )
-            .await?;
-        let row = client.query_opt(&sql, &[&name]).await?.ok_or_else(|| missing(name))?;
+             v.version = f.version WHERE f.name = {name}"
+            ))
+            .await?
+            .ok_or_else(|| missing(name))?;
         let access = serde_json::from_value(row.get::<_, Value>(0)).map_err(Error::internal)?;
         let function = Arc::new(Function {
             name: name.into(),
@@ -128,9 +129,9 @@ impl Functions {
     pub async fn env(&self, app: &App) -> Result<Arc<BTreeMap<String, String>>> {
         self.env
             .get(async {
-                let client = app.db().await?;
+                let db = &app.db;
                 let mut env = BTreeMap::new();
-                for row in client.query("SELECT name, sealed FROM fn.env", &[]).await? {
+                for row in db.all::<Record>(sql!("SELECT name, sealed FROM fn.env")).await? {
                     let (name, sealed): (String, Vec<u8>) = (row.get(0), row.get(1));
                     match app.seal.open(&format!("value {name}"), &sealed) {
                         Ok(value) => {
@@ -141,16 +142,14 @@ impl Functions {
                         }
                     }
                 }
-                let key: Option<String> = client
-                    .query_opt(
+                let key: Option<String> = db
+                    .maybe_value(sql!(
                         "SELECT shown FROM pb.api_keys WHERE kind = 'publishable' \
-             AND revoked_at IS NULL ORDER BY created_at LIMIT 1",
-                        &[],
-                    )
-                    .await?
-                    .map(|r| r.get(0));
+             AND revoked_at IS NULL ORDER BY created_at LIMIT 1"
+                    ))
+                    .await?;
                 env.insert("PAWABASE_URL".into(), app.settings.public_url.clone());
-                env.insert("PAWABASE_PROJECT".into(), "project".into()); // the client wants one; a server has only this one
+                env.insert("PAWABASE_PROJECT".into(), "project".into()); // the db wants one; a server has only this one
                 env.insert("PAWABASE_KEY".into(), key.unwrap_or_default());
                 Ok(env)
             })
@@ -160,19 +159,20 @@ impl Functions {
     pub async fn listening(&self, app: &App) -> Result<Arc<Listening>> {
         self.listening
             .get(async {
-                let client = app.db().await?;
-                let triggers = client
-                    .query(
+                let db = &app.db;
+                let triggers = db
+                    .all::<Record>(sql!(
                         "SELECT function, event FROM fn.triggers WHERE kind = \
-             'event' AND enabled ORDER BY id",
-                        &[],
-                    )
+             'event' AND enabled ORDER BY id"
+                    ))
                     .await?
                     .iter()
                     .map(|r| (r.get(0), r.get(1)))
                     .collect();
-                let endpoints = client
-                    .query("SELECT id, events FROM fn.endpoints WHERE enabled ORDER BY id", &[])
+                let endpoints = db
+                    .all::<Record>(sql!(
+                        "SELECT id, events FROM fn.endpoints WHERE enabled ORDER BY id"
+                    ))
                     .await?
                     .iter()
                     .map(|r| (r.get(0), r.get(1)))
@@ -188,15 +188,12 @@ impl Functions {
             Some((_, waiting)) => waiting,
             None => {
                 let waiting = app
-                    .db()
-                    .await?
-                    .query_one(
+                    .db
+                    .value(sql!(
                         "SELECT count(*) FROM (SELECT 1 FROM pb.jobs WHERE state = \
-             'waiting' AND kind = 'function' LIMIT $1) w",
-                        &[&MOST_WAITING],
-                    )
-                    .await?
-                    .get(0);
+             'waiting' AND kind = 'function' LIMIT {MOST_WAITING}) w"
+                    ))
+                    .await?;
                 *lock(&self.waiting) = Some((Instant::now(), waiting));
                 waiting
             }

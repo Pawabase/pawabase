@@ -2,6 +2,7 @@
 
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done, nothing};
@@ -36,35 +37,27 @@ pub async fn invite(studio: &Studio, id: i64, body: Value) -> Result<Done> {
         return Err(Error::invalid("A valid email address is needed."));
     }
     ensure_role(studio, id, &role).await?;
-    let client = studio.db().await?;
-    if client
-        .query_opt(
+    let db = studio.db();
+    if db
+        .maybe::<Record>(sql!(
             "SELECT 1 FROM auth.org_members m JOIN auth.users u ON u.id \
-             = m.user_id WHERE m.org_id = $1 AND lower(u.email) = $2",
-            &[&id, &email],
-        )
+             = m.user_id WHERE m.org_id = {id} AND lower(u.email) = {email}"
+        ))
         .await?
         .is_some()
     {
         return Err(Error::conflict("They are a member already.").code("already_exists"));
     }
-    client
-        .execute(
-            "UPDATE auth.org_invitations SET revoked_at = now() WHERE \
-             org_id = $1 AND lower(email) = $2 AND accepted_at IS NULL AND revoked_at IS NULL",
-            &[&id, &email],
-        )
+    db
+        .run(sql!("UPDATE auth.org_invitations SET revoked_at = now() WHERE \
+             org_id = {id} AND lower(email) = {email} AND accepted_at IS NULL AND revoked_at IS NULL"))
         .await?;
-    let made: i64 = client
-        .query_one(
-            "INSERT INTO auth.org_invitations (org_id, email, role, \
-             invited_by, expires_at) VALUES ($1, $2, $3, 'admin', now() + interval '7 days') \
-             RETURNING id",
-            &[&id, &email, &role],
-        )
-        .await?
-        .get(0);
-    drop(client);
+    let made: i64 = db
+        .value(sql!("INSERT INTO auth.org_invitations (org_id, email, role, \
+             invited_by, expires_at) VALUES ({id}, {email}, {role}, 'admin', now() + interval '7 days') \
+             RETURNING id"))
+        .await?;
+    drop(db);
     invite_mail(studio, made, &email, body["redirect_to"].as_str().filter(|r| !r.is_empty()))
         .await?;
     Ok(("member.invited", email, json!({"role": role})))
@@ -108,7 +101,7 @@ pub async fn resend(studio: &Studio, id: &str) -> Result<Answer> {
 async fn invite_mail(studio: &Studio, id: i64, email: &str, redirect: Option<&str>) -> Result<()> {
     let payload = json!({"what": "invitation", "invitation": id, "redirect_to": redirect});
     Jobs::enqueue(
-        &studio.db().await?,
+        studio.db(),
         &NewJob { started_by: "auth".into(), ..NewJob::new("auth_mail", email, payload) },
     )
     .await?;

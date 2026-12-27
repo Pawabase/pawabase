@@ -101,21 +101,19 @@ pub struct LogOut {
 pub async fn log_out(svc: Svc, ctx: Ctx, Body(sent): Body<LogOut>) -> Result<Json<Value>> {
     let caller = ctx.user()?;
     let scope = sent.scope.as_deref().unwrap_or("local");
-    let client = svc.app.db().await?;
+    let db = &svc.app.db;
     let over = match scope {
         "local" => {
-            sessions::end(&client, "user_id = $1 AND id = $2", &[&caller.id, &caller.session])
-                .await?
+            sessions::end(db, "user_id = $1 AND id = $2", &[&caller.id, &caller.session]).await?
         }
         "others" => {
-            sessions::end(&client, "user_id = $1 AND id <> $2", &[&caller.id, &caller.session])
-                .await?
+            sessions::end(db, "user_id = $1 AND id <> $2", &[&caller.id, &caller.session]).await?
         }
-        "global" => sessions::end_all(&client, &caller.id).await?,
+        "global" => sessions::end_all(db, &caller.id).await?,
         _ => return Err(unprocessable("scope is local, others or global.")),
     };
     history::note(
-        &client,
+        db,
         &ctx,
         true,
         Entry {
@@ -127,7 +125,7 @@ pub async fn log_out(svc: Svc, ctx: Ctx, Body(sent): Body<LogOut>) -> Result<Jso
         },
     )
     .await?;
-    drop(client);
+    drop(db);
     svc.ended(over).await?;
     Ok(Json(json!({"signed_out": true, "scope": scope})))
 }

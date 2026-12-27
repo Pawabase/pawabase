@@ -1,6 +1,7 @@
 //! A provider: where it is asked, and with what.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use super::{discovery::Asked, options::Options};
@@ -20,14 +21,12 @@ impl Provider {
     pub async fn load(svc: &Svc, name: &str) -> Result<Option<Self>> {
         let Some(row) = svc
             .app
-            .db()
-            .await?
-            .query_opt(
+            .db
+            .maybe::<Record>(sql!(
                 "SELECT client_id, sealed, scopes, options \
-                    FROM auth.providers WHERE name = $1 \
-                    AND enabled",
-                &[&name],
-            )
+                    FROM auth.providers WHERE name = {name} \
+                    AND enabled"
+            ))
             .await?
         else {
             return Ok(None);

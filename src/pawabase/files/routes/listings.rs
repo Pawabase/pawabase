@@ -1,6 +1,7 @@
 //! `/storage/v1/buckets` and `/storage/v1/list`: what is there, as far as the caller may see.
 
 use crate::engine::Json;
+use ax1s_db::Record;
 use ax1s_http::{Query, get};
 use std::sync::Arc;
 
@@ -68,24 +69,18 @@ pub async fn list(
     if let Where::If(sql) = judge.sql(&bucket, Action::List, "o", &mut params) {
         wanted = format!("{wanted} AND ({sql})");
     }
-    let client = files.app.db().await?;
-    let prefixes = if asked.cursor.is_empty() {
-        folders(&client, &wanted, prefix, &params).await?
-    } else {
-        vec![]
-    };
+    let db = &files.app.db;
+    let prefixes =
+        if asked.cursor.is_empty() { folders(db, &wanted, prefix, &params).await? } else { vec![] };
     if !asked.cursor.is_empty() {
         wanted = format!("{wanted} AND o.name > {}", params.text(asked.cursor));
     }
-    let rows = client
-        .query(
-            &format!(
-                "SELECT {COLUMNS} FROM files.objects o WHERE {wanted} ORDER BY \
+    let rows = db
+        .all::<Record>(params.query(&format!(
+            "SELECT {COLUMNS} FROM files.objects o WHERE {wanted} ORDER BY \
                  o.name LIMIT {}",
-                limit + 1
-            ),
-            &params.refs(),
-        )
+            limit + 1
+        )))
         .await?;
     let found: Vec<Object> = rows.iter().take(limit as usize).map(Object::from).collect();
     let cursor = if rows.len() as i64 > limit { found.last().map_or("", |o| &o.name) } else { "" };

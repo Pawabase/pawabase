@@ -131,7 +131,11 @@ macro_rules! arrays {
     )*};
 }
 
-arrays!(bool i16 i32 i64 f32 f64 String &str Uuid Id DateTime<Utc>);
+arrays!(
+    bool i16 i32 i64 f32 f64 String &String &str Uuid Id DateTime<Utc> serde_json::Value &serde_json::Value
+    Option<bool> Option<i32> Option<i64> Option<f64> Option<String> Option<&str> Option<&String>
+    Option<DateTime<Utc>> Option<serde_json::Value> Option<&serde_json::Value>
+);
 
 impl Value {
     /// As the text a database reads it from.

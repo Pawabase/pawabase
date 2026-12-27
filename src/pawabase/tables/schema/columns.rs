@@ -1,6 +1,7 @@
 //! A field as SQL: its type, its default, and what it points at.
 
 use crate::engine::{App, Error, Result, catalog::Catalog, policy::ident};
+use ax1s_db::Sql;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -125,17 +126,13 @@ pub(crate) async fn constraints_on(
     kind: &str,
 ) -> Result<Vec<String>> {
     Ok(app
-        .db()
-        .await?
-        .query(
+        .db
+        .values(Sql::numbered(
             "SELECT k.conname::text FROM pg_constraint k JOIN pg_attribute a \
              ON a.attrelid = k.conrelid AND k.conkey = ARRAY[a.attnum] WHERE \
              k.conrelid = to_regclass($1) AND a.attname::text = $2 AND \
              k.contype::text = $3",
             &[&format!("public.{}", ident(table)), &column, &kind],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect())
+        ))
+        .await?)
 }

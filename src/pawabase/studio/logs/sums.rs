@@ -3,8 +3,8 @@
 //! How long requests took is kept as fourteen counts, one for each range of durations. That adds up over any span of time, which a percentile does not; the
 //! percentiles are worked out from the counts at the end.
 
+use ax1s_db::Record;
 use serde_json::{Map, Value, json};
-use tokio_postgres::Row;
 
 use crate::studio::logs::times::said;
 
@@ -35,7 +35,7 @@ pub const SUMS: &str = "sum(n)::bigint, sum(dur_us)::bigint, sum(bytes_in)::bigi
              sum(lat[11]), sum(lat[12]), sum(lat[13]), sum(lat[14])]::bigint[]";
 impl Sum {
     /// Reads one from a row, from the column `at` on, in the order of `SUMS`.
-    pub fn read(r: &Row, at: usize) -> Self {
+    pub fn read(r: &Record, at: usize) -> Self {
         Self {
             n: r.get(at),
             us: r.get(at + 1),
@@ -47,7 +47,7 @@ impl Sum {
         }
     }
     /// One whose answers were all of the class `cls`: 4 are the caller's errors, 5 ours.
-    pub fn of(r: &Row, at: usize, cls: i16) -> Self {
+    pub fn of(r: &Record, at: usize, cls: i16) -> Self {
         let sum = Self::read(r, at);
         Self { e4: if cls == 4 { sum.n } else { 0 }, e5: if cls == 5 { sum.n } else { 0 }, ..sum }
     }

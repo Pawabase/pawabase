@@ -1,6 +1,7 @@
 //! The rows of the addresses webhooks are received at.
 
 use crate::engine::{App, Error, Result};
+use ax1s_db::{Record, Sql};
 use serde_json::Value;
 
 use crate::functions::webhooks::verify::Kind;
@@ -22,12 +23,11 @@ pub fn source_row(app: &App) -> String {
 /// One address, by its name.
 pub async fn find_source(app: &App, name: &str) -> Result<Value> {
     Ok(app
-        .db()
-        .await?
-        .query_opt(
-            &format!("SELECT {} FROM fn.sources s WHERE s.name = $1", source_row(app)),
+        .db
+        .maybe::<Record>(Sql::numbered(
+            format!("SELECT {} FROM fn.sources s WHERE s.name = $1", source_row(app)),
             &[&name],
-        )
+        ))
         .await?
         .ok_or_else(|| Error::not_found(format!("No webhook called \"{name}\" is received here.")))?
         .get(0))

@@ -4,6 +4,7 @@
 //! answer is given: the next request already knows the new shape.
 
 use crate::engine::Json;
+use ax1s_db::sql;
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::{collections::HashMap, sync::Arc};
 
@@ -113,7 +114,7 @@ pub async fn create(
         return Err(error);
     }
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "table.created", &table, json!({})).await?;
+    audit(&app.db, &ctx, "table.created", &table, json!({})).await?;
     Ok((Status::CREATED, Json(find_table(&app.catalog(), &table)?.clone())))
 }
 
@@ -167,18 +168,14 @@ pub async fn change(
             ));
         }
         alter_table(&app, Some(&before), &all).await?;
-        app.db()
-            .await?
-            .execute(
-                "UPDATE pb.tables SET name = $2, updated_at = now() WHERE name = $1",
-                &[&table, &new],
-            )
+        app.db
+            .run(sql!("UPDATE pb.tables SET name = {new}, updated_at = now() WHERE name = {table}"))
             .await?;
         now = new;
     }
     app.changed(Changed::Catalog).await?;
     audit(
-        &app.db().await?,
+        &app.db,
         &ctx,
         "table.changed",
         &table,
@@ -205,8 +202,8 @@ pub async fn remove(app: Arc<App>, ctx: Admin, table: String) -> Result<Status> 
         .code("in_use"));
     }
     alter_table(&app, Some(&before), &[format!("DROP TABLE public.{}", ident(&table))]).await?;
-    app.db().await?.execute("DELETE FROM pb.tables WHERE name = $1", &[&table]).await?;
+    app.db.run(sql!("DELETE FROM pb.tables WHERE name = {table}")).await?;
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "table.deleted", &table, json!({"rows": before.rows})).await?;
+    audit(&app.db, &ctx, "table.deleted", &table, json!({"rows": before.rows})).await?;
     Ok(Status::NO_CONTENT)
 }

@@ -4,6 +4,7 @@
 //! must not take the server down: the work and the size of the result are limited.
 
 use crate::engine::{App, Error, Result};
+use ax1s_db::{Record, sql};
 use minijinja::{AutoEscape, Environment};
 use serde_json::Value;
 
@@ -66,12 +67,10 @@ pub async fn filled(
     data: &Value,
 ) -> Result<(String, Option<String>, Option<String>)> {
     let row = app
-        .db()
-        .await?
-        .query_opt(
-            "SELECT subject, html, \"text\", status FROM mail.templates WHERE name = $1",
-            &[&name],
-        )
+        .db
+        .maybe::<Record>(sql!(
+            "SELECT subject, html, \"text\", status FROM mail.templates WHERE name = {name}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found(format!("There is no mail template called \"{name}\".")))?;
     let (html, text): (String, String) = (row.get(1), row.get(2));
@@ -79,7 +78,7 @@ pub async fn filled(
         return Err(Error::conflict(format!("The mail template \"{name}\" is not published yet.")));
     }
     fill(
-        row.get(0),
+        &row.get::<_, String>(0),
         Some(&html).filter(|h| !h.is_empty()).map(String::as_str),
         Some(&text).filter(|t| !t.is_empty()).map(String::as_str),
         data,

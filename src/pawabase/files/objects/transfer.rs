@@ -55,8 +55,8 @@ impl Files {
         }
         judge.ever_write(&to)?;
         let refused = || Error::forbidden("The bucket's policy does not allow this.");
-        let mut client = self.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &self.app.db;
+        let tx = db.begin().await?;
         self.lock(&tx, &mut [(&from.name, key), (&to.name, &target.to)]).await?;
         let source = self
             .find(&tx, &from.name, key, "FOR UPDATE")

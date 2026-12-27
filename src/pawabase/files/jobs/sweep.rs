@@ -1,11 +1,12 @@
 //! Removes bytes that belong to no file.
 
+use ax1s_db::{Record, sql};
 use std::{
     sync::{Arc, Weak},
     time::{Duration, SystemTime},
 };
 
-use anyhow::Result;
+use crate::engine::{Error, Result};
 
 use crate::files::state::Files;
 
@@ -29,15 +30,14 @@ impl Files {
     /// another owner. With `all`, old shares, old pictures and forgotten uploads go too; that is
     /// every twentieth round.
     pub(crate) async fn sweep(self: &Arc<Self>, all: bool) -> Result<()> {
-        let mut client = self.app.db().await?;
+        let db = &self.app.db;
         loop {
-            let tx = client.transaction().await?;
+            let tx = db.begin().await?;
             let Some(row) = tx
-                .query_opt(
+                .maybe::<Record>(sql!(
                     "SELECT blob FROM files.loose WHERE due < now() ORDER BY due \
-                     LIMIT 1 FOR UPDATE SKIP LOCKED",
-                    &[],
-                )
+                     LIMIT 1 FOR UPDATE SKIP LOCKED"
+                ))
                 .await?
             else {
                 break;
@@ -45,39 +45,35 @@ impl Files {
             let blob: String = row.get(0);
             // asked once the row is ours: a file that let go of it meanwhile is seen
             let used: bool = tx
-                .query_one("SELECT EXISTS (SELECT FROM files.objects WHERE blob = $1)", &[&blob])
-                .await?
-                .get(0);
+                .value(sql!("SELECT EXISTS (SELECT FROM files.objects WHERE blob = {blob})"))
+                .await?;
             if !used && let Err(error) = self.store.delete(&blob).await {
-                tx.execute(
+                tx.run(sql!(
                     "UPDATE files.loose SET due = now() + interval '10 minutes', \
-                     arriving = false WHERE blob = $1",
-                    &[&blob],
-                )
+                     arriving = false WHERE blob = {blob}"
+                ))
                 .await?;
                 tx.commit().await?;
-                return Err(error);
+                return Err(error.into());
             }
             if !used {
                 self.forget_pictures(&blob).await;
             }
-            tx.execute("DELETE FROM files.loose WHERE blob = $1", &[&blob]).await?;
+            tx.run(sql!("DELETE FROM files.loose WHERE blob = {blob}")).await?;
             tx.commit().await?;
         }
         if !all {
             return Ok(());
         }
-        client
-            .execute(
-                "DELETE FROM files.shares WHERE expires_at < now() - interval \
-                 '30 days' OR revoked_at < now() - interval '30 days'",
-                &[],
-            )
-            .await?;
-        self.trim_pictures().await?;
+        db.run(sql!(
+            "DELETE FROM files.shares WHERE expires_at < now() - interval \
+                 '30 days' OR revoked_at < now() - interval '30 days'"
+        ))
+        .await?;
+        self.trim_pictures().await.map_err(Error::internal)?;
         // left by a program that was stopped in the middle
-        let mut left = tokio::fs::read_dir(&self.tmp).await?;
-        while let Some(file) = left.next_entry().await? {
+        let mut left = tokio::fs::read_dir(&self.tmp).await.map_err(Error::internal)?;
+        while let Some(file) = left.next_entry().await.map_err(Error::internal)? {
             let old = file
                 .metadata()
                 .await

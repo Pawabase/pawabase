@@ -1,6 +1,7 @@
 //! Files: a bucket's list of them, one with all that is known about it, moving it, and links to it.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done};
@@ -80,8 +81,7 @@ pub async fn unshare(studio: &Studio, name: &str, id: &str) -> Result<Answer> {
 async fn object(studio: &Studio, name: &str, at: &str) -> Result<Value> {
     let row = studio
         .db()
-        .await?
-        .query_opt(
+        .maybe::<Record>(sql!(
             "SELECT jsonb_build_object('key', o.name, 'name', \
              regexp_replace(o.name, '^.*/', ''), 'bucket', o.bucket, 'content_type', \
              o.content_type, 'size', o.size, 'created', extract(epoch FROM \
@@ -92,9 +92,8 @@ async fn object(studio: &Studio, name: &str, at: &str) -> Result<Value> {
              WHERE h.bucket = o.bucket AND h.name = o.name AND h.revoked_at IS NULL AND \
              h.expires_at > now()))
         FROM files.objects o JOIN files.buckets b ON b.name = o.bucket WHERE o.bucket = \
-             $1 AND o.name = $2",
-            &[&name, &at],
-        )
+             {name} AND o.name = {at}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such file."))?;
     let mut found: Value = row.get(0);

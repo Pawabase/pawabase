@@ -27,7 +27,7 @@ pub struct NewKey {
 /// `GET /control/v1/keys`
 #[get("/control/v1/keys")]
 pub async fn list(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
-    let data = keys::list(&app.db().await?).await?;
+    let data = keys::list(&app.db).await?;
     Ok(Json(json!({"data": data})))
 }
 
@@ -45,12 +45,12 @@ pub async fn create(
     if !matches!(body.kind.as_str(), "publishable" | "secret") {
         return Err(Error::invalid("A key is publishable or secret."));
     }
-    let client = app.db().await?;
-    let (id, key) = Keys::make(&client, name, &body.kind, ctx.actor()).await?;
+    let db = &app.db;
+    let (id, key) = Keys::make(db, name, &body.kind, ctx.actor()).await?;
     // Every server of the project reads its keys again, so the key works at once.
     app.changed(Changed::Keys).await?;
-    audit(&client, &ctx, "key.created", name, json!({"kind": body.kind})).await?;
-    let shown = keys::shown(&client, &id).await?;
+    audit(db, &ctx, "key.created", name, json!({"kind": body.kind})).await?;
+    let shown = keys::shown(db, &id).await?;
     let made = json!({
         "id": id,
         "name": name,
@@ -67,11 +67,10 @@ pub async fn create(
 /// log can still say whose requests were whose.
 #[delete("/control/v1/keys/{id}")]
 pub async fn revoke(app: Arc<App>, ctx: Admin, id: String) -> Result<Status> {
-    let client = app.db().await?;
-    let name = keys::revoke(&client, &id)
-        .await?
-        .ok_or_else(|| Error::not_found("There is no such key."))?;
+    let db = &app.db;
+    let name =
+        keys::revoke(db, &id).await?.ok_or_else(|| Error::not_found("There is no such key."))?;
     app.changed(Changed::Keys).await?;
-    audit(&client, &ctx, "key.revoked", &name, json!({})).await?;
+    audit(db, &ctx, "key.revoked", &name, json!({})).await?;
     Ok(Status::NO_CONTENT)
 }

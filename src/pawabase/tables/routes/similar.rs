@@ -118,8 +118,8 @@ pub async fn similar(
         where_clause(&wheres),
         body.limit.unwrap_or(10).clamp(1, 200)
     );
-    let client = app.db().await?;
-    let row = query_one_row(&client, &sql, &asking).await?;
+    let db = &app.db;
+    let row = query_one_row(db, &sql, &asking).await?;
     Ok(json_response(
         Status::OK,
         format!(

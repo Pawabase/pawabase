@@ -4374,6 +4374,7 @@ dependencies = [
  "argon2 0.5.3",
  "async-trait",
  "ax1s-core",
+ "ax1s-db",
  "ax1s-http",
  "ax1s-middleware",
  "ax1s-realtime",
@@ -4382,7 +4383,6 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "croner 3.0.1",
- "deadpool-postgres",
  "ed25519-dalek",
  "flate2",
  "futures",
@@ -4420,8 +4420,6 @@ dependencies = [
  "tar",
  "tikv-jemallocator",
  "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
@@ -4433,7 +4431,6 @@ dependencies = [
  "wasmtime-wasi-http",
  "webauthn-rs",
  "webp",
- "webpki-roots",
 ]
 
 [[package]]

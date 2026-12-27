@@ -1,6 +1,7 @@
 //! Files as bytes: showing one, putting one in a bucket, and people's pictures. They stream through and are never held whole in memory.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{Body, HeaderMap, IntoResponse, Method, Path, Response, Uri, get, header, put};
 use std::sync::Arc;
 
@@ -99,8 +100,7 @@ pub async fn avatar(
     };
     if studio
         .db()
-        .await?
-        .query_opt("SELECT 1 FROM auth.users WHERE id = $1", &[&user])
+        .maybe::<Record>(sql!("SELECT 1 FROM auth.users WHERE id = {user}"))
         .await?
         .is_none()
     {
@@ -108,8 +108,7 @@ pub async fn avatar(
     }
     if studio
         .db()
-        .await?
-        .query_opt("SELECT 1 FROM files.buckets WHERE name = $1", &[&BUCKET])
+        .maybe::<Record>(sql!("SELECT 1 FROM files.buckets WHERE name = {BUCKET}"))
         .await?
         .is_none()
     {
@@ -137,11 +136,7 @@ pub async fn avatar(
     let url = format!("{}/storage/v1/files/{BUCKET}/{at}", studio.url());
     studio
         .db()
-        .await?
-        .execute(
-            "UPDATE auth.users SET avatar_url = $2, updated_at = now() WHERE id = $1",
-            &[&user, &url],
-        )
+        .run(sql!("UPDATE auth.users SET avatar_url = {url}, updated_at = now() WHERE id = {user}"))
         .await?;
     Ok(Json(json!({"avatar_url": url})).into_response())
 }

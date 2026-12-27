@@ -305,7 +305,7 @@ async fn admins_write_the_mails() {
     p.mail.next("me@example.com").await;
     // another part's mail
     pawabase::engine::jobs::Jobs::enqueue(
-        &p.app.db().await.unwrap(),
+        &p.app.db,
         &pawabase::engine::jobs::NewJob::new(
             "mail",
             "you@example.com",

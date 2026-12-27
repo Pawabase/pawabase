@@ -1,6 +1,6 @@
 //! Writing down who changed what.
 
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 use serde_json::{Value, json};
 
 use crate::engine::{Ctx, trace};
@@ -13,7 +13,7 @@ use crate::engine::{Ctx, trace};
 /// Pass the transaction the change is made in, if there is one: then neither is there without the
 /// other.
 pub async fn audit(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     ctx: &Ctx,
     action: &str,
     target: &str,
@@ -25,12 +25,10 @@ pub async fn audit(
         fields,
         ..trace::line("control", "info", format!("{action} {target}"))
     });
-    client
-        .execute(
-            "INSERT INTO pb.audit (actor, action, target, details, ip)
-            VALUES ($1, $2, $3, $4, $5)",
-            &[&ctx.actor(), &action, &target, &details, &ctx.ip],
-        )
-        .await?;
+    db.run(sql!(
+        "INSERT INTO pb.audit (actor, action, target, details, ip)
+            VALUES ({ctx.actor()}, {action}, {target}, {details}, {ctx.ip})"
+    ))
+    .await?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! Teams: members of an organization together, perhaps with a role all of them get.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -20,8 +21,7 @@ pub async fn save(studio: &Studio, id: i64, team: &str, body: Value) -> Result<D
     }
     studio
         .db()
-        .await?
-        .execute(
+        .run(Sql::numbered(
             "INSERT INTO auth.org_teams (org_id, slug, name, \
              description, role) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (org_id, slug) DO \
              UPDATE SET name = excluded.name, description = excluded.description, role = \
@@ -33,7 +33,7 @@ pub async fn save(studio: &Studio, id: i64, team: &str, body: Value) -> Result<D
                 &text(&body, "description"),
                 &role,
             ],
-        )
+        ))
         .await?;
     Ok(("team.updated", team.into(), json!({"role": role})))
 }
@@ -42,8 +42,7 @@ pub async fn save(studio: &Studio, id: i64, team: &str, body: Value) -> Result<D
 pub async fn remove(studio: &Studio, id: i64, team: &str) -> Result<Done> {
     studio
         .db()
-        .await?
-        .execute("DELETE FROM auth.org_teams WHERE org_id = $1 AND slug = $2", &[&id, &team])
+        .run(sql!("DELETE FROM auth.org_teams WHERE org_id = {id} AND slug = {team}"))
         .await?;
     Ok(("team.deleted", team.into(), json!({})))
 }
@@ -52,12 +51,10 @@ pub async fn remove(studio: &Studio, id: i64, team: &str) -> Result<Done> {
 pub async fn add_member(studio: &Studio, id: i64, team: &str, user: &str) -> Result<Done> {
     studio
         .db()
-        .await?
-        .execute(
+        .run(sql!(
             "INSERT INTO auth.org_team_members (org_id, team, user_id) \
-             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-            &[&id, &team, &user],
-        )
+             VALUES ({id}, {team}, {user}) ON CONFLICT DO NOTHING"
+        ))
         .await
         .map_err(|_| Error::invalid("Only a member can be in a team."))?;
     Ok(("team.member_added", user.into(), json!({"team": team})))
@@ -67,12 +64,10 @@ pub async fn add_member(studio: &Studio, id: i64, team: &str, user: &str) -> Res
 pub async fn remove_member(studio: &Studio, id: i64, team: &str, user: &str) -> Result<Done> {
     studio
         .db()
-        .await?
-        .execute(
-            "DELETE FROM auth.org_team_members WHERE org_id = $1 AND \
-             team = $2 AND user_id = $3",
-            &[&id, &team, &user],
-        )
+        .run(sql!(
+            "DELETE FROM auth.org_team_members WHERE org_id = {id} AND \
+             team = {team} AND user_id = {user}"
+        ))
         .await?;
     Ok(("team.member_removed", user.into(), json!({"team": team})))
 }

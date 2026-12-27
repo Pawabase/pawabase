@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, sql};
 use ax1s_http::{Query, get, patch};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -31,11 +32,10 @@ pub async fn security(
     if sent.require_mfa && ctx.user()?.aal != "aal2" {
         return Err(Error::conflict("Sign in with your own second step first.").code("mfa_needed"));
     }
-    let tx = place.client.transaction().await?;
-    tx.execute(
-        "UPDATE auth.orgs SET require_mfa = $2 WHERE id = $1",
-        &[&place.access.org.id, &sent.require_mfa],
-    )
+    let tx = place.db.begin().await?;
+    tx.run(sql!(
+        "UPDATE auth.orgs SET require_mfa = {sent.require_mfa} WHERE id = {place.access.org.id}"
+    ))
     .await?;
     note(
         &tx,
@@ -71,14 +71,11 @@ pub async fn audit(
     let place = Place::enter(&svc, &ctx, &slug, Some(orgs::AUDIT.0)).await?;
     let limit = find.limit.unwrap_or(50).clamp(1, 200);
     let rows = place
-        .client
-        .query(
-            "SELECT id, action, actor, actor_email, target, data, created_at \
-                FROM auth.org_audit WHERE org_id = $1 \
-                AND id < $2 AND ($3::text IS NULL OR action = $3) \
-                ORDER BY id DESC LIMIT $4",
-            &[&place.id(), &find.before.unwrap_or(i64::MAX), &find.action, &limit],
-        )
+        .db
+        .all::<Record>(sql!("SELECT id, action, actor, actor_email, target, data, created_at \
+                FROM auth.org_audit WHERE org_id = {place.id()} \
+                AND id < {find.before.unwrap_or(i64::MAX)} AND ({find.action}::text IS NULL OR action = {find.action}) \
+                ORDER BY id DESC LIMIT {limit}"))
         .await?;
     let next = (rows.len() as i64 == limit)
         .then(|| rows.last().map(|row| row.get::<_, i64>(0).to_string()))

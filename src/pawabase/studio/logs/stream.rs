@@ -1,11 +1,11 @@
 //! The list of what happened, newest first, and how much of it there was over time.
 
+use ax1s_db::{Record, Sql, ToValue};
 use std::collections::BTreeMap;
 
 use crate::engine::{Error, Result};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio_postgres::types::ToSql;
 
 use crate::studio::client::Studio;
 use crate::studio::logs::columns::{LINE, REQUESTS, SHOWN};
@@ -43,7 +43,11 @@ pub async fn stream(studio: &Studio, query: &Asked, only: Option<&str>) -> Resul
             if requests { (1, REQUESTS, SHOWN) } else { (0, "control.lines", LINE) };
         if let Some((ts, r, id)) = before {
             let n = with.len();
-            with.extend([Box::new(ts) as Box<dyn ToSql + Sync + Send>, Box::new(r), Box::new(id)]);
+            with.extend([
+                Box::new(ts) as Box<dyn ToValue + Sync + Send>,
+                Box::new(r),
+                Box::new(id),
+            ]);
             wheres += &format!(
                 " AND ts <= ${0} AND (ts, {rank}, id) < (${0}::timestamptz, \
              ${1}::int, ${2}::bigint)",
@@ -54,15 +58,14 @@ pub async fn stream(studio: &Studio, query: &Asked, only: Option<&str>) -> Resul
         }
         for r in studio
             .db()
-            .await?
-            .query(
-                &format!(
+            .all::<Record>(Sql::numbered(
+                format!(
                     "SELECT ts, id, {shown} FROM {table} x WHERE {wheres} ORDER \
              BY ts DESC, id DESC LIMIT {}",
                     limit + 1
                 ),
                 &refs(&with),
-            )
+            ))
             .await?
         {
             found.push(((r.get(0), rank, r.get(1)), r.get(2)));
@@ -97,16 +100,15 @@ pub async fn volume(studio: &Studio, query: &Asked) -> Result<Value> {
             .collect();
         for r in studio
             .db()
-            .await?
-            .query(
-                &format!(
+            .all::<Record>(Sql::numbered(
+                format!(
                     "SELECT {}, {} FROM {} x WHERE {wheres} GROUP BY 1",
                     slot("ts", step),
                     counts.join(", "),
                     if requests { REQUESTS } else { "control.lines" }
                 ),
                 &refs(&with),
-            )
+            ))
             .await?
         {
             if let Some(p) = points.get_mut(&r.get::<_, i64>(0)) {

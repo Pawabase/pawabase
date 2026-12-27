@@ -1,5 +1,6 @@
 //! What became of a project's mail over a time, compared with the time before it.
 
+use ax1s_db::{Record, Sql, sql};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::engine::{App, Result};
@@ -38,43 +39,39 @@ pub async fn report(app: &App, minutes: i64) -> Result<Value> {
     let now = Utc::now();
     let (since, before) =
         (now - TimeDelta::minutes(minutes), now - TimeDelta::minutes(2 * minutes));
-    let client = app.db().await?;
+    let db = &app.db;
     let totals = async |from: DateTime<Utc>, to: DateTime<Utc>| -> Result<Value> {
-        Ok(client
-            .query_one(
-                &format!(
+        Ok(db
+            .value(Sql::numbered(
+                format!(
                     "SELECT jsonb_build_object({COUNTS}) \
                         FROM mail.messages WHERE created_at >= $1 \
                         AND created_at < $2"
                 ),
                 &[&from, &to],
-            )
-            .await?
-            .get(0))
+            ))
+            .await?)
     };
     let grouped = async |column: &str| -> Result<Vec<Value>> {
-        Ok(client
-            .query(
-                &format!(
+        Ok(db
+            .values(Sql::numbered(
+                format!(
                     "SELECT jsonb_build_object('name', {column}, {COUNTS}) \
                         FROM mail.messages WHERE created_at >= $1 \
                         GROUP BY {column} ORDER BY count(*) DESC, 1 \
                         LIMIT 50"
                 ),
                 &[&since],
-            )
-            .await?
-            .iter()
-            .map(|row| row.get(0))
-            .collect())
+            ))
+            .await?)
     };
     let mut points: BTreeMap<i64, [i64; 3]> = (since.timestamp() / step * step..=now.timestamp())
         .step_by(step as usize)
         .map(|t| (t, [0; 3]))
         .collect();
-    for row in client
-        .query(
-            &format!(
+    for row in db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT (floor(extract(epoch FROM created_at) / {step}) * {step})::bigint, \
                     count(*) FILTER (WHERE status IN ('sent', 'delivered')), \
                     count(*) FILTER (WHERE status IN ('failed', 'bounced', 'complained')), \
@@ -83,7 +80,7 @@ pub async fn report(app: &App, minutes: i64) -> Result<Value> {
                     GROUP BY 1"
             ),
             &[&since],
-        )
+        ))
         .await?
     {
         if let Some(p) = points.get_mut(&row.get::<_, i64>(0)) {
@@ -91,58 +88,49 @@ pub async fn report(app: &App, minutes: i64) -> Result<Value> {
         }
     }
     let said = |t: i64| DateTime::from_timestamp(t, 0).unwrap_or_default().to_rfc3339();
-    let list = |rows: Vec<tokio_postgres::Row>| {
-        rows.iter().map(|row| row.get::<_, Value>(0)).collect::<Vec<_>>()
-    };
+    let list =
+        |rows: Vec<Record>| rows.iter().map(|row| row.get::<_, Value>(0)).collect::<Vec<_>>();
     let hours = list(
-        client
-            .query(
-                "SELECT jsonb_build_object('t', date_trunc('hour', created_at), 'n', \
-                    count(*)) FROM mail.messages WHERE created_at >= $1 \
+        db.all::<Record>(sql!(
+            "SELECT jsonb_build_object('t', date_trunc('hour', created_at), 'n', \
+                    count(*)) FROM mail.messages WHERE created_at >= {since} \
                     AND status IN ('sent', 'delivered', 'bounced', 'complained') \
                     GROUP BY date_trunc('hour', created_at) \
-                    ORDER BY date_trunc('hour', created_at)",
-                &[&since],
-            )
-            .await?,
+                    ORDER BY date_trunc('hour', created_at)"
+        ))
+        .await?,
     );
     // someone's message to several people counts once for each domain
     let domains = list(
-        client
-            .query(
-                "SELECT jsonb_build_object('name', d, 'total', count(*), 'problems', \
+        db
+            .all::<Record>(sql!("SELECT jsonb_build_object('name', d, 'total', count(*), 'problems', \
                     count(*) FILTER (WHERE status IN ('failed', 'bounced', 'complained'))) \
                     FROM (SELECT DISTINCT m.id, m.status, lower(rtrim(split_part(a, '@', 2), \
-                    ' >')) d FROM mail.messages m, unnest(m.\"to\") a WHERE m.created_at >= $1) x \
+                    ' >')) d FROM mail.messages m, unnest(m.\"to\") a WHERE m.created_at >= {since}) x \
                     WHERE d <> '' GROUP BY d ORDER BY count(*) DESC, d \
-                    LIMIT 10",
-                &[&since],
-            )
+                    LIMIT 10"))
             .await?,
     );
-    let speed: Value = client
-        .query_one(
+    let speed: Value = db
+        .value(sql!(
             "SELECT jsonb_build_object('total', count(*), 'under_2', \
                 count(*) FILTER (WHERE w < 2), 'under_10', count(*) FILTER (WHERE w < 10), \
                 'under_60', count(*) FILTER (WHERE w < 60), 'under_300', \
                 count(*) FILTER (WHERE w < 300)) \
                 FROM (SELECT extract(epoch FROM sent_at - created_at) w FROM mail.messages \
-                WHERE created_at >= $1 AND sent_at IS NOT NULL AND scheduled_at IS NULL) x",
-            &[&since],
-        )
-        .await?
-        .get(0);
+                WHERE created_at >= {since} AND sent_at IS NOT NULL AND scheduled_at IS NULL) x"
+        ))
+        .await?;
     let (mut reasons, mut addresses): (HashMap<&str, Value>, HashMap<String, Value>) =
         Default::default();
-    for row in client
-        .query(
+    for row in db
+        .all::<Record>(sql!(
             "SELECT id, status, coalesce(error, ''), \"to\", \
-                coalesce(provider_response->'recipients', '{}'), created_at \
-                FROM mail.messages WHERE created_at >= $1 \
+                coalesce(provider_response->'recipients', '{{}}'), created_at \
+                FROM mail.messages WHERE created_at >= {since} \
                 AND status IN ('failed', 'bounced', 'complained') \
-                ORDER BY id DESC LIMIT 1000",
-            &[&since],
-        )
+                ORDER BY id DESC LIMIT 1000"
+        ))
         .await?
     {
         let (id, status, error, to, each, at): (

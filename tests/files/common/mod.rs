@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::Body;
 use http::Request;
 use pawabase::engine::{
@@ -60,16 +61,14 @@ impl Server {
     }
     pub async fn policy(&self, name: &str, policy: Value) {
         self.app
-            .db()
-            .await
-            .unwrap()
-            .execute("INSERT INTO pb.policies (name, condition) VALUES ($1, $2)", &[&name, &policy])
+            .db
+            .run(sql!("INSERT INTO pb.policies (name, condition) VALUES ({name}, {policy})"))
             .await
             .unwrap();
         self.app.changed(Changed::Catalog).await.unwrap();
     }
     pub async fn count(&self, sql: &str) -> i64 {
-        self.app.db().await.unwrap().query_one(sql, &[]).await.unwrap().get(0)
+        self.app.db.one::<Record>(Sql::raw(sql)).await.unwrap().get(0)
     }
     /// What the folder holds, in whatever part of it.
     pub fn on_disk(&self) -> usize {

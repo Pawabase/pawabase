@@ -1,9 +1,9 @@
 //! What one member may do in one organization.
 
+use ax1s_db::{Executor, Record, Sql};
 use std::collections::BTreeSet;
 
 use crate::engine::{Error, Org, Result};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 use super::{
@@ -28,7 +28,7 @@ impl Access {
     /// The role they have and the roles of their teams count together. A team never makes anyone an
     /// owner.
     pub async fn find(
-        client: &impl GenericClient,
+        db: &dyn Executor,
         orgs: &Orgs,
         which: Which<'_>,
         user: &str,
@@ -46,20 +46,16 @@ impl Access {
         };
         let row = match which {
             Which::Slug(slug) => {
-                client
-                    .query_opt(&client.prepare_cached(&sql("o.slug = $1")).await?, &[&slug, &user])
-                    .await?
+                db.maybe::<Record>(Sql::numbered(sql("o.slug = $1"), &[&slug, &user])).await?
             }
             Which::Id(id) => {
-                client
-                    .query_opt(&client.prepare_cached(&sql("o.id = $1")).await?, &[&id, &user])
-                    .await?
+                db.maybe::<Record>(Sql::numbered(sql("o.id = $1"), &[&id, &user])).await?
             }
         };
         let Some(row) = row else { return Ok(None) };
         let (org, role, teams, from_teams): (_, String, _, Vec<String>) =
             (Details::read(&row), row.get(9), row.get(10), row.get(11));
-        let roles = roles_of(client, orgs, org.id).await?;
+        let roles = roles_of(db, orgs, org.id).await?;
         let mut permissions = BTreeSet::new();
         for role_held in
             roles.iter().filter(|r| r.key == role || r.key != OWNER && from_teams.contains(&r.key))

@@ -1,5 +1,6 @@
 //! The blob of an upload while no file has it yet, and the promise that it is cleaned up.
 
+use ax1s_db::sql;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use crate::engine::Result;
@@ -30,17 +31,13 @@ impl Drop for Arriving {
         let (files, blob) = (self.files.clone(), std::mem::take(&mut self.blob));
         tokio::spawn(async move {
             // if it was placed after all there is no such row any more
-            match files.app.db().await {
-                Ok(client) => {
-                    let _ = client
-                        .execute(
-                            "UPDATE files.loose SET arriving = false, due = now() WHERE blob = $1",
-                            &[&blob],
-                        )
-                        .await;
-                }
-                Err(_) => return,
-            }
+            let _ = files
+                .app
+                .db
+                .run(sql!(
+                    "UPDATE files.loose SET arriving = false, due = now() WHERE blob = {blob}"
+                ))
+                .await;
             files.sweep.notify_one();
         });
     }
@@ -51,13 +48,11 @@ impl Files {
     pub async fn arriving(self: &Arc<Self>, lasts: Duration) -> Result<Arriving> {
         let blob = crate::engine::id();
         self.app
-            .db()
-            .await?
-            .execute(
-                "INSERT INTO files.loose (blob, arriving, due) VALUES ($1, true, \
-                 now() + make_interval(secs => $2))",
-                &[&blob, &lasts.as_secs_f64()],
-            )
+            .db
+            .run(sql!(
+                "INSERT INTO files.loose (blob, arriving, due) VALUES ({blob}, true, \
+                 now() + make_interval(secs => {lasts.as_secs_f64()}))"
+            ))
             .await?;
         Ok(Arriving { files: self.clone(), file: self.tmp.join(&blob), blob, placed: false })
     }

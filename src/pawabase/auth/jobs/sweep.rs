@@ -1,5 +1,6 @@
 //! Lets go of what is over: nothing here grows for ever.
 
+use ax1s_db::Sql;
 use std::{
     sync::{Arc, Weak},
     time::Duration,
@@ -44,13 +45,13 @@ pub fn sweep_hourly(app: &Arc<App>) {
 
 /// Goes through all of them once.
 async fn sweep(app: &App) -> Result<()> {
-    let client = app.db().await?;
+    let db = &app.db;
     for (table, over) in OLD {
         let sql = format!(
             "DELETE FROM auth.{table} WHERE ctid = ANY(ARRAY(SELECT ctid FROM \
                 auth.{table} WHERE {over} LIMIT {AT_ONCE}))"
         );
-        while client.execute(&sql, &[]).await? == AT_ONCE {}
+        while db.run(Sql::raw(&sql)).await? == AT_ONCE {}
     }
     Ok(())
 }
@@ -60,10 +61,9 @@ mod tests {
     #[tokio::test]
     async fn only_what_is_over_goes() {
         let app = crate::engine::testing::app("auth_sweep", &[crate::auth::MIGRATIONS]).await;
-        let client = app.db().await.unwrap();
-        client
-            .batch_execute(
-                "INSERT INTO auth.users (id, username, email, anonymous, created_at) \
+        let db = &app.db;
+        db.script(
+            "INSERT INTO auth.users (id, username, email, anonymous, created_at) \
                     VALUES ('old', 'a', NULL, true, now() - interval '40 days'), ('busy', 'b', \
                     NULL, true, now() - interval '40 days'), ('person', 'c', 'c@example.com', \
                     false, now() - interval '40 days'); INSERT INTO auth.sessions (id, user_id, \
@@ -77,18 +77,15 @@ mod tests {
                     purpose, expires_at) VALUES ('1', 'x', now() - interval '2 hours'), ('2', \
                     'x', now()); INSERT INTO auth.history (kind, at) \
                     VALUES ('x', now() - interval '91 days'), ('x', now())",
-            )
-            .await
-            .unwrap();
+        )
+        .await
+        .unwrap();
         super::sweep(&app).await.unwrap();
         for (what, left) in
             [("users", 2), ("sessions", 1), ("refresh_tokens", 2), ("codes", 1), ("history", 1)]
         {
-            let n: i64 = client
-                .query_one(&format!("SELECT count(*) FROM auth.{what}"), &[])
-                .await
-                .unwrap()
-                .get(0);
+            let n: i64 =
+                db.value(Sql::raw(format!("SELECT count(*) FROM auth.{what}"))).await.unwrap();
             assert_eq!(n, left, "{what}");
         }
     }

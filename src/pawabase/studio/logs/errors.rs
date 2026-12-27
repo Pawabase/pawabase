@@ -1,6 +1,7 @@
 //! Errors that are the same one, counted together, and what somebody decided about each.
 
 use crate::engine::{Error, Result};
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::studio::answer::nothing;
@@ -33,12 +34,10 @@ pub async fn change(studio: &Studio, path: &str, body: &Value) -> Result<Value> 
         .ok_or_else(|| Error::invalid("status is open, resolved or ignored."))?;
     if studio
         .db()
-        .await?
-        .execute(
-            "UPDATE control.error_groups SET status = $2, resolved_at = \
-             CASE WHEN $2 = 'resolved' THEN now() END WHERE id = $1",
-            &[&id, &status],
-        )
+        .run(sql!(
+            "UPDATE control.error_groups SET status = {status}, resolved_at = \
+             CASE WHEN {status} = 'resolved' THEN now() END WHERE id = {id}"
+        ))
         .await?
         == 0
     {

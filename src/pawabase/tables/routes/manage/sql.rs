@@ -15,10 +15,13 @@ use crate::engine::{
     Admin, App, Error, Result,
     app::{Changed, audit},
 };
+use ax1s_db::postgres::{
+    explain, forget,
+    tokio_postgres::{SimpleQueryMessage, types::Type},
+};
 use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio_postgres::{SimpleQueryMessage, types::Type};
 
 /// Rows an answer has at most.
 const MOST_ROWS: usize = 1000;
@@ -45,7 +48,7 @@ pub async fn run(app: Arc<App>, ctx: Admin, Json(body): Json<RunRequest>) -> Res
         return Err(Error::invalid("There is no SQL to run."));
     }
     // a connection of its own, closed after: whatever this SQL did to it or left open goes with it
-    let client = deadpool_postgres::Object::take(app.sql.get().await?);
+    let client = forget(app.sql.postgres().await?);
     let began = Instant::now();
     let types: Vec<(String, Type)> = client
         .prepare(&sql)
@@ -54,9 +57,9 @@ pub async fn run(app: Arc<App>, ctx: Admin, Json(body): Json<RunRequest>) -> Res
         .unwrap_or_default(); // several statements come back as text
     // also for a transaction the SQL starts itself
     if !body.write {
-        client.batch_execute("SET default_transaction_read_only = on").await?;
+        client.batch_execute("SET default_transaction_read_only = on").await.map_err(explain)?;
     }
-    client.batch_execute("BEGIN").await?;
+    client.batch_execute("BEGIN").await.map_err(explain)?;
     let (mut columns, mut rows, mut count, mut bytes, mut more) = (
         types.iter().map(|(n, t)| json!({"name": n, "type": t.name()})).collect::<Vec<_>>(),
         Vec::<Vec<Value>>::new(),
@@ -65,10 +68,10 @@ pub async fn run(app: Arc<App>, ctx: Admin, Json(body): Json<RunRequest>) -> Res
         false,
     );
     {
-        let answers = client.simple_query_raw(&sql).await?;
+        let answers = client.simple_query_raw(&sql).await.map_err(explain)?;
         tokio::pin!(answers);
         while let Some(message) = answers.next().await {
-            match message? {
+            match message.map_err(explain)? {
                 SimpleQueryMessage::RowDescription(described) => {
                     rows.clear();
                     bytes = 0;
@@ -100,13 +103,13 @@ pub async fn run(app: Arc<App>, ctx: Admin, Json(body): Json<RunRequest>) -> Res
         count = rows.len() as u64;
     }
     if body.write {
-        client.batch_execute("COMMIT").await?;
+        client.batch_execute("COMMIT").await.map_err(explain)?;
     }
     if body.write {
         app.changed(Changed::Catalog).await?;
         app.events.wake();
         audit(
-            &app.db().await?,
+            &app.db,
             &ctx,
             "sql.run",
             "",

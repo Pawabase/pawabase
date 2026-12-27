@@ -1,4 +1,5 @@
 use crate::common::{quick, server};
+use ax1s_db::sql;
 use pawabase::engine::{app::Changed, testing::PUBLISHABLE};
 use serde_json::{Value, json};
 
@@ -55,10 +56,8 @@ async fn a_change_is_told_to_whoever_may_read_the_row() {
     }
     // the policy is taken away: so is the channel
     s.app
-        .db()
-        .await
-        .unwrap()
-        .execute(r#"UPDATE pb.tables SET settings = settings || '{"operations": {}}'"#, &[])
+        .db
+        .run(sql!(r#"UPDATE pb.tables SET settings = settings || '{{"operations": {{}}}}'"#))
         .await
         .unwrap();
     s.app.changed(Changed::Catalog).await.unwrap();

@@ -1,9 +1,8 @@
 //! Reading a row value by value, for statements Postgres cannot turn into JSON itself.
 
 use crate::engine::{Error, Result};
+use ax1s_db::postgres::tokio_postgres::{Row, types::Type};
 use serde_json::{Map, Value, json};
-use tokio_postgres::Row;
-use tokio_postgres::types::Type;
 
 use crate::functions::sql::problem;
 

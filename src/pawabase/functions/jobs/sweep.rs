@@ -12,9 +12,8 @@ pub async fn run(app: Arc<App>) {
     loop {
         tokio::time::sleep(Duration::from_secs(900)).await;
         let done = async {
-            app.db()
-                .await?
-                .batch_execute(
+            app.db
+                .script(
                     "DELETE FROM fn.calls WHERE at < now() - interval '7 days'; \
              DELETE FROM fn.tries WHERE at < now() - interval '30 days'",
                 )

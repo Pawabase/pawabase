@@ -1,10 +1,9 @@
 //! A person of the project, and how they are shown.
 
 use crate::engine::{Caller, Error, Result};
+use ax1s_db::{Executor, Record, Sql};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 use serde_json::{Map, Value, json};
-use tokio_postgres::Row;
 
 /// Someone with an account, with everything their token and their profile need.
 pub struct User {
@@ -29,7 +28,7 @@ pub struct User {
 
 impl User {
     /// From a row of [`SELECT`].
-    pub fn read(row: &Row) -> Self {
+    pub fn read(row: &Record) -> Self {
         Self {
             id: row.get(0),
             email: row.get(1),
@@ -52,21 +51,21 @@ impl User {
     }
 
     /// By their id.
-    pub async fn by_id(client: &impl GenericClient, id: &str) -> Result<Option<Self>> {
-        Ok(client
-            .query_opt(&client.prepare_cached(&format!("{SELECT} WHERE u.id = $1")).await?, &[&id])
+    pub async fn by_id(db: &dyn Executor, id: &str) -> Result<Option<Self>> {
+        Ok(db
+            .maybe::<Record>(Sql::numbered(format!("{SELECT} WHERE u.id = $1"), &[&id]))
             .await?
             .as_ref()
             .map(Self::read))
     }
 
     /// By their address, which must be in small letters already: see `email`.
-    pub async fn by_email(client: &impl GenericClient, email: &str) -> Result<Option<Self>> {
-        Ok(client
-            .query_opt(
-                &client.prepare_cached(&format!("{SELECT} WHERE lower(u.email) = $1")).await?,
+    pub async fn by_email(db: &dyn Executor, email: &str) -> Result<Option<Self>> {
+        Ok(db
+            .maybe::<Record>(Sql::numbered(
+                format!("{SELECT} WHERE lower(u.email) = $1"),
                 &[&email],
-            )
+            ))
             .await?
             .as_ref()
             .map(Self::read))

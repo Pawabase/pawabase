@@ -1,11 +1,11 @@
 //! From what happened to the functions and webhooks that wait for it.
 
+use ax1s_db::Tx;
 use std::sync::Arc;
 
 use crate::engine::App;
 use crate::engine::events::{DEEPEST, Event, Sink};
 use crate::engine::jobs::{Jobs, NewJob};
-use deadpool_postgres::Transaction;
 use serde_json::json;
 
 use crate::functions::names::matches;
@@ -18,12 +18,7 @@ pub struct StartFunctions;
 
 #[async_trait::async_trait]
 impl Sink for StartFunctions {
-    async fn plan(
-        &self,
-        app: &Arc<App>,
-        events: &[Event],
-        tx: &Transaction<'_>,
-    ) -> anyhow::Result<()> {
+    async fn plan(&self, app: &Arc<App>, events: &[Event], tx: &Tx) -> crate::engine::Result<()> {
         let listening = of(app)?.listening(app).await?;
         let mut jobs = Vec::new();
         for event in events {

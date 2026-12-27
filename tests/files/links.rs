@@ -155,10 +155,8 @@ async fn shares() {
     );
     assert_eq!(stranger.get(&path(&view)).await.status, 410);
     s.app
-        .db()
-        .await
-        .unwrap()
-        .batch_execute("UPDATE files.shares SET expires_at = now() WHERE permissions = 'both'")
+        .db
+        .script("UPDATE files.shares SET expires_at = now() WHERE permissions = 'both'")
         .await
         .unwrap();
     assert_eq!(stranger.get(&path(&both)).await.status, 410);

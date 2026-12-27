@@ -1,10 +1,10 @@
 //! Making a condition of each part of a search.
 
+use ax1s_db::ToValue;
 use std::sync::LazyLock;
 
 use crate::engine::{Error, Result};
 use regex::Regex;
-use tokio_postgres::types::ToSql;
 
 use crate::studio::logs::search::Values;
 use crate::studio::logs::search::terms::Term;
@@ -75,7 +75,7 @@ pub fn clauses(
                 )?
             }
         };
-        let mut arg = |value: Box<dyn ToSql + Sync + Send>| {
+        let mut arg = |value: Box<dyn ToValue + Sync + Send>| {
             with.push(value);
             format!("${}", with.len())
         };

@@ -3,6 +3,7 @@
 //! Every page's code is given a [`Studio`]. It asks the project's own API through the router inside this program, as the person who is signed in, so the
 //! checks, the audit log and the error messages are the very ones a request from outside meets.
 
+use ax1s_db::{Db, Sql, ToValue};
 use ax1s_http::{Body, HeaderMap, Method, Request, Response, header};
 use std::sync::Arc;
 
@@ -20,24 +21,16 @@ pub struct Studio {
 }
 impl Studio {
     /// A connection to the database, as the server itself.
-    pub async fn db(&self) -> Result<deadpool_postgres::Object> {
-        self.app.db().await
+    pub fn db(&self) -> &Db {
+        &self.app.db
     }
     /// The first column of every row, which the SQL made JSON.
-    pub async fn rows(
-        &self,
-        sql: &str,
-        with: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    ) -> Result<Vec<Value>> {
-        Ok(self.db().await?.query(sql, with).await?.iter().map(|r| r.get(0)).collect())
+    pub async fn rows(&self, sql: &str, with: &[&(dyn ToValue + Sync)]) -> Result<Vec<Value>> {
+        Ok(self.db().values(Sql::numbered(sql, with)).await?)
     }
     /// The first column of the one row there may be.
-    pub async fn row(
-        &self,
-        sql: &str,
-        with: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    ) -> Result<Option<Value>> {
-        Ok(self.db().await?.query_opt(sql, with).await?.map(|r| r.get(0)))
+    pub async fn row(&self, sql: &str, with: &[&(dyn ToValue + Sync)]) -> Result<Option<Value>> {
+        Ok(self.db().maybe_value(Sql::numbered(sql, with)).await?)
     }
     /// The address the project is reached at from outside, without a slash at its end.
     pub fn url(&self) -> &str {
@@ -45,7 +38,7 @@ impl Studio {
     }
     /// Writes a change in the audit log, in the name of whoever is in Studio.
     pub async fn audit(&self, action: &str, target: &str, details: Value) -> Result<()> {
-        crate::engine::app::audit(&self.db().await?, &self.ctx, action, target, details).await
+        crate::engine::app::audit(self.db(), &self.ctx, action, target, details).await
     }
 
     /// Asks the project's own API, as whoever is in Studio. It never leaves this program.

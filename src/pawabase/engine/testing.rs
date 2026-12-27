@@ -6,8 +6,8 @@
 use ax1s_http::{Axis, Body, HeaderMap, Options, Request, Status, options};
 use std::{env, net::Ipv4Addr, sync::Arc, time::Duration};
 
+use ax1s_db::Db;
 use serde_json::Value;
-use tokio_postgres::NoTls;
 
 use crate::engine::{
     App,
@@ -69,15 +69,13 @@ pub fn settings(name: &str) -> Settings {
 pub async fn app(name: &str, parts: &[Migrations]) -> Arc<App> {
     let settings = settings(name);
     let server = settings.database_url.rsplit_once('/').unwrap().0.to_owned() + "/postgres";
-    let (client, line) = tokio_postgres::connect(&server, NoTls)
+    let db = Db::options(&server)
+        .connections(1)
+        .connect()
         .await
         .expect("the test database (docs/BUILDING.md)");
-    tokio::spawn(line);
-    client
-        .batch_execute(&format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"))
-        .await
-        .unwrap();
-    client.batch_execute(&format!("CREATE DATABASE \"{name}\"")).await.unwrap();
+    db.script(&format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)")).await.unwrap();
+    db.script(&format!("CREATE DATABASE \"{name}\"")).await.unwrap();
     App::open(settings, parts).await.unwrap()
 }
 

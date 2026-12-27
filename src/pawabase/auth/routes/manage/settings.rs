@@ -38,6 +38,6 @@ pub async fn change_settings(
         change.remove("public_url");
     }
     let settings = svc.change_settings(&change).await?;
-    audit(&svc.app.db().await?, &ctx, "auth_settings.changed", "", change).await?;
+    audit(&svc.app.db, &ctx, "auth_settings.changed", "", change).await?;
     Ok(Json(settings_view(&svc, &settings)))
 }

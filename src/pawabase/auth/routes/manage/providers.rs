@@ -2,9 +2,9 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Status, delete, get, put, routes};
 use serde_json::{Map, Value, json};
-use tokio_postgres::Row;
 
 use crate::auth::{
     oauth,
@@ -16,7 +16,7 @@ use crate::auth::{
 const PROVIDER: &str = "name, client_id, sealed IS NOT NULL, enabled, scopes, options";
 
 /// One provider, set up or not.
-fn provider_view(svc: &Svc, name: &str, row: Option<&Row>) -> Value {
+fn provider_view(svc: &Svc, name: &str, row: Option<&Record>) -> Value {
     let mut view = json!({
         "name": name,
         "client_id": "",
@@ -49,17 +49,18 @@ fn provider_view(svc: &Svc, name: &str, row: Option<&Row>) -> Value {
 pub async fn list_providers(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
-        .db()
-        .await?
-        .query(&format!("SELECT {PROVIDER} FROM auth.providers ORDER BY name LIMIT 200"), &[])
+        .db
+        .all::<Record>(Sql::raw(format!(
+            "SELECT {PROVIDER} FROM auth.providers ORDER BY name LIMIT 200"
+        )))
         .await?;
     let find = |name: &str| rows.iter().find(|row| row.get::<_, String>(0) == name);
     let mut data: Vec<Value> =
         oauth::KNOWN.iter().map(|name| provider_view(&svc, name, find(name))).collect();
     data.extend(
         rows.iter()
-            .filter(|row| !oauth::KNOWN.contains(&row.get(0)))
-            .map(|row| provider_view(&svc, row.get(0), Some(row))),
+            .filter(|row| !oauth::KNOWN.contains(&row.get::<_, String>(0).as_str()))
+            .map(|row| provider_view(&svc, &row.get::<_, String>(0), Some(row))),
     );
     let total = data.len() as i64;
     Ok(listed(data, 1, total, total))
@@ -74,13 +75,13 @@ pub async fn save_provider(
     name: String,
     Body(said): Body<oauth::Said>,
 ) -> Result<Json<Value>> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let old = tx
-        .query_opt(
-            &format!("SELECT {PROVIDER}, sealed FROM auth.providers WHERE name = $1 FOR UPDATE"),
+        .maybe::<Record>(Sql::numbered(
+            format!("SELECT {PROVIDER}, sealed FROM auth.providers WHERE name = $1 FOR UPDATE"),
             &[&name],
-        )
+        ))
         .await?;
     let mut options = match old.as_ref().map(|row| row.get::<_, Value>(5)) {
         Some(Value::Object(options)) => options,
@@ -113,7 +114,7 @@ pub async fn save_provider(
     // someone else's "person 42" is another person
     if issuer.is_some_and(|i| Some(i) != options.issuer.as_deref().map(|i| json!(i)))
         && tx
-            .query_opt("SELECT 1 FROM auth.identities WHERE provider = $1 LIMIT 1", &[&name])
+            .maybe::<Record>(sql!("SELECT 1 FROM auth.identities WHERE provider = {name} LIMIT 1"))
             .await?
             .is_some()
     {
@@ -133,8 +134,8 @@ pub async fn save_provider(
         .map(|s| svc.app.seal.seal(&format!("provider {name}"), s.as_bytes()))
         .or_else(|| old.as_ref().and_then(|row| row.get(6)));
     let row = tx
-        .query_one(
-            &format!(
+        .one::<Record>(Sql::numbered(
+            format!(
                 "INSERT INTO auth.providers (name, client_id, sealed, enabled, scopes, \
                     options) VALUES ($1, $2, $3, $4, $5, $6) \
                     ON CONFLICT (name) DO UPDATE SET client_id = excluded.client_id, \
@@ -150,7 +151,7 @@ pub async fn save_provider(
                 &scopes,
                 &json!(options),
             ],
-        )
+        ))
         .await?;
     audit(
         &tx,
@@ -171,9 +172,9 @@ pub async fn save_provider(
 /// `DELETE /auth/v1/manage/providers/{name}`: removes one.
 #[delete("/auth/v1/manage/providers/{name}")]
 pub async fn delete_provider(svc: Svc, ctx: Admin, name: String) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
-    if tx.execute("DELETE FROM auth.providers WHERE name = $1", &[&name]).await? == 0 {
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
+    if tx.run(sql!("DELETE FROM auth.providers WHERE name = {name}")).await? == 0 {
         return Err(Error::not_found("This project has no such provider."));
     }
     audit(&tx, &ctx, "provider.deleted", &name, json!({})).await?;

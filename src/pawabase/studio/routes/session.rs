@@ -1,6 +1,7 @@
 //! What Studio needs before it can show a page: how it is run, signing in, and what this project is.
 
 use crate::engine::Json;
+use ax1s_db::sql;
 use ax1s_http::{HeaderMap, IntoResponse, Response, Status, get, post};
 use std::sync::Arc;
 
@@ -41,14 +42,9 @@ pub struct SignIn {
 pub async fn sign_in(app: Arc<App>, ctx: Open, Json(sent): Json<SignIn>) -> Result<Response> {
     let emails: Vec<String> = match sent.email {
         Some(email) => vec![email],
-        None => app
-            .db()
-            .await?
-            .query("SELECT email FROM auth.admins ORDER BY created_at LIMIT 5", &[])
-            .await?
-            .iter()
-            .map(|r| r.get(0))
-            .collect(),
+        None => {
+            app.db.values(sql!("SELECT email FROM auth.admins ORDER BY created_at LIMIT 5")).await?
+        }
     };
     if emails.is_empty() {
         return Ok((

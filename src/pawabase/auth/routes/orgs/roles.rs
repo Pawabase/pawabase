@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, sql};
 use ax1s_http::{Status, delete, get, put};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,11 +17,10 @@ use crate::auth::{
 pub async fn roles(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     let counts: std::collections::HashMap<String, i64> = place
-        .client
-        .query(
-            "SELECT role, count(*) FROM auth.org_members WHERE org_id = $1 GROUP BY 1",
-            &[&place.id()],
-        )
+        .db
+        .all::<Record>(sql!(
+            "SELECT role, count(*) FROM auth.org_members WHERE org_id = {place.id()} GROUP BY 1"
+        ))
         .await?
         .iter()
         .map(|r| (r.get(0), r.get(1)))
@@ -96,7 +96,7 @@ pub async fn save_role(
         permissions: check_permissions(orgs, &sent.permissions)?,
         source: "organization",
     };
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let here = roles_of(&tx, orgs, access.org.id).await?;
     access.may_give(orgs, &new)?;
@@ -114,13 +114,10 @@ pub async fn save_role(
             }
         }
     }
-    tx.execute(
-        "INSERT INTO auth.org_roles (org_id, key, name, description, permissions) \
-            VALUES ($1, $2, $3, $4, $5) ON CONFLICT (org_id, key) \
+    tx.run(sql!("INSERT INTO auth.org_roles (org_id, key, name, description, permissions) \
+            VALUES ({access.org.id}, {key}, {new.name}, {new.description}, {new.permissions}) ON CONFLICT (org_id, key) \
             DO UPDATE SET name = excluded.name, description = excluded.description, \
-            permissions = excluded.permissions",
-        &[&access.org.id, &key, &new.name, &new.description, &new.permissions],
-    )
+            permissions = excluded.permissions"))
     .await?;
     note(
         &tx,
@@ -140,7 +137,7 @@ pub async fn save_role(
 #[delete("/auth/v1/orgs/{slug}/roles/{key}")]
 pub async fn delete_role(svc: Svc, ctx: Ctx, slug: String, key: String) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:roles.manage")).await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let here = roles_of(&tx, &place.settings.orgs, access.org.id).await?;
     let old = here
@@ -149,26 +146,19 @@ pub async fn delete_role(svc: Svc, ctx: Ctx, slug: String, key: String) -> Resul
         .ok_or_else(|| Error::not_found("This organization has no such role of its own."))?;
     access.may_give(&place.settings.orgs, old)?;
     let used: bool = tx
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id = $1 AND role = \
-                $2) OR EXISTS (SELECT 1 FROM auth.org_teams WHERE org_id = $1 AND role = $2) \
-                OR EXISTS (SELECT 1 FROM auth.org_invitations WHERE org_id = $1 AND role = $2 \
-                AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())",
-            &[&access.org.id, &key],
-        )
-        .await?
-        .get(0);
+        .value(sql!("SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id = {access.org.id} AND role = \
+                {key}) OR EXISTS (SELECT 1 FROM auth.org_teams WHERE org_id = {access.org.id} AND role = {key}) \
+                OR EXISTS (SELECT 1 FROM auth.org_invitations WHERE org_id = {access.org.id} AND role = {key} \
+                AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())"))
+        .await?;
     if used {
         return Err(Error::conflict(
             "Someone has this role, or is invited with it: give them another one first.",
         )
         .code("role_in_use"));
     }
-    tx.execute(
-        "DELETE FROM auth.org_roles WHERE org_id = $1 AND key = $2",
-        &[&access.org.id, &key],
-    )
-    .await?;
+    tx.run(sql!("DELETE FROM auth.org_roles WHERE org_id = {access.org.id} AND key = {key}"))
+        .await?;
     note(&tx, &access.org, &place.user, "role_deleted", Some(&key), json!({})).await?;
     tx.commit().await?;
     svc.app.events.wake();

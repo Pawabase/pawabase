@@ -1,6 +1,7 @@
 //! The rows of the addresses webhooks are sent to.
 
 use crate::engine::{App, Error, Result};
+use ax1s_db::{Record, Sql};
 use serde_json::Value;
 
 /// An address as Studio shows it. Its secret and its headers' values are not in it.
@@ -12,12 +13,11 @@ pub const ENDPOINT: &str = "jsonb_build_object('id', e.id, 'name', e.name, 'head
 /// One address, by its id or its name.
 pub async fn find_endpoint(app: &App, id: &str) -> Result<Value> {
     Ok(app
-        .db()
-        .await?
-        .query_opt(
-            &format!("SELECT {ENDPOINT} FROM fn.endpoints e WHERE id = $1 OR name = $1"),
+        .db
+        .maybe::<Record>(Sql::numbered(
+            format!("SELECT {ENDPOINT} FROM fn.endpoints e WHERE id = $1 OR name = $1"),
             &[&id],
-        )
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such webhook."))?
         .get(0))

@@ -1,6 +1,7 @@
 //! `/rest/v1/manage/sql/saved`: the queries people keep in the SQL editor.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, delete, get, post};
 use std::{collections::HashMap, sync::Arc};
 
@@ -17,14 +18,13 @@ pub async fn saved(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>> {
     let rows = app
-        .db()
-        .await?
-        .query(
+        .db
+        .all::<Record>(Sql::numbered(
             "SELECT id, name, sql, updated_at FROM tablo.saved_queries WHERE \
              $1 = '' OR position(lower($1) in lower(name)) > 0 ORDER BY \
              updated_at DESC LIMIT 200",
             &[&query.get("q").cloned().unwrap_or_default()],
-        )
+        ))
         .await?;
     Ok(Json(json!({
         "data": rows.iter().map(|r| json!({
@@ -55,16 +55,11 @@ pub async fn save(
         return Err(Error::invalid("A saved query needs a name of up to 200 letters."));
     }
     let id = body.id.unwrap_or_else(crate::engine::id);
-    let row = app
-        .db()
-        .await?
-        .query_one(
-            "INSERT INTO tablo.saved_queries (id, name, sql, created_by) \
-             VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET name = \
+    let row = app.db
+        .one::<Record>(sql!("INSERT INTO tablo.saved_queries (id, name, sql, created_by) \
+             VALUES ({id}, {body.name.trim()}, {body.sql}, {ctx.actor()}) ON CONFLICT (id) DO UPDATE SET name = \
              excluded.name, sql = excluded.sql, updated_at = now() RETURNING \
-             updated_at",
-            &[&id, &body.name.trim(), &body.sql, &ctx.actor()],
-        )
+             updated_at"))
         .await?;
     Ok(Json(json!({
         "id": id,
@@ -77,8 +72,7 @@ pub async fn save(
 /// `DELETE /sql/saved/{id}`: forgets a query.
 #[delete("/sql/saved/{id}")]
 pub async fn forget(app: Arc<App>, _: Admin, id: String) -> Result<Status> {
-    if app.db().await?.execute("DELETE FROM tablo.saved_queries WHERE id = $1", &[&id]).await? == 0
-    {
+    if app.db.run(sql!("DELETE FROM tablo.saved_queries WHERE id = {id}")).await? == 0 {
         return Err(Error::not_found("There is no such query."));
     }
     Ok(Status::NO_CONTENT)

@@ -1,6 +1,7 @@
 //! Folders. There are none in storage: one is there because files have its name in front of theirs.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use ax1s_http::{Body, HeaderMap, Method, header};
 use serde_json::{Value, json};
 
@@ -43,12 +44,10 @@ pub async fn remove(studio: &Studio, name: &str, query: &Asked, body: Value) -> 
     loop {
         let found = studio
             .db()
-            .await?
-            .query(
-                "SELECT name FROM files.objects WHERE bucket = $1 AND \
-             starts_with(name, $2) ORDER BY name LIMIT 500",
-                &[&name, &prefix],
-            )
+            .all::<Record>(sql!(
+                "SELECT name FROM files.objects WHERE bucket = {name} AND \
+             starts_with(name, {prefix}) ORDER BY name LIMIT 500"
+            ))
             .await?;
         if found.is_empty() {
             break;
@@ -57,7 +56,11 @@ pub async fn remove(studio: &Studio, name: &str, query: &Asked, body: Value) -> 
             studio
                 .ask(
                     "DELETE",
-                    &format!("/storage/v1/object/{}/{}", encode(name), key(row.get(0))),
+                    &format!(
+                        "/storage/v1/object/{}/{}",
+                        encode(name),
+                        key(&row.get::<_, String>(0))
+                    ),
                     None,
                 )
                 .await?;

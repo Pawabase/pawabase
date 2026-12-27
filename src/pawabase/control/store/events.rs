@@ -1,8 +1,8 @@
 //! Reading the project's events. Parts write them through `crate::engine::events`.
 
 use crate::engine::Result;
+use ax1s_db::{Executor, Record, sql};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 /// Which events to give.
@@ -16,7 +16,7 @@ pub enum Kind<'a> {
 
 /// Events, newest first, and what to send as `before` for the page after this one.
 pub async fn list(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     before: Option<i64>,
     kind: Kind<'_>,
     limit: i64,
@@ -26,15 +26,14 @@ pub async fn list(
         Kind::Is(name) => (Some(name), None),
         Kind::StartsWith(start) => (None, Some(start)),
     };
-    let rows = client
-        .query(
+    let rows = db
+        .all::<Record>(sql!(
             "SELECT seq, id, type, data, actor, created_at, sent_at FROM pb.events
-            WHERE ($1::bigint IS NULL OR seq < $1)
-                AND ($2::text IS NULL OR type = $2)
-                AND ($3::text IS NULL OR starts_with(type, $3))
-            ORDER BY seq DESC LIMIT $4",
-            &[&before, &exact, &prefix, &limit],
-        )
+            WHERE ({before}::bigint IS NULL OR seq < {before})
+                AND ({exact}::text IS NULL OR type = {exact})
+                AND ({prefix}::text IS NULL OR starts_with(type, {prefix}))
+            ORDER BY seq DESC LIMIT {limit}"
+        ))
         .await?;
     let next = if rows.len() as i64 == limit {
         rows.last().map(|row| row.get::<_, i64>(0).to_string())

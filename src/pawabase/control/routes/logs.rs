@@ -30,7 +30,7 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
         text: word(&query, "q"),
         limit: number(&query, "limit", 50, 200),
     };
-    let data = requests::list(&app.db().await?, &wanted).await?;
+    let data = requests::list(&app.db, &wanted).await?;
     // Fewer than were asked for means there are no more.
     let next = if data.len() as i64 == wanted.limit {
         data.last().map(|line| line["id"].clone())

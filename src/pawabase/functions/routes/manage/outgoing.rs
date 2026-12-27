@@ -1,6 +1,7 @@
 //! `/webhooks/v1/manage/outgoing`: the addresses that are told what happens here.
 
 use crate::engine::Json;
+use ax1s_db::{Sql, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -63,7 +64,7 @@ pub async fn list(
     filters.add("position(lower($) IN lower(e.url || ' ' || e.description)) > 0", asked.q);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!("SELECT e.id, {ENDPOINT} AS row FROM fn.endpoints e WHERE {{}}"),
             "id DESC",
             &filters,
@@ -87,9 +88,9 @@ pub async fn create(
     }
     let name = new.name.clone().unwrap_or_else(|| id.to_lowercase());
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
-    let client = app.db().await?;
-    let made = client
-        .execute(
+    let db = &app.db;
+    let made = db
+        .run(Sql::numbered(
             "INSERT INTO fn.endpoints (id, url, events, description, \
              enabled, sealed, name, header_names, headers) VALUES ($1, $2, $3, $4, $5, $6, $7, \
              coalesce($8, '{}'::text[]), $9) ON CONFLICT (name) DO NOTHING",
@@ -104,13 +105,12 @@ pub async fn create(
                 &header_names,
                 &sealed,
             ],
-        )
+        ))
         .await?;
     if made == 0 {
         return Err(Error::conflict(format!("The name {name} is taken.")).code("already_exists"));
     }
-    audit(&client, &ctx, "webhook.created", &id, json!({"url": new.url, "events": new.events}))
-        .await?;
+    audit(db, &ctx, "webhook.created", &id, json!({"url": new.url, "events": new.events})).await?;
     of(&app)?.changed(&app, LISTENING).await?;
     let mut made = find_endpoint(&app, &id).await?;
     made["secret"] = secret.into();
@@ -132,33 +132,21 @@ pub async fn change(
 ) -> Result<Json<Value>> {
     check_endpoint(&app, new.url.as_deref(), new.events.as_deref(), new.description.as_deref())?;
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
-    let client = app.db().await?;
+    let db = &app.db;
     // a new address, or turning it on, is another chance
     let again = new.enabled == Some(true) || new.url.is_some();
-    client
-        .execute(
-            "UPDATE fn.endpoints SET url = coalesce($2, url), events = \
-             coalesce($3, events), description = coalesce($4, description), enabled = \
-             coalesce($5, enabled),
-        failing_since = CASE WHEN $6 THEN NULL ELSE failing_since END, failures = CASE \
-             WHEN $6 THEN 0 ELSE failures END, off_reason = CASE WHEN $6 THEN NULL ELSE \
-             off_reason END, header_names = coalesce($7, header_names), headers = coalesce($8, \
-             headers) WHERE id = $1",
-            &[
-                &id,
-                &new.url,
-                &new.events,
-                &new.description,
-                &new.enabled,
-                &again,
-                &header_names,
-                &sealed,
-            ],
-        )
+    db
+        .run(sql!("UPDATE fn.endpoints SET url = coalesce({new.url}, url), events = \
+             coalesce({new.events}, events), description = coalesce({new.description}, description), enabled = \
+             coalesce({new.enabled}, enabled),
+        failing_since = CASE WHEN {again} THEN NULL ELSE failing_since END, failures = CASE \
+             WHEN {again} THEN 0 ELSE failures END, off_reason = CASE WHEN {again} THEN NULL ELSE \
+             off_reason END, header_names = coalesce({header_names}, header_names), headers = coalesce({sealed}, \
+             headers) WHERE id = {id}"))
         .await?;
     let now = find_endpoint(&app, &id).await?;
     audit(
-        &client,
+        db,
         &ctx,
         "webhook.changed",
         &id,
@@ -173,14 +161,13 @@ pub async fn change(
 #[delete("/webhooks/v1/manage/outgoing/{id}")]
 pub async fn remove(app: Arc<App>, ctx: Admin, id: String) -> Result<Status> {
     find_endpoint(&app, &id).await?;
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    tx.execute("DELETE FROM fn.endpoints WHERE id = $1", &[&id]).await?;
-    tx.execute(
+    let db = &app.db;
+    let tx = db.begin().await?;
+    tx.run(sql!("DELETE FROM fn.endpoints WHERE id = {id}")).await?;
+    tx.run(sql!(
         "UPDATE pb.jobs SET state = 'cancelled', finished_at = now() \
-             WHERE kind = $1 AND target = $2 AND state = 'waiting'",
-        &[&DELIVERY_JOB, &id],
-    )
+             WHERE kind = {DELIVERY_JOB} AND target = {id} AND state = 'waiting'"
+    ))
     .await?;
     audit(&tx, &ctx, "webhook.deleted", &id, json!({})).await?;
     tx.commit().await?;
@@ -193,16 +180,15 @@ pub async fn remove(app: Arc<App>, ctx: Admin, id: String) -> Result<Status> {
 #[post("/webhooks/v1/manage/outgoing/{id}/rotate")]
 pub async fn rotate(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
     find_endpoint(&app, &id).await?;
-    let (client, secret) = (app.db().await?, new_secret());
-    let until: DateTime<Utc> = client
-        .query_one(
+    let (db, secret) = (&app.db, new_secret());
+    let until: DateTime<Utc> = db
+        .value(Sql::numbered(
             "UPDATE fn.endpoints SET old_sealed = sealed, old_until = \
              now() + interval '1 day', sealed = $2 WHERE id = $1 RETURNING old_until",
             &[&id, &app.seal.seal("webhook", secret.as_bytes())],
-        )
-        .await?
-        .get(0);
-    audit(&client, &ctx, "webhook.rotated", &id, json!({})).await?;
+        ))
+        .await?;
+    audit(db, &ctx, "webhook.rotated", &id, json!({})).await?;
     Ok(Json(json!({"secret": secret, "old_until": until})))
 }
 
@@ -221,7 +207,7 @@ pub async fn test(app: Arc<App>, _: Admin, id: String) -> Result<(Status, Json<V
             message(&crate::engine::id(), TEST, Utc::now(), &json!({"hello": "world"})),
         )
     };
-    let made = Jobs::enqueue(&app.db().await?, &job).await?;
+    let made = Jobs::enqueue(&app.db, &job).await?;
     app.jobs.wake();
     Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }

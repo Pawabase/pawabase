@@ -1,8 +1,8 @@
 //! The values of a query.
 
+use ax1s_db::postgres::tokio_postgres::types::{Format, IsNull, Kind, ToSql, Type, to_sql_checked};
 use bytes::BytesMut;
 use serde_json::Value;
-use tokio_postgres::types::{Format, IsNull, Kind, ToSql, Type, to_sql_checked};
 
 /// A value as text, whatever the query wants it as: Postgres reads it.
 #[derive(Debug)]

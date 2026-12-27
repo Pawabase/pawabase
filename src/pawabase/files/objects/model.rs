@@ -1,9 +1,9 @@
 //! A file as it is stored in `files.objects`.
 
 use crate::engine::{Ctx, Error};
+use ax1s_db::Record;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use crate::files::state::Files;
 
@@ -28,7 +28,7 @@ pub struct Object {
 
 impl Object {
     /// Reads a row of [`COLUMNS`].
-    pub fn from(row: &Row) -> Self {
+    pub fn from(row: &Record) -> Self {
         Self {
             bucket: row.get(0),
             name: row.get(1),

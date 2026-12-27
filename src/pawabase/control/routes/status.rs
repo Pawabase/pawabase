@@ -19,6 +19,6 @@ pub async fn healthz() -> &'static str {
 /// `GET /control/v1/status`: the program answers and so does the database.
 #[get("/control/v1/status")]
 pub async fn status(app: Arc<App>) -> Result<Json<Value>> {
-    app.db().await?.simple_query("SELECT 1").await?;
+    app.db.check().await?;
     Ok(Json(json!({"status": "ok", "version": VERSION})))
 }

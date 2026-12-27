@@ -24,6 +24,6 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
             None => Kind::Is(name),
         },
     };
-    let (data, next) = events::list(&app.db().await?, before, kind, limit).await?;
+    let (data, next) = events::list(&app.db, before, kind, limit).await?;
     Ok(Json(json!({"data": data, "next": next})))
 }

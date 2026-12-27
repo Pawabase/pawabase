@@ -1,10 +1,10 @@
 //! One round of measuring: the programs, realtime, and Postgres.
 
+use ax1s_db::{Executor, Record, sql};
 use std::{collections::HashMap, time::Instant};
 
 use crate::engine::App;
 use chrono::Utc;
-use deadpool_postgres::GenericClient;
 
 use super::{
     Measured, keep,
@@ -33,9 +33,9 @@ pub async fn collect(app: &App, before: &mut Before) -> crate::engine::Result<()
     let mut measured = Measured::new();
     measure_programs(&mut measured, before, passed);
     measure_realtime(&mut measured, before, app);
-    let client = app.db().await?;
-    measure_postgres(&client, &mut measured, before, passed).await?;
-    keep(&client, Utc::now(), measured).await
+    let db = &app.db;
+    measure_postgres(db, &mut measured, before, passed).await?;
+    keep(db, Utc::now(), measured).await
 }
 
 fn add(measured: &mut Measured, source: &str, name: &str, value: f64) {
@@ -75,21 +75,20 @@ fn measure_realtime(measured: &mut Measured, before: &mut Before, app: &App) {
 }
 
 async fn measure_postgres(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     measured: &mut Measured,
     before: &mut Before,
     passed: Option<f64>,
 ) -> crate::engine::Result<()> {
     // The columns from the fifth on are in the order of POSTGRES_COUNTERS.
-    let row = client
-        .query_one(
+    let row = db
+        .one::<Record>(sql!(
             "SELECT numbackends::float8, pg_database_size(datid)::float8,
                 blks_hit::float8, blks_read::float8,
                 xact_commit::float8, xact_rollback::float8, tup_returned::float8,
                 tup_inserted::float8, tup_updated::float8, deadlocks::float8
-            FROM pg_stat_database WHERE datname = current_database()",
-            &[],
-        )
+            FROM pg_stat_database WHERE datname = current_database()"
+        ))
         .await?;
     add(measured, "postgres", "up", 1.0);
     add(measured, "postgres", "postgres.connections", row.get(0));

@@ -1,6 +1,7 @@
 //! The functions themselves: writing one, deploying a change to it, and deleting it.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -85,7 +86,7 @@ pub async fn list(
     filters.add("position(lower($) IN lower(f.name || ' ' || f.description)) > 0", asked.q);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!(
                 "SELECT f.name, {FUNCTION} || {TODAY} AS row FROM \
              fn.functions f JOIN fn.versions v ON v.function = f.name AND v.version = \
@@ -120,9 +121,8 @@ pub async fn create(
         rest.source.as_deref().ok_or_else(|| Error::invalid("Send the function's source."))?;
     let taken = || Error::conflict(format!("The name {name} is taken.")).code("already_exists");
     if app
-        .db()
-        .await?
-        .query_opt("SELECT 1 FROM fn.functions WHERE name = $1", &[&name])
+        .db
+        .maybe::<Record>(sql!("SELECT 1 FROM fn.functions WHERE name = {name}"))
         .await?
         .is_some()
     {
@@ -133,11 +133,11 @@ pub async fn create(
         .build(source, &rest.packages.clone().unwrap_or_default(), &BTreeMap::new())
         .await
         .map_err(build_refused)?;
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let most = app.settings.functions.time.as_secs() as i32;
     let made = tx
-        .execute(
+        .run(Sql::numbered(
             "INSERT INTO fn.functions (name, description, access, admin, \
              sql, timeout, version) VALUES ($1, $2, $3, $4, $5, $6, 1) ON CONFLICT DO NOTHING",
             &[
@@ -148,7 +148,7 @@ pub async fn create(
                 &rest.sql.unwrap_or(false),
                 &rest.timeout.unwrap_or(most),
             ],
-        )
+        ))
         .await?;
     if made == 0 {
         return Err(taken());
@@ -173,14 +173,12 @@ pub async fn change(
     let mut built = None;
     if new.source.is_some() || new.packages.is_some() {
         let row = app
-            .db()
-            .await?
-            .query_opt(
+            .db
+            .maybe::<Record>(sql!(
                 "SELECT v.source, v.packages, v.lock FROM fn.functions f \
              JOIN fn.versions v ON v.function = f.name AND v.version = f.version WHERE f.name \
-             = $1",
-                &[&name],
-            )
+             = {name}"
+            ))
             .await?
             .ok_or_else(|| missing(&name))?;
         let source = new.source.clone().unwrap_or_else(|| row.get(0));
@@ -194,18 +192,18 @@ pub async fn change(
             source,
         ));
     }
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     // two deploys at once: one after the other
     let version: i32 = tx
-        .query_opt("SELECT version FROM fn.functions WHERE name = $1 FOR UPDATE", &[&name])
+        .maybe::<Record>(sql!("SELECT version FROM fn.functions WHERE name = {name} FOR UPDATE"))
         .await?
         .ok_or_else(|| missing(&name))?
         .get(0);
     if let Some((built, source)) = &built {
         save_version(&tx, &ctx, &name, version + 1, source, built, "").await?;
     }
-    tx.execute(
+    tx.run(Sql::numbered(
         "UPDATE fn.functions SET description = coalesce($2, \
              description), access = coalesce($3, access), admin = coalesce($4, admin), sql = \
              coalesce($5, sql), timeout = coalesce($6, timeout), version = $7, updated_at = \
@@ -219,7 +217,7 @@ pub async fn change(
             &new.timeout,
             &(version + i32::from(built.is_some())),
         ],
-    )
+    ))
     .await?;
     audit(
         &tx,
@@ -238,18 +236,17 @@ pub async fn change(
 /// a function.
 #[delete("/functions/v1/manage/functions/{name}")]
 pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    if tx.execute("DELETE FROM fn.functions WHERE name = $1", &[&name]).await? == 0 {
+    let db = &app.db;
+    let tx = db.begin().await?;
+    if tx.run(sql!("DELETE FROM fn.functions WHERE name = {name}")).await? == 0 {
         return Err(missing(&name));
     }
-    tx.execute(
+    tx.run(sql!(
         "UPDATE pb.jobs SET state = 'cancelled', finished_at = now() \
-             WHERE kind = 'function' AND target = $1 AND state = 'waiting'",
-        &[&name],
-    )
+             WHERE kind = 'function' AND target = {name} AND state = 'waiting'"
+    ))
     .await?;
-    tx.execute("UPDATE fn.sources SET function = NULL WHERE function = $1", &[&name]).await?;
+    tx.run(sql!("UPDATE fn.sources SET function = NULL WHERE function = {name}")).await?;
     audit(&tx, &ctx, "function.deleted", &name, json!({})).await?;
     tx.commit().await?;
     let functions = of(&app)?;

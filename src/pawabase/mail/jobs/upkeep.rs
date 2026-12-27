@@ -1,5 +1,6 @@
 //! Looking after the mail part while the server runs.
 
+use ax1s_db::Sql;
 use std::{sync::Arc, time::Duration};
 
 use crate::engine::{App, Error, Result};
@@ -44,6 +45,6 @@ fn concerns_us(word: &str) -> bool {
 async fn forget_old(app: &App) -> Result<()> {
     let sql = "DELETE FROM mail.messages WHERE created_at < now() - make_interval(days => \
         $1) AND status NOT IN ('queued', 'scheduled', 'sending')";
-    app.db().await?.execute(sql, &[&KEPT_DAYS]).await?;
+    app.db.run(Sql::numbered(sql, &[&KEPT_DAYS])).await?;
     Ok(())
 }

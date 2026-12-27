@@ -63,8 +63,7 @@ pub async fn arrive(
         if !cookie.is_some_and(|c| same(&c, &svc.derive("trip", &state))) {
             return Err(lost());
         }
-        let found =
-            codes::take(&svc.app.db().await?, codes::OAUTH, &state).await.map_err(|_| lost())?;
+        let found = codes::take(&svc.app.db, codes::OAUTH, &state).await.map_err(|_| lost())?;
         let trip: Trip = serde_json::from_value(found.data).map_err(Error::internal)?;
         if trip.provider != provider {
             return Err(lost());
@@ -90,21 +89,19 @@ pub async fn arrive(
         }
         Ok(Done::In(answer)) => hand_over(&to, &answer),
         Err(error) => {
-            if let Ok(client) = svc.app.db().await {
-                let _ = history::note(
-                    &client,
-                    ctx,
-                    false,
-                    Entry {
-                        kind: "sign_in",
-                        method: &format!("oauth:{provider}"),
-                        user: None,
-                        email: None,
-                        reason: Some(error.code),
-                    },
-                )
-                .await;
-            }
+            let _ = history::note(
+                &svc.app.db,
+                ctx,
+                false,
+                Entry {
+                    kind: "sign_in",
+                    method: &format!("oauth:{provider}"),
+                    user: None,
+                    email: None,
+                    reason: Some(error.code),
+                },
+            )
+            .await;
             let mut answer = json!({"error": error.code});
             if let Some(token) = error.details.as_ref().and_then(|d| d.get("mfa_token")) {
                 answer["mfa_token"] = token.clone();

@@ -1,10 +1,9 @@
 //! Lists: always a page at a time.
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Sql, ToValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio_postgres::types::ToSql;
 
 /// The most rows of one page.
 const MOST: i64 = 200;
@@ -30,11 +29,11 @@ fn usual() -> i64 {
 #[derive(Default)]
 pub struct Filters {
     pub text: Vec<String>,
-    pub values: Vec<Box<dyn ToSql + Sync + Send>>,
+    pub values: Vec<Box<dyn ToValue + Sync + Send>>,
 }
 impl Filters {
     /// `$` in the condition is the value's place.
-    pub fn add<T: ToSql + Sync + Send + 'static>(&mut self, condition: &str, value: Option<T>) {
+    pub fn add<T: ToValue + Sync + Send + 'static>(&mut self, condition: &str, value: Option<T>) {
         if let Some(value) = value {
             self.values.push(Box::new(value));
             self.text.push(condition.replace('$', &format!("${}", self.values.len())));
@@ -54,36 +53,32 @@ impl Page {
     /// `rows` selects one column of JSON called `row`, with `WHERE {}` where the conditions go; `order` puts it in order.
     pub async fn of(
         self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         rows: &str,
         order: &str,
         filters: &Filters,
     ) -> Result<Value> {
         let (page, per_page) = (self.page.clamp(1, 10_000), self.per_page.clamp(1, MOST));
         let query = rows.replace("{}", &filters.sql());
-        let values: Vec<&(dyn ToSql + Sync)> =
-            filters.values.iter().map(|v| &**v as &(dyn ToSql + Sync)).collect();
-        let data: Vec<Value> = client
-            .query(
-                &format!(
+        let values: Vec<&(dyn ToValue + Sync)> =
+            filters.values.iter().map(|v| &**v as &(dyn ToValue + Sync)).collect();
+        let data: Vec<Value> = db
+            .values(Sql::numbered(
+                format!(
                     "SELECT row FROM ({query}) list ORDER BY {order} LIMIT {per_page} OFFSET {}",
                     (page - 1) * per_page
                 ),
                 &values,
-            )
-            .await?
-            .iter()
-            .map(|r| r.get(0))
-            .collect();
-        let total: i64 = client
-            .query_one(
-                &format!(
+            ))
+            .await?;
+        let total: i64 = db
+            .value(Sql::numbered(
+                format!(
                     "SELECT count(*) FROM (SELECT 1 FROM ({query}) list LIMIT {COUNTED}) counted"
                 ),
                 &values,
-            )
-            .await?
-            .get(0);
+            ))
+            .await?;
         Ok(json!({"data": data, "page": page, "per_page": per_page, "total": total}))
     }
 }

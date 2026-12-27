@@ -1,6 +1,7 @@
 //! An address turns out to be someone's: they opened a link or typed a code from its mail.
 
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::auth::{
@@ -15,8 +16,8 @@ use crate::auth::{
 /// here.
 pub async fn verified(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
     let settings = svc.settings().await?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let code = match codes::take(&tx, codes::SIGNUP, token).await {
         Ok(code) => Ok(code),
         Err(_) => {
@@ -28,12 +29,11 @@ pub async fn verified(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
     let user = match (&code.user_id, code.data.is_null()) {
         (Some(id), true) => {
             if tx
-                .execute(
+                .run(sql!(
                     "UPDATE auth.users SET email_verified_at = coalesce(email_verified_at, \
-                        now()), updated_at = now() WHERE id = $1 \
-                        AND lower(email) = $2",
-                    &[id, &email],
-                )
+                        now()), updated_at = now() WHERE id = {id} \
+                        AND lower(email) = {email}"
+                ))
                 .await?
                 == 0
             {
@@ -79,8 +79,8 @@ pub async fn verified(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
         }
     };
     tx.commit().await?;
-    let user = User::by_id(&client, &user).await?.ok_or_else(spent)?;
-    drop(client);
+    let user = User::by_id(db, &user).await?.ok_or_else(spent)?;
+    drop(db);
     svc.app.events.wake();
     svc.sign_in_whole(
         ctx,
@@ -117,7 +117,7 @@ pub async fn code_on(svc: &Svc) -> Result<()> {
 /// Signs in with the token from a link.
 pub async fn by_link(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
     magic_on(svc).await?;
-    let code = codes::take(&svc.app.db().await?, codes::MAGIC, token).await?;
+    let code = codes::take(&svc.app.db, codes::MAGIC, token).await?;
     owner(svc, ctx, code, "magic_link").await
 }
 
@@ -126,7 +126,7 @@ pub async fn by_link(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
 pub async fn owner(svc: &Svc, ctx: &Ctx, code: Code, method: &str) -> Result<Value> {
     let settings = svc.settings().await?;
     let email = code.email.ok_or_else(spent)?;
-    let known = User::by_email(&svc.app.db().await?, &email).await?;
+    let known = User::by_email(&svc.app.db, &email).await?;
     let user = match known {
         Some(user) => {
             user.open()?;
@@ -147,8 +147,8 @@ pub async fn owner(svc: &Svc, ctx: &Ctx, code: Code, method: &str) -> Result<Val
                 }),
             )
             .await?;
-            let mut client = svc.app.db().await?;
-            let tx = client.transaction().await?;
+            let db = &svc.app.db;
+            let tx = db.begin().await?;
             let user = users::create(
                 &tx,
                 &settings,
@@ -173,16 +173,16 @@ pub async fn owner(svc: &Svc, ctx: &Ctx, code: Code, method: &str) -> Result<Val
 /// Someone showed that an address nobody had confirmed is theirs: the account is theirs now,
 /// without what others left in it.
 async fn proved(svc: &Svc, user: &str) -> Result<User> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let over = if users::claim(&tx, user).await? {
         sessions::end_all(&tx, user).await?
     } else {
         Default::default()
     };
     tx.commit().await?;
-    let user = User::by_id(&client, user).await?.ok_or_else(spent)?;
-    drop(client);
+    let user = User::by_id(db, user).await?.ok_or_else(spent)?;
+    drop(db);
     svc.ended(over).await?;
     svc.app.events.wake();
     Ok(user)

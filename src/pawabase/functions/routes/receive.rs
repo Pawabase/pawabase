@@ -4,6 +4,7 @@
 //! sender's to wait for.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{HeaderMap, IntoResponse, Request, Response, Status, header::RETRY_AFTER, post};
 use std::sync::Arc;
 
@@ -33,19 +34,13 @@ pub async fn receive(
     let functions = of(&app)?;
     let (parts, body) = request.into_parts();
     let row = {
-        let client = app.db().await?;
-        client
-            .query_opt(
-                &client
-                    .prepare_cached(
-                        "SELECT kind, sealed, function, enabled, options FROM \
-             fn.sources WHERE name = $1",
-                    )
-                    .await?,
-                &[&name],
-            )
-            .await?
-            .ok_or_else(|| Error::not_found("Nothing is received at this address."))?
+        let db = &app.db;
+        db.maybe::<Record>(sql!(
+            "SELECT kind, sealed, function, enabled, options FROM \
+             fn.sources WHERE name = {name}"
+        ))
+        .await?
+        .ok_or_else(|| Error::not_found("Nothing is received at this address."))?
     };
     let (kind, function): (Kind, Option<String>) = (read_kind(row.get(0))?, row.get(2));
     if !row.get::<_, bool>(3) {
@@ -77,27 +72,23 @@ pub async fn receive(
     if function.is_some() && functions.room(&app).await.is_err() {
         return Ok(later("Too much is waiting. Send it again later.", 60));
     }
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let (id, kind): (String, String) =
         (crate::engine::id(), message.kind.replace('\0', "").chars().take(200).collect());
     let key = message.id.map(|key| {
         if key.len() > 200 { crate::engine::crypto::sha256(&key) } else { key.replace('\0', "") }
     });
     let made = tx
-        .execute(
-            "INSERT INTO fn.received (id, source, key, type, ip, \
-             headers, body) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (source, key) \
-             WHERE key IS NOT NULL DO NOTHING",
-            &[&id, &name, &key, &kind, &ctx.ip, &clean(headers_kept(&parts.headers)), &&body[..]],
-        )
+        .run(sql!("INSERT INTO fn.received (id, source, key, type, ip, \
+             headers, body) VALUES ({id}, {name}, {key}, {kind}, {ctx.ip}, {clean(headers_kept(&parts.headers))}, {&body[..]}) ON CONFLICT (source, key) \
+             WHERE key IS NOT NULL DO NOTHING"))
         .await?;
     if made == 0 {
         // it was here before: the sender hears it was taken, and nothing is done again
-        tx.execute(
-            "UPDATE fn.received SET repeats = repeats + 1 WHERE source = $1 AND key = $2",
-            &[&name, &key],
-        )
+        tx.run(sql!(
+            "UPDATE fn.received SET repeats = repeats + 1 WHERE source = {name} AND key = {key}"
+        ))
         .await?;
     } else if let Some(function) = &function {
         start_function(&tx, &id, &name, function).await?;

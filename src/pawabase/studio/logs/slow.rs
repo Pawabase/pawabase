@@ -1,5 +1,6 @@
 //! Statements of the database that took long.
 
+use ax1s_db::{Record, Sql};
 use std::collections::BTreeMap;
 
 use crate::engine::Result;
@@ -38,33 +39,33 @@ pub async fn slow(
             &[&since, &over, &service, &limit],
         )
         .await?;
-    let client = studio.db().await?;
+    let db = studio.db();
     let mut spans: BTreeMap<i64, (f64, f64, i64)> = BTreeMap::new();
-    for row in client
-        .query(
-            &format!(
+    for row in db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {at}, coalesce(sum(value) FILTER (WHERE name = \
              'db_queries'), 0), coalesce(sum(value) FILTER (WHERE name = 'db_query_ms'), 0) \
              FROM control.metrics WHERE ts >= $1 AND name IN ('db_queries', 'db_query_ms') AND \
              ($2::text IS NULL OR source = $2) GROUP BY 1"
             ),
             &[&since, &service],
-        )
+        ))
         .await?
     {
         let span = spans.entry(row.get(0)).or_default();
         span.0 = row.get(1);
         span.1 = row.get(2);
     }
-    for row in client
-        .query(
-            &format!(
+    for row in db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {at}, count(*) FROM control.lines WHERE action = \
              'db.query' AND ts >= $1 AND {took} >= $2 AND ($3::text IS NULL OR source = $3) \
              GROUP BY 1"
             ),
             &[&since, &over, &service],
-        )
+        ))
         .await?
     {
         spans.entry(row.get(0)).or_default().2 = row.get(1);

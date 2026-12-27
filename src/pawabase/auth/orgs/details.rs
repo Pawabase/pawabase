@@ -1,8 +1,8 @@
 //! An organization itself.
 
+use ax1s_db::Record;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 /// One organization.
 #[derive(Clone, Debug)]
@@ -20,7 +20,7 @@ pub struct Details {
 
 impl Details {
     /// From a row that starts with [`COLUMNS`].
-    pub fn read(row: &Row) -> Self {
+    pub fn read(row: &Record) -> Self {
         Self {
             id: row.get(0),
             slug: row.get(1),

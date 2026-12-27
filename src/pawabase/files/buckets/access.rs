@@ -5,21 +5,21 @@
 //! that a list leaves out what the caller may not see. Both start from the same context, taken
 //! once per request, and both answer "no" when the policy cannot be decided.
 
+use ax1s_db::{Executor, sql};
 use std::sync::Arc;
 
 use crate::engine::{
     App, Ctx, Error, Result,
     policy::{Cond, Fields, Params, Policies, Where},
 };
-use deadpool_postgres::GenericClient;
 use serde_json::Value;
 
 use crate::files::buckets::model::{Action, Bucket};
 
 /// What a policy sees of a file as `$record`: the names and types of its fields.
-pub struct Record;
+pub struct FileFields;
 
-impl Fields for Record {
+impl Fields for FileFields {
     fn type_of(&self, field: &str) -> Option<&str> {
         Some(match field {
             "name" | "bucket" | "folder" | "owner_id" | "content_type" => "text",
@@ -66,12 +66,11 @@ impl AccessCheck {
         let Some(cond) = bucket.cond(action) else {
             return Where::None;
         };
-        cond.to_sql(&self.about, &self.policies.policies, &Record, alias, params).unwrap_or_else(
-            |error| {
+        cond.to_sql(&self.about, &self.policies.policies, &FileFields, alias, params)
+            .unwrap_or_else(|error| {
                 warn_undecided(bucket, &error);
                 Where::None
-            },
-        )
+            })
     }
 
     /// Refuses what no file at all would allow. Saying so gives nothing away about which files
@@ -152,7 +151,7 @@ pub fn check_policies(policies: &[Option<Value>; 5], known: &Policies) -> Result
     for (part, policy) in POLICY_PARTS.iter().zip(policies) {
         let Some(policy) = policy else { continue };
         for field in Cond::read(policy)?.fields(known)? {
-            if Record.type_of(&field).is_none() {
+            if FileFields.type_of(&field).is_none() {
                 return Err(Error::invalid(format!(
                     "The policy for \"{part}\" looks at \"{field}\", which a file \
                      does not have: name, bucket, folder, owner_id, size, \
@@ -167,24 +166,20 @@ pub fn check_policies(policies: &[Option<Value>; 5], known: &Policies) -> Result
 
 /// Writes down which policies a bucket uses, so that none of them is deleted.
 pub async fn record_policy_uses(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     bucket: &str,
     policies: &[Option<Value>; 5],
 ) -> Result<()> {
     let places = POLICY_PARTS.map(|part| format!("files:{bucket}.{part}"));
-    client
-        .execute("DELETE FROM pb.policy_uses WHERE place = ANY($1)", &[&places.as_slice()])
-        .await?;
+    db.run(sql!("DELETE FROM pb.policy_uses WHERE place = ANY({places.as_slice()})")).await?;
     for (place, policy) in places.iter().zip(policies) {
         let Some(policy) = policy else { continue };
         for name in Cond::read(policy)?.policies() {
-            client
-                .execute(
-                    "INSERT INTO pb.policy_uses (place, policy) VALUES ($1, $2) ON \
-                     CONFLICT DO NOTHING",
-                    &[place, &name],
-                )
-                .await?;
+            db.run(sql!(
+                "INSERT INTO pb.policy_uses (place, policy) VALUES ({place}, {name}) ON \
+                     CONFLICT DO NOTHING"
+            ))
+            .await?;
         }
     }
     Ok(())

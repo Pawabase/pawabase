@@ -1,13 +1,13 @@
 //! Reading and changing the settings. They are one JSON value in `auth.settings`, kept in memory
 //! for a few seconds.
 
+use ax1s_db::{Executor, Record, sql};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use crate::engine::{Error, Result};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 use super::settings::Settings;
@@ -31,7 +31,7 @@ impl Svc {
         {
             return Ok(held.clone());
         }
-        let row = self.app.db().await?.query_opt("SELECT value FROM auth.settings", &[]).await?;
+        let row = self.app.db.maybe::<Record>(sql!("SELECT value FROM auth.settings")).await?;
         let settings = Arc::new(match row {
             Some(row) => serde_json::from_value(row.get(0)).map_err(Error::internal)?,
             None => Settings::default(),
@@ -49,21 +49,17 @@ impl Svc {
         if !change.is_object() {
             return Err(unprocessable("Send the settings to change as an object."));
         }
-        let mut client = self.app.db().await?;
-        let tx = client.transaction().await?;
-        tx.execute(
-            "INSERT INTO auth.settings (value) VALUES ($1) ON CONFLICT (one) DO NOTHING",
-            &[&json!(Settings::default())],
-        )
+        let db = &self.app.db;
+        let tx = db.begin().await?;
+        tx.run(sql!("INSERT INTO auth.settings (value) VALUES ({json!(Settings::default())}) ON CONFLICT (one) DO NOTHING"))
         .await?;
-        let mut value: Value =
-            tx.query_one("SELECT value FROM auth.settings FOR UPDATE", &[]).await?.get(0);
+        let mut value: Value = tx.value(sql!("SELECT value FROM auth.settings FOR UPDATE")).await?;
         merge(&mut value, change);
         let settings: Settings = serde_json::from_value(value)
             .map_err(|e| unprocessable(format!("These settings cannot be used: {e}.")))?;
         settings.check()?;
         users::roles_exist(&tx, &settings.default_roles).await?;
-        tx.execute("UPDATE auth.settings SET value = $1, updated_at = now()", &[&json!(settings)])
+        tx.run(sql!("UPDATE auth.settings SET value = {json!(settings)}, updated_at = now()"))
             .await?;
         tx.commit().await?;
         let settings = Arc::new(settings);
@@ -90,11 +86,6 @@ fn merge(into: &mut Value, change: &Value) {
 }
 
 /// The names of the providers people can sign in with now.
-pub async fn providers(client: &impl GenericClient) -> Result<Vec<String>> {
-    Ok(client
-        .query("SELECT name FROM auth.providers WHERE enabled ORDER BY name", &[])
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect())
+pub async fn providers(db: &dyn Executor) -> Result<Vec<String>> {
+    Ok(db.values(sql!("SELECT name FROM auth.providers WHERE enabled ORDER BY name")).await?)
 }

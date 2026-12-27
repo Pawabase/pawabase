@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, sql};
 use ax1s_http::post;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
@@ -24,8 +25,7 @@ pub async fn ask(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let (challenge, state) =
         webauthn(&svc, &settings)?.start_discoverable_authentication().map_err(Error::internal)?;
-    let ticket =
-        codes::issue(&svc.app.db().await?, codes::PASSKEY_USE, None, None, &json!(state)).await?;
+    let ticket = codes::issue(&svc.app.db, codes::PASSKEY_USE, None, None, &json!(state)).await?;
     Ok(Json(json!({"ticket": ticket, "options": challenge.public_key})))
 }
 
@@ -43,19 +43,16 @@ pub async fn sign_in(svc: Svc, ctx: Ctx, Body(sent): Body<Used>) -> Result<Json<
     svc.slow(&ctx, "signin", 30)?;
     let settings = svc.settings().await?;
     let webauthn = webauthn(&svc, &settings)?;
-    let mut client = svc.app.db().await?;
-    let code = codes::take(&client, codes::PASSKEY_USE, &sent.ticket).await?;
+    let db = &svc.app.db;
+    let code = codes::take(db, codes::PASSKEY_USE, &sent.ticket).await?;
     let given: PublicKeyCredential =
         serde_json::from_value(sent.credential).map_err(|_| refused())?;
     let state: DiscoverableAuthentication =
         serde_json::from_value(code.data).map_err(Error::internal)?;
-    let tx = client.transaction().await?;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
-            "SELECT id, user_id, credential \
-                FROM auth.passkeys WHERE credential_id = $1 FOR UPDATE",
-            &[&URL_SAFE_NO_PAD.encode(given.get_credential_id())],
-        )
+        .maybe::<Record>(sql!("SELECT id, user_id, credential \
+                FROM auth.passkeys WHERE credential_id = {URL_SAFE_NO_PAD.encode(given.get_credential_id())} FOR UPDATE"))
         .await?
         .ok_or_else(refused)?;
     let (id, user_id): (String, String) = (row.get(0), row.get(1));
@@ -70,15 +67,12 @@ pub async fn sign_in(svc: Svc, ctx: Ctx, Body(sent): Body<Used>) -> Result<Json<
         return Err(refused());
     }
     passkey.update_credential(&result);
-    tx.execute(
-        "UPDATE auth.passkeys SET credential = $2, backed_up = $3, \
-            last_used_at = now() WHERE id = $1",
-        &[&id, &json!(passkey), &result.backup_state()],
-    )
+    tx.run(sql!("UPDATE auth.passkeys SET credential = {json!(passkey)}, backed_up = {result.backup_state()}, \
+            last_used_at = now() WHERE id = {id}"))
     .await?;
     tx.commit().await?;
-    let user = User::by_id(&client, &user_id).await?.ok_or_else(refused)?;
-    drop(client);
+    let user = User::by_id(db, &user_id).await?.ok_or_else(refused)?;
+    drop(db);
     // the device asked for a finger, a face or a PIN: having it and unlocking it are two steps
     svc.sign_in(&ctx, &user, Proof { method: "passkey", aal: "aal2", org: None }).await.map(Json)
 }

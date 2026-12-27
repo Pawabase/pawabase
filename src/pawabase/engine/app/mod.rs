@@ -18,7 +18,7 @@ use std::{
 
 use anyhow::Result;
 use arc_swap::ArcSwap;
-use deadpool_postgres::{Object, Pool};
+use ax1s_db::{Db, sql};
 use tokio::sync::broadcast;
 
 use crate::engine::{
@@ -42,10 +42,10 @@ const NEWS_HELD: usize = 256;
 
 pub struct App {
     pub settings: Settings,
-    /// Connections as the owner of the database. Take one with [`App::db`].
-    pub pool: Pool,
+    /// The database, as its owner.
+    pub db: Db,
     /// For SQL someone wrote, in Studio or a function: the project's own tables, nothing of ours.
-    pub sql: Pool,
+    pub sql: Db,
     pub seal: Seal,
     pub limits: Limits,
     pub events: Events,
@@ -93,16 +93,13 @@ impl App {
             std::iter::once(db::MIGRATIONS).chain(parts.iter().copied()).collect();
         db::migrate(&settings, &all).await?;
 
-        let pool = db::pool(&settings)?;
+        let db = db::open(&settings).await?;
         let seal = Seal::new(&settings.secret);
-        let client = pool.get().await?;
-        Keys::first(&client, &seal, &settings).await?;
-        let keys = Keys::load(&client, &seal).await?;
-        let catalog = Catalog::load(&client).await?;
-        drop(client);
+        Keys::first(&db, &seal, &settings).await?;
+        let keys = Keys::load(&db, &seal).await?;
+        let catalog = Catalog::load(&db).await?;
 
-        let sql = db::sql_pool(&settings)?;
-        db::open_sql(&pool, &sql, &settings).await?;
+        let sql = db::open_sql(&db, &settings).await?;
         let http = reqwest::Client::builder()
             .use_rustls_tls()
             .connect_timeout(Duration::from_secs(5))
@@ -113,7 +110,7 @@ impl App {
         // Half the connections are always left for requests.
         let at_once = (settings.functions.at_once / 2).max(2);
         Ok(Arc::new(Self {
-            pool,
+            db,
             sql,
             seal,
             http,
@@ -127,13 +124,6 @@ impl App {
             shared: RwLock::default(),
             settings,
         }))
-    }
-
-    /// A connection to the database. When all are taken this waits, and gives up with a 503.
-    pub async fn db(&self) -> crate::engine::Result<Object> {
-        let client = self.pool.get().await?;
-        db::tidy(&client);
-        Ok(client)
     }
 
     /// The keys as they are now. Whoever holds them does not see later changes.
@@ -164,19 +154,18 @@ impl App {
     }
 
     async fn notify(&self, word: &str) -> crate::engine::Result<()> {
-        self.db().await?.execute("SELECT pg_notify($1, $2)", &[&CHANNEL, &word]).await?;
+        self.db.run(sql!("SELECT pg_notify({CHANNEL}, {word})")).await?;
         Ok(())
     }
 
     async fn read_again(&self, what: Changed) -> crate::engine::Result<()> {
-        let client = self.db().await?;
         match what {
             Changed::Keys => {
-                let keys = Keys::load(&client, &self.seal).await.map_err(Error::internal)?;
+                let keys = Keys::load(&self.db, &self.seal).await.map_err(Error::internal)?;
                 self.keys.store(Arc::new(keys));
             }
             Changed::Catalog => {
-                let catalog = Catalog::load(&client).await.map_err(Error::internal)?;
+                let catalog = Catalog::load(&self.db).await.map_err(Error::internal)?;
                 self.catalog.store(Arc::new(catalog));
             }
         }

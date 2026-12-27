@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_db::sql;
 use ax1s_http::{get, patch};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,7 +19,7 @@ use crate::auth::{
 /// `GET /auth/v1/user`: who is signed in.
 #[get("/auth/v1/user")]
 pub async fn me(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
-    Ok(Json(own_view(&svc.me(&svc.app.db().await?, &ctx).await?, &ctx)?))
+    Ok(Json(own_view(&svc.me(&svc.app.db, &ctx).await?, &ctx)?))
 }
 
 /// Someone as they see themselves, with the session they are in.
@@ -50,7 +51,7 @@ pub struct Change {
 #[patch("/auth/v1/user")]
 pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
-    let user = svc.me(&svc.app.db().await?, &ctx).await?;
+    let user = svc.me(&svc.app.db, &ctx).await?;
     let name = sent.name.as_deref().map(users::name).transpose()?;
     let avatar = sent.avatar_url.as_deref().map(users::avatar).transpose()?;
     let username = sent.username.as_deref().map(users::username).transpose()?;
@@ -92,7 +93,7 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
         if !svc.passwords.check(current, user.password.as_deref()).await? {
             let what = if sent.password.is_some() { "password_changed" } else { "email_changed" };
             history::note(
-                &svc.app.db().await?,
+                &svc.app.db,
                 &ctx,
                 false,
                 Entry::of(what, "account", &user).because("wrong current password"),
@@ -118,32 +119,20 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
             changed.push(what);
         }
     }
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     // the password must still be the one that was checked
     let done = tx
-        .execute(
-            "UPDATE auth.users SET name = coalesce($2, name), \
-                avatar_url = CASE WHEN $3 THEN $4 ELSE avatar_url END, \
-                username = coalesce($5, username), user_metadata = user_metadata || \
-                coalesce($6::jsonb, '{}'), password = coalesce($7, password), \
-                password_changed_at = CASE WHEN $7::text IS NOT NULL THEN now() ELSE \
+        .run(sql!("UPDATE auth.users SET name = coalesce({name}, name), \
+                avatar_url = CASE WHEN {avatar.is_some()} THEN {avatar.flatten()} ELSE avatar_url END, \
+                username = coalesce({username}, username), user_metadata = user_metadata || \
+                coalesce({sent.data}::jsonb, '{{}}'), password = coalesce({hash}, password), \
+                password_changed_at = CASE WHEN {hash}::text IS NOT NULL THEN now() ELSE \
                 password_changed_at END, updated_at = now() \
-                WHERE id = $1 AND ($7::text IS NULL OR password IS NOT DISTINCT FROM $8)",
-            &[
-                &user.id,
-                &name,
-                &avatar.is_some(),
-                &avatar.flatten(),
-                &username,
-                &sent.data,
-                &hash,
-                &user.password,
-            ],
-        )
+                WHERE id = {user.id} AND ({hash}::text IS NULL OR password IS NOT DISTINCT FROM {user.password})"))
         .await
         .map_err(|e| {
-            if e.code().is_some_and(|c| c.code() == "23505") {
+            if e.code_str() == "unique" {
                 Error::conflict("That username is taken.").code("username_taken")
             } else {
                 e.into()
@@ -155,12 +144,10 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
         );
     }
     let kept: i32 = tx
-        .query_one(
-            "SELECT octet_length(user_metadata::text) FROM auth.users WHERE id = $1",
-            &[&user.id],
-        )
-        .await?
-        .get(0);
+        .value(sql!(
+            "SELECT octet_length(user_metadata::text) FROM auth.users WHERE id = {user.id}"
+        ))
+        .await?;
     if kept > 64 << 10 {
         return Err(unprocessable("Profile data takes at most 64 KB."));
     }
@@ -193,10 +180,10 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
         .await?;
     }
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.ended(over).await?;
     svc.app.events.wake();
-    let mut view = own_view(&svc.me(&svc.app.db().await?, &ctx).await?, &ctx)?;
+    let mut view = own_view(&svc.me(&svc.app.db, &ctx).await?, &ctx)?;
     view["changed"] = json!(changed);
     Ok(Json(view))
 }

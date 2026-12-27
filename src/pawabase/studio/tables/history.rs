@@ -4,6 +4,7 @@
 //! was made on top of the one before.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::nothing;
@@ -28,28 +29,12 @@ pub async fn write_down(studio: &Studio, written: Entry<'_>) -> Result<Value> {
         written.changes.iter().map(Change::view).collect(),
         written.changes.iter().filter_map(|c| c.parked.clone()).collect(),
     );
-    let number: i32 = studio
-        .db()
-        .await?
-        .query_one(
-            "INSERT INTO studio.changes (id, resource, number, kind, \
-             summary, changes, before, after, parked, actor) SELECT $1, $2, \
-             coalesce(max(number), 0) + 1, $3, $4, $5, $6, $7, $8, $9 FROM studio.changes \
-             WHERE resource = $2 RETURNING number",
-            &[
-                &written.id,
-                &written.name,
-                &written.kind,
-                &summary,
-                &json!(changes),
-                &written.before,
-                &written.after,
-                &parked,
-                &studio.ctx.actor(),
-            ],
-        )
-        .await?
-        .get(0);
+    let number: i32 = studio.db()
+        .value(sql!("INSERT INTO studio.changes (id, resource, number, kind, \
+             summary, changes, before, after, parked, actor) SELECT {written.id}, {written.name}, \
+             coalesce(max(number), 0) + 1, {written.kind}, {summary}, {json!(changes)}, {written.before}, {written.after}, {parked}, {studio.ctx.actor()} FROM studio.changes \
+             WHERE resource = {written.name} RETURNING number"))
+        .await?;
     Ok(json!({"id": written.id, "number": number}))
 }
 
@@ -96,12 +81,10 @@ pub struct Written {
 pub async fn entry(studio: &Studio, id: &str, kind: &str) -> Result<Written> {
     let r = studio
         .db()
-        .await?
-        .query_opt(
+        .maybe::<Record>(sql!(
             "SELECT resource, changes, before, parked, number FROM \
-             studio.changes WHERE id = $1 AND kind = $2 AND status = 'applied'",
-            &[&id, &kind],
-        )
+             studio.changes WHERE id = {id} AND kind = {kind} AND status = 'applied'"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such change, or it was undone already."))?;
     Ok(Written {
@@ -120,14 +103,11 @@ pub async fn roll_back(studio: &Studio, name: &str, id: &str) -> Result<Value> {
     }
     let newest: i32 = studio
         .db()
-        .await?
-        .query_one(
-            "SELECT max(number) FROM studio.changes WHERE resource = $1 \
-             AND kind = 'apply' AND status = 'applied'",
-            &[&name],
-        )
-        .await?
-        .get(0);
+        .value(sql!(
+            "SELECT max(number) FROM studio.changes WHERE resource = {name} \
+             AND kind = 'apply' AND status = 'applied'"
+        ))
+        .await?;
     if newest != row.number {
         return Err(Error::conflict(
             "Undo the later changes first: they were made on top of this one.",
@@ -159,8 +139,7 @@ pub async fn roll_back(studio: &Studio, name: &str, id: &str) -> Result<Value> {
     settle(studio, name, before).await?;
     studio
         .db()
-        .await?
-        .execute("UPDATE studio.changes SET status = 'rolled_back' WHERE id = $1", &[&id])
+        .run(sql!("UPDATE studio.changes SET status = 'rolled_back' WHERE id = {id}"))
         .await?;
     studio.audit("resource.rolled_back", name, json!({"migration": id})).await?;
     Ok(json!({"id": id, "number": row.number, "status": "rolled_back"}))

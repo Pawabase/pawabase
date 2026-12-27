@@ -1,6 +1,7 @@
 //! From the request to the finished file: reading, checking, storing, and at last giving it its
 //! name.
 
+use ax1s_db::sql;
 use ax1s_http::{FromRequest, HeaderMap, Multipart, Request, Status, header};
 use std::{
     sync::{Arc, atomic::Ordering},
@@ -153,15 +154,13 @@ impl Files {
         arriving: &mut Arriving,
         arrived: &Arrived,
     ) -> Result<Object> {
-        let mut client = self.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &self.app.db;
+        let tx = db.begin().await?;
         self.lock(&tx, &mut [(&upload.bucket.name, upload.key)]).await?;
         let old = self.find(&tx, &upload.bucket.name, upload.key, "FOR UPDATE").await?;
         let new = upload.object(Some(arrived), old.as_ref());
         upload.decide(&new, old.as_ref())?;
-        if tx
-            .execute("DELETE FROM files.loose WHERE blob = $1 AND arriving", &[&arrived.blob])
-            .await?
+        if tx.run(sql!("DELETE FROM files.loose WHERE blob = {arrived.blob} AND arriving")).await?
             == 0
         {
             return Err(upload_stopped());

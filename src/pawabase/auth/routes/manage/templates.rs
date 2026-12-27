@@ -16,10 +16,10 @@ use crate::auth::{
 /// `GET /auth/v1/manage/templates`: all of them, changed or not.
 #[get("/auth/v1/manage/templates")]
 pub async fn list_templates(svc: Svc, _: Admin) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
+    let db = &svc.app.db;
     let mut data = Vec::new();
     for name in templates::names() {
-        data.push(templates::view(&client, name).await?);
+        data.push(templates::view(db, name).await?);
     }
     let total = data.len() as i64;
     Ok(listed(data, 1, total, total))
@@ -28,7 +28,7 @@ pub async fn list_templates(svc: Svc, _: Admin) -> Result<Json<Value>> {
 /// `GET /auth/v1/manage/templates/{name}`: one of them.
 #[get("/auth/v1/manage/templates/{name}")]
 pub async fn read_template(svc: Svc, _: Admin, name: String) -> Result<Json<Value>> {
-    templates::view(&svc.app.db().await?, &name).await.map(Json)
+    templates::view(&svc.app.db, &name).await.map(Json)
 }
 
 /// `PUT /auth/v1/manage/templates/{name}`: keeps one's own version.
@@ -39,20 +39,19 @@ pub async fn save_template(
     name: String,
     Body(template): Body<Template>,
 ) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
-    templates::save(&client, &name, &template).await?;
-    audit(&client, &ctx, "email_template.saved", &name, json!({"subject": template.subject}))
-        .await?;
-    templates::view(&client, &name).await.map(Json)
+    let db = &svc.app.db;
+    templates::save(db, &name, &template).await?;
+    audit(db, &ctx, "email_template.saved", &name, json!({"subject": template.subject})).await?;
+    templates::view(db, &name).await.map(Json)
 }
 
 /// `DELETE /auth/v1/manage/templates/{name}`: goes back to ours.
 #[delete("/auth/v1/manage/templates/{name}")]
 pub async fn reset_template(svc: Svc, ctx: Admin, name: String) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
-    templates::forget(&client, &name).await?;
-    audit(&client, &ctx, "email_template.reset", &name, json!({})).await?;
-    templates::view(&client, &name).await.map(Json)
+    let db = &svc.app.db;
+    templates::forget(db, &name).await?;
+    audit(db, &ctx, "email_template.reset", &name, json!({})).await?;
+    templates::view(db, &name).await.map(Json)
 }
 
 /// Where to send it.
@@ -80,6 +79,6 @@ pub async fn test_email(svc: Svc, ctx: Admin, Body(test): Body<Test>) -> Result<
         .mail(&to, letter.sealed(&crate::engine::id()))
         .await
         .map_err(|(error, _)| Error::new(Status::BAD_GATEWAY, "email_failed", error))?;
-    audit(&svc.app.db().await?, &ctx, "email.tested", &to, json!({})).await?;
+    audit(&svc.app.db, &ctx, "email.tested", &to, json!({})).await?;
     Ok(Json(json!({"sent": true})))
 }

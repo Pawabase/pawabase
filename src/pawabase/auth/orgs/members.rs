@@ -1,8 +1,8 @@
 //! Members: listing them, and the rules for changing them.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Db, Executor, Record, sql};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::{GenericClient, Object};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,27 +26,21 @@ pub struct Find {
 }
 
 /// A page of members, of the whole organization or of one team.
-pub async fn members_of(
-    client: &Object,
-    org: i64,
-    team: Option<&str>,
-    find: &Find,
-) -> Result<Value> {
+pub async fn members_of(db: &Db, org: i64, team: Option<&str>, find: &Find) -> Result<Value> {
     let (page, per_page) = find.paging.read();
     let q = find.q.as_deref().filter(|q| !q.is_empty()).map(like);
-    let rows = client
-        .query(
+    let rows = db
+        .all::<Record>(sql!(
             "SELECT u.id, u.email, u.name, m.role, u.avatar_url, \
                 ARRAY(SELECT t.team FROM auth.org_team_members t WHERE t.org_id = m.org_id \
                 AND t.user_id = u.id ORDER BY 1), m.joined_at, count(*) OVER () \
                 FROM auth.org_members m JOIN auth.users u ON u.id = m.user_id \
-                WHERE m.org_id = $1 AND ($2::text IS NULL OR u.email ILIKE $2 OR u.name ILIKE \
-                $2) AND ($3::text IS NULL OR m.role = $3) \
-                AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM auth.org_team_members t WHERE \
-                t.org_id = m.org_id AND t.user_id = m.user_id AND t.team = $4)) \
-                ORDER BY m.joined_at, u.id LIMIT $5 OFFSET $6",
-            &[&org, &q, &find.role, &team, &per_page, &((page - 1) * per_page)],
-        )
+                WHERE m.org_id = {org} AND ({q}::text IS NULL OR u.email ILIKE {q} OR u.name ILIKE \
+                {q}) AND ({find.role}::text IS NULL OR m.role = {find.role}) \
+                AND ({team}::text IS NULL OR EXISTS (SELECT 1 FROM auth.org_team_members t WHERE \
+                t.org_id = m.org_id AND t.user_id = m.user_id AND t.team = {team})) \
+                ORDER BY m.joined_at, u.id LIMIT {per_page} OFFSET {(page - 1) * per_page}"
+        ))
         .await?;
     let data: Vec<Value> = rows
         .iter()
@@ -71,27 +65,24 @@ pub async fn members_of(
 }
 
 /// The role a member has, or a 404.
-pub async fn role_held(client: &impl GenericClient, org: i64, user: &str) -> Result<String> {
-    Ok(client
-        .query_opt(
-            "SELECT role FROM auth.org_members WHERE org_id = $1 AND user_id = $2",
-            &[&org, &user],
-        )
+pub async fn role_held(db: &dyn Executor, org: i64, user: &str) -> Result<String> {
+    Ok(db
+        .maybe::<Record>(sql!(
+            "SELECT role FROM auth.org_members WHERE org_id = {org} AND user_id = {user}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such member."))?
         .get(0))
 }
 
 /// Refuses leaving an organization without an owner. Hold it first.
-pub async fn another_owner(client: &impl GenericClient, org: i64, user: &str) -> Result<()> {
-    let left: bool = client
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id = $1 AND role = \
-                $2 AND user_id <> $3)",
-            &[&org, &OWNER, &user],
-        )
-        .await?
-        .get(0);
+pub async fn another_owner(db: &dyn Executor, org: i64, user: &str) -> Result<()> {
+    let left: bool = db
+        .value(sql!(
+            "SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id = {org} AND role = \
+                {OWNER} AND user_id <> {user})"
+        ))
+        .await?;
     if left {
         Ok(())
     } else {
@@ -115,14 +106,12 @@ pub fn may_change(
 }
 
 /// Refuses one more member when every seat is taken. Hold the organization first.
-pub async fn seat(client: &impl GenericClient, org: &Details) -> Result<()> {
+pub async fn seat(db: &dyn Executor, org: &Details) -> Result<()> {
     let Some(most) = org.max_members else {
         return Ok(());
     };
-    let taken: i64 = client
-        .query_one("SELECT count(*) FROM auth.org_members WHERE org_id = $1", &[&org.id])
-        .await?
-        .get(0);
+    let taken: i64 =
+        db.value(sql!("SELECT count(*) FROM auth.org_members WHERE org_id = {org.id}")).await?;
     if taken < i64::from(most) {
         Ok(())
     } else {

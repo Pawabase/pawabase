@@ -1,6 +1,7 @@
 //! Everywhere a policy is used. One in use cannot be deleted.
 
 use crate::engine::{App, Result, catalog::Rule};
+use ax1s_db::{Record, sql};
 use serde_json::json;
 
 use crate::tables::policies::check::mentions;
@@ -34,9 +35,8 @@ pub(crate) fn tables_and_places_using(
 /// What other parts of the server wrote down: `(policy, place)`.
 pub(crate) async fn places_elsewhere(app: &App) -> Result<Vec<(String, String)>> {
     Ok(app
-        .db()
-        .await?
-        .query("SELECT policy, place FROM pb.policy_uses", &[])
+        .db
+        .all::<Record>(sql!("SELECT policy, place FROM pb.policy_uses"))
         .await?
         .iter()
         .map(|r| (r.get(0), r.get(1)))

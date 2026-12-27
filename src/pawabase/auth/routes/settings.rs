@@ -13,7 +13,7 @@ use crate::auth::{config, mail::must_confirm, service::Svc};
 #[get("/auth/v1/settings")]
 pub async fn settings(svc: Svc, _: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
-    let providers = config::providers(&svc.app.db().await?).await?;
+    let providers = config::providers(&svc.app.db).await?;
     let policy = &settings.password_policy;
     Ok(Json(json!({
         "signup_enabled": settings.signup_enabled,

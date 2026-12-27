@@ -2,6 +2,7 @@
 
 use crate::engine::policy::{Params, ident};
 use crate::engine::{Error, Result};
+use ax1s_db::Record;
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -77,14 +78,10 @@ pub async fn rows(studio: &Studio, schema: &str, name: &str, query: &Asked) -> R
     let from = format!("{}.{} t", ident(schema), ident(name));
     let data: Vec<Value> = studio
         .db()
-        .await?
-        .query(
-            &format!(
-                "SELECT to_jsonb(x) FROM (SELECT * FROM \
+        .all::<Record>(params.query(&format!(
+            "SELECT to_jsonb(x) FROM (SELECT * FROM \
              {from}{filter}{order} LIMIT {limit} OFFSET {offset}) x"
-            ),
-            &params.refs(),
-        )
+        )))
         .await?
         .iter()
         .map(|r| r.get::<_, Value>(0))
@@ -107,10 +104,8 @@ pub async fn rows(studio: &Studio, schema: &str, name: &str, query: &Asked) -> R
         Some(
             studio
                 .db()
-                .await?
-                .query_one(&format!("SELECT count(*) FROM {from}{filter}"), &params.refs())
-                .await?
-                .get(0),
+                .value(params.query(&format!("SELECT count(*) FROM {from}{filter}")))
+                .await?,
         )
     };
     Ok(json!({"data": data, "limit": limit, "offset": offset, "total": total}))

@@ -8,11 +8,11 @@ mod collect;
 mod program;
 mod unusual;
 
+use ax1s_db::{Executor, sql};
 use std::{sync::Arc, time::Duration};
 
 use crate::engine::App;
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 
 const EVERY: Duration = Duration::from_secs(30);
 
@@ -42,7 +42,7 @@ pub fn start(app: &Arc<App>) {
 
 /// Writes numbers down, all under the same time.
 pub async fn keep(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     at: DateTime<Utc>,
     measured: Measured,
 ) -> crate::engine::Result<()> {
@@ -52,12 +52,10 @@ pub async fn keep(
     let sources: Vec<&String> = measured.iter().map(|(source, _, _)| source).collect();
     let names: Vec<&String> = measured.iter().map(|(_, name, _)| name).collect();
     let values: Vec<f64> = measured.iter().map(|(_, _, value)| *value).collect();
-    client
-        .execute(
-            "INSERT INTO control.metrics
-            SELECT $1, * FROM unnest($2::text[], $3::text[], $4::float8[])",
-            &[&at, &sources, &names, &values],
-        )
-        .await?;
+    db.run(sql!(
+        "INSERT INTO control.metrics
+            SELECT {at}, * FROM unnest({sources}::text[], {names}::text[], {values}::float8[])"
+    ))
+    .await?;
     Ok(())
 }

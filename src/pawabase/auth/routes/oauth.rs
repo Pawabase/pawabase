@@ -3,6 +3,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Open, Result, crypto::same, events::Events};
+use ax1s_db::{Record, sql};
 use ax1s_http::{Form, HeaderMap, Query, Response, Status, delete, get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,9 +37,9 @@ pub async fn start(svc: Svc, ctx: Open, provider: String, Query(sent): Query<Sta
 
 /// That page. The token is not used up by looking.
 async fn ask_link(svc: &Svc, provider: &str, token: &str, to: Option<&str>) -> Result<Response> {
-    let client = svc.app.db().await?;
-    let code = codes::look(&client, codes::LINK, token).await?;
-    let user = User::by_id(&client, &code.user_id.ok_or_else(spent)?).await?.ok_or_else(spent)?;
+    let db = &svc.app.db;
+    let code = codes::look(db, codes::LINK, token).await?;
+    let user = User::by_id(db, &code.user_id.ok_or_else(spent)?).await?.ok_or_else(spent)?;
     let to = to
         .map(|to| format!("<input type=hidden name=redirect_to value=\"{}\">", escape(to)))
         .unwrap_or_default();
@@ -77,12 +78,9 @@ pub async fn start_link(
         if from != ours && !same_site {
             return Err(Error::forbidden("Open the link from the app again."));
         }
-        let code = codes::take(
-            &svc.app.db().await?,
-            codes::LINK,
-            sent.link_token.as_deref().ok_or_else(spent)?,
-        )
-        .await?;
+        let code =
+            codes::take(&svc.app.db, codes::LINK, sent.link_token.as_deref().ok_or_else(spent)?)
+                .await?;
         if code.data["provider"] != json!(provider) {
             return Err(spent());
         }
@@ -136,8 +134,8 @@ pub struct Exchange {
 #[post("/auth/v1/token/exchange")]
 pub async fn exchange(svc: Svc, ctx: Ctx, Body(sent): Body<Exchange>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
-    let client = svc.app.db().await?;
-    let code = codes::take(&client, codes::EXCHANGE, &sent.code).await?;
+    let db = &svc.app.db;
+    let code = codes::take(db, codes::EXCHANGE, &sent.code).await?;
     let good = match (code.data["challenge"].as_str(), &sent.code_verifier) {
         (Some(challenge), Some(verifier)) => same(challenge, &challenge_of(verifier)),
         (None, None) => true,
@@ -146,8 +144,8 @@ pub async fn exchange(svc: Svc, ctx: Ctx, Body(sent): Body<Exchange>) -> Result<
     if !good {
         return Err(spent());
     }
-    let user = User::by_id(&client, &code.user_id.ok_or_else(spent)?).await?.ok_or_else(spent)?;
-    drop(client);
+    let user = User::by_id(db, &code.user_id.ok_or_else(spent)?).await?.ok_or_else(spent)?;
+    drop(db);
     svc.sign_in_whole(
         &ctx,
         &user,
@@ -172,14 +170,14 @@ pub async fn link(svc: Svc, ctx: Ctx, Query(sent): Query<Link>) -> Result<Json<V
     Provider::load(&svc, &sent.provider).await?.ok_or_else(|| {
         Error::not_found("This project has no such provider.").code("provider_not_found")
     })?;
-    let client = svc.app.db().await?;
-    let user = svc.me(&client, &ctx).await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
     svc.second_step(&ctx, &user)?;
     if user.anonymous {
         return Err(Error::conflict("A guest makes a full account first.").code("anonymous"));
     }
     let token = codes::issue(
-        &client,
+        db,
         codes::LINK,
         Some(&user.id),
         None,
@@ -199,17 +197,16 @@ pub async fn link(svc: Svc, ctx: Ctx, Query(sent): Query<Link>) -> Result<Json<V
 /// `DELETE /auth/v1/identities/{id}`: takes a provider away, unless it is the last way in.
 #[delete("/auth/v1/identities/{id}")]
 pub async fn unlink(svc: Svc, ctx: Ctx, id: i64) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let user = svc.me(&client, &ctx).await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
     svc.second_step(&ctx, &user)?;
-    let tx = client.transaction().await?;
-    tx.query_one("SELECT 1 FROM auth.users WHERE id = $1 FOR UPDATE", &[&user.id]).await?;
+    let tx = db.begin().await?;
+    tx.one::<Record>(sql!("SELECT 1 FROM auth.users WHERE id = {user.id} FOR UPDATE")).await?;
     let Some(row) = tx
-        .query_opt(
-            "DELETE FROM auth.identities WHERE id = $1 \
-                AND user_id = $2 RETURNING provider",
-            &[&id, &user.id],
-        )
+        .maybe::<Record>(sql!(
+            "DELETE FROM auth.identities WHERE id = {id} \
+                AND user_id = {user.id} RETURNING provider"
+        ))
         .await?
     else {
         return Err(Error::not_found("There is no such identity."));

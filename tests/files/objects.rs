@@ -1,5 +1,6 @@
 //! Files come in whole or not at all, go out in parts, and are only for those a policy lets.
 use crate::common::*;
+use ax1s_db::{Record, sql};
 use ax1s_http::Body;
 use bytes::Bytes;
 use futures::StreamExt;
@@ -125,10 +126,8 @@ async fn there_and_back() {
     );
     let events: Vec<Value> = s
         .app
-        .db()
-        .await
-        .unwrap()
-        .query("SELECT data FROM pb.events WHERE type = 'file.created' ORDER BY seq", &[])
+        .db
+        .all::<Record>(sql!("SELECT data FROM pb.events WHERE type = 'file.created' ORDER BY seq"))
         .await
         .unwrap()
         .iter()
@@ -170,10 +169,8 @@ async fn only_whole_files() {
     assert_eq!(s.http.get(path).await.body, b"first");
     // a database that will not have it, once the bytes are stored
     s.app
-        .db()
-        .await
-        .unwrap()
-        .batch_execute("ALTER TABLE files.objects ADD CONSTRAINT no CHECK (name <> 'no.txt')")
+        .db
+        .script("ALTER TABLE files.objects ADD CONSTRAINT no CHECK (name <> 'no.txt')")
         .await
         .unwrap();
     assert_eq!(put(&s.http, "/storage/v1/object/docs/no.txt", "text/plain", "x").await.status, 422);

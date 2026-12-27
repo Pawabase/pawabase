@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -42,17 +43,16 @@ pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Re
         i.user_id = u.id AND i.provider = $4)) \
         AND ($5::bool IS NULL OR (u.blocked_at IS NOT NULL) = $5)";
     let (pattern, id) = (q.map(like), q.unwrap_or_default());
-    let client = svc.app.db().await?;
-    let total: i64 = client
-        .query_one(
-            &format!("SELECT count(*) FROM auth.users u {which}"),
+    let db = &svc.app.db;
+    let total: i64 = db
+        .value(Sql::numbered(
+            format!("SELECT count(*) FROM auth.users u {which}"),
             &[&pattern, &id, &find.role, &find.provider, &find.blocked],
-        )
-        .await?
-        .get(0);
-    let rows = client
-        .query(
-            &format!("{SELECT} {which} ORDER BY u.created_at DESC, u.id LIMIT $6 OFFSET $7"),
+        ))
+        .await?;
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!("{SELECT} {which} ORDER BY u.created_at DESC, u.id LIMIT $6 OFFSET $7"),
             &[
                 &pattern,
                 &id,
@@ -62,7 +62,7 @@ pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Re
                 &per_page,
                 &((page - 1) * per_page),
             ],
-        )
+        ))
         .await?;
     Ok(listed(rows.iter().map(|row| User::read(row).admin_view()).collect(), page, per_page, total))
 }
@@ -78,8 +78,8 @@ pub async fn create_user(
     let settings = svc.settings().await?;
     let email = users::email(new.email.as_deref().unwrap_or_default())?;
     let hash = new.hash(&svc, &settings, &email).await?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     if let Some(roles) = &new.roles {
         users::roles_exist(&tx, roles).await?;
     }
@@ -110,7 +110,7 @@ pub async fn create_user(
         }
     })?;
     if new.blocked == Some(true) {
-        tx.execute("UPDATE auth.users SET blocked_at = now() WHERE id = $1", &[&user.id]).await?;
+        tx.run(sql!("UPDATE auth.users SET blocked_at = now() WHERE id = {user.id}")).await?;
     }
     audit(&tx, &ctx, "user.created", &user.id, json!({"email": email})).await?;
     let user = User::by_id(&tx, &user.id).await?.ok_or_else(nobody)?;
@@ -122,7 +122,7 @@ pub async fn create_user(
 /// `GET /auth/v1/manage/users/{id}`: one of them.
 #[get("/auth/v1/manage/users/{id}")]
 pub async fn read_user(svc: Svc, _: Admin, id: String) -> Result<Json<Value>> {
-    Ok(Json(User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(nobody)?.admin_view()))
+    Ok(Json(User::by_id(&svc.app.db, &id).await?.ok_or_else(nobody)?.admin_view()))
 }
 
 /// `PATCH /auth/v1/manage/users/{id}`: changes one. A new password or a block ends their sessions.
@@ -135,7 +135,7 @@ pub async fn change_user(
 ) -> Result<Json<Value>> {
     change.check()?;
     let settings = svc.settings().await?;
-    let before = User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(nobody)?;
+    let before = User::by_id(&svc.app.db, &id).await?.ok_or_else(nobody)?;
     let email = change
         .email
         .as_deref()
@@ -153,40 +153,25 @@ pub async fn change_user(
         change.username.as_deref().map(users::username).transpose()?,
         change.avatar_url.as_deref().map(users::avatar).transpose()?,
     );
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     // a new address is not confirmed because the old one was
     let verified = change.email_verified.or(email.is_some().then_some(false));
     let done = tx
-        .execute(
-            "UPDATE auth.users SET email = coalesce($2, email), name = coalesce($3, \
-                name), username = coalesce($4, username), avatar_url = CASE WHEN $5 THEN $6 \
-                ELSE avatar_url END, app_metadata = coalesce($7, app_metadata), \
-                user_metadata = coalesce($8, user_metadata), password = coalesce($9, \
-                password), password_changed_at = CASE WHEN $9::text IS NOT NULL THEN now() \
-                ELSE password_changed_at END, email_verified_at = CASE $10::bool WHEN true \
-                THEN coalesce(CASE WHEN $2::text IS NULL THEN email_verified_at END, \
+        .run(sql!("UPDATE auth.users SET email = coalesce({email}, email), name = coalesce({name}, \
+                name), username = coalesce({username}, username), avatar_url = CASE WHEN {avatar.is_some()} THEN {avatar.flatten()} \
+                ELSE avatar_url END, app_metadata = coalesce({change.app_metadata}, app_metadata), \
+                user_metadata = coalesce({change.user_metadata}, user_metadata), password = coalesce({hash}, \
+                password), password_changed_at = CASE WHEN {hash}::text IS NOT NULL THEN now() \
+                ELSE password_changed_at END, email_verified_at = CASE {verified}::bool WHEN true \
+                THEN coalesce(CASE WHEN {email}::text IS NULL THEN email_verified_at END, \
                 now()) WHEN false THEN NULL ELSE email_verified_at END, \
-                blocked_at = CASE $11::bool WHEN true THEN coalesce(blocked_at, \
+                blocked_at = CASE {change.blocked}::bool WHEN true THEN coalesce(blocked_at, \
                 now()) WHEN false THEN NULL ELSE blocked_at END, updated_at = now() \
-                WHERE id = $1",
-            &[
-                &id,
-                &email,
-                &name,
-                &username,
-                &avatar.is_some(),
-                &avatar.flatten(),
-                &change.app_metadata,
-                &change.user_metadata,
-                &hash,
-                &verified,
-                &change.blocked,
-            ],
-        )
+                WHERE id = {id}"))
         .await
         .map_err(|e| {
-            if e.code().is_some_and(|c| c.code() == "23505") {
+            if e.code_str() == "unique" {
                 Error::conflict("Someone has that address or username already.")
                     .code("already_exists")
             } else {
@@ -242,7 +227,7 @@ pub async fn change_user(
     .await?;
     let user = User::by_id(&tx, &id).await?.ok_or_else(nobody)?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.ended(over).await?;
     if hash.is_some()
         && let Some(email) = &user.email
@@ -256,11 +241,11 @@ pub async fn change_user(
 /// `DELETE /auth/v1/manage/users/{id}`: deletes one, with everything that is theirs here.
 #[delete("/auth/v1/manage/users/{id}")]
 pub async fn delete_user(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let over = sessions::end_all(&tx, &id).await?;
     let row = tx
-        .query_opt("DELETE FROM auth.users WHERE id = $1 RETURNING email", &[&id])
+        .maybe::<Record>(sql!("DELETE FROM auth.users WHERE id = {id} RETURNING email"))
         .await?
         .ok_or_else(nobody)?;
     let email: Option<String> = row.get(0);
@@ -268,7 +253,7 @@ pub async fn delete_user(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
     Events::emit(&tx, "auth.user.deleted", &json!({"user_id": id, "email": email}), ctx.actor(), 0)
         .await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.ended(over).await?;
     svc.app.events.wake();
     Ok(Status::NO_CONTENT)

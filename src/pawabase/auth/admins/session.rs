@@ -1,10 +1,10 @@
 //! An admin's sessions and tokens. They are for Studio only: apps refuse them.
 
 use crate::engine::{Ctx, Error, Result, app::audit, keys::STUDIO};
+use ax1s_db::{Executor, Record, sql};
 use ax1s_http::HeaderMap;
 use ax1s_http::header::AUTHORIZATION;
 use chrono::Utc;
-use deadpool_postgres::GenericClient;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,21 +18,26 @@ const SESSION_HOURS: i32 = 24 * 7;
 
 /// Starts a session for an admin whose password is still the one that was checked.
 pub async fn open_session(svc: &Svc, ctx: &Ctx, id: &str, hash: &str) -> Result<Value> {
-    let client = svc.app.db().await?;
+    let db = &svc.app.db;
     let sid = users::new_id();
-    let row = client
-        .query_opt(
-            "WITH a AS (UPDATE auth.admins SET last_sign_in_at = now() WHERE id = $2 AND \
-                password = $3 RETURNING id, email, name), made AS (INSERT INTO \
-                auth.admin_sessions (id, admin_id, ip, user_agent, expires_at) SELECT $1, id, \
-                $4, $5, now() + make_interval(hours => $6) FROM a) \
-                SELECT id, email, name FROM a",
-            &[&sid, &id, &hash, &ctx.ip, &ctx.agent, &SESSION_HOURS],
-        )
+    let row = db
+        .maybe::<Record>(sql!(
+            "WITH a AS (UPDATE auth.admins SET last_sign_in_at = now() WHERE id = {id} AND \
+                password = {hash} RETURNING id, email, name), made AS (INSERT INTO \
+                auth.admin_sessions (id, admin_id, ip, user_agent, expires_at) SELECT {sid}, id, \
+                {ctx.ip}, {ctx.agent}, now() + make_interval(hours => {SESSION_HOURS}) FROM a) \
+                SELECT id, email, name FROM a"
+        ))
         .await?
         .ok_or_else(|| Error::unauthorized("Sign in again."))?;
-    audit(&client, ctx, "admin.signed_in", row.get(1), json!({})).await?;
-    Ok(wire(svc, &sid, row.get(0), row.get(1), row.get(2)))
+    audit(db, ctx, "admin.signed_in", &row.get::<_, String>(1), json!({})).await?;
+    Ok(wire(
+        svc,
+        &sid,
+        &row.get::<_, String>(0),
+        &row.get::<_, String>(1),
+        &row.get::<_, String>(2),
+    ))
 }
 
 /// What Studio gets after signing in or refreshing.
@@ -74,11 +79,8 @@ pub fn claims(svc: &Svc, headers: &HeaderMap) -> Result<Claims> {
 }
 
 /// Ends all of an admin's sessions. Gives back which, so their tokens can be refused.
-pub async fn end(client: &impl GenericClient, id: &str) -> Result<Vec<String>> {
-    Ok(client
-        .query("DELETE FROM auth.admin_sessions WHERE admin_id = $1 RETURNING id", &[&id])
-        .await?
-        .iter()
-        .map(|row| row.get(0))
-        .collect())
+pub async fn end(db: &dyn Executor, id: &str) -> Result<Vec<String>> {
+    Ok(db
+        .values(sql!("DELETE FROM auth.admin_sessions WHERE admin_id = {id} RETURNING id"))
+        .await?)
 }

@@ -1,6 +1,7 @@
 //! Buckets: what may be in one, and who may reach it.
 
 use crate::engine::Result;
+use ax1s_db::{Record, sql};
 use serde_json::{Map, Value, json};
 
 use crate::studio::answer::{Answer, done};
@@ -98,8 +99,7 @@ pub async fn one(studio: &Studio, name: &str) -> Result<Answer> {
 pub async fn save(studio: &Studio, name: &str, body: Value) -> Result<Answer> {
     let there = studio
         .db()
-        .await?
-        .query_opt("SELECT 1 FROM files.buckets WHERE name = $1", &[&name])
+        .maybe::<Record>(sql!("SELECT 1 FROM files.buckets WHERE name = {name}"))
         .await?
         .is_some();
     let mut wish = sent(&body);

@@ -163,7 +163,7 @@ async fn events_start_functions_once_with_two_servers() {
     tokio::time::sleep(Duration::from_millis(300)).await; // the other server hears of it
     for n in 0..30 {
         Events::emit(
-            &world.app.db().await.unwrap(),
+            &world.app.db,
             if n % 3 == 0 { "users.created" } else { "orders.created" },
             &json!({"n": n}),
             None,
@@ -174,14 +174,12 @@ async fn events_start_functions_once_with_two_servers() {
     }
     // a change nobody rolled back happened; one that was did not
     {
-        let mut client = world.app.db().await.unwrap();
-        let tx = client.transaction().await.unwrap();
+        let db = &world.app.db;
+        let tx = db.begin().await.unwrap();
         Events::emit(&tx, "orders.created", &json!({"n": 99}), None, 0).await.unwrap();
-        tx.rollback().await.unwrap();
+        tx.undo().await.unwrap();
     }
-    Events::emit(&world.app.db().await.unwrap(), "orders.created", &json!({"n": 100}), None, 6)
-        .await
-        .unwrap(); // set off by functions too many times over
+    Events::emit(&world.app.db, "orders.created", &json!({"n": 100}), None, 6).await.unwrap(); // set off by functions too many times over
     world.app.events.wake();
     other.app.events.wake();
     world

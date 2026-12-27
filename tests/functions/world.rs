@@ -1,5 +1,6 @@
 //! A project with only this part in it, and stand-ins for the parts functions call.
 
+use ax1s_db::{Record, Sql};
 use ax1s_http::{Axis, HeaderMap, IntoResponse, Request, Response, Status, any, get, options};
 use pawabase::engine::{
     App, Caller, Ctx, Json,
@@ -119,10 +120,10 @@ impl World {
         (answer.status.as_u16(), answer.json())
     }
     pub async fn sql(&self, sql: &str) {
-        self.app.db().await.unwrap().batch_execute(sql).await.unwrap();
+        self.app.db.script(sql).await.unwrap();
     }
     pub async fn number(&self, sql: &str) -> i64 {
-        self.app.db().await.unwrap().query_one(sql, &[]).await.unwrap().get(0)
+        self.app.db.one::<Record>(Sql::raw(sql)).await.unwrap().get(0)
     }
     /// Asks until the answer is as it should be.
     pub async fn until(&self, path: &str, seconds: u64, yes: impl Fn(&Value) -> bool) -> Value {

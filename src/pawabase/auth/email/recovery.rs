@@ -1,7 +1,7 @@
 //! A new password for someone who lost theirs.
 
 use crate::engine::{Ctx, Result, events::Events};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 use serde_json::{Value, json};
 
 use crate::auth::{
@@ -13,8 +13,8 @@ use crate::auth::{
 };
 
 /// Whether a recovery link still works, for the page it opens.
-pub async fn can_recover(client: &impl GenericClient, token: &str) -> bool {
-    codes::look(client, codes::RECOVERY, token).await.is_ok()
+pub async fn can_recover(db: &dyn Executor, token: &str) -> bool {
+    codes::look(db, codes::RECOVERY, token).await.is_ok()
 }
 
 /// A new password for whoever has the mail. Everyone who was signed in is not any more, and other
@@ -24,21 +24,19 @@ pub async fn can_recover(client: &impl GenericClient, token: &str) -> bool {
 pub async fn new_password(svc: &Svc, ctx: &Ctx, token: &str, password: &str) -> Result<Value> {
     let settings = svc.settings().await?;
     // a password that is not good enough does not use the link up
-    let email =
-        codes::look(&svc.app.db().await?, codes::RECOVERY, token).await?.email.ok_or_else(spent)?;
+    let email = codes::look(&svc.app.db, codes::RECOVERY, token).await?.email.ok_or_else(spent)?;
     settings.password_policy.check(password, &email)?;
     let hash = svc.passwords.hash(password).await?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let id = codes::take(&tx, codes::RECOVERY, token).await?.user_id.ok_or_else(spent)?;
     users::claim(&tx, &id).await?;
     if tx
-        .execute(
-            "UPDATE auth.users SET password = $2, password_changed_at = now(), \
-                updated_at = now() WHERE id = $1 \
-                AND lower(email) = $3 AND blocked_at IS NULL",
-            &[&id, &hash, &email],
-        )
+        .run(sql!(
+            "UPDATE auth.users SET password = {hash}, password_changed_at = now(), \
+                updated_at = now() WHERE id = {id} \
+                AND lower(email) = {email} AND blocked_at IS NULL"
+        ))
         .await?
         == 0
     {
@@ -58,7 +56,7 @@ pub async fn new_password(svc: &Svc, ctx: &Ctx, token: &str, password: &str) -> 
     .await?;
     svc.queue_mail(&tx, "password_changed", &email, json!({})).await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.ended(over).await?;
     svc.forgive("password", &email);
     svc.app.events.wake();

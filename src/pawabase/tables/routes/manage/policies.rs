@@ -1,6 +1,7 @@
 //! `/rest/v1/manage/policies`: policies with a name of their own.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::{collections::HashMap, sync::Arc};
 
@@ -38,13 +39,12 @@ pub async fn list(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>> {
     let q = query.get("q").map(|q| q.to_lowercase()).unwrap_or_default();
-    let client = app.db().await?;
-    let rows = client
-        .query(
+    let db = &app.db;
+    let rows = db
+        .all::<Record>(sql!(
             "SELECT name, condition, description, updated_at FROM \
-             pb.policies ORDER BY name",
-            &[],
-        )
+             pb.policies ORDER BY name"
+        ))
         .await?;
     let elsewhere = places_elsewhere(&app).await?;
     let conditions: Vec<(String, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
@@ -89,21 +89,16 @@ pub async fn create(
         return Err(Error::invalid(format!("\"{name}\" cannot be a policy's name.")));
     }
     check_condition(&app, &name, &condition)?;
-    let made = app
-        .db()
-        .await?
-        .execute(
-            "INSERT INTO pb.policies (name, condition, description) VALUES \
-             ($1, $2, $3) ON CONFLICT (name) DO NOTHING",
-            &[&name, &condition, &body.description.clone().unwrap_or_default()],
-        )
+    let made = app.db
+        .run(sql!("INSERT INTO pb.policies (name, condition, description) VALUES \
+             ({name}, {condition}, {body.description.clone().unwrap_or_default()}) ON CONFLICT (name) DO NOTHING"))
         .await?;
     if made == 0 {
         return Err(Error::conflict(format!("There is a policy called \"{name}\" already."))
             .code("already_exists"));
     }
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "policy.created", &name, condition.clone()).await?;
+    audit(&app.db, &ctx, "policy.created", &name, condition.clone()).await?;
     Ok((
         Status::CREATED,
         Json(json!({
@@ -153,18 +148,16 @@ pub async fn change(
         }
     }
     let row = app
-        .db()
-        .await?
-        .query_opt(
-            "UPDATE pb.policies SET condition = coalesce($2, condition), \
-             description = coalesce($3, description), updated_at = now() \
-             WHERE name = $1 RETURNING condition, description",
-            &[&name, &body.condition, &body.description],
-        )
+        .db
+        .maybe::<Record>(sql!(
+            "UPDATE pb.policies SET condition = coalesce({body.condition}, condition), \
+             description = coalesce({body.description}, description), updated_at = now() \
+             WHERE name = {name} RETURNING condition, description"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such policy."))?;
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "policy.changed", &name, row.get(0)).await?;
+    audit(&app.db, &ctx, "policy.changed", &name, row.get(0)).await?;
     Ok(Json(json!({
         "name": name,
         "condition": row.get::<_, Value>(0),
@@ -189,10 +182,10 @@ pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
             .code("in_use")
             .details(json!({"used_by": uses})));
     }
-    if app.db().await?.execute("DELETE FROM pb.policies WHERE name = $1", &[&name]).await? == 0 {
+    if app.db.run(sql!("DELETE FROM pb.policies WHERE name = {name}")).await? == 0 {
         return Err(Error::not_found("There is no such policy."));
     }
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "policy.deleted", &name, json!({})).await?;
+    audit(&app.db, &ctx, "policy.deleted", &name, json!({})).await?;
     Ok(Status::NO_CONTENT)
 }

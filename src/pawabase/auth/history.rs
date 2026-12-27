@@ -1,7 +1,7 @@
 //! What happened to accounts: signing in, failing to, and changes to how one signs in.
 
 use crate::engine::{Ctx, Result, trace};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 use serde_json::json;
 
 use crate::auth::users::User;
@@ -28,12 +28,7 @@ impl<'a> Entry<'a> {
 }
 
 /// Writes it to `auth.history`, and to the server's log.
-pub async fn note(
-    client: &impl GenericClient,
-    ctx: &Ctx,
-    success: bool,
-    entry: Entry<'_>,
-) -> Result<()> {
+pub async fn note(db: &dyn Executor, ctx: &Ctx, success: bool, entry: Entry<'_>) -> Result<()> {
     trace::say(trace::Line {
         user: entry.user.map(Into::into),
         action: Some(format!("auth.{}", entry.kind)),
@@ -54,26 +49,9 @@ pub async fn note(
             ),
         )
     });
-    let sql = client
-        .prepare_cached(
-            "INSERT INTO auth.history (user_id, email, kind, method, success, reason, ip, \
-                user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .await?;
-    client
-        .execute(
-            &sql,
-            &[
-                &entry.user,
-                &entry.email,
-                &entry.kind,
-                &entry.method,
-                &success,
-                &entry.reason,
-                &ctx.ip,
-                &ctx.agent,
-            ],
-        )
+    db
+        .run(sql!("INSERT INTO auth.history (user_id, email, kind, method, success, reason, ip, \
+                user_agent) VALUES ({entry.user}, {entry.email}, {entry.kind}, {entry.method}, {success}, {entry.reason}, {ctx.ip}, {ctx.agent})"))
         .await?;
     Ok(())
 }

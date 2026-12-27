@@ -1,5 +1,6 @@
 //! The same counts by something else than time: by route, address, key, country, status or program.
 
+use ax1s_db::{Record, Sql, sql};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::engine::{Error, Result};
@@ -44,30 +45,27 @@ pub async fn breakdown(
     let since = Utc::now() - TimeDelta::minutes(minutes + 5);
     // a route's name starts with the part that answers it
     let of = service.map(|n| format!("{n} ")).unwrap_or_default();
-    let client = studio.db().await?;
-    let rows = client
-        .query(
-            &format!(
+    let db = studio.db();
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT name, sum(e5)::bigint, {SUMS}, sum(e4)::bigint, \
              (sum(dur_us) / greatest(sum(n), 1))::bigint FROM control.dims WHERE dim = $1 AND \
              bucket >= $2 AND starts_with(name, $3) GROUP BY 1 ORDER BY {order} DESC, 1 LIMIT \
              $4"
             ),
             &[&by, &since, &of, &limit],
-        )
+        ))
         .await?;
-    let total: i64 = client
-        .query_one(
+    let total: i64 = db
+        .value(sql!(
             "SELECT coalesce(sum(n), 0)::bigint FROM control.dims WHERE \
-             dim = $1 AND bucket >= $2 AND starts_with(name, $3)",
-            &[&by, &since, &of],
-        )
-        .await?
-        .get(0);
+             dim = {by} AND bucket >= {since} AND starts_with(name, {of})"
+        ))
+        .await?;
     // a key is known by its name
     let names: HashMap<String, String> = if by == "key" {
-        client
-            .query("SELECT id, name FROM pb.api_keys", &[])
+        db.all::<Record>(sql!("SELECT id, name FROM pb.api_keys"))
             .await?
             .iter()
             .map(|r| (r.get(0), r.get(1)))
@@ -120,9 +118,8 @@ pub async fn routes(studio: &Studio, minutes: i64, service: &str, limit: i64) ->
     let stamps: Vec<i64> = (first..=now).step_by(step as usize).collect();
     let rows = studio
         .db()
-        .await?
-        .query(
-            &format!(
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT name, {}, sum(n)::bigint, sum(e4)::bigint, \
              sum(e5)::bigint, sum(bytes_in)::bigint, sum(bytes_out)::bigint FROM control.dims \
              WHERE dim = 'route' AND bucket >= to_timestamp($1::float8) AND starts_with(name, \
@@ -130,7 +127,7 @@ pub async fn routes(studio: &Studio, minutes: i64, service: &str, limit: i64) ->
                 slot("bucket", step)
             ),
             &[&(first as f64), &format!("{service} ")],
-        )
+        ))
         .await?;
     let mut all: BTreeMap<String, [Vec<i64>; 5]> = BTreeMap::new();
     for r in &rows {
@@ -177,15 +174,14 @@ pub async fn one(studio: &Studio, minutes: i64, by: &str, name: &str) -> Result<
     };
     let rows = studio
         .db()
-        .await?
-        .query(
-            &format!(
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {}, {SUMS}, sum(e4)::bigint, sum(e5)::bigint FROM \
              control.dims WHERE dim = $1 AND name = $2 AND bucket >= $3 GROUP BY 1 ORDER BY 1",
                 slot("bucket", step)
             ),
             &[&by, &name, &(Utc::now() - TimeDelta::minutes(minutes + 5))],
-        )
+        ))
         .await?;
     let sums: Vec<(i64, Sum)> = rows
         .iter()

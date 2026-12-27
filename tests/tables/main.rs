@@ -1,3 +1,4 @@
+use ax1s_db::{Record, sql};
 use pawabase::engine::testing::{Client, PUBLISHABLE, SECRET, app};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -145,9 +146,9 @@ async fn rows_belong_to_who_made_them() {
     ok!(ann.ask("DELETE", &at, Value::Null).await, 204);
     ok!(ann.get(&at).await, 404);
     // what changed was written down, by whom
-    let client = app.db().await.unwrap();
-    let events: Vec<(String, Option<String>)> = client
-        .query("SELECT type, actor FROM pb.events ORDER BY seq", &[])
+    let db = &app.db;
+    let events: Vec<(String, Option<String>)> = db
+        .all::<Record>(sql!("SELECT type, actor FROM pb.events ORDER BY seq"))
         .await
         .unwrap()
         .iter()

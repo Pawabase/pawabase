@@ -2,11 +2,11 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, delete, get, patch, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use crate::auth::{
     orgs::{COLUMNS, Details},
@@ -19,7 +19,7 @@ use crate::auth::{
 const MEMBERS: &str = "(SELECT count(*) FROM auth.org_members m WHERE m.org_id = o.id)";
 
 /// One organization, with how many members it has.
-fn org_view(row: &Row) -> Value {
+fn org_view(row: &Record) -> Value {
     let mut view = Details::read(row).view();
     view["members"] = json!(row.get::<_, i64>(9));
     view
@@ -46,19 +46,21 @@ pub async fn list_orgs(svc: Svc, _: Admin, Query(find): Query<FindOrgs>) -> Resu
     let q = find.q.as_deref().filter(|q| !q.is_empty()).map(like);
     let which = "WHERE ($1::text IS NULL OR o.slug ILIKE $1 OR o.name ILIKE $1) \
         AND ($2::bool IS NULL OR (o.suspended_at IS NOT NULL) = $2)";
-    let client = svc.app.db().await?;
-    let total: i64 = client
-        .query_one(&format!("SELECT count(*) FROM auth.orgs o {which}"), &[&q, &find.suspended])
-        .await?
-        .get(0);
-    let rows = client
-        .query(
-            &format!(
+    let db = &svc.app.db;
+    let total: i64 = db
+        .value(Sql::numbered(
+            format!("SELECT count(*) FROM auth.orgs o {which}"),
+            &[&q, &find.suspended],
+        ))
+        .await?;
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {COLUMNS}, {MEMBERS} FROM auth.orgs o {which} \
                     ORDER BY o.id DESC LIMIT $3 OFFSET $4"
             ),
             &[&q, &find.suspended, &per_page, &((page - 1) * per_page)],
-        )
+        ))
         .await?;
     Ok(listed(rows.iter().map(org_view).collect(), page, per_page, total))
 }
@@ -66,35 +68,32 @@ pub async fn list_orgs(svc: Svc, _: Admin, Query(find): Query<FindOrgs>) -> Resu
 /// `GET /auth/v1/manage/orgs/{id}`: one of them, with its first 200 members.
 #[get("/auth/v1/manage/orgs/{id}")]
 pub async fn read_org(svc: Svc, _: Admin, id: i64) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
+    let db = &svc.app.db;
     let mut view = org_view(
-        &client
-            .query_opt(
-                &format!("SELECT {COLUMNS}, {MEMBERS} FROM auth.orgs o WHERE o.id = $1"),
-                &[&id],
-            )
-            .await?
-            .ok_or_else(no_org)?,
+        &db.maybe::<Record>(Sql::numbered(
+            format!("SELECT {COLUMNS}, {MEMBERS} FROM auth.orgs o WHERE o.id = $1"),
+            &[&id],
+        ))
+        .await?
+        .ok_or_else(no_org)?,
     );
     view["people"] = json!(
-        client
-            .query(
-                "SELECT u.id, u.email, u.name, m.role, m.joined_at \
+        db.all::<Record>(sql!(
+            "SELECT u.id, u.email, u.name, m.role, m.joined_at \
                     FROM auth.org_members m JOIN auth.users u ON u.id = m.user_id \
-                    WHERE m.org_id = $1 ORDER BY m.joined_at \
-                    LIMIT 200",
-                &[&id]
-            )
-            .await?
-            .iter()
-            .map(|row| json!({
-                "user_id": row.get::<_, String>(0),
-                "email": row.get::<_, Option<String>>(1),
-                "name": row.get::<_, String>(2),
-                "role": row.get::<_, String>(3),
-                "joined_at": row.get::<_, DateTime<Utc>>(4),
-            }))
-            .collect::<Vec<_>>()
+                    WHERE m.org_id = {id} ORDER BY m.joined_at \
+                    LIMIT 200"
+        ))
+        .await?
+        .iter()
+        .map(|row| json!({
+            "user_id": row.get::<_, String>(0),
+            "email": row.get::<_, Option<String>>(1),
+            "name": row.get::<_, String>(2),
+            "role": row.get::<_, String>(3),
+            "joined_at": row.get::<_, DateTime<Utc>>(4),
+        }))
+        .collect::<Vec<_>>()
     );
     Ok(Json(view))
 }
@@ -126,11 +125,11 @@ pub async fn change_org(
     if change.max_members.flatten().is_some_and(|m| m < 1) {
         return Err(unprocessable("max_members is at least 1, or null for no limit."));
     }
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "UPDATE auth.orgs o SET name = coalesce($2, name), metadata = coalesce($3, \
                     metadata), app_metadata = coalesce($4, app_metadata), \
                     max_members = CASE WHEN $5 THEN $6 ELSE max_members END, \
@@ -148,7 +147,7 @@ pub async fn change_org(
                 &change.suspended,
                 &change.require_mfa,
             ],
-        )
+        ))
         .await?
         .ok_or_else(no_org)?;
     audit(
@@ -172,10 +171,10 @@ pub async fn change_org(
 /// `DELETE /auth/v1/manage/orgs/{id}`: deletes one, with everything in it.
 #[delete("/auth/v1/manage/orgs/{id}")]
 pub async fn delete_org(svc: Svc, ctx: Admin, id: i64) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let slug: String = tx
-        .query_opt("DELETE FROM auth.orgs WHERE id = $1 RETURNING slug", &[&id])
+        .maybe::<Record>(sql!("DELETE FROM auth.orgs WHERE id = {id} RETURNING slug"))
         .await?
         .ok_or_else(no_org)?
         .get(0);

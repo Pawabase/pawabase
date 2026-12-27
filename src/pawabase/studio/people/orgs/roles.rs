@@ -1,6 +1,7 @@
 //! Roles an organization made for itself, beside those every organization has.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -22,8 +23,7 @@ pub async fn save(studio: &Studio, id: i64, key: &str, body: Value) -> Result<Do
     let permissions = crate::auth::check_permissions(&orgs, &wanted)?;
     studio
         .db()
-        .await?
-        .execute(
+        .run(Sql::numbered(
             "INSERT INTO auth.org_roles (org_id, key, name, description, \
              permissions) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (org_id, key) DO UPDATE SET \
              name = excluded.name, description = excluded.description, permissions = \
@@ -35,33 +35,23 @@ pub async fn save(studio: &Studio, id: i64, key: &str, body: Value) -> Result<Do
                 &text(&body, "description"),
                 &permissions,
             ],
-        )
+        ))
         .await?;
     Ok(("role.saved", key.into(), json!({"permissions": permissions})))
 }
 
 /// Deletes a role nobody has any more.
 pub async fn remove(studio: &Studio, id: i64, key: &str) -> Result<Done> {
-    let used: bool = studio
-        .db()
-        .await?
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id \
-             = $1 AND role = $2) OR EXISTS (SELECT 1 FROM auth.org_teams WHERE org_id = $1 AND \
-             role = $2)",
-            &[&id, &key],
-        )
-        .await?
-        .get(0);
+    let used: bool = studio.db()
+        .value(sql!("SELECT EXISTS (SELECT 1 FROM auth.org_members WHERE org_id \
+             = {id} AND role = {key}) OR EXISTS (SELECT 1 FROM auth.org_teams WHERE org_id = {id} AND \
+             role = {key})"))
+        .await?;
     if used {
         return Err(
             Error::conflict("Someone has this role: give them another one first.").code("in_use")
         );
     }
-    studio
-        .db()
-        .await?
-        .execute("DELETE FROM auth.org_roles WHERE org_id = $1 AND key = $2", &[&id, &key])
-        .await?;
+    studio.db().run(sql!("DELETE FROM auth.org_roles WHERE org_id = {id} AND key = {key}")).await?;
     Ok(("role.deleted", key.into(), json!({})))
 }

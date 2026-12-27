@@ -1,10 +1,10 @@
 //! Failures, the same ones together: what Studio lists as errors.
 
+use ax1s_db::{Executor, sql};
 use std::{collections::HashMap, sync::LazyLock};
 
 use crate::engine::{Result, crypto::sha256, trace};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -50,11 +50,7 @@ impl Failures {
 }
 
 /// Adds requests that failed and lines that say `error` to the failures in the database.
-pub async fn errors(
-    client: &impl GenericClient,
-    lines: &[Line],
-    said: &[trace::Line],
-) -> Result<()> {
+pub async fn errors(db: &dyn Executor, lines: &[Line], said: &[trace::Line]) -> Result<()> {
     let mut failures = Failures::default();
     for line in lines.iter().filter(|line| line.status >= 500) {
         let service = known_as(line.service);
@@ -96,7 +92,7 @@ pub async fn errors(
         });
     }
     for (fingerprint, failure) in failures.0 {
-        keep(client, &fingerprint, &failure).await?;
+        keep(db, &fingerprint, &failure).await?;
     }
     Ok(())
 }
@@ -115,12 +111,11 @@ fn title_of(message: &str) -> String {
 
 /// Adds to the failure in the database, or makes it. One that somebody marked as resolved opens
 /// again when it comes back, and is marked as having done so.
-async fn keep(client: &impl GenericClient, fingerprint: &str, failure: &Failure) -> Result<()> {
-    let id: i64 = client
-        .query_one(
-            "INSERT INTO control.error_groups AS g
+async fn keep(db: &dyn Executor, fingerprint: &str, failure: &Failure) -> Result<()> {
+    let id: i64 = db
+        .value(sql!("INSERT INTO control.error_groups AS g
                 (fingerprint, kind, title, service, n, first_seen, last_seen, sample)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            VALUES ({fingerprint}, {failure.kind}, {failure.title}, {failure.service}, {failure.count}, {failure.first}, {failure.last}, {failure.sample})
             ON CONFLICT (fingerprint) DO UPDATE SET n = g.n + excluded.n,
                 last_seen = greatest(g.last_seen, excluded.last_seen),
                 sample = excluded.sample,
@@ -130,27 +125,13 @@ async fn keep(client: &impl GenericClient, fingerprint: &str, failure: &Failure)
                 regressed_at = CASE WHEN g.status = 'resolved'
                     AND excluded.last_seen > g.resolved_at
                     THEN now() ELSE g.regressed_at END
-            RETURNING id",
-            &[
-                &fingerprint,
-                &failure.kind,
-                &failure.title,
-                &failure.service,
-                &failure.count,
-                &failure.first,
-                &failure.last,
-                &failure.sample,
-            ],
-        )
-        .await?
-        .get(0);
-    client
-        .execute(
-            "INSERT INTO control.error_hours AS h
-            VALUES ($1, date_trunc('hour', $2::timestamptz), $3)
-            ON CONFLICT (group_id, bucket) DO UPDATE SET n = h.n + excluded.n",
-            &[&id, &failure.last, &failure.count],
-        )
+            RETURNING id"))
         .await?;
+    db.run(sql!(
+        "INSERT INTO control.error_hours AS h
+            VALUES ({id}, date_trunc('hour', {failure.last}::timestamptz), {failure.count})
+            ON CONFLICT (group_id, bucket) DO UPDATE SET n = h.n + excluded.n"
+    ))
+    .await?;
     Ok(())
 }

@@ -37,7 +37,7 @@ async fn record_change(
     details: Value,
 ) -> Result<()> {
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, ctx, action, &target, details).await
+    audit(&app.db, ctx, action, &target, details).await
 }
 
 /// `POST /tables/{table}/columns`: adds a field.

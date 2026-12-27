@@ -2,6 +2,7 @@
 
 use crate::engine::policy::ident;
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -51,16 +52,15 @@ pub async fn delete(studio: &Studio, name: &str, confirm: Option<&str>) -> Resul
         down,
         parked: Some(format!("parked.{}", ident(&aside))),
     };
-    studio.db().await?.execute("DELETE FROM pb.tables WHERE name = $1", &[&name]).await?;
+    studio.db().run(sql!("DELETE FROM pb.tables WHERE name = {name}")).await?;
     if let Err(error) = carry_out(studio, name, &up).await {
         studio
             .db()
-            .await?
-            .execute(
+            .run(Sql::numbered(
                 "INSERT INTO pb.tables (name, settings) VALUES ($1, $2) ON \
              CONFLICT DO NOTHING",
                 &[&name, &json!(studio.app.catalog().tables.get(name).map(|t| t.settings.clone()))],
-            )
+            ))
             .await?;
         return Err(error);
     }
@@ -103,8 +103,7 @@ pub async fn bring_back(studio: &Studio, id: &str) -> Result<Value> {
     settle(studio, &row.resource, row.before.as_ref().unwrap_or(&Value::Null)).await?;
     studio
         .db()
-        .await?
-        .execute("UPDATE studio.changes SET status = 'rolled_back' WHERE id = $1", &[&id])
+        .run(sql!("UPDATE studio.changes SET status = 'rolled_back' WHERE id = {id}"))
         .await?;
     studio.audit("resources.restored", &row.resource, json!({"migration": id})).await?;
     Ok(json!({"restored": row.resource, "migration": {"id": id, "number": row.number}}))
@@ -112,30 +111,29 @@ pub async fn bring_back(studio: &Studio, id: &str) -> Result<Value> {
 
 /// Removes for good what was put aside by the changes where the column `which` is `value`. Those changes cannot be undone any more.
 async fn purge(studio: &Studio, which: &str, value: &str) -> Result<Vec<String>> {
-    let client = studio.db().await?;
-    let rows = client
-        .query(
-            &format!(
+    let db = studio.db();
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT id, parked, kind FROM studio.changes WHERE {which} = \
              $1 AND cardinality(parked) > 0"
             ),
             &[&value],
-        )
+        ))
         .await?;
     let mut gone = Vec::new();
     for r in rows {
         for p in r.get::<_, Vec<String>>(1) {
-            client.batch_execute(&format!("DROP TABLE IF EXISTS {p} CASCADE")).await?;
+            db.script(&format!("DROP TABLE IF EXISTS {p} CASCADE")).await?;
             gone.push(p);
         }
         // it cannot be undone any more
-        client
-            .execute(
-                "UPDATE studio.changes SET parked = '{}', status = 'final', \
+        db.run(Sql::numbered(
+            "UPDATE studio.changes SET parked = '{}', status = 'final', \
              kind = CASE WHEN kind = 'delete' THEN 'forgotten' ELSE kind END WHERE id = $1",
-                &[&r.get::<_, String>(0)],
-            )
-            .await?;
+            &[&r.get::<_, String>(0)],
+        ))
+        .await?;
     }
     Ok(gone)
 }

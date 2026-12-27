@@ -1,7 +1,7 @@
 //! Which account a provider's account belongs to.
 
 use crate::engine::{Ctx, Error, Result, events::Events};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 use serde_json::json;
 
 use super::{profile::Profile, trip::Trip};
@@ -16,26 +16,25 @@ use crate::auth::{
 
 /// Writes down that a provider's account opens this one.
 pub async fn add_identity(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     user: &str,
     provider: &str,
     profile: &Profile,
     email: Option<&str>,
 ) -> Result<()> {
-    let made = client
-        .execute(
+    let made = db
+        .run(sql!(
             "INSERT INTO auth.identities (user_id, provider, subject, email, \
-                last_sign_in_at) VALUES ($1, $2, $3, $4, now()) \
-                ON CONFLICT (provider, subject) DO NOTHING",
-            &[&user, &provider, &profile.subject, &email],
-        )
+                last_sign_in_at) VALUES ({user}, {provider}, {profile.subject}, {email}, now()) \
+                ON CONFLICT (provider, subject) DO NOTHING"
+        ))
         .await?;
     if made == 0 {
         return Err(Error::conflict("That account belongs to someone here already. Try again.")
             .code("identity_already_linked"));
     }
     Events::emit(
-        client,
+        db,
         "auth.identity.linked",
         &json!({"user_id": user, "provider": provider}),
         Some(user),
@@ -62,15 +61,15 @@ pub async fn newcomer(
     let email = email.ok_or_else(|| {
         Error::invalid("The provider gave no email address.").code("email_required")
     })?;
-    let known = User::by_email(&svc.app.db().await?, &email).await?;
+    let known = User::by_email(&svc.app.db, &email).await?;
     let check_mail = || {
         Error::forbidden("Confirm your email address first: a mail is on its way.")
             .code("email_not_verified")
     };
     if let Some(user) = known {
         if confirmed && user.email_verified_at.is_some() {
-            let mut client = svc.app.db().await?;
-            let tx = client.transaction().await?;
+            let db = &svc.app.db;
+            let tx = db.begin().await?;
             add_identity(&tx, &user.id, provider, profile, Some(&email)).await?;
             history::note(
                 &tx,
@@ -87,19 +86,14 @@ pub async fn newcomer(
             .await?;
             tx.commit().await?;
             svc.app.events.wake();
-            return User::by_id(&client, &user.id).await?.ok_or_else(spent);
+            return User::by_id(db, &user.id).await?.ok_or_else(spent);
         }
         if confirmed {
             // the address is theirs, the account may be someone else's: a new password through the
             // mail makes it theirs
             not_too_many(svc, &email)?;
-            svc.queue_mail(
-                &svc.app.db().await?,
-                "recovery",
-                &email,
-                json!({"redirect_to": trip.to}),
-            )
-            .await?;
+            svc.queue_mail(&svc.app.db, "recovery", &email, json!({"redirect_to": trip.to}))
+                .await?;
             return Err(check_mail());
         }
         // said the same whether or not there is an account, where nobody gets in without confirming
@@ -107,7 +101,7 @@ pub async fn newcomer(
             return Err(users::taken());
         }
         not_too_many(svc, &email)?;
-        svc.queue_mail(&svc.app.db().await?, "account_exists", &email, json!({})).await?;
+        svc.queue_mail(&svc.app.db, "account_exists", &email, json!({})).await?;
         return Err(check_mail());
     }
     if !settings.signup_enabled {
@@ -130,8 +124,8 @@ pub async fn newcomer(
     if hold {
         not_too_many(svc, &email)?;
     }
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let user = users::create(
         &tx,
         &settings,
@@ -155,5 +149,5 @@ pub async fn newcomer(
     if hold {
         return Err(check_mail());
     }
-    User::by_id(&client, &user.id).await?.ok_or_else(spent)
+    User::by_id(db, &user.id).await?.ok_or_else(spent)
 }

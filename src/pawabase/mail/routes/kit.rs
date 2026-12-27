@@ -1,6 +1,7 @@
 //! The kit templates share: brand, palettes, blocks and folders.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql};
 use ax1s_http::{get, put};
 use std::sync::Arc;
 
@@ -13,9 +14,8 @@ use crate::mail::templates::{KIT, Kit};
 #[get("/mail/v1/manage/mail/kit")]
 pub async fn kit(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     Ok(Json(
-        app.db()
-            .await?
-            .query_opt(&format!("SELECT {KIT} FROM mail.kit k"), &[])
+        app.db
+            .maybe::<Record>(Sql::raw(format!("SELECT {KIT} FROM mail.kit k")))
             .await?
             .map_or_else(
                 || json!({"brand": {}, "palettes": [], "blocks": [], "folders": []}),
@@ -27,10 +27,10 @@ pub async fn kit(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
 /// `PUT /mail/v1/manage/mail/kit`: replaces it.
 #[put("/mail/v1/manage/mail/kit")]
 pub async fn save_kit(app: Arc<App>, ctx: Admin, Json(kit): Json<Kit>) -> Result<Json<Value>> {
-    let client = app.db().await?;
-    let made = client
-        .query_one(
-            &format!(
+    let db = &app.db;
+    let made = db
+        .one::<Record>(Sql::numbered(
+            format!(
                 "INSERT INTO mail.kit AS k (brand, palettes, blocks, folders) \
                     VALUES ($1, $2, $3, $4) ON CONFLICT (one) \
                     DO UPDATE SET brand = excluded.brand, palettes = excluded.palettes, \
@@ -38,8 +38,8 @@ pub async fn save_kit(app: Arc<App>, ctx: Admin, Json(kit): Json<Kit>) -> Result
                     RETURNING {KIT}"
             ),
             &[&kit.brand, &kit.palettes, &kit.blocks, &kit.folders],
-        )
+        ))
         .await?;
-    audit(&client, &ctx, "mail.kit.updated", "mail kit", json!({})).await?;
+    audit(db, &ctx, "mail.kit.updated", "mail kit", json!({})).await?;
     Ok(Json(made.get(0)))
 }

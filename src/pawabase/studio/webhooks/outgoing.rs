@@ -1,6 +1,7 @@
 //! The addresses this project tells about its events. Studio knows them by name; the server by id.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done};
@@ -94,8 +95,7 @@ pub async fn test(studio: &Studio, name: &str) -> Result<Answer> {
 async fn id(studio: &Studio, name: &str) -> Result<String> {
     Ok(studio
         .db()
-        .await?
-        .query_opt("SELECT id FROM fn.endpoints WHERE name = $1 OR id = $1", &[&name])
+        .maybe::<Record>(sql!("SELECT id FROM fn.endpoints WHERE name = {name} OR id = {name}"))
         .await?
         .ok_or_else(|| Error::not_found("There is no such webhook."))?
         .get(0))

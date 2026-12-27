@@ -3,6 +3,7 @@
 //! The address is open to the internet, so an event counts only when its signature is right.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{HeaderMap, post};
 use bytes::Bytes;
 use std::sync::Arc;
@@ -99,14 +100,13 @@ async fn take(app: &App, mail: &Mail, headers: &HeaderMap, body: &[u8]) -> Resul
     else {
         return Ok(Json(json!({"received": true, "applied": false})));
     };
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let Some(row) = tx
-        .query_opt(
-            "SELECT id, status, coalesce(provider_response, '{}') \
-                FROM mail.messages WHERE message_id = $1 FOR UPDATE",
-            &[&theirs],
-        )
+        .maybe::<Record>(sql!(
+            "SELECT id, status, coalesce(provider_response, '{{}}') \
+                FROM mail.messages WHERE message_id = {theirs} FOR UPDATE"
+        ))
         .await?
     else {
         return Ok(Json(json!({"received": true, "applied": false})));
@@ -151,12 +151,11 @@ async fn take(app: &App, mail: &Mail, headers: &HeaderMap, body: &[u8]) -> Resul
         .as_str()
         .filter(|_| matches!(status, Some("bounced" | "complained" | "failed")))
         .map(|d| d.chars().take(1000).collect::<String>());
-    tx.execute(
-        "UPDATE mail.messages SET status = $2, provider_response = $3, \
-            error = coalesce($4, error), updated_at = now() \
-            WHERE id = $1",
-        &[&id, &next, &said, &error],
-    )
+    tx.run(sql!(
+        "UPDATE mail.messages SET status = {next}, provider_response = {said}, \
+            error = coalesce({error}, error), updated_at = now() \
+            WHERE id = {id}"
+    ))
     .await?;
     tx.commit().await?;
     Ok(Json(json!({"received": true, "applied": true, "status": next, "id": id})))

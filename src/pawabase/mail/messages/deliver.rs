@@ -8,6 +8,7 @@ use crate::engine::{
     jobs::{Jobs, NewJob},
     post::{Letter, Mailer, Refusal},
 };
+use ax1s_db::Sql;
 use ax1s_http::Status;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -33,34 +34,32 @@ impl Mail {
         let began = std::time::Instant::now();
         let got = self.provider.load_full().deliver(parcel).await;
         crate::engine::trace::span("mail", "send", began, got.is_ok());
-        let client = app.db().await?;
+        let db = &app.db;
         Ok(match got {
             Ok(taken) => {
-                client
-                    .execute(
-                        "UPDATE mail.messages SET status = $2, message_id = $3, \
+                db.run(Sql::numbered(
+                    "UPDATE mail.messages SET status = $2, message_id = $3, \
                             provider_response = $4, error = NULL, sent_at = CASE WHEN $2 = \
                             'sent' THEN now() END, updated_at = now() \
                             WHERE id = $1",
-                        &[
-                            &parcel.id,
-                            &if taken.sent { "sent" } else { "suppressed" },
-                            &taken.id,
-                            &taken.said,
-                        ],
-                    )
-                    .await?;
+                    &[
+                        &parcel.id,
+                        &if taken.sent { "sent" } else { "suppressed" },
+                        &taken.id,
+                        &taken.said,
+                    ],
+                ))
+                .await?;
                 Ok(taken.sent)
             }
             Err((error, again)) => {
                 let over = last || !again;
-                client
-                    .execute(
-                        "UPDATE mail.messages SET status = $2, error = $3, \
+                db.run(Sql::numbered(
+                    "UPDATE mail.messages SET status = $2, error = $3, \
                             updated_at = now() WHERE id = $1",
-                        &[&parcel.id, &if over { "failed" } else { "queued" }, &error],
-                    )
-                    .await?;
+                    &[&parcel.id, &if over { "failed" } else { "queued" }, &error],
+                ))
+                .await?;
                 if over {
                     tracing::warn!(id = parcel.id, error, "an email was not sent");
                 }
@@ -118,9 +117,7 @@ impl Mailer for Mail {
                 .map(|c| if c.is_ascii_digit() { '•' } else { c })
                 .collect();
         }
-        write_down(&app.db().await.map_err(failed)?, &shown, "sending", None, false)
-            .await
-            .map_err(failed)?;
+        write_down(&app.db, &shown, "sending", None, false).await.map_err(failed)?;
         self.attempt(&app, &message.parcel, false).await.map_err(failed)?
     }
 }
@@ -134,8 +131,8 @@ pub async fn queue(
 ) -> Result<&'static str> {
     let at = at.filter(|at| *at > Utc::now());
     let status = if at.is_some() { "scheduled" } else { "queued" };
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     write_down(&tx, message, status, at, true).await?;
     Jobs::enqueue(
         &tx,
@@ -159,7 +156,7 @@ pub async fn queue(
 /// Sends now and answers with the outcome. A refusal by the provider becomes a 502 with the
 /// provider's own words.
 pub async fn at_once(app: &App, mail: &Mail, message: &Message) -> Result<Value> {
-    write_down(&app.db().await?, message, "sending", None, true).await?;
+    write_down(&app.db, message, "sending", None, true).await?;
     match mail.attempt(app, &message.parcel, true).await? {
         Ok(sent) => Ok(json!({
             "id": message.parcel.id,

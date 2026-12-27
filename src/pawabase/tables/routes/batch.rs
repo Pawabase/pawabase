@@ -34,8 +34,8 @@ pub async fn run(app: Arc<App>, ctx: Ctx, Json(steps): Json<Vec<BatchStep>>) -> 
         return Err(Error::invalid(format!("Send 1 to {MOST_STEPS} changes.")));
     }
     let catalog = app.catalog();
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let (mut answers, ask, mut events) =
         (Vec::with_capacity(steps.len()), RowQuery::default(), false);
     for (i, step) in steps.into_iter().enumerate() {

@@ -1,7 +1,7 @@
 //! The rows of functions and their versions.
 
 use crate::engine::{App, Ctx, Result};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::functions::deploy::Built;
@@ -31,12 +31,17 @@ pub async fn find_function(app: &App, name: &str) -> Result<Value> {
              jsonb_build_object('source', v.source) FROM fn.functions f JOIN fn.versions v ON \
              v.function = f.name AND v.version = f.version WHERE f.name = $1"
     );
-    Ok(app.db().await?.query_opt(&sql, &[&name]).await?.ok_or_else(|| missing(name))?.get(0))
+    Ok(app
+        .db
+        .maybe::<Record>(Sql::numbered(sql, &[&name]))
+        .await?
+        .ok_or_else(|| missing(name))?
+        .get(0))
 }
 
 /// Writes a version down and lets go of the oldest.
 pub async fn save_version(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     ctx: &Ctx,
     name: &str,
     version: i32,
@@ -44,27 +49,11 @@ pub async fn save_version(
     built: &Built,
     note: &str,
 ) -> Result<()> {
-    client
-        .execute(
-            "INSERT INTO fn.versions (function, version, source, code, \
-             packages, lock, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            &[
-                &name,
-                &version,
-                &source,
-                &built.code,
-                &json!(built.packages),
-                &json!(built.lock),
-                &note,
-                &ctx.actor(),
-            ],
-        )
+    db
+        .run(sql!("INSERT INTO fn.versions (function, version, source, code, \
+             packages, lock, note, created_by) VALUES ({name}, {version}, {source}, {built.code}, {json!(built.packages)}, {json!(built.lock)}, {note}, {ctx.actor()})"))
         .await?;
-    client
-        .execute(
-            "DELETE FROM fn.versions WHERE function = $1 AND version <= $2",
-            &[&name, &(version - KEPT)],
-        )
+    db.run(sql!("DELETE FROM fn.versions WHERE function = {name} AND version <= {version - KEPT}"))
         .await?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! What the tests share: a project with sign-in, a mail server that keeps what it gets, and someone else's sign-in.
 #![allow(dead_code)]
 
+use ax1s_db::{Record, Sql};
 use ax1s_http::{Axis, Form, Json, get, options, post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pawabase::engine::{
@@ -99,10 +100,10 @@ impl Project {
             .await
     }
     pub async fn count(&self, sql: &str) -> i64 {
-        self.app.db().await.unwrap().query_one(sql, &[]).await.unwrap().get(0)
+        self.app.db.one::<Record>(Sql::raw(sql)).await.unwrap().get(0)
     }
     pub async fn run(&self, sql: &str) {
-        self.app.db().await.unwrap().batch_execute(sql).await.unwrap();
+        self.app.db.script(sql).await.unwrap();
     }
 }
 /// What went wrong, in one word.

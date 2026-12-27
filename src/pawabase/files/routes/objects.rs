@@ -184,8 +184,8 @@ pub async fn remove(
     let bucket = files.bucket(&bucket).await?;
     let judge = AccessCheck::new(&files.app, &ctx);
     judge.ever(&bucket, Action::Delete)?;
-    let mut client = files.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &files.app.db;
+    let tx = db.begin().await?;
     let object = files
         .find(&tx, &bucket.name, &key, "FOR UPDATE")
         .await?

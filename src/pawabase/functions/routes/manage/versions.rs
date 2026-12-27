@@ -1,6 +1,7 @@
 //! The versions a function had, and going back to one.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, get, post};
 use std::sync::Arc;
 
@@ -27,7 +28,7 @@ pub async fn versions(
              v.packages, 'note', v.note, 'live', v.version = f.version)";
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!(
                 "SELECT v.version, {row} AS row FROM fn.versions v JOIN \
              fn.functions f ON f.name = v.function WHERE {{}}"
@@ -46,9 +47,8 @@ pub async fn version(app: Arc<App>, _: Admin, name: String, version: i32) -> Res
              source, 'packages', packages, 'note', note, 'created_at', created_at, \
              'created_by', created_by) FROM fn.versions WHERE function = $1 AND version = $2";
     Ok(Json(
-        app.db()
-            .await?
-            .query_opt(sql, &[&name, &version])
+        app.db
+            .maybe::<Record>(Sql::numbered(sql, &[&name, &version]))
             .await?
             .ok_or_else(|| gone(&name, version))?
             .get(0),
@@ -59,28 +59,27 @@ pub async fn version(app: Arc<App>, _: Admin, name: String, version: i32) -> Res
 /// not built again, so it is the very same code.
 #[post("/functions/v1/manage/functions/{name}/versions/{version}/restore")]
 pub async fn restore(app: Arc<App>, ctx: Admin, name: String, version: i32) -> Result<Json<Value>> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let now: i32 = tx
-        .query_opt("SELECT version FROM fn.functions WHERE name = $1 FOR UPDATE", &[&name])
+        .maybe::<Record>(sql!("SELECT version FROM fn.functions WHERE name = {name} FOR UPDATE"))
         .await?
         .ok_or_else(|| missing(&name))?
         .get(0);
     let made = tx
-        .execute(
+        .run(Sql::numbered(
             "INSERT INTO fn.versions (function, version, source, code, \
              packages, lock, note, created_by) SELECT function, $3, source, code, packages, \
              lock, $4, $5 FROM fn.versions WHERE function = $1 AND version = $2",
             &[&name, &version, &(now + 1), &format!("Back to version {version}"), &ctx.actor()],
-        )
+        ))
         .await?;
     if made == 0 {
         return Err(gone(&name, version));
     }
-    tx.execute(
-        "UPDATE fn.functions SET version = $2, updated_at = now() WHERE name = $1",
-        &[&name, &(now + 1)],
-    )
+    tx.run(sql!(
+        "UPDATE fn.functions SET version = {now + 1}, updated_at = now() WHERE name = {name}"
+    ))
     .await?;
     audit(&tx, &ctx, "function.restored", &name, json!({"version": version})).await?;
     tx.commit().await?;

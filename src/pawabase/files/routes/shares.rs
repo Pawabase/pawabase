@@ -5,6 +5,7 @@
 //! its visits are counted. Only a hash of its secret is kept, so a copy of the database opens no
 //! file.
 
+use ax1s_db::{Record, Sql, sql};
 use std::sync::Arc;
 
 use crate::engine::Json;
@@ -17,7 +18,6 @@ use ax1s_http::{HeaderMap, Method, Query, Response, Status, delete, get, header,
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use crate::files::{
     delivery::headers::{CachePolicy, Delivery},
@@ -32,7 +32,7 @@ pub(crate) const COLUMNS: &str = "id, bucket, name, permissions, label, created_
 
 /// A share as Studio shows it. Its status is worked out from its dates, so nothing has to run
 /// when one expires.
-fn describe(row: &Row) -> Value {
+fn describe(row: &Record) -> Value {
     let (expires, revoked): (DateTime<Utc>, Option<DateTime<Utc>>) = (row.get(7), row.get(8));
     let status = if revoked.is_some() {
         "revoked"
@@ -89,8 +89,8 @@ pub async fn create(
     if wish.label.len() > 200 {
         return Err(Error::invalid("The label is too long."));
     }
-    let mut client = files.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &files.app.db;
+    let tx = db.begin().await?;
     if files.find(&tx, &bucket, &wish.key, "FOR SHARE").await?.is_none() {
         return Err(file_not_found());
     }
@@ -101,8 +101,8 @@ pub async fn create(
          $7, now() + make_interval(secs => $8)) RETURNING {COLUMNS}"
     );
     let row = tx
-        .query_one(
-            &sql,
+        .one::<Record>(Sql::numbered(
+            sql,
             &[
                 &id,
                 &bucket,
@@ -113,7 +113,7 @@ pub async fn create(
                 &admin.actor(),
                 &(lasts as f64),
             ],
-        )
+        ))
         .await?;
     audit(
         &tx,
@@ -156,9 +156,11 @@ pub async fn list(
     );
     let rows = files
         .app
-        .db()
-        .await?
-        .query(&sql, &[&bucket, &query.key, &per_page, &((page - 1) * per_page)])
+        .db
+        .all::<Record>(Sql::numbered(
+            sql,
+            &[&bucket, &query.key, &per_page, &((page - 1) * per_page)],
+        ))
         .await?;
     Ok(Json(json!({
         "data": rows.iter().map(describe).collect::<Vec<_>>(),
@@ -171,14 +173,13 @@ pub async fn list(
 /// `DELETE …/shares/{id}`: ends a share now. Ending it twice is no error.
 #[delete("/storage/v1/manage/buckets/{bucket}/shares/{id}")]
 pub async fn revoke(files: Arc<Files>, admin: Admin, bucket: String, id: String) -> Result<Status> {
-    let mut client = files.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &files.app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "UPDATE files.shares SET revoked_at = coalesce(revoked_at, \
-             now()) WHERE bucket = $1 AND id = $2 RETURNING name",
-            &[&bucket, &id],
-        )
+             now()) WHERE bucket = {bucket} AND id = {id} RETURNING name"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such share link."))?;
     audit(
@@ -203,12 +204,12 @@ pub async fn open(
     method: Method,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let client = files.app.db().await?;
-    let row = client
-        .query_opt(
-            &format!("SELECT {COLUMNS} FROM files.shares WHERE hash = $1"),
+    let db = &files.app.db;
+    let row = db
+        .maybe::<Record>(Sql::numbered(
+            format!("SELECT {COLUMNS} FROM files.shares WHERE hash = $1"),
             &[&sha256(&token)],
-        )
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such link."))?;
     let share = describe(&row);
@@ -224,7 +225,7 @@ pub async fn open(
         _ => {}
     }
     let object = files
-        .find(&client, &row.get::<_, String>(1), &row.get::<_, String>(2), "")
+        .find(db, &row.get::<_, String>(1), &row.get::<_, String>(2), "")
         .await?
         .ok_or_else(file_not_found)?;
     // a film is read in many parts; the first of them is someone opening it
@@ -233,15 +234,14 @@ pub async fn open(
         .and_then(|r| r.to_str().ok())
         .is_none_or(|r| r.trim().starts_with("bytes=0-"));
     if method == Method::GET && first {
-        client
-            .execute(
-                "UPDATE files.shares SET hits = hits + 1, last_used_at = now() \
+        db.run(Sql::numbered(
+            "UPDATE files.shares SET hits = hits + 1, last_used_at = now() \
                  WHERE id = $1",
-                &[&row.get::<_, String>(0)],
-            )
-            .await?;
+            &[&row.get::<_, String>(0)],
+        ))
+        .await?;
     }
-    drop(client);
+    drop(db);
     files
         .serve(
             &object,

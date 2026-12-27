@@ -49,11 +49,7 @@ pub async fn open(svc: Svc, _: Open, kind: String, Query(link): Query<Link>) -> 
             "Confirm",
         ),
         "recovery" => {
-            let works = match svc.app.db().await {
-                Ok(client) => email::can_recover(&client, &link.token).await,
-                Err(error) => return refused(&error),
-            };
-            if !works {
+            if !email::can_recover(&svc.app.db, &link.token).await {
                 return refused(&codes::spent());
             }
             ("Choose a new password", format!("For your account at {project}."), "Save")

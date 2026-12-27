@@ -1,6 +1,7 @@
 //! Calls someone waited for, written down a moment later and many at a time, so no call waits for
 //! it.
 
+use ax1s_db::Sql;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ const WAITING: usize = 20_000;
 const AT_ONCE: usize = 500;
 
 /// One call, as it is written down.
-pub struct Record {
+pub struct Entry {
     pub id: String,
     pub function: String,
     pub version: i32,
@@ -34,11 +35,11 @@ pub struct Record {
     pub at: DateTime<Utc>,
 }
 /// Where calls are handed over to be written.
-pub struct Recorder(mpsc::Sender<Record>);
+pub struct Recorder(mpsc::Sender<Entry>);
 
 impl Recorder {
     /// The recorder, and the other end for [`write`].
-    pub fn new() -> (Self, mpsc::Receiver<Record>) {
+    pub fn new() -> (Self, mpsc::Receiver<Entry>) {
         let (tell, told) = mpsc::channel(WAITING);
         (Self(tell), told)
     }
@@ -51,7 +52,7 @@ impl Recorder {
         actor: Option<&str>,
         answer: &Answer,
     ) {
-        let _ = self.0.try_send(Record {
+        let _ = self.0.try_send(Entry {
             id: crate::engine::id(),
             function: function.name.clone(),
             version: function.version,
@@ -87,7 +88,7 @@ pub fn clean(value: Value) -> Value {
 
 /// Writes what is handed over, for as long as the server runs. A batch the database will not take
 /// is tried three times and then dropped.
-pub async fn write(app: Arc<App>, mut told: mpsc::Receiver<Record>) {
+pub async fn write(app: Arc<App>, mut told: mpsc::Receiver<Entry>) {
     let mut batch = Vec::with_capacity(AT_ONCE);
     while told.recv_many(&mut batch, AT_ONCE).await > 0 {
         for wait in [0u64, 1, 5] {
@@ -105,40 +106,34 @@ pub async fn write(app: Arc<App>, mut told: mpsc::Receiver<Record>) {
 }
 
 /// Writes one batch.
-async fn insert(app: &App, batch: &[Record]) -> crate::engine::Result<()> {
+async fn insert(app: &App, batch: &[Entry]) -> crate::engine::Result<()> {
     macro_rules! column {
         ($get:expr) => {
             batch.iter().map($get).collect::<Vec<_>>()
         };
     }
-    let client = app.db().await?;
-    let sql = client
-        .prepare_cached(
-            "INSERT INTO fn.calls (id, function, version, method, path, \
+    let db = &app.db;
+    db.run(Sql::numbered(
+        "INSERT INTO fn.calls (id, function, version, method, path, \
              actor, status, failed, ms, error, logs, at)
         SELECT * FROM unnest($1::text[], $2::text[], $3::int[], $4::text[], $5::text[], \
              $6::text[], $7::int[], $8::bool[], $9::int[], $10::text[], $11::jsonb[], \
              $12::timestamptz[]) ON CONFLICT DO NOTHING",
-        )
-        .await?;
-    client
-        .execute(
-            &sql,
-            &[
-                &column!(|r| &r.id),
-                &column!(|r| &r.function),
-                &column!(|r| r.version),
-                &column!(|r| &r.method),
-                &column!(|r| &r.path),
-                &column!(|r| &r.actor),
-                &column!(|r| r.status),
-                &column!(|r| r.failed),
-                &column!(|r| r.ms),
-                &column!(|r| &r.error),
-                &column!(|r| &r.logs),
-                &column!(|r| r.at),
-            ],
-        )
-        .await?;
+        &[
+            &column!(|r| &r.id),
+            &column!(|r| &r.function),
+            &column!(|r| r.version),
+            &column!(|r| &r.method),
+            &column!(|r| &r.path),
+            &column!(|r| r.actor.as_deref()),
+            &column!(|r| r.status),
+            &column!(|r| r.failed),
+            &column!(|r| r.ms),
+            &column!(|r| r.error.as_deref()),
+            &column!(|r| r.logs.as_ref()),
+            &column!(|r| r.at),
+        ],
+    ))
+    .await?;
     Ok(())
 }

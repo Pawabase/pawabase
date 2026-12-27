@@ -4,6 +4,7 @@
 //! to go back to. No value is ever read back, except one this server made up itself, once.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::{Map, Value, json};
 
 use crate::studio::answer::{Answer, nothing};
@@ -46,7 +47,7 @@ async fn put(studio: &Studio, name: &str, value: &str) -> Result<()> {
             ON CONFLICT (name) DO UPDATE SET version = studio.secrets.version + 1, \
              previous = excluded.previous, updated_by = excluded.updated_by, rotated_at = \
              now()";
-    studio.db().await?.execute(sql, &[&name, &studio.ctx.actor()]).await?;
+    studio.db().run(Sql::numbered(sql, &[&name, &studio.ctx.actor()])).await?;
     let values = Map::from_iter([(name.to_owned(), value.into())]);
     studio.ask("PUT", "/functions/v1/manage/values", Some(Value::Object(values))).await?;
     Ok(())
@@ -101,13 +102,12 @@ pub async fn set(studio: &Studio, name: &str, body: Value) -> Result<Value> {
     .await?;
     studio
         .db()
-        .await?
-        .execute(
+        .run(Sql::numbered(
             "UPDATE studio.secrets SET description = coalesce($2, \
              description), rotate_every_days = coalesce($3, rotate_every_days) WHERE name = \
              $1",
             &[&name, &body["description"].as_str(), &every],
-        )
+        ))
         .await?;
     studio.audit("secret.set", name, json!({})).await?;
     Ok(json!({"name": name, "reference": format!("secret://{name}")}))
@@ -119,15 +119,14 @@ pub async fn describe(studio: &Studio, name: &str, body: Value) -> Result<Value>
     let days = reminder(&body["rotate_every_days"])?;
     studio
         .db()
-        .await?
-        .execute(
+        .run(Sql::numbered(
             "INSERT INTO studio.secrets (name, description, \
              rotate_every_days, rotated_at) SELECT name, coalesce($2, ''), $3, updated_at FROM \
              fn.env WHERE name = $1 ON CONFLICT (name) DO UPDATE SET description = \
              coalesce($2, studio.secrets.description), rotate_every_days = CASE WHEN $4 THEN \
              $3 ELSE studio.secrets.rotate_every_days END",
             &[&name, &body["description"].as_str(), &days, &!body["rotate_every_days"].is_null()],
-        )
+        ))
         .await?;
     studio.audit("secret.updated", name, json!({})).await?;
     Ok(find(studio, name).await?)
@@ -155,11 +154,9 @@ pub async fn rotate(studio: &Studio, name: &str, body: Value) -> Result<Value> {
 pub async fn roll_back(studio: &Studio, name: &str) -> Result<Value> {
     let old: Vec<u8> = studio
         .db()
-        .await?
-        .query_opt(
-            "SELECT previous FROM studio.secrets WHERE name = $1 AND previous IS NOT NULL",
-            &[&name],
-        )
+        .maybe::<Record>(sql!(
+            "SELECT previous FROM studio.secrets WHERE name = {name} AND previous IS NOT NULL"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no earlier value to go back to."))?
         .get(0);
@@ -173,7 +170,7 @@ pub async fn roll_back(studio: &Studio, name: &str) -> Result<Value> {
 pub async fn remove(studio: &Studio, name: &str) -> Result<Value> {
     find(studio, name).await?;
     studio.ask("DELETE", &format!("/functions/v1/manage/values/{}", encode(name)), None).await?;
-    studio.db().await?.execute("DELETE FROM studio.secrets WHERE name = $1", &[&name]).await?;
+    studio.db().run(sql!("DELETE FROM studio.secrets WHERE name = {name}")).await?;
     studio.audit("secret.deleted", name, json!({})).await?;
     Ok(json!({"ok": true}))
 }

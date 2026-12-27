@@ -14,10 +14,10 @@ use crate::{control::store, server::http::origins::project};
 #[get("/control/v1/overview")]
 pub async fn overview(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let (files, bytes) = crate::files::totals(&app).await?;
-    let client = app.db().await?;
-    let database = store::overview::database(&client).await?;
-    let jobs = store::overview::jobs(&client).await?;
-    let requests = store::overview::last_hour(&client).await?;
+    let db = &app.db;
+    let database = store::overview::database(db).await?;
+    let jobs = store::overview::jobs(db).await?;
+    let requests = store::overview::last_hour(db).await?;
     Ok(Json(json!({
         "version": VERSION,
         "name": project(&app).await?.name,
@@ -26,8 +26,8 @@ pub async fn overview(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
             "connections": database.connections,
             "tables": app.catalog().tables.len(),
         },
-        "users": store::overview::rows_in(&client, "auth.users").await?,
-        "functions": store::overview::rows_in(&client, "fn.functions").await?,
+        "users": store::overview::rows_in(db, "auth.users").await?,
+        "functions": store::overview::rows_in(db, "fn.functions").await?,
         "files": {"count": files, "bytes": bytes},
         "jobs": {
             "waiting": jobs.waiting,

@@ -8,10 +8,9 @@ mod param;
 mod rows;
 
 use crate::engine::{App, Error, Result};
+use ax1s_db::postgres::tokio_postgres::{self, error::SqlState, types::ToSql};
 use futures::TryStreamExt;
 use serde_json::{Value, json};
-use tokio_postgres::error::SqlState;
-use tokio_postgres::types::ToSql;
 
 use crate::functions::sql::param::Param;
 use crate::functions::sql::rows::read_row;
@@ -27,7 +26,7 @@ const LARGEST: usize = 8 << 20;
 pub async fn run(app: &App, text: &str, params: Vec<Value>, cause: &str) -> Result<Value> {
     let text = text.trim().trim_end_matches(';');
     let params: Vec<Param> = params.into_iter().map(Param).collect();
-    let mut client = app.sql.get().await?;
+    let mut client = app.sql.postgres().await?;
     let tx = client.transaction().await.map_err(problem)?;
     let limit = app.settings.statement_timeout.as_millis();
     tx.batch_execute(&format!("SET LOCAL statement_timeout = {limit}")).await.map_err(problem)?;

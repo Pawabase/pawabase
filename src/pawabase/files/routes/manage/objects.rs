@@ -1,5 +1,6 @@
 //! `/storage/v1/manage/buckets/{bucket}/objects`: the file browser in Studio.
 
+use ax1s_db::Record;
 use std::sync::Arc;
 
 use crate::engine::Json;
@@ -45,27 +46,24 @@ pub async fn list(
     let prefix = look.prefix.trim_start_matches('/');
     let mut params = Params::default();
     let mut wanted = under(&bucket.name, prefix, &mut params);
-    let client = files.app.db().await?;
+    let db = &files.app.db;
     let mut within = vec![];
     if !look.q.is_empty() {
         wanted = format!("{wanted} AND strpos(lower(o.name), lower({})) > 0", params.text(look.q));
     } else if !look.deep {
         if page == 1 {
-            within = folders(&client, &wanted, prefix, &params).await?;
+            within = folders(db, &wanted, prefix, &params).await?;
         }
         wanted =
             format!("{wanted} AND strpos(substr(o.name, {}), '/') = 0", prefix.chars().count() + 1);
     }
-    let rows = client
-        .query(
-            &format!(
-                "SELECT {}, count(*) OVER () FROM files.objects o WHERE {wanted} \
+    let rows = db
+        .all::<Record>(params.query(&format!(
+            "SELECT {}, count(*) OVER () FROM files.objects o WHERE {wanted} \
                  ORDER BY o.name LIMIT {per_page} OFFSET {}",
-                model::COLUMNS,
-                (page - 1) * per_page
-            ),
-            &params.refs(),
-        )
+            model::COLUMNS,
+            (page - 1) * per_page
+        )))
         .await?;
     let data: Vec<Value> = rows
         .iter()

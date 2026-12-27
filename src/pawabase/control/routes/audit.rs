@@ -18,7 +18,7 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
     let page = number(&query, "page", 1, 100_000);
     let per_page = number(&query, "per_page", 25, 200);
     let (data, total) = audit::list(
-        &app.db().await?,
+        &app.db,
         word(&query, "action"),
         word(&query, "actor"),
         word(&query, "q"),

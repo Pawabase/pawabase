@@ -39,7 +39,7 @@ pub async fn ask(svc: &Svc, ctx: &Ctx, sent: &Ask, what: &str) -> Result<Json<Va
     let email = users::email(&sent.email)?;
     not_too_many(svc, &email)?;
     svc.queue_mail(
-        &svc.app.db().await?,
+        &svc.app.db,
         what,
         &email,
         json!({"redirect_to": redirect, "create": sent.create_user}),
@@ -121,7 +121,7 @@ pub async fn code(svc: Svc, ctx: Ctx, Body(sent): Body<Digits>) -> Result<Json<V
     code_on(&svc).await?;
     let email = users::email(&sent.email)?;
     let found = svc
-        .take_digits(&svc.app.db().await?, codes::EMAIL_CODE, &email, &sent.code)
+        .take_digits(&svc.app.db, codes::EMAIL_CODE, &email, &sent.code)
         .await?
         .ok_or_else(codes::wrong_code)?;
     owner(&svc, &ctx, found, "email_code").await.map(Json)

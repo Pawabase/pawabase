@@ -1,5 +1,6 @@
 //! `/realtime/v1/manage/channels`: the rules of channels, by the pattern of their names.
 
+use ax1s_db::{Record, Sql, sql};
 use std::sync::Arc;
 
 use crate::engine::Json;
@@ -48,12 +49,14 @@ pub async fn list(
     Query(query): Query<RuleListQuery>,
 ) -> Result<Json<Value>> {
     let (page, per_page) = query.at();
-    let client = realtime.app.db().await?;
+    let db = &realtime.app.db;
     let sql = format!(
         "SELECT {RULE_AS_JSON}, count(*) OVER () FROM realtime.channels WHERE \
          strpos(pattern, $1) > 0 ORDER BY pattern LIMIT $2 OFFSET $3"
     );
-    let rows = client.query(&sql, &[&query.q, &per_page, &((page - 1) * per_page)]).await?;
+    let rows = db
+        .all::<Record>(Sql::numbered(sql, &[&query.q, &per_page, &((page - 1) * per_page)]))
+        .await?;
     let total: i64 = rows.first().map_or(0, |r| r.get(1));
     Ok(Json(json!({
         "data": rows.iter().map(|r| r.get::<_, Value>(0)).collect::<Vec<_>>(),
@@ -122,8 +125,8 @@ pub async fn save(
     )?
     .limits(given.most, given.rate, given.max_bytes);
     rule.check(&realtime.app)?;
-    let mut client = realtime.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &realtime.app.db;
+    let tx = db.begin().await?;
     let sql = format!(
         "INSERT INTO realtime.channels (pattern, subscribe, publish, \
          presence, history, keep, keep_seconds, description, most, rate, \
@@ -137,8 +140,8 @@ pub async fn save(
          excluded.max_bytes, updated_at = now() RETURNING {RULE_AS_JSON}"
     );
     let row = tx
-        .query_one(
-            &sql,
+        .one::<Record>(Sql::numbered(
+            sql,
             &[
                 &rule.pattern,
                 &rule.subscribe,
@@ -152,7 +155,7 @@ pub async fn save(
                 &rule.rate,
                 &rule.max_bytes,
             ],
-        )
+        ))
         .await?;
     rule.write_uses(&tx).await?;
     audit(
@@ -164,7 +167,7 @@ pub async fn save(
     )
     .await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     realtime.read_rules().await?;
     Ok(Json(row.get(0)))
 }
@@ -172,15 +175,15 @@ pub async fn save(
 /// `DELETE …/channels/{pattern}`: the project's settings hold for these channels again.
 #[delete("/realtime/v1/manage/channels/{pattern}")]
 pub async fn remove(realtime: Arc<Realtime>, admin: Admin, pattern: String) -> Result<Status> {
-    let mut client = realtime.app.db().await?;
-    let tx = client.transaction().await?;
-    if tx.execute("DELETE FROM realtime.channels WHERE pattern = $1", &[&pattern]).await? == 0 {
+    let db = &realtime.app.db;
+    let tx = db.begin().await?;
+    if tx.run(sql!("DELETE FROM realtime.channels WHERE pattern = {pattern}")).await? == 0 {
         return Err(Error::not_found("There is no rule for this pattern."));
     }
     forget_uses(&tx, &pattern).await?;
     audit(&tx, &admin, "realtime.rule.deleted", &pattern, json!({})).await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     realtime.read_rules().await?;
     Ok(Status::NO_CONTENT)
 }

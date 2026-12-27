@@ -1,6 +1,7 @@
 //! The project's roles, and what each of them may do.
 
 use crate::engine::Result;
+use ax1s_db::Sql;
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done};
@@ -50,11 +51,10 @@ pub async fn save(studio: &Studio, body: Value) -> Result<Value> {
     }
     studio
         .db()
-        .await?
-        .execute(
+        .run(Sql::numbered(
             "UPDATE auth.roles SET description = $2 WHERE key = $1",
             &[&name, &text(&body, "description")],
-        )
+        ))
         .await?;
     Ok(json!({
         "name": name,

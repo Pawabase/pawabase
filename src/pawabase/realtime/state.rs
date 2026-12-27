@@ -42,7 +42,7 @@ impl Realtime {
 
     /// The rules changed: they hold for who is connected already, too.
     pub(crate) async fn read_rules(&self) -> Result<()> {
-        self.rules.store(Arc::new(RuleSet::load(&self.app.db().await?).await?));
+        self.rules.store(Arc::new(RuleSet::load(&self.app.db).await?));
         for conn in self.hub.all() {
             self.check_channels(&conn);
         }

@@ -71,7 +71,7 @@ impl Files {
             }
             None => None,
         };
-        let old = self.find(&self.app.db().await?, &bucket.name, name, "").await?;
+        let old = self.find(&self.app.db, &bucket.name, name, "").await?;
         let owner = ctx.caller.as_ref().map(|c| c.id.clone());
         let now = Utc::now();
         let new = Object {

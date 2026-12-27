@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Status, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,21 +17,20 @@ use crate::auth::{
 #[get("/auth/v1/orgs")]
 pub async fn list(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
-    let client = svc.app.db().await?;
-    let user = svc.me(&client, &ctx).await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
     let mut data = Vec::new();
-    for row in client
-        .query(
+    for row in db
+        .all::<Record>(sql!(
             "SELECT m.org_id FROM auth.org_members m \
                 JOIN auth.orgs o ON o.id = m.org_id \
-                WHERE m.user_id = $1 ORDER BY o.name, o.id \
-                LIMIT 200",
-            &[&user.id],
-        )
+                WHERE m.user_id = {user.id} ORDER BY o.name, o.id \
+                LIMIT 200"
+        ))
         .await?
     {
         if let Some(access) =
-            Access::find(&client, &settings.orgs, Which::Id(row.get(0)), &user.id).await?
+            Access::find(db, &settings.orgs, Which::Id(row.get(0)), &user.id).await?
         {
             data.push(access.view());
         }
@@ -57,17 +57,15 @@ pub async fn create(svc: Svc, ctx: Ctx, Body(sent): Body<New>) -> Result<(Status
     check_slug(&sent.slug)?;
     let (name, metadata) = (title(&sent.name)?, sent.metadata.unwrap_or_else(|| json!({})));
     users::metadata(&metadata)?;
-    let mut client = svc.app.db().await?;
-    let user = svc.me(&client, &ctx).await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
     if user.anonymous {
         return Err(Error::conflict("A guest makes a full account first.").code("anonymous"));
     }
-    let tx = client.transaction().await?;
-    tx.query_one("SELECT 1 FROM auth.users WHERE id = $1 FOR UPDATE", &[&user.id]).await?;
-    let made: i64 = tx
-        .query_one("SELECT count(*) FROM auth.orgs WHERE created_by = $1", &[&user.id])
-        .await?
-        .get(0);
+    let tx = db.begin().await?;
+    tx.one::<Record>(sql!("SELECT 1 FROM auth.users WHERE id = {user.id} FOR UPDATE")).await?;
+    let made: i64 =
+        tx.value(sql!("SELECT count(*) FROM auth.orgs WHERE created_by = {user.id}")).await?;
     if made >= settings.orgs.max_per_user {
         return Err(Error::conflict(format!(
             "You can make at most {} organizations.",
@@ -76,14 +74,14 @@ pub async fn create(svc: Svc, ctx: Ctx, Body(sent): Body<New>) -> Result<(Status
         .code("org_limit"));
     }
     let row = tx
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "INSERT INTO auth.orgs AS o (slug, name, metadata, created_by) \
                     VALUES ($1, $2, $3, $4) ON CONFLICT (slug) DO NOTHING \
                     RETURNING {COLUMNS}"
             ),
             &[&sent.slug, &name, &metadata, &user.id],
-        )
+        ))
         .await?
         .ok_or_else(|| {
             Error::conflict("That slug is taken.")
@@ -91,10 +89,9 @@ pub async fn create(svc: Svc, ctx: Ctx, Body(sent): Body<New>) -> Result<(Status
                 .details(json!([{"field": "slug", "message": "is taken"}]))
         })?;
     let org = Details::read(&row);
-    tx.execute(
-        "INSERT INTO auth.org_members (org_id, user_id, role) VALUES ($1, $2, $3)",
-        &[&org.id, &user.id, &OWNER],
-    )
+    tx.run(sql!(
+        "INSERT INTO auth.org_members (org_id, user_id, role) VALUES ({org.id}, {user.id}, {OWNER})"
+    ))
     .await?;
     note(&tx, &org, &user, "created", None, json!({"name": name})).await?;
     let access = Access::find(&tx, &settings.orgs, Which::Id(org.id), &user.id)
@@ -131,12 +128,11 @@ pub async fn update(
     if let Some(metadata) = &sent.metadata {
         users::metadata(metadata)?;
     }
-    let tx = place.client.transaction().await?;
-    tx.execute(
-        "UPDATE auth.orgs SET name = coalesce($2, name), metadata = coalesce($3, \
-            metadata) WHERE id = $1",
-        &[&place.access.org.id, &name, &sent.metadata],
-    )
+    let tx = place.db.begin().await?;
+    tx.run(sql!(
+        "UPDATE auth.orgs SET name = coalesce({name}, name), metadata = coalesce({sent.metadata}, \
+            metadata) WHERE id = {place.access.org.id}"
+    ))
     .await?;
     note(
         &tx,
@@ -161,9 +157,9 @@ pub async fn update(
 pub async fn remove(svc: Svc, ctx: Ctx, slug: String) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:delete")).await?;
     svc.second_step(&ctx, &place.user)?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     hold(&tx, &place.settings, &place.access, &place.user).await?;
-    tx.execute("DELETE FROM auth.orgs WHERE id = $1", &[&place.access.org.id]).await?;
+    tx.run(sql!("DELETE FROM auth.orgs WHERE id = {place.access.org.id}")).await?;
     Events::emit(
         &tx,
         "auth.org.deleted",

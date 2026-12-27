@@ -2,11 +2,11 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Status, delete, get, patch, post, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use crate::auth::{
     routes::manage::list::listed,
@@ -18,7 +18,7 @@ const ROLE: &str = "r.key, r.name, r.permissions, (SELECT count(*) FROM auth.use
     u.role = r.key), r.created_at";
 
 /// As Studio sees it, with how many people have it.
-fn role_view(row: &Row) -> Value {
+fn role_view(row: &Record) -> Value {
     json!({
         "key": row.get::<_, String>(0),
         "name": row.get::<_, String>(1),
@@ -59,9 +59,10 @@ fn check_role(key: &str, permissions: &[String]) -> Result<()> {
 pub async fn list_roles(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
-        .db()
-        .await?
-        .query(&format!("SELECT {ROLE} FROM auth.roles r ORDER BY r.key LIMIT 1000"), &[])
+        .db
+        .all::<Record>(Sql::raw(format!(
+            "SELECT {ROLE} FROM auth.roles r ORDER BY r.key LIMIT 1000"
+        )))
         .await?;
     let total = rows.len() as i64;
     Ok(listed(rows.iter().map(role_view).collect(), 1, total, total))
@@ -85,15 +86,14 @@ pub async fn create_role(
 ) -> Result<(Status, Json<Value>)> {
     check_role(&new.key, &new.permissions)?;
     let name = title(new.name.as_deref().unwrap_or(&new.key))?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "INSERT INTO auth.roles (key, name, permissions) \
-                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING \
-                RETURNING key, name, permissions, 0::bigint, created_at",
-            &[&new.key, &name, &new.permissions],
-        )
+                VALUES ({new.key}, {name}, {new.permissions}) ON CONFLICT DO NOTHING \
+                RETURNING key, name, permissions, 0::bigint, created_at"
+        ))
         .await?
         .ok_or_else(|| Error::conflict("There is a role with that key.").code("already_exists"))?;
     audit(&tx, &ctx, "role.created", &new.key, json!({"permissions": new.permissions})).await?;
@@ -120,17 +120,17 @@ pub async fn change_role(
         check_role(&key, permissions)?;
     }
     let name = change.name.as_deref().map(title).transpose()?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "UPDATE auth.roles r SET name = coalesce($2, name), \
                     permissions = coalesce($3, permissions) \
                     WHERE key = $1 RETURNING {ROLE}"
             ),
             &[&key, &name, &change.permissions],
-        )
+        ))
         .await?
         .ok_or_else(no_role)?;
     audit(
@@ -154,9 +154,9 @@ pub async fn delete_role(svc: Svc, ctx: Admin, key: String) -> Result<Status> {
         )
         .code("role_in_use"));
     }
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
-    if tx.execute("DELETE FROM auth.roles WHERE key = $1", &[&key]).await? == 0 {
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
+    if tx.run(sql!("DELETE FROM auth.roles WHERE key = {key}")).await? == 0 {
         return Err(no_role());
     }
     audit(&tx, &ctx, "role.deleted", &key, json!({})).await?;

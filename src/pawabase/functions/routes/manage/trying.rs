@@ -1,6 +1,7 @@
 //! Checking code and trying a function, before or after it is deployed.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{Body, Request, Status, post};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -80,13 +81,8 @@ pub async fn attempt(
     }
     let code = match &asked.source {
         Some(source) => {
-            let row = app
-                .db()
-                .await?
-                .query_opt(
-                    "SELECT packages, lock FROM fn.versions WHERE function = $1 AND version = $2",
-                    &[&name, &function.version],
-                )
+            let row = app.db
+                .maybe::<Record>(sql!("SELECT packages, lock FROM fn.versions WHERE function = {name} AND version = {function.version}"))
                 .await?
                 .ok_or_else(|| missing(&name))?;
             let read = |i: usize| serde_json::from_value(row.get(i)).unwrap_or_default();

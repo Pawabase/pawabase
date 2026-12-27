@@ -1,7 +1,7 @@
 //! The second steps someone has, and setting one up.
 
 use crate::engine::{Error, Result, events::Events};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Db, Executor, Record, Sql, sql};
 use serde_json::{Value, json};
 
 use super::{recovery::fresh_codes, totp::base32};
@@ -20,20 +20,16 @@ pub fn offered(settings: &Settings) -> Vec<&'static str> {
 
 /// What someone can answer the second step with. Codes by email come after an app, and recovery
 /// codes last.
-pub async fn kinds(client: &impl GenericClient, user: &str) -> Result<Vec<String>> {
-    Ok(client
-        .query(
+pub async fn kinds(db: &dyn Executor, user: &str) -> Result<Vec<String>> {
+    Ok(db
+        .values(sql!(
             "SELECT kind FROM (SELECT DISTINCT kind, kind = 'email' AS last FROM \
-                auth.mfa_factors WHERE user_id = $1 AND confirmed_at IS NOT NULL ORDER BY 2) \
+                auth.mfa_factors WHERE user_id = {user} AND confirmed_at IS NOT NULL ORDER BY 2) \
                 k UNION ALL SELECT 'recovery_code' \
-                WHERE EXISTS (SELECT 1 FROM auth.recovery_codes WHERE user_id = $1 AND \
-                used_at IS NULL)",
-            &[&user],
-        )
-        .await?
-        .iter()
-        .map(|row| row.get(0))
-        .collect())
+                WHERE EXISTS (SELECT 1 FROM auth.recovery_codes WHERE user_id = {user} AND \
+                used_at IS NULL)"
+        ))
+        .await?)
 }
 
 impl Svc {
@@ -41,7 +37,7 @@ impl Svc {
     /// see [`Svc::confirm_factor`].
     pub async fn begin(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         settings: &Settings,
         user: &User,
         method: &str,
@@ -57,32 +53,27 @@ impl Svc {
                 Error::conflict("Confirm your email address first.").code("email_not_verified")
             );
         }
-        client
-            .execute(
-                "DELETE FROM auth.mfa_factors WHERE user_id = $1 AND confirmed_at IS NULL",
-                &[&user.id],
-            )
-            .await?;
+        db.run(sql!(
+            "DELETE FROM auth.mfa_factors WHERE user_id = {user.id} AND confirmed_at IS NULL"
+        ))
+        .await?;
         let id = crate::engine::id();
         if method == "email" {
             not_too_many(self, email)?;
-            client
-                .execute(
-                    "INSERT INTO auth.mfa_factors (id, user_id, kind) VALUES ($1, $2, 'email')",
-                    &[&id, &user.id],
-                )
-                .await?;
-            self.queue_mail(client, "mfa_code", email, json!({"user_id": user.id})).await?;
+            db.run(sql!(
+                "INSERT INTO auth.mfa_factors (id, user_id, kind) VALUES ({id}, {user.id}, 'email')"
+            ))
+            .await?;
+            self.queue_mail(db, "mfa_code", email, json!({"user_id": user.id})).await?;
             return Ok(json!({"method": "email", "factor_id": id, "sent_to": email}));
         }
         let secret: [u8; 20] = rand::random();
-        client
-            .execute(
-                "INSERT INTO auth.mfa_factors (id, user_id, kind, sealed) \
+        db.run(Sql::numbered(
+            "INSERT INTO auth.mfa_factors (id, user_id, kind, sealed) \
                     VALUES ($1, $2, 'totp', $3)",
-                &[&id, &user.id, &self.app.seal.seal("totp", &secret)],
-            )
-            .await?;
+            &[&id, &user.id, &self.app.seal.seal("totp", &secret)],
+        ))
+        .await?;
         let mut uri = url::Url::parse("otpauth://totp").map_err(Error::internal)?;
         uri.set_path(&format!("{}:{email}", settings.project_name.replace(':', " ")));
         uri.query_pairs_mut()
@@ -99,28 +90,22 @@ impl Svc {
 
     /// Puts away the first code's proof that a new second step works. Gives back recovery codes
     /// when there were none.
-    pub async fn confirm_factor(
-        &self,
-        client: &mut deadpool_postgres::Object,
-        user: &User,
-        code: &str,
-    ) -> Result<Vec<String>> {
+    pub async fn confirm_factor(&self, db: &Db, user: &User, code: &str) -> Result<Vec<String>> {
         let code = code.trim().replace(' ', "");
-        let tx = client.transaction().await?;
+        let tx = db.begin().await?;
         let row = tx
-            .query_opt(
+            .maybe::<Record>(sql!(
                 "SELECT id, kind, sealed FROM auth.mfa_factors \
-                    WHERE user_id = $1 AND confirmed_at IS NULL \
-                    ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
-                &[&user.id],
-            )
+                    WHERE user_id = {user.id} AND confirmed_at IS NULL \
+                    ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
+            ))
             .await?
             .ok_or_else(|| {
                 Error::invalid("Start setting up a second step first.").code("not_enrolling")
             })?;
         let (id, kind): (String, String) = (row.get(0), row.get(1));
         let good = if kind == "totp" {
-            self.check_totp(&tx, &id, row.get(2), &code).await?
+            self.check_totp(&tx, &id, &row.get::<_, Vec<u8>>(2), &code).await?
         } else {
             self.take_digits(&tx, codes::MFA_EMAIL, &user.id, &code).await?.is_some()
         };
@@ -129,22 +114,18 @@ impl Svc {
             tx.commit().await?;
             return Err(wrong_code());
         }
-        tx.execute(
-            "DELETE FROM auth.mfa_factors WHERE user_id = $1 \
-                AND id <> $2 AND (kind = $3 OR confirmed_at IS NULL)",
-            &[&user.id, &id, &kind],
-        )
+        tx.run(sql!(
+            "DELETE FROM auth.mfa_factors WHERE user_id = {user.id} \
+                AND id <> {id} AND (kind = {kind} OR confirmed_at IS NULL)"
+        ))
         .await?;
-        tx.execute("UPDATE auth.mfa_factors SET confirmed_at = now() WHERE id = $1", &[&id])
-            .await?;
+        tx.run(sql!("UPDATE auth.mfa_factors SET confirmed_at = now() WHERE id = {id}")).await?;
         let left: i64 = tx
-            .query_one(
+            .value(sql!(
                 "SELECT count(*) FROM auth.recovery_codes \
-                    WHERE user_id = $1 AND used_at IS NULL",
-                &[&user.id],
-            )
-            .await?
-            .get(0);
+                    WHERE user_id = {user.id} AND used_at IS NULL"
+            ))
+            .await?;
         let fresh = if left == 0 { fresh_codes(&tx, &user.id).await? } else { vec![] };
         Events::emit(&tx, "auth.user.mfa_enabled", &json!({"user_id": user.id}), Some(&user.id), 0)
             .await?;
@@ -155,8 +136,8 @@ impl Svc {
 }
 
 /// Takes away every second step someone has, recovery codes included.
-pub async fn remove(client: &impl GenericClient, user: &str) -> Result<()> {
-    client.execute("DELETE FROM auth.mfa_factors WHERE user_id = $1", &[&user]).await?;
-    client.execute("DELETE FROM auth.recovery_codes WHERE user_id = $1", &[&user]).await?;
+pub async fn remove(db: &dyn Executor, user: &str) -> Result<()> {
+    db.run(sql!("DELETE FROM auth.mfa_factors WHERE user_id = {user}")).await?;
+    db.run(sql!("DELETE FROM auth.recovery_codes WHERE user_id = {user}")).await?;
     Ok(())
 }

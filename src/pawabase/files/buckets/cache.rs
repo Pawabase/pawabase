@@ -1,5 +1,6 @@
 //! Every bucket in memory, so that a request does not read the database to learn its rules.
 
+use ax1s_db::{Executor, Record, Sql};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -7,7 +8,6 @@ use std::{
 };
 
 use crate::engine::{Error, Result};
-use deadpool_postgres::GenericClient;
 
 use crate::files::{
     buckets::model::{Bucket, COLUMNS},
@@ -26,8 +26,9 @@ pub struct Buckets {
 
 impl Buckets {
     /// Reads them all. A project has few buckets, so this is one small query.
-    pub async fn load(client: &impl GenericClient) -> Result<Self> {
-        let rows = client.query(&format!("SELECT {COLUMNS} FROM files.buckets"), &[]).await?;
+    pub async fn load(db: &dyn Executor) -> Result<Self> {
+        let rows =
+            db.all::<Record>(Sql::raw(format!("SELECT {COLUMNS} FROM files.buckets"))).await?;
         Ok(Self {
             at: Instant::now(),
             all: rows
@@ -59,7 +60,7 @@ impl Files {
 
     /// Reads the buckets now. Called after each change made here.
     pub async fn read_buckets(&self) -> Result<()> {
-        self.buckets.store(Arc::new(Buckets::load(&self.app.db().await?).await?));
+        self.buckets.store(Arc::new(Buckets::load(&self.app.db).await?));
         Ok(())
     }
 

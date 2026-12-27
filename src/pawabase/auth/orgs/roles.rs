@@ -4,7 +4,7 @@
 //! Nobody hands out more than they hold, and only owners make owners.
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, sql};
 use serde_json::{Value, json};
 
 use super::permissions::{AUDIT, SYSTEM};
@@ -94,15 +94,14 @@ pub fn project_roles(orgs: &Orgs) -> Vec<Role> {
 }
 
 /// Every role in one organization. One of its own that has the key of a project's role is left out.
-pub async fn roles_of(client: &impl GenericClient, orgs: &Orgs, org: i64) -> Result<Vec<Role>> {
+pub async fn roles_of(db: &dyn Executor, orgs: &Orgs, org: i64) -> Result<Vec<Role>> {
     let mut roles = project_roles(orgs);
-    for r in client
-        .query(
+    for r in db
+        .all::<Record>(sql!(
             "SELECT key, name, description, permissions \
-                FROM auth.org_roles WHERE org_id = $1 \
-                ORDER BY key",
-            &[&org],
-        )
+                FROM auth.org_roles WHERE org_id = {org} \
+                ORDER BY key"
+        ))
         .await?
     {
         let role = Role {

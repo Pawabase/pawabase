@@ -1,6 +1,7 @@
 //! What functions find in `env`. Only names come back.
 
 use crate::engine::Json;
+use ax1s_db::{Sql, sql};
 use ax1s_http::{Path, Query, Status, delete, get, put};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -42,7 +43,7 @@ pub async fn list(
     filters.add("position(lower($) IN lower(e.name)) > 0", asked.q);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             "SELECT e.name, jsonb_build_object('name', e.name, \
              'updated_at', e.updated_at) AS row FROM fn.env e WHERE {}",
             "name",
@@ -69,20 +70,17 @@ pub async fn set(
                 .code("too_large"));
         }
     }
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     for (name, value) in &values {
-        tx.execute(
+        tx.run(Sql::numbered(
             "INSERT INTO fn.env (name, sealed) VALUES ($1, $2) ON \
              CONFLICT (name) DO UPDATE SET sealed = excluded.sealed, updated_at = now()",
             &[name, &app.seal.seal(&format!("value {name}"), value.as_bytes())],
-        )
+        ))
         .await?;
     }
-    if tx
-        .query_one("SELECT coalesce(sum(length(sealed)), 0)::bigint FROM fn.env", &[])
-        .await?
-        .get::<_, i64>(0)
+    if tx.value::<i64>(sql!("SELECT coalesce(sum(length(sealed)), 0)::bigint FROM fn.env")).await?
         > MOST as i64
     {
         return Err(Error::invalid(format!(
@@ -116,11 +114,11 @@ pub async fn remove_asked(
 /// `DELETE …/values/{name}`.
 #[delete("/functions/v1/manage/values/{name}")]
 pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
-    let client = app.db().await?;
-    if client.execute("DELETE FROM fn.env WHERE name = $1", &[&name]).await? == 0 {
+    let db = &app.db;
+    if db.run(sql!("DELETE FROM fn.env WHERE name = {name}")).await? == 0 {
         return Err(Error::not_found("There is no such value."));
     }
-    audit(&client, &ctx, "values.deleted", &name, json!({})).await?;
+    audit(db, &ctx, "values.deleted", &name, json!({})).await?;
     of(&app)?.changed(&app, ENV).await?;
     Ok(Status::NO_CONTENT)
 }

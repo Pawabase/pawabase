@@ -33,8 +33,8 @@ pub async fn anonymous(svc: Svc, ctx: Ctx) -> Result<Response> {
         }),
     )
     .await?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let user = users::create(
         &tx,
         &settings,
@@ -43,7 +43,7 @@ pub async fn anonymous(svc: Svc, ctx: Ctx) -> Result<Response> {
     )
     .await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.app.events.wake();
     Ok((
         Status::CREATED,
@@ -68,7 +68,7 @@ pub struct Upgrade {
 pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signup", 20)?;
     let settings = svc.settings().await?;
-    let user = svc.me(&svc.app.db().await?, &ctx).await?;
+    let user = svc.me(&svc.app.db, &ctx).await?;
     if !user.anonymous {
         return Err(Error::conflict("This is a full account already.").code("not_anonymous"));
     }
@@ -98,8 +98,8 @@ pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Js
         Some(password) => Some(svc.passwords.hash(password).await?),
         None => None,
     };
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     if must_confirm(&svc, &settings) {
         // they stay a guest until the address is confirmed
         let waiting = codes::put(
@@ -120,7 +120,7 @@ pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Js
     }
     tx.commit().await?;
     svc.app.events.wake();
-    let user = User::by_id(&client, &user.id)
+    let user = User::by_id(db, &user.id)
         .await?
         .ok_or_else(|| Error::not_found("This account is gone."))?;
     Ok(Json(json!({"user": user.view(), "verification_sent": true})))

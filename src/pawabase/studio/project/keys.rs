@@ -5,6 +5,7 @@
 use crate::engine::app::Changed;
 use crate::engine::keys::Keys;
 use crate::engine::{Error, Result, scopes};
+use ax1s_db::{Sql, sql};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
@@ -103,12 +104,10 @@ pub async fn rotate(studio: &Studio, id: &str, body: Value) -> Result<Value> {
     .await?;
     studio
         .db()
-        .await?
-        .execute(
+        .run(sql!(
             "UPDATE pb.api_keys SET revoked_at = now() + \
-             make_interval(hours => $2) WHERE id = $1",
-            &[&id, &hours],
-        )
+             make_interval(hours => {hours}) WHERE id = {id}"
+        ))
         .await?;
     studio.app.changed(Changed::Keys).await?;
     studio.audit("key.rotated", text(&old, "name"), json!({"grace_hours": hours})).await?;
@@ -120,12 +119,10 @@ pub async fn revoke(studio: &Studio, id: &str) -> Result<Value> {
     let old = find(studio, id).await?;
     studio
         .db()
-        .await?
-        .execute(
-            "UPDATE pb.api_keys SET revoked_at = now() WHERE id = $1 AND \
-             (revoked_at IS NULL OR revoked_at > now())",
-            &[&id],
-        )
+        .run(sql!(
+            "UPDATE pb.api_keys SET revoked_at = now() WHERE id = {id} AND \
+             (revoked_at IS NULL OR revoked_at > now())"
+        ))
         .await?;
     studio.app.changed(Changed::Keys).await?;
     studio.audit("key.revoked", text(&old, "name"), json!({})).await?;
@@ -161,19 +158,18 @@ async fn make(
     if until.is_some_and(|u| u <= Utc::now()) {
         return Err(Error::invalid("The key would have run out already."));
     }
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
+    let db = studio.db();
+    let tx = db.begin().await?;
     let (id, key) = Keys::make(&tx, name, kind, studio.ctx.actor()).await?;
     let mut made: Value = tx
-        .query_one(
-            &format!(
+        .value(Sql::numbered(
+            format!(
                 "UPDATE pb.api_keys SET scopes = $2, allowed_ips = $3, \
              allowed_routes = $4, expires_at = $5 WHERE id = $1 RETURNING {KEY}"
             ),
             &[&id, &scopes, &ips, &routes, &until],
-        )
-        .await?
-        .get(0);
+        ))
+        .await?;
     crate::engine::app::audit(
         &tx,
         &studio.ctx,

@@ -7,6 +7,7 @@
 //! The saved block is sealed in the database. A value may be `secret://NAME`, which stands for one
 //! of the project's secrets and is looked up each time the provider is loaded.
 
+use ax1s_db::{Record, sql};
 use std::time::Duration;
 
 use crate::engine::{App, Error, Result};
@@ -50,9 +51,11 @@ impl Provider {
     /// stopping the server.
     pub async fn load(app: &App) -> Result<Self> {
         let saved: Map<String, Value> =
-            match app.db().await?.query_opt("SELECT sealed FROM mail.provider", &[]).await? {
+            match app.db.maybe::<Record>(sql!("SELECT sealed FROM mail.provider")).await? {
                 Some(row) => serde_json::from_slice(
-                    &app.seal.open("mail provider", row.get(0)).map_err(Error::internal)?,
+                    &app.seal
+                        .open("mail provider", &row.get::<_, Vec<u8>>(0))
+                        .map_err(Error::internal)?,
                 )
                 .map_err(Error::internal)?,
                 None => Map::new(),

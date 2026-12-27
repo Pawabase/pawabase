@@ -87,7 +87,7 @@ impl Upload<'_> {
     /// Whether it would be allowed as things are now. Asked before the bytes are taken, so that
     /// nobody sends a gigabyte to be refused.
     pub async fn check(&self, files: &Files, arrived: Option<&Arrived>) -> Result<()> {
-        let old = files.find(&files.app.db().await?, &self.bucket.name, self.key, "").await?;
+        let old = files.find(&files.app.db, &self.bucket.name, self.key, "").await?;
         self.decide(&self.object(arrived, old.as_ref()), old.as_ref())
     }
 }

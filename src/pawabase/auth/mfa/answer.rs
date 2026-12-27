@@ -1,9 +1,9 @@
 //! Answering the second step.
 
+use ax1s_db::{Executor, Record, sql};
 use std::time::Duration;
 
 use crate::engine::{Ctx, Error, Result};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 use super::recovery::recovery_hash;
@@ -31,39 +31,37 @@ impl Svc {
     /// Which of someone's second steps a code answers, using it up.
     async fn answers(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         user: &str,
         code: &str,
     ) -> Result<Option<&'static str>> {
         let code = code.trim().replace(' ', "");
         if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
-            for row in client
-                .query(
+            for row in db
+                .all::<Record>(sql!(
                     "SELECT id, kind, sealed FROM auth.mfa_factors \
-                        WHERE user_id = $1 AND confirmed_at IS NOT NULL \
-                        ORDER BY kind DESC",
-                    &[&user],
-                )
+                        WHERE user_id = {user} AND confirmed_at IS NOT NULL \
+                        ORDER BY kind DESC"
+                ))
                 .await?
             {
                 let (id, kind): (String, String) = (row.get(0), row.get(1));
                 if kind == "totp" {
-                    if self.check_totp(client, &id, row.get(2), &code).await? {
+                    if self.check_totp(db, &id, &row.get::<_, Vec<u8>>(2), &code).await? {
                         return Ok(Some("totp"));
                     }
-                } else if self.take_digits(client, codes::MFA_EMAIL, user, &code).await?.is_some() {
+                } else if self.take_digits(db, codes::MFA_EMAIL, user, &code).await?.is_some() {
                     return Ok(Some("email"));
                 }
             }
             return Ok(None);
         }
-        let used = client
-            .execute(
+        let used = db
+            .run(sql!(
                 "UPDATE auth.recovery_codes SET used_at = now() \
-                    WHERE user_id = $1 AND hash = $2 \
-                    AND used_at IS NULL",
-                &[&user, &recovery_hash(user, &code)],
-            )
+                    WHERE user_id = {user} AND hash = {recovery_hash(user, &code)} \
+                    AND used_at IS NULL"
+            ))
             .await?;
         Ok((used == 1).then_some("recovery_code"))
     }
@@ -74,7 +72,7 @@ impl Svc {
 pub async fn prove(
     svc: &Svc,
     ctx: &Ctx,
-    client: &impl GenericClient,
+    db: &dyn Executor,
     user: &User,
     code: &str,
 ) -> Result<&'static str> {
@@ -82,8 +80,8 @@ pub async fn prove(
         return Err(Error::conflict("This account has no second step.").code("mfa_not_enabled"));
     }
     svc.mfa_tries(&user.id)?;
-    let Some(used) = svc.answers(client, &user.id, code).await? else {
-        history::note(client, ctx, false, Entry::of("mfa", "account", user).because("wrong code"))
+    let Some(used) = svc.answers(db, &user.id, code).await? else {
+        history::note(db, ctx, false, Entry::of("mfa", "account", user).because("wrong code"))
             .await?;
         return Err(wrong_code());
     };
@@ -99,19 +97,19 @@ pub async fn finish(
     code: &str,
     org: Option<String>,
 ) -> Result<Value> {
-    let client = svc.app.db().await?;
-    let asked = codes::try_at(&client, codes::MFA, token).await?;
+    let db = &svc.app.db;
+    let asked = codes::try_at(db, codes::MFA, token).await?;
     let id = asked.user_id.ok_or_else(spent)?;
     svc.mfa_tries(&id)?;
-    let user = User::by_id(&client, &id).await?.ok_or_else(spent)?;
+    let user = User::by_id(db, &id).await?.ok_or_else(spent)?;
     let method = asked.data["method"].as_str().unwrap_or("password").to_owned();
-    let Some(used) = svc.answers(&client, &id, code).await? else {
-        history::note(&client, ctx, false, Entry::of("mfa", &method, &user).because("wrong code"))
+    let Some(used) = svc.answers(db, &id, code).await? else {
+        history::note(db, ctx, false, Entry::of("mfa", &method, &user).because("wrong code"))
             .await?;
         return Err(wrong_code());
     };
-    codes::take(&client, codes::MFA, token).await?;
-    drop(client);
+    codes::take(db, codes::MFA, token).await?;
+    drop(db);
     svc.mfa_good(&id);
     let org = org.or_else(|| asked.data["org"].as_str().map(str::to_owned));
     let mut answer = svc
@@ -123,9 +121,9 @@ pub async fn finish(
 
 /// Whose sign-in waits for a second step to be set up. Someone who has one by now cannot go round
 /// it this way.
-pub async fn waiting(client: &impl GenericClient, token: &str) -> Result<(User, Value)> {
-    let code = codes::look(client, codes::MFA_SETUP, token).await?;
-    let user = User::by_id(client, &code.user_id.ok_or_else(spent)?)
+pub async fn waiting(db: &dyn Executor, token: &str) -> Result<(User, Value)> {
+    let code = codes::look(db, codes::MFA_SETUP, token).await?;
+    let user = User::by_id(db, &code.user_id.ok_or_else(spent)?)
         .await?
         .filter(|u| !u.mfa && u.blocked_at.is_none())
         .ok_or_else(spent)?;

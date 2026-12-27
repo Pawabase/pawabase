@@ -1,5 +1,6 @@
 //! What the machine did: processor, memory and the numbers every part of the server writes down now and then.
 
+use ax1s_db::{Record, Sql, sql};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::engine::Result;
@@ -14,9 +15,8 @@ pub async fn compute(studio: &Studio, minutes: i64) -> Result<Value> {
     let step = step_for(minutes);
     let rows = studio
         .db()
-        .await?
-        .query(
-            &format!(
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT source, name, {}, avg(value), max(value) FROM \
              control.metrics WHERE ts >= $1 AND name = ANY($2::text[]) GROUP BY 1, 2, 3 ORDER \
              BY 3",
@@ -26,7 +26,7 @@ pub async fn compute(studio: &Studio, minutes: i64) -> Result<Value> {
                 &(Utc::now() - TimeDelta::minutes(minutes)),
                 &vec!["cpu_percent", "memory_mb", "memory_limit_mb", "threads", "open_files", "up"],
             ],
-        )
+        ))
         .await?;
     let mut all: BTreeMap<String, BTreeMap<String, Vec<(i64, f64, f64)>>> = BTreeMap::new();
     for row in &rows {
@@ -38,13 +38,11 @@ pub async fn compute(studio: &Studio, minutes: i64) -> Result<Value> {
     }
     let ages: HashMap<String, f64> = studio
         .db()
-        .await?
-        .query(
+        .all::<Record>(sql!(
             "SELECT source, extract(epoch FROM now() - max(ts))::float8 \
              FROM control.metrics WHERE name = 'up' AND ts >= now() - interval '1 day' GROUP \
-             BY 1",
-            &[],
-        )
+             BY 1"
+        ))
         .await?
         .iter()
         .map(|row| (row.get(0), row.get(1)))
@@ -77,16 +75,15 @@ pub async fn metric(
     let step = step_for(minutes);
     let rows = studio
         .db()
-        .await?
-        .query(
-            &format!(
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT source, {}, avg(value), max(value), sum(value) FROM \
              control.metrics WHERE name = $1 AND ts >= $2 AND ($3::text IS NULL OR source = \
              $3) GROUP BY 1, 2 ORDER BY 2",
                 slot("ts", step)
             ),
             &[&name, &(Utc::now() - TimeDelta::minutes(minutes)), &source],
-        )
+        ))
         .await?;
     let mut lines: BTreeMap<String, Vec<(i64, f64, f64, f64)>> = BTreeMap::new();
     for row in &rows {

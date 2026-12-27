@@ -4,9 +4,8 @@ use crate::engine::{
     Error, Result,
     crypto::{sha256, word},
 };
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, sql};
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use super::purposes::lifetime;
 
@@ -21,7 +20,7 @@ pub struct Code {
 }
 
 impl Code {
-    pub fn read(row: &Row) -> Self {
+    pub fn read(row: &Record) -> Self {
         Self { user_id: row.get(0), email: row.get(1), data: row.get(2) }
     }
 }
@@ -44,7 +43,7 @@ pub fn nothing() -> Value {
 
 /// Writes one down. Without a hash it cannot be used yet: who sends the mail gives it one.
 pub async fn put(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     purpose: &str,
     hash: Option<&str>,
     user: Option<&str>,
@@ -52,90 +51,73 @@ pub async fn put(
     data: &Value,
 ) -> Result<String> {
     let id = crate::engine::id();
-    let sql = client
-        .prepare_cached(
-            "INSERT INTO auth.codes (id, purpose, hash, user_id, email, data, expires_at) \
-                VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))",
-        )
-        .await?;
-    client
-        .execute(&sql, &[&id, &purpose, &hash, &user, &email, data, &(lifetime(purpose) as f64)])
+    db
+        .run(sql!("INSERT INTO auth.codes (id, purpose, hash, user_id, email, data, expires_at) \
+                VALUES ({id}, {purpose}, {hash}, {user}, {email}, {data}, now() + make_interval(secs => {lifetime(purpose) as f64}))"))
         .await?;
     Ok(id)
 }
 
 /// Makes a token, and gives it back: this is the only time it is seen.
 pub async fn issue(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     purpose: &str,
     user: Option<&str>,
     email: Option<&str>,
     data: &Value,
 ) -> Result<String> {
     let token = word(32);
-    put(client, purpose, Some(&sha256(&token)), user, email, data).await?;
+    put(db, purpose, Some(&sha256(&token)), user, email, data).await?;
     Ok(token)
 }
 
 /// Uses a token up. Of two that come at once, one gets it.
-pub async fn take(client: &impl GenericClient, purpose: &str, token: &str) -> Result<Code> {
-    let sql = client
-        .prepare_cached(
-            "UPDATE auth.codes SET used_at = now() \
-                WHERE hash = $1 AND purpose = $2 \
+pub async fn take(db: &dyn Executor, purpose: &str, token: &str) -> Result<Code> {
+    db.maybe::<Record>(sql!(
+        "UPDATE auth.codes SET used_at = now() \
+                WHERE hash = {sha256(token)} AND purpose = {purpose} \
                 AND used_at IS NULL AND expires_at > now() \
-                RETURNING user_id, email, data",
-        )
-        .await?;
-    client
-        .query_opt(&sql, &[&sha256(token), &purpose])
-        .await?
-        .as_ref()
-        .map(Code::read)
-        .ok_or_else(spent)
+                RETURNING user_id, email, data"
+    ))
+    .await?
+    .as_ref()
+    .map(Code::read)
+    .ok_or_else(spent)
 }
 
 /// Looks at a token without using it.
-pub async fn look(client: &impl GenericClient, purpose: &str, token: &str) -> Result<Code> {
-    client
-        .query_opt(
-            "SELECT user_id, email, data FROM auth.codes \
-                WHERE hash = $1 AND purpose = $2 \
-                AND used_at IS NULL AND expires_at > now()",
-            &[&sha256(token), &purpose],
-        )
-        .await?
-        .as_ref()
-        .map(Code::read)
-        .ok_or_else(spent)
+pub async fn look(db: &dyn Executor, purpose: &str, token: &str) -> Result<Code> {
+    db.maybe::<Record>(sql!(
+        "SELECT user_id, email, data FROM auth.codes \
+                WHERE hash = {sha256(token)} AND purpose = {purpose} \
+                AND used_at IS NULL AND expires_at > now()"
+    ))
+    .await?
+    .as_ref()
+    .map(Code::read)
+    .ok_or_else(spent)
 }
 
 /// Counts a try at what a token leads to, without using it up.
-pub async fn try_at(client: &impl GenericClient, purpose: &str, token: &str) -> Result<Code> {
-    let sql = client
-        .prepare_cached(
-            "UPDATE auth.codes SET attempts = attempts + 1 \
-                WHERE hash = $1 AND purpose = $2 \
+pub async fn try_at(db: &dyn Executor, purpose: &str, token: &str) -> Result<Code> {
+    db.maybe::<Record>(sql!(
+        "UPDATE auth.codes SET attempts = attempts + 1 \
+                WHERE hash = {sha256(token)} AND purpose = {purpose} \
                 AND used_at IS NULL AND expires_at > now() \
-                AND attempts < $3 RETURNING user_id, email, data",
-        )
-        .await?;
-    client
-        .query_opt(&sql, &[&sha256(token), &purpose, &TRIES])
-        .await?
-        .as_ref()
-        .map(Code::read)
-        .ok_or_else(spent)
+                AND attempts < {TRIES} RETURNING user_id, email, data"
+    ))
+    .await?
+    .as_ref()
+    .map(Code::read)
+    .ok_or_else(spent)
 }
 
 /// Every link and code out there for an account stops working: how it is signed in to has changed.
-pub async fn void(client: &impl GenericClient, user: &str, email: Option<&str>) -> Result<()> {
-    client
-        .execute(
-            "UPDATE auth.codes SET used_at = now() \
-                WHERE used_at IS NULL AND (user_id = $1 OR email = $1 OR email = $2)",
-            &[&user, &email],
-        )
-        .await?;
+pub async fn void(db: &dyn Executor, user: &str, email: Option<&str>) -> Result<()> {
+    db.run(sql!(
+        "UPDATE auth.codes SET used_at = now() \
+                WHERE used_at IS NULL AND (user_id = {user} OR email = {user} OR email = {email})"
+    ))
+    .await?;
     Ok(())
 }

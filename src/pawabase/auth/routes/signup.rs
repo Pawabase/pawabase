@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, sql};
 use ax1s_http::{IntoResponse, Response, Status, post};
 use chrono::Utc;
 use serde::Deserialize;
@@ -62,9 +63,8 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
     if let Some(name) = &username
         && svc
             .app
-            .db()
-            .await?
-            .query_opt("SELECT 1 FROM auth.users WHERE lower(username) = $1", &[name])
+            .db
+            .maybe::<Record>(sql!("SELECT 1 FROM auth.users WHERE lower(username) = {name}"))
             .await?
             .is_some()
     {
@@ -78,8 +78,8 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
         // whether or not there is one
         let (id, username) =
             (users::new_id(), username.unwrap_or_else(|| users::made_up_username(&email)));
-        let mut client = svc.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &svc.app.db;
+        let tx = db.begin().await?;
         let waiting = codes::put(
             &tx,
             codes::SIGNUP,
@@ -121,8 +121,8 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
         )
             .into_response());
     }
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let user = users::create(
         &tx,
         &settings,
@@ -142,7 +142,7 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
         svc.queue_mail(&tx, "verify", &email, json!({"redirect_to": redirect})).await?;
     }
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.app.events.wake();
     let mut answer =
         svc.sign_in(&ctx, &user, Proof { method: "password", aal: "aal1", org: None }).await?;

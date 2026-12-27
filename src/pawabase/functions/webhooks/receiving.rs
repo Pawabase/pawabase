@@ -1,5 +1,6 @@
 //! What happens to a message once it is taken: its run, and how long it is kept.
 
+use ax1s_db::{Executor, Record, sql};
 use std::time::{Duration, Instant};
 
 use crate::engine::jobs::{Jobs, NewJob};
@@ -20,20 +21,20 @@ const KEPT_REFUSED: i64 = 200;
 
 /// Queues the function a message is for, and notes the run beside the message.
 pub async fn start_function(
-    client: &impl deadpool_postgres::GenericClient,
+    db: &dyn Executor,
     id: &str,
     source: &str,
     function: &str,
 ) -> Result<Option<String>> {
     let job = Jobs::enqueue(
-        client,
+        db,
         &NewJob {
             started_by: format!("webhook:{source}"),
             ..NewJob::new(queue::RUN_JOB, function, json!({"received": id}))
         },
     )
     .await?;
-    client.execute("UPDATE fn.received SET job = $2 WHERE id = $1", &[&id, &job]).await?;
+    db.run(sql!("UPDATE fn.received SET job = {job} WHERE id = {id}")).await?;
     Ok(job)
 }
 
@@ -53,12 +54,8 @@ pub async fn refuse(
         }
         refused.insert(name.into(), Instant::now());
     }
-    app.db()
-        .await?
-        .execute(
-            "INSERT INTO fn.received (id, source, ip, refused) VALUES ($1, $2, $3, $4)",
-            &[&crate::engine::id(), &name, &ip, &why],
-        )
+    app.db
+        .run(sql!("INSERT INTO fn.received (id, source, ip, refused) VALUES ({crate::engine::id()}, {name}, {ip}, {why})"))
         .await?;
     Ok(())
 }
@@ -66,12 +63,10 @@ pub async fn refuse(
 /// What the function is given: the request as its sender made it, and the same thing read, as an event.
 pub async fn given(app: &App, id: &str, mut trigger: Value) -> Result<Given> {
     let row = app
-        .db()
-        .await?
-        .query_opt(
-            "SELECT source, key, type, headers, body, at FROM fn.received WHERE id = $1",
-            &[&id],
-        )
+        .db
+        .maybe::<Record>(sql!(
+            "SELECT source, key, type, headers, body, at FROM fn.received WHERE id = {id}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("The message is no longer kept."))?;
     let (source, headers, body): (String, Value, Vec<u8>) = (row.get(0), row.get(3), row.get(4));
@@ -94,17 +89,13 @@ pub async fn given(app: &App, id: &str, mut trigger: Value) -> Result<Given> {
 
 /// Lets go of old messages; one whose function has not run yet stays.
 pub async fn sweep(app: &App) -> Result<()> {
-    app.db()
-        .await?
-        .execute(
-            "DELETE FROM fn.received r USING (SELECT id, row_number() \
+    app.db
+        .run(sql!("DELETE FROM fn.received r USING (SELECT id, row_number() \
              OVER (PARTITION BY source, refused IS NOT NULL ORDER BY id DESC) AS n, refused IS \
              NOT NULL AS refused, at FROM fn.received) o
         WHERE o.id = r.id AND (o.at < now() - interval '30 days' OR n > CASE WHEN \
-             o.refused THEN $1::bigint ELSE $2::bigint END) AND NOT EXISTS (SELECT 1 FROM \
-             pb.jobs j WHERE j.id = r.job AND j.state IN ('waiting', 'running'))",
-            &[&KEPT_REFUSED, &KEPT],
-        )
+             o.refused THEN {KEPT_REFUSED}::bigint ELSE {KEPT}::bigint END) AND NOT EXISTS (SELECT 1 FROM \
+             pb.jobs j WHERE j.id = r.job AND j.state IN ('waiting', 'running'))"))
         .await?;
     Ok(())
 }

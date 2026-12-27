@@ -1,6 +1,7 @@
 //! What somebody should look at: things that go wrong now, in words, with the page to go to.
 
 use crate::engine::Result;
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -25,14 +26,13 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "page": page
         }))
     };
-    let client = studio.db().await?;
-    let r = client
-        .query_one(
+    let db = studio.db();
+    let r = db
+        .one::<Record>(sql!(
             "SELECT coalesce(sum(n), 0)::bigint, coalesce(sum(n) FILTER \
              (WHERE cls = 5), 0)::bigint FROM control.sums WHERE bucket >= now() - \
-             make_interval(mins => $1)",
-            &[&m],
-        )
+             make_interval(mins => {m})"
+        ))
         .await?;
     let (total, failed): (i64, i64) = (r.get(0), r.get(1));
     let part = |some: i64, all: i64| some as f64 / all.max(1) as f64;
@@ -48,14 +48,12 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "observability#errors",
         );
     }
-    let limited: i64 = client
-        .query_one(
+    let limited: i64 = db
+        .value(sql!(
             "SELECT coalesce(sum(n), 0)::bigint FROM control.dims WHERE \
-             dim = 'status' AND name = '429' AND bucket >= now() - make_interval(mins => $1)",
-            &[&m],
-        )
-        .await?
-        .get(0);
+             dim = 'status' AND name = '429' AND bucket >= now() - make_interval(mins => {m})"
+        ))
+        .await?;
     if limited >= 10 {
         say(
             "warning",
@@ -65,12 +63,11 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "observability#requests",
         );
     }
-    let r = client
-        .query_one(
+    let r = db
+        .one::<Record>(sql!(
             "SELECT count(*), count(*) FILTER (WHERE failed) FROM \
-             fn.calls WHERE at >= now() - make_interval(mins => $1)",
-            &[&m],
-        )
+             fn.calls WHERE at >= now() - make_interval(mins => {m})"
+        ))
         .await?;
     let (total, failed): (i64, i64) = (r.get(0), r.get(1));
     if total >= 5 && part(failed, total) >= 0.1 {
@@ -82,13 +79,12 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "functions",
         );
     }
-    let r = client
-        .query_one(
+    let r = db
+        .one::<Record>(sql!(
             "SELECT count(*), count(*) FILTER (WHERE state = 'failed') \
              FROM pb.jobs WHERE state IN ('done', 'failed') AND finished_at >= now() - \
-             make_interval(mins => $1)",
-            &[&m],
-        )
+             make_interval(mins => {m})"
+        ))
         .await?;
     let (total, failed): (i64, i64) = (r.get(0), r.get(1));
     if total >= 5 && part(failed, total) >= 0.1 {
@@ -100,14 +96,13 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "functions",
         );
     }
-    for r in client
-        .query(
+    for r in db
+        .all::<Record>(sql!(
             "SELECT target, count(*), count(*) FILTER (WHERE state = \
              'failed') FROM pb.jobs WHERE kind = 'webhook' AND state IN ('done', 'failed') AND \
-             finished_at >= now() - make_interval(mins => $1) GROUP BY 1 HAVING count(*) >= 3 \
-             AND 2 * count(*) FILTER (WHERE state = 'failed') >= count(*) LIMIT 20",
-            &[&m],
-        )
+             finished_at >= now() - make_interval(mins => {m}) GROUP BY 1 HAVING count(*) >= 3 \
+             AND 2 * count(*) FILTER (WHERE state = 'failed') >= count(*) LIMIT 20"
+        ))
         .await?
     {
         say(
@@ -123,15 +118,13 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "webhooks",
         );
     }
-    let mail: i64 = client
-        .query_one(
+    let mail: i64 = db
+        .value(sql!(
             "SELECT count(*) FROM pb.jobs WHERE kind IN ('auth_mail', \
              'mail') AND state = 'failed' AND finished_at >= now() - make_interval(mins => \
-             $1)",
-            &[&m],
-        )
-        .await?
-        .get(0);
+             {m})"
+        ))
+        .await?;
     if mail > 0 {
         say(
             "warning",
@@ -141,13 +134,12 @@ pub async fn advice(studio: &Studio, minutes: i64) -> Result<Value> {
             "mail",
         );
     }
-    for r in client
-        .query(
+    for r in db
+        .all::<Record>(sql!(
             "SELECT name FROM studio.secrets WHERE rotate_every_days IS \
              NOT NULL AND now() - rotated_at >= make_interval(days => rotate_every_days) ORDER \
-             BY name LIMIT 20",
-            &[],
-        )
+             BY name LIMIT 20"
+        ))
         .await?
     {
         say(

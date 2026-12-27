@@ -1,6 +1,7 @@
 //! What starts functions by itself: events and schedules.
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::sync::Arc;
 
@@ -47,7 +48,7 @@ pub async fn list(
     Ok(Json(readable_page(
         asked
             .of(
-                &app.db().await?,
+                &app.db,
                 &format!("SELECT t.id, {TRIGGER} AS row FROM fn.triggers t WHERE {{}}"),
                 "id",
                 &filters,
@@ -71,7 +72,7 @@ pub async fn schedules(
     Ok(Json(readable_page(
         asked
             .of(
-                &app.db().await?,
+                &app.db,
                 &format!(
                     "SELECT t.id, t.next_at, t.enabled, {TRIGGER} AS row FROM \
              fn.triggers t WHERE {{}}"
@@ -108,28 +109,14 @@ pub async fn create(
             );
         }
     };
-    let (id, client) = (crate::engine::id(), app.db().await?);
-    client
-        .execute(
-            "INSERT INTO fn.triggers (id, function, kind, event, cron, \
-             every, timezone, data, enabled, next_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \
-             $9, $10)",
-            &[
-                &id,
-                &name,
-                &kind,
-                &plan.event,
-                &plan.cron,
-                &plan.every,
-                &plan.timezone,
-                &asked.data,
-                &asked.enabled.unwrap_or(true),
-                &plan.next_at,
-            ],
-        )
+    let (id, db) = (crate::engine::id(), &app.db);
+    db
+        .run(sql!("INSERT INTO fn.triggers (id, function, kind, event, cron, \
+             every, timezone, data, enabled, next_at) VALUES ({id}, {name}, {kind}, {plan.event}, {plan.cron}, {plan.every}, {plan.timezone}, {asked.data}, \
+             {asked.enabled.unwrap_or(true)}, {plan.next_at})"))
         .await?;
     audit(
-        &client,
+        db,
         &ctx,
         "trigger.created",
         &name,
@@ -149,18 +136,17 @@ pub async fn change(
     id: String,
     Json(asked): Json<Asked>,
 ) -> Result<Json<Value>> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "SELECT kind, event, cron, every, timezone FROM fn.triggers \
-             WHERE id = $1 AND function = $2 FOR UPDATE",
-            &[&id, &name],
-        )
+             WHERE id = {id} AND function = {name} FOR UPDATE"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such trigger."))?;
     let every = asked.every.as_ref().map(Every::seconds).transpose()?;
-    let plan = if row.get::<_, &str>(0) == "event" {
+    let plan = if row.get::<_, String>(0) == "event" {
         Plan::event(asked.event.or(row.get(1)))?
     } else {
         let (cron, every) = match (asked.cron, every) {
@@ -169,21 +155,9 @@ pub async fn change(
         };
         Plan::schedule(cron, every, asked.timezone.unwrap_or_else(|| row.get(4)))?
     };
-    tx.execute(
-        "UPDATE fn.triggers SET event = $2, cron = $3, every = $4, \
-             timezone = $5, data = coalesce($6, data), enabled = coalesce($7, enabled), \
-             next_at = $8 WHERE id = $1",
-        &[
-            &id,
-            &plan.event,
-            &plan.cron,
-            &plan.every,
-            &plan.timezone,
-            &asked.data,
-            &asked.enabled,
-            &plan.next_at,
-        ],
-    )
+    tx.run(sql!("UPDATE fn.triggers SET event = {plan.event}, cron = {plan.cron}, every = {plan.every}, \
+             timezone = {plan.timezone}, data = coalesce({asked.data}, data), enabled = coalesce({asked.enabled}, enabled), \
+             next_at = {plan.next_at} WHERE id = {id}"))
     .await?;
     audit(
         &tx,
@@ -206,15 +180,11 @@ pub async fn change(
 /// `DELETE …/triggers/{id}`.
 #[delete("/functions/v1/manage/functions/{name}/triggers/{id}")]
 pub async fn remove(app: Arc<App>, ctx: Admin, name: String, id: String) -> Result<Status> {
-    let client = app.db().await?;
-    if client
-        .execute("DELETE FROM fn.triggers WHERE id = $1 AND function = $2", &[&id, &name])
-        .await?
-        == 0
-    {
+    let db = &app.db;
+    if db.run(sql!("DELETE FROM fn.triggers WHERE id = {id} AND function = {name}")).await? == 0 {
         return Err(Error::not_found("There is no such trigger."));
     }
-    audit(&client, &ctx, "trigger.deleted", &name, json!({"id": id})).await?;
+    audit(db, &ctx, "trigger.deleted", &name, json!({"id": id})).await?;
     of(&app)?.changed(&app, LISTENING).await?;
     Ok(Status::NO_CONTENT)
 }
@@ -227,20 +197,19 @@ pub async fn run(
     name: String,
     id: String,
 ) -> Result<(Status, Json<Value>)> {
-    let client = app.db().await?;
-    let row = client
-        .query_opt(
-            "SELECT kind, data FROM fn.triggers WHERE id = $1 AND function = $2",
-            &[&id, &name],
-        )
+    let db = &app.db;
+    let row = db
+        .maybe::<Record>(sql!(
+            "SELECT kind, data FROM fn.triggers WHERE id = {id} AND function = {name}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such trigger."))?;
-    if row.get::<_, &str>(0) != "schedule" {
+    if row.get::<_, String>(0) != "schedule" {
         return Err(Error::conflict("Only a schedule can be run by hand. Send its event instead.")
             .code("not_a_schedule"));
     }
     let job = Jobs::enqueue(
-        &client,
+        db,
         &NewJob {
             started_by: "schedule".into(),
             ..NewJob::new(
@@ -251,7 +220,7 @@ pub async fn run(
         },
     )
     .await?;
-    audit(&client, &ctx, "trigger.run", &name, json!({"id": id})).await?;
+    audit(db, &ctx, "trigger.run", &name, json!({"id": id})).await?;
     app.jobs.wake();
     Ok((Status::ACCEPTED, Json(json!({"id": job}))))
 }

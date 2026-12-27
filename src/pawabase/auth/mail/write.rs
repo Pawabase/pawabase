@@ -3,6 +3,7 @@
 //! Whether there is anyone to write to is found out here and not while the request waits, so an
 //! answer's time does not tell who has an account.
 
+use ax1s_db::{Record, Sql, sql};
 use std::collections::HashMap;
 
 use crate::engine::{
@@ -28,7 +29,7 @@ impl Svc {
     /// Writes one of our mails, or nothing when it is about someone who is not here.
     pub async fn write(&self, to: &str, about: &Value) -> Result<Option<Letter>> {
         let settings = self.settings().await?;
-        let client = self.app.db().await?;
+        let db = &self.app.db;
         let text = |name: &str| about.get(name).and_then(Value::as_str);
         let redirect = text("redirect_to");
         let mut values = HashMap::from([
@@ -49,18 +50,17 @@ impl Svc {
             "signup" => {
                 template = "verify";
                 let code = text("code").unwrap_or_default();
-                if User::by_email(&client, to).await?.is_some() {
-                    client.execute("DELETE FROM auth.codes WHERE id = $1", &[&code]).await?;
+                if User::by_email(db, to).await?.is_some() {
+                    db.run(sql!("DELETE FROM auth.codes WHERE id = {code}")).await?;
                     template = "account_exists";
                 } else {
                     let token = word(32);
-                    if client
-                        .execute(
-                            "UPDATE auth.codes SET hash = $2 \
-                                WHERE id = $1 AND used_at IS NULL \
-                                AND expires_at > now()",
-                            &[&code, &sha256(&token)],
-                        )
+                    if db
+                        .run(sql!(
+                            "UPDATE auth.codes SET hash = {sha256(&token)} \
+                                WHERE id = {code} AND used_at IS NULL \
+                                AND expires_at > now()"
+                        ))
                         .await?
                         == 0
                     {
@@ -69,14 +69,14 @@ impl Svc {
                     link(&mut values, codes::SIGNUP, "verify", token);
                 }
             }
-            "verify" => match User::by_email(&client, to).await? {
+            "verify" => match User::by_email(db, to).await? {
                 Some(user) if user.email_verified_at.is_none() && user.blocked_at.is_none() => {
                     link(
                         &mut values,
                         codes::VERIFY,
                         "verify",
                         codes::issue(
-                            &client,
+                            db,
                             codes::VERIFY,
                             Some(&user.id),
                             Some(to),
@@ -87,14 +87,13 @@ impl Svc {
                 }
                 Some(_) => return Ok(None),
                 None => {
-                    let waiting = client
-                        .query(
+                    let waiting = db
+                        .all::<Record>(sql!(
                             "SELECT data, user_id FROM auth.codes \
-                                WHERE email = $1 AND purpose = $2 \
+                                WHERE email = {to} AND purpose = {codes::SIGNUP} \
                                 AND used_at IS NULL AND expires_at > now() \
-                                ORDER BY id DESC LIMIT 10",
-                            &[&to, &codes::SIGNUP],
-                        )
+                                ORDER BY id DESC LIMIT 10"
+                        ))
                         .await?;
                     let Some(latest) = waiting.first() else {
                         return Ok(None);
@@ -114,13 +113,12 @@ impl Svc {
                         &mut values,
                         codes::SIGNUP,
                         "verify",
-                        codes::issue(&client, codes::SIGNUP, user.as_deref(), Some(to), &data)
-                            .await?,
+                        codes::issue(db, codes::SIGNUP, user.as_deref(), Some(to), &data).await?,
                     );
                 }
             },
             "magic" | "email_code" => {
-                let known = User::by_email(&client, to).await?;
+                let known = User::by_email(db, to).await?;
                 let welcome = match &known {
                     Some(user) => user.blocked_at.is_none(),
                     None => {
@@ -138,36 +136,25 @@ impl Svc {
                         &mut values,
                         codes::MAGIC,
                         "magic",
-                        codes::issue(&client, codes::MAGIC, None, Some(to), &data).await?,
+                        codes::issue(db, codes::MAGIC, None, Some(to), &data).await?,
                     );
                 } else {
-                    values.insert(
-                        "code",
-                        self.new_digits(&client, codes::EMAIL_CODE, to, &data).await?,
-                    );
+                    values.insert("code", self.new_digits(db, codes::EMAIL_CODE, to, &data).await?);
                     values.insert("minutes", (codes::lifetime(codes::EMAIL_CODE) / 60).to_string());
                 }
             }
-            "recovery" => {
-                match User::by_email(&client, to).await?.filter(|u| u.blocked_at.is_none()) {
-                    Some(user) => link(
-                        &mut values,
-                        codes::RECOVERY,
-                        "recovery",
-                        codes::issue(
-                            &client,
-                            codes::RECOVERY,
-                            Some(&user.id),
-                            Some(to),
-                            &codes::nothing(),
-                        )
+            "recovery" => match User::by_email(db, to).await?.filter(|u| u.blocked_at.is_none()) {
+                Some(user) => link(
+                    &mut values,
+                    codes::RECOVERY,
+                    "recovery",
+                    codes::issue(db, codes::RECOVERY, Some(&user.id), Some(to), &codes::nothing())
                         .await?,
-                    ),
-                    None => return Ok(None),
-                }
-            }
+                ),
+                None => return Ok(None),
+            },
             "email_change" => {
-                if User::by_email(&client, to).await?.is_some() {
+                if User::by_email(db, to).await?.is_some() {
                     return Ok(None);
                 }
                 link(
@@ -175,7 +162,7 @@ impl Svc {
                     codes::EMAIL_CHANGE,
                     "email_change",
                     codes::issue(
-                        &client,
+                        db,
                         codes::EMAIL_CHANGE,
                         text("user_id"),
                         Some(to),
@@ -188,7 +175,7 @@ impl Svc {
                 values.insert(
                     "code",
                     self.new_digits(
-                        &client,
+                        db,
                         codes::MFA_EMAIL,
                         text("user_id").unwrap_or_default(),
                         &codes::nothing(),
@@ -204,8 +191,11 @@ impl Svc {
                     WHERE i.id = $1 AND o.id = i.org_id \
                     AND i.accepted_at IS NULL AND i.revoked_at IS NULL \
                     AND i.expires_at > now() RETURNING o.name, i.role";
-                let Some(row) = client
-                    .query_opt(sql, &[&about["invitation"].as_i64().unwrap_or(0), &sha256(&token)])
+                let Some(row) = db
+                    .maybe::<Record>(Sql::numbered(
+                        sql,
+                        &[&about["invitation"].as_i64().unwrap_or(0), &sha256(&token)],
+                    ))
                     .await?
                 else {
                     return Ok(None);
@@ -227,7 +217,7 @@ impl Svc {
             }
             _ => {}
         }
-        let letter = templates::load(&client, template).await?.0.fill(&values);
+        let letter = templates::load(db, template).await?.0.fill(&values);
         Ok(Some(Letter {
             what: template.into(),
             subject: letter.subject,

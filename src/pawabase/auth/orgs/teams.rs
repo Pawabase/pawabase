@@ -1,10 +1,9 @@
 //! Teams: groups of members, who may get a role through their team.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Executor, Record, sql};
 use chrono::{DateTime, Utc};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use super::{
     access::Access,
@@ -18,7 +17,7 @@ pub const TEAM: &str = "t.slug, t.name, t.description, t.role, (SELECT count(*) 
     t.created_at";
 
 /// As apps see it.
-pub fn team_view(row: &Row) -> Value {
+pub fn team_view(row: &Record) -> Value {
     json!({
         "slug": row.get::<_, String>(0),
         "name": row.get::<_, String>(1),
@@ -35,16 +34,11 @@ pub fn no_team() -> Error {
 }
 
 /// The role a team gives its members, if any, or a 404.
-pub async fn team_role(
-    client: &impl GenericClient,
-    org: i64,
-    team: &str,
-) -> Result<Option<String>> {
-    Ok(client
-        .query_opt(
-            "SELECT role FROM auth.org_teams WHERE org_id = $1 AND slug = $2",
-            &[&org, &team],
-        )
+pub async fn team_role(db: &dyn Executor, org: i64, team: &str) -> Result<Option<String>> {
+    Ok(db
+        .maybe::<Record>(sql!(
+            "SELECT role FROM auth.org_teams WHERE org_id = {org} AND slug = {team}"
+        ))
         .await?
         .ok_or_else(no_team)?
         .get(0))

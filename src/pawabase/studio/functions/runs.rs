@@ -1,6 +1,7 @@
 //! What functions did: calls someone waited for and runs nobody did, together, and trying one by hand.
 
 use crate::engine::Result;
+use ax1s_db::{Record, Sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::Answer;
@@ -91,15 +92,14 @@ pub async fn timeline(studio: &Studio, name: &str, query: &Asked) -> Result<Answ
         .await?;
     let row = studio
         .db()
-        .await?
-        .query_one(
-            &format!(
+        .one::<Record>(Sql::numbered(
+            format!(
                 "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY r.ms), \
              percentile_cont(0.95) WITHIN GROUP (ORDER BY r.ms) FROM {RUNS} r WHERE r.function \
              = $1 AND r.at >= now() - make_interval(hours => $2)"
             ),
             &[&name, &hours],
-        )
+        ))
         .await?;
     Ok(json!({"step": step, "data": data, "middle": row.get::<_, Option<f64>>(0), "slow": row.get::<_, Option<f64>>(1)}).into())
 }

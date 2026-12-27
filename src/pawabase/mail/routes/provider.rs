@@ -1,6 +1,7 @@
 //! The provider: showing, saving, testing and describing it. A password or key is never sent back.
 
 use crate::engine::Json;
+use ax1s_db::{Sql, sql};
 use ax1s_http::{Status, delete, get, post, put};
 use std::{sync::Arc, time::Instant};
 
@@ -61,21 +62,20 @@ pub async fn save(
             return Err(Error::invalid(format!("There is no secret called {name}.")));
         }
     }
-    let client = app.db().await?;
+    let db = &app.db;
     if block.is_empty() {
-        client.execute("DELETE FROM mail.provider", &[]).await?;
+        db.run(sql!("DELETE FROM mail.provider")).await?;
     } else {
-        client
-            .execute(
-                "INSERT INTO mail.provider (sealed) \
+        db.run(Sql::numbered(
+            "INSERT INTO mail.provider (sealed) \
                     VALUES ($1) ON CONFLICT (one) DO UPDATE \
                     SET sealed = excluded.sealed, updated_at = now()",
-                &[&app.seal.seal("mail provider", Value::Object(block).to_string().as_bytes())],
-            )
-            .await?;
+            &[&app.seal.seal("mail provider", Value::Object(block).to_string().as_bytes())],
+        ))
+        .await?;
     }
-    audit(&client, &ctx, "mail.provider.updated", "provider", json!({})).await?;
-    drop(client);
+    audit(db, &ctx, "mail.provider.updated", "provider", json!({})).await?;
+    drop(db);
     mail.read_again(&app).await?;
     app.tell("mail").await?;
     Ok(Json(json!({"provider": mail.provider.load().shown()})))
@@ -84,8 +84,8 @@ pub async fn save(
 /// `DELETE /mail/v1/manage/mail/provider`: back to the server's own settings.
 #[delete("/mail/v1/manage/mail/provider")]
 pub async fn remove(app: Arc<App>, mail: Arc<Mail>, ctx: Admin) -> Result<Status> {
-    app.db().await?.execute("DELETE FROM mail.provider", &[]).await?;
-    audit(&app.db().await?, &ctx, "mail.provider.removed", "provider", json!({})).await?;
+    app.db.run(sql!("DELETE FROM mail.provider")).await?;
+    audit(&app.db, &ctx, "mail.provider.removed", "provider", json!({})).await?;
     mail.read_again(&app).await?;
     app.tell("mail").await?;
     Ok(Status::NO_CONTENT)

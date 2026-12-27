@@ -3,6 +3,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_db::{Record, Sql};
 use serde_json::{Map, Value, json};
 
 use crate::files::{
@@ -137,8 +138,8 @@ impl Files {
         new: bool,
     ) -> Result<Json<Value>> {
         check_policies(&draft.policies, &self.app.catalog().policies)?;
-        let mut client = self.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &self.app.db;
+        let tx = db.begin().await?;
         let [read, write, delete, list, update] = &draft.policies;
         let sql = if new {
             "INSERT INTO files.buckets (name, \
@@ -152,8 +153,8 @@ impl Files {
              pictures = $12, updated_at = now() WHERE name = $1"
         };
         let row = tx
-            .query_opt(
-                &format!("{sql} RETURNING {COLUMNS}"),
+            .maybe::<Record>(Sql::numbered(
+                format!("{sql} RETURNING {COLUMNS}"),
                 &[
                     &name,
                     &draft.public,
@@ -168,7 +169,7 @@ impl Files {
                     update,
                     &json!(draft.pictures),
                 ],
-            )
+            ))
             .await?;
         let Some(row) = row else {
             return Err(if new {
@@ -189,7 +190,7 @@ impl Files {
         )
         .await?;
         tx.commit().await?;
-        drop(client);
+        drop(db);
         self.read_buckets().await?;
         Ok(Json(bucket))
     }

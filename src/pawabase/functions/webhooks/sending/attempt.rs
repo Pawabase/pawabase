@@ -1,11 +1,11 @@
 //! One try: signing a message, sending it, and reading what came back.
 
+use ax1s_db::Record;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::engine::{App, net};
 use chrono::{DateTime, Utc};
-use tokio_postgres::Row;
 
 use crate::functions::webhooks::signing::signed;
 
@@ -36,9 +36,12 @@ impl Send {
     }
 
     /// Sends `body` once.
-    pub async fn attempt(&self, app: &App, endpoint: &Row, id: &str, body: String) -> Tried {
+    pub async fn attempt(&self, app: &App, endpoint: &Record, id: &str, body: String) -> Tried {
         let fail = |error: String| Tried { error: Some(error), ..Default::default() };
-        let to = match net::check(endpoint.get("url"), app.settings.functions.private_network) {
+        let to = match net::check(
+            &endpoint.get::<_, String>("url"),
+            app.settings.functions.private_network,
+        ) {
             Ok(to) => to,
             Err(error) => return fail(error.message),
         };
@@ -96,7 +99,7 @@ impl Send {
 }
 
 /// The secrets that sign: the one of now and, for a day after it was changed, the one before.
-fn secrets(app: &App, endpoint: &Row) -> Option<Vec<String>> {
+fn secrets(app: &App, endpoint: &Record) -> Option<Vec<String>> {
     let old: Option<Vec<u8>> = endpoint
         .get::<_, Option<DateTime<Utc>>>("old_until")
         .filter(|until| *until > Utc::now())
@@ -115,7 +118,7 @@ fn secrets(app: &App, endpoint: &Row) -> Option<Vec<String>> {
 }
 
 /// The headers someone added, which are sealed in the database.
-fn own_headers(app: &App, endpoint: &Row) -> BTreeMap<String, String> {
+fn own_headers(app: &App, endpoint: &Record) -> BTreeMap<String, String> {
     match endpoint.get::<_, Option<Vec<u8>>>("headers") {
         Some(sealed) => app
             .seal

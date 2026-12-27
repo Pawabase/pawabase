@@ -32,10 +32,8 @@ fn a_template_that_never_ends_is_stopped() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_from_asking_to_the_log() {
     let app = testing::app("mail", &[crate::mail::MIGRATIONS]).await;
-    app.db()
-        .await
-        .unwrap()
-        .batch_execute(
+    app.db
+        .script(
             "CREATE SCHEMA IF NOT EXISTS fn; CREATE TABLE IF NOT EXISTS fn.env (name text \
                 PRIMARY KEY, sealed bytea NOT NULL)",
         )

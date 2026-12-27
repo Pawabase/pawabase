@@ -1,5 +1,6 @@
 //! A delivery's turn in the queue: one try, written down, and what comes after it.
 
+use ax1s_db::{Record, sql};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,13 +33,11 @@ impl Handler for Send {
 async fn deliver(send: &Send, app: &Arc<App>, job: &Job) -> Result<Outcome> {
     let over = |error: &str| Ok(Outcome { give_up: true, ..Outcome::failed(error) });
     let endpoint = app
-        .db()
-        .await?
-        .query_opt(
+        .db
+        .maybe::<Record>(sql!(
             "SELECT url, sealed, old_sealed, old_until, enabled, headers \
-             FROM fn.endpoints WHERE id = $1",
-            &[&job.target],
-        )
+             FROM fn.endpoints WHERE id = {job.target}"
+        ))
         .await?;
     let Some(endpoint) = endpoint else {
         return over("The webhook was deleted.");
@@ -67,30 +66,23 @@ async fn deliver(send: &Send, app: &Arc<App>, job: &Job) -> Result<Outcome> {
 
 /// Writes one try down. True when the webhook was turned off because of it.
 async fn write(app: &App, job: &Job, tried: &Tried, ms: i32) -> Result<bool> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    tx.execute(
+    let db = &app.db;
+    let tx = db.begin().await?;
+    tx.run(sql!(
         "INSERT INTO fn.tries (job, status, error, answer, ms) \
-             VALUES ($1, $2, $3, $4, $5)",
-        &[&job.id, &tried.status, &tried.error, &tried.answer, &ms],
-    )
+             VALUES ({job.id}, {tried.status}, {tried.error}, {tried.answer}, {ms})"
+    ))
     .await?;
     let gone = tried.status == Some(410);
     let mut off = false;
     if tried.error.is_none() {
-        tx.execute(
-            "UPDATE fn.endpoints SET failing_since = NULL, failures = 0 \
-             WHERE id = $1 AND failures > 0",
-            &[&job.target],
-        )
+        tx.run(sql!("UPDATE fn.endpoints SET failing_since = NULL, failures = 0 \
+             WHERE id = {job.target} AND failures > 0"))
         .await?;
     } else if let Some(row) = tx
-        .query_opt(
-            "UPDATE fn.endpoints SET failing_since = \
-             coalesce(failing_since, now()), failures = failures + 1 WHERE id = $1 RETURNING \
-             failing_since, failures",
-            &[&job.target],
-        )
+        .maybe::<Record>(sql!("UPDATE fn.endpoints SET failing_since = \
+             coalesce(failing_since, now()), failures = failures + 1 WHERE id = {job.target} RETURNING \
+             failing_since, failures"))
         .await?
     {
         off = gone
@@ -102,10 +94,7 @@ async fn write(app: &App, job: &Job, tried: &Tried, ms: i32) -> Result<bool> {
             "Nothing it was sent in three days arrived."
         };
         if off {
-            tx.execute(
-                "UPDATE fn.endpoints SET enabled = false, off_reason = $2 WHERE id = $1",
-                &[&job.target, &reason],
-            )
+            tx.run(sql!("UPDATE fn.endpoints SET enabled = false, off_reason = {reason} WHERE id = {job.target}"))
             .await?;
         }
     }

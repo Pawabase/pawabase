@@ -4,6 +4,7 @@
 //! addresses under `manage` are for Studio, where a person waits to see how it went.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, get, post, routes};
 use std::sync::Arc;
 
@@ -98,10 +99,9 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
     });
     let minutes = word("minutes").map(|_| n("minutes", 1440, 5, 90 * 1440) as i32);
     let mut rows: Vec<Value> = app
-        .db()
-        .await?
-        .query(
-            &format!(
+        .db
+        .values(Sql::numbered(
+            format!(
                 "SELECT {ROW} FROM mail.messages \
                     WHERE ($1::text[] IS NULL OR status = ANY($1)) \
                     AND ($2::text IS NULL OR template = $2) \
@@ -120,11 +120,8 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
                 &(limit + 1),
                 &offset,
             ],
-        )
-        .await?
-        .iter()
-        .map(|row| row.get(0))
-        .collect();
+        ))
+        .await?;
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     Ok(Json(json!({"data": rows, "more": more})))
@@ -133,24 +130,25 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<V
 /// `GET /mail/v1/manage/mail/log/{id}`: one message with its contents and every later try at it.
 #[get("/mail/v1/manage/mail/log/{id}")]
 pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
-    let client = app.db().await?;
-    let mut row: Value = client
-        .query_opt(
-            &format!(
+    let db = &app.db;
+    let mut row: Value = db
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "SELECT {ROW} || jsonb_build_object('html', html, 'text', \"text\", 'data', \
                     data) FROM mail.messages WHERE id = $1"
             ),
             &[&id],
-        )
+        ))
         .await?
         .ok_or_else(gone)?
         .get(0);
-    row["retries"] = client
-        .query(&format!("SELECT {ROW} FROM mail.messages WHERE retry_of = $1 ORDER BY id"), &[&id])
-        .await?
-        .iter()
-        .map(|row| row.get::<_, Value>(0))
-        .collect();
+    let retries: Vec<Value> = db
+        .values(Sql::numbered(
+            format!("SELECT {ROW} FROM mail.messages WHERE retry_of = $1 ORDER BY id"),
+            &[&id],
+        ))
+        .await?;
+    row["retries"] = retries.into();
     Ok(Json(row))
 }
 
@@ -160,14 +158,12 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
 #[post("/mail/v1/manage/mail/log/{id}/retry")]
 pub async fn again(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, id: String) -> Result<Json<Value>> {
     let row = app
-        .db()
-        .await?
-        .query_opt(
+        .db
+        .maybe::<Record>(sql!(
             "SELECT \"to\", subject, html, \"text\", from_email, reply_to, coalesce(cc, \
-                '{}'), coalesce(bcc, '{}'), coalesce(attachments, '[]'), template, source, \
-                data FROM mail.messages WHERE id = $1",
-            &[&id],
-        )
+                '{{}}'), coalesce(bcc, '{{}}'), coalesce(attachments, '[]'), template, source, \
+                data FROM mail.messages WHERE id = {id}"
+        ))
         .await?
         .ok_or_else(gone)?;
     let message = Message {
@@ -195,7 +191,7 @@ pub async fn again(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, id: String) -> Re
         ));
     }
     let mut sent = at_once(&app, &mail, &message).await?;
-    audit(&app.db().await?, &ctx, "mail.sent_again", &id, json!({})).await?;
+    audit(&app.db, &ctx, "mail.sent_again", &id, json!({})).await?;
     sent["template"] = json!(message.template);
     Ok(Json(sent))
 }
@@ -203,18 +199,17 @@ pub async fn again(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, id: String) -> Re
 /// `POST /mail/v1/manage/mail/log/{id}/cancel`: only what has not left yet.
 #[post("/mail/v1/manage/mail/log/{id}/cancel")]
 pub async fn cancel(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
-    let client = app.db().await?;
-    if client
-        .execute(
+    let db = &app.db;
+    if db
+        .run(sql!(
             "UPDATE mail.messages SET status = 'canceled', updated_at = now() \
-                WHERE id = $1 AND status IN ('scheduled', 'queued')",
-            &[&id],
-        )
+                WHERE id = {id} AND status IN ('scheduled', 'queued')"
+        ))
         .await?
         == 0
     {
         return Err(Error::conflict("Only a message still waiting to be sent can be cancelled."));
     }
-    audit(&client, &ctx, "mail.cancelled", &id, json!({})).await?;
+    audit(db, &ctx, "mail.cancelled", &id, json!({})).await?;
     Ok(Json(json!({"canceled": true})))
 }

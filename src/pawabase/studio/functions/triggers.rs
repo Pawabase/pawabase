@@ -2,6 +2,7 @@
 
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Error, Result};
+use ax1s_db::sql;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
@@ -64,9 +65,9 @@ pub async fn run(studio: &Studio, id: &str, body: Value) -> Result<Answer> {
         return Err(Error::conflict("Only a schedule can be run by hand. Send its event instead."));
     }
     let data = body.get("data").cloned().unwrap_or_else(|| found["data"].clone());
-    let client = studio.db().await?;
+    let db = studio.db();
     let job = Jobs::enqueue(
-        &client,
+        db,
         &NewJob {
             started_by: "schedule".into(),
             ..NewJob::new(
@@ -77,7 +78,7 @@ pub async fn run(studio: &Studio, id: &str, body: Value) -> Result<Answer> {
         },
     )
     .await?;
-    client.execute("UPDATE pb.jobs SET by_hand = true WHERE id = $1", &[&job]).await?;
+    db.run(sql!("UPDATE pb.jobs SET by_hand = true WHERE id = {job}")).await?;
     studio.app.jobs.wake();
     studio.audit("trigger.run", text(&found, "function"), json!({"id": id})).await?;
     Ok(json!({"id": job}).into())

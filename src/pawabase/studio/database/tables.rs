@@ -2,6 +2,7 @@
 
 use crate::engine::policy::ident;
 use crate::engine::{Error, Result};
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -67,13 +68,12 @@ pub async fn table(studio: &Studio, schema: &str, table: &str) -> Result<Value> 
         )
         .await?;
     // counted when that is quick, estimated when it is not
-    let client = studio.db().await?;
-    let about: i64 = client
-        .query_one("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass($1)", &[&full])
-        .await?
-        .get(0);
+    let db = studio.db();
+    let about: i64 = db
+        .value(sql!("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass({full})"))
+        .await?;
     let rows: i64 = if about < 200_000 {
-        client.query_one(&format!("SELECT count(*) FROM {full}"), &[]).await?.get(0)
+        db.value(Sql::raw(format!("SELECT count(*) FROM {full}"))).await?
     } else {
         about
     };

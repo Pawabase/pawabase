@@ -1,7 +1,7 @@
 //! Codes from an authenticator app (TOTP, RFC 6238).
 
 use crate::engine::{Result, crypto::same};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 
@@ -51,7 +51,7 @@ impl Svc {
     /// Its step is written down in the same statement that accepts it, so it works once.
     pub async fn check_totp(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         factor: &str,
         sealed: &[u8],
         code: &str,
@@ -60,12 +60,11 @@ impl Svc {
         let now = chrono::Utc::now().timestamp() / STEP;
         for step in [now, now - 1, now + 1] {
             if same(&totp(&secret, step), code) {
-                return Ok(client
-                    .execute(
-                        "UPDATE auth.mfa_factors SET last_step = $2 \
-                            WHERE id = $1 AND last_step < $2",
-                        &[&factor, &step],
-                    )
+                return Ok(db
+                    .run(sql!(
+                        "UPDATE auth.mfa_factors SET last_step = {step} \
+                            WHERE id = {factor} AND last_step < {step}"
+                    ))
                     .await?
                     == 1);
             }

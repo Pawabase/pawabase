@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::sql;
 use ax1s_http::{Path, Query, Status, delete, get, put};
 use serde_json::{Value, json};
 
@@ -19,8 +20,8 @@ pub async fn team_members(
     Query(find): Query<Find>,
 ) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &org, None).await?;
-    team_role(&place.client, place.id(), &team).await?;
-    members_of(&place.client, place.id(), Some(&team), &find).await.map(Json)
+    team_role(&place.db, place.id(), &team).await?;
+    members_of(&place.db, place.id(), Some(&team), &find).await.map(Json)
 }
 
 /// `PUT /auth/v1/orgs/{slug}/teams/{team}/members/{user}`: puts a member in it. They get the team's
@@ -33,7 +34,7 @@ pub async fn add_to_team(
 ) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let roles = place.roles().await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let through = team_role(&tx, access.org.id, &team).await?;
     // a role the project no longer has allows nothing
@@ -45,11 +46,10 @@ pub async fn add_to_team(
     )?;
     role_held(&tx, access.org.id, &member).await?;
     if tx
-        .execute(
+        .run(sql!(
             "INSERT INTO auth.org_team_members (org_id, team, user_id) \
-                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-            &[&access.org.id, &team, &member],
-        )
+                VALUES ({access.org.id}, {team}, {member}) ON CONFLICT DO NOTHING"
+        ))
         .await?
         == 1
     {
@@ -76,14 +76,13 @@ pub async fn remove_from_team(
     Path((org, team, member)): Path<(String, String, String)>,
 ) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     if tx
-        .execute(
+        .run(sql!(
             "DELETE FROM auth.org_team_members \
-                WHERE org_id = $1 AND team = $2 \
-                AND user_id = $3",
-            &[&place.access.org.id, &team, &member],
-        )
+                WHERE org_id = {place.access.org.id} AND team = {team} \
+                AND user_id = {member}"
+        ))
         .await?
         == 0
     {

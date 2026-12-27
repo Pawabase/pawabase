@@ -4,6 +4,7 @@
 //! left, so two of them at the same time cannot both get through.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -28,8 +29,7 @@ pub fn asked_role(body: &Value) -> String {
 
 /// Refuses a role this organization does not have, its own ones and the project's together.
 pub async fn ensure_role(studio: &Studio, id: i64, key: &str) -> Result<()> {
-    let roles =
-        crate::auth::roles_of(&studio.db().await?, &org_settings(studio).await?, id).await?;
+    let roles = crate::auth::roles_of(studio.db(), &org_settings(studio).await?, id).await?;
     if roles.iter().any(|role| role.key == key) {
         return Ok(());
     }
@@ -42,35 +42,28 @@ pub async fn add(studio: &Studio, id: i64, body: Value) -> Result<Done> {
     ensure_role(studio, id, &role).await?;
     let user: String = studio
         .db()
+        .maybe_value(sql!("SELECT id FROM auth.users WHERE lower(email) = {email}"))
         .await?
-        .query_opt("SELECT id FROM auth.users WHERE lower(email) = $1", &[&email])
-        .await?
-        .map(|r| r.get(0))
         .ok_or_else(|| {
             Error::invalid(format!("Nobody here has the address {email}. Invite them instead."))
         })?;
     let full: bool = studio
         .db()
-        .await?
-        .query_one(
+        .value(sql!(
             "SELECT o.max_members IS NOT NULL AND o.max_members <= \
              (SELECT count(*) FROM auth.org_members m WHERE m.org_id = o.id) FROM auth.orgs o \
-             WHERE o.id = $1",
-            &[&id],
-        )
-        .await?
-        .get(0);
+             WHERE o.id = {id}"
+        ))
+        .await?;
     if full {
         return Err(Error::conflict("Every seat in this organization is taken.").code("seat_limit"));
     }
     if studio
         .db()
-        .await?
-        .execute(
+        .run(sql!(
             "INSERT INTO auth.org_members (org_id, user_id, role) VALUES \
-             ($1, $2, $3) ON CONFLICT DO NOTHING",
-            &[&id, &user, &role],
-        )
+             ({id}, {user}, {role}) ON CONFLICT DO NOTHING"
+        ))
         .await?
         == 0
     {
@@ -83,20 +76,19 @@ pub async fn add(studio: &Studio, id: i64, body: Value) -> Result<Done> {
 pub async fn change(studio: &Studio, id: i64, user: &str, body: Value) -> Result<Done> {
     let role = asked_role(&body);
     ensure_role(studio, id, &role).await?;
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
-    tx.execute("SELECT 1 FROM auth.orgs WHERE id = $1 FOR UPDATE", &[&id]).await?;
+    let db = studio.db();
+    let tx = db.begin().await?;
+    tx.run(sql!("SELECT 1 FROM auth.orgs WHERE id = {id} FOR UPDATE")).await?;
     if tx
-        .execute(
-            "UPDATE auth.org_members SET role = $3 WHERE org_id = $1 AND user_id = $2",
-            &[&id, &user, &role],
-        )
+        .run(sql!(
+            "UPDATE auth.org_members SET role = {role} WHERE org_id = {id} AND user_id = {user}"
+        ))
         .await?
         == 0
     {
         return Err(Error::not_found("They are not a member."));
     }
-    if tx.query_one(NOBODY_LEFT, &[&id]).await?.get(0) {
+    if tx.value(Sql::numbered(NOBODY_LEFT, &[&id])).await? {
         return Err(refused());
     }
     tx.commit().await?;
@@ -105,17 +97,15 @@ pub async fn change(studio: &Studio, id: i64, user: &str, body: Value) -> Result
 
 /// Takes a member out.
 pub async fn remove(studio: &Studio, id: i64, user: &str) -> Result<Done> {
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
-    tx.execute("SELECT 1 FROM auth.orgs WHERE id = $1 FOR UPDATE", &[&id]).await?;
-    if tx
-        .execute("DELETE FROM auth.org_members WHERE org_id = $1 AND user_id = $2", &[&id, &user])
-        .await?
+    let db = studio.db();
+    let tx = db.begin().await?;
+    tx.run(sql!("SELECT 1 FROM auth.orgs WHERE id = {id} FOR UPDATE")).await?;
+    if tx.run(sql!("DELETE FROM auth.org_members WHERE org_id = {id} AND user_id = {user}")).await?
         == 0
     {
         return Err(Error::not_found("They are not a member."));
     }
-    if tx.query_one(NOBODY_LEFT, &[&id]).await?.get(0) {
+    if tx.value(Sql::numbered(NOBODY_LEFT, &[&id])).await? {
         return Err(refused());
     }
     tx.commit().await?;

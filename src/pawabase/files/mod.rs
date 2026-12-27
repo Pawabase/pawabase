@@ -29,6 +29,7 @@ mod state;
 mod store;
 mod uploads;
 
+use ax1s_db::{Record, sql};
 use ax1s_http::{Options, options};
 use std::sync::{Arc, atomic::AtomicU64};
 
@@ -71,7 +72,7 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Opti
         cache,
         pictures: pictures::render_slots(),
         lines: Default::default(),
-        buckets: ArcSwap::from_pointee(Buckets::load(&app.db().await?).await?),
+        buckets: ArcSwap::from_pointee(Buckets::load(&app.db).await?),
         uploads: Semaphore::new(limits.uploads),
         sweep: Notify::new(),
         link_key: derive_link_key(&app.settings.secret),
@@ -87,9 +88,8 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Opti
 /// How many files there are and how many bytes they hold together, for the overview in Studio.
 pub async fn totals(app: &App) -> Result<(i64, i64)> {
     let row = app
-        .db()
-        .await?
-        .query_one("SELECT count(*), coalesce(sum(size), 0)::bigint FROM files.objects", &[])
+        .db
+        .one::<Record>(sql!("SELECT count(*), coalesce(sum(size), 0)::bigint FROM files.objects"))
         .await?;
     Ok((row.get(0), row.get(1)))
 }

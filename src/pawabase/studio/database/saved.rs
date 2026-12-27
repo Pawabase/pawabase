@@ -1,6 +1,7 @@
 //! Queries that were saved, to run again. The data API's own table has them; their descriptions are Studio's.
 
 use crate::engine::{Error, Result};
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -62,9 +63,7 @@ pub async fn save(studio: &Studio, existing: Option<&str>, body: Value) -> Resul
 
 /// Deletes one, with its description.
 pub async fn remove(studio: &Studio, id: &str) -> Result<Value> {
-    if studio.db().await?.execute("DELETE FROM tablo.saved_queries WHERE id = $1", &[&id]).await?
-        == 0
-    {
+    if studio.db().run(sql!("DELETE FROM tablo.saved_queries WHERE id = {id}")).await? == 0 {
         return Err(Error::not_found("There is no such query."));
     }
     studio.forget("query", id).await?;

@@ -4,6 +4,7 @@ use crate::engine::{
     Ctx, Error, Result,
     crypto::{sha256, word},
 };
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use super::store::{Ended, end};
@@ -39,27 +40,25 @@ impl Svc {
         user.open()?;
         let settings = self.settings().await?;
         if proof.aal != "aal2" && settings.mfa.enabled {
-            let client = self.app.db().await?;
+            let db = &self.app.db;
             let data = json!({"method": proof.method, "org": proof.org});
             if user.mfa {
-                let token = codes::issue(&client, codes::MFA, Some(&user.id), None, &data).await?;
-                let factors = mfa::kinds(&client, &user.id).await?;
+                let token = codes::issue(db, codes::MFA, Some(&user.id), None, &data).await?;
+                let factors = mfa::kinds(db, &user.id).await?;
                 if !factors.iter().any(|f| f == "totp") && factors.iter().any(|f| f == "email") {
                     self.queue_mail(
-                        &client,
+                        db,
                         "mfa_code",
                         user.email.as_deref().unwrap_or_default(),
                         json!({"user_id": user.id}),
                     )
                     .await?;
                 }
-                history::note(&client, ctx, true, Entry::of("mfa_asked", proof.method, user))
-                    .await?;
+                history::note(db, ctx, true, Entry::of("mfa_asked", proof.method, user)).await?;
                 return Ok(json!({"mfa_required": true, "mfa_token": token, "factors": factors}));
             }
             if settings.mfa.required && !user.anonymous {
-                let token =
-                    codes::issue(&client, codes::MFA_SETUP, Some(&user.id), None, &data).await?;
+                let token = codes::issue(db, codes::MFA_SETUP, Some(&user.id), None, &data).await?;
                 return Err(Error::forbidden("Set up a second step to finish signing in.")
                     .code("mfa_setup_required")
                     .details(json!({"mfa_token": token, "methods": mfa::offered(&settings)})));
@@ -96,28 +95,28 @@ impl Svc {
         user: &User,
         proof: Proof<'_>,
     ) -> Result<Value> {
-        let client = self.app.db().await?;
+        let db = &self.app.db;
         let org = match proof.org.filter(|o| !o.is_empty()) {
             None => None,
             Some(slug) => {
-                let access = Access::find(&client, &settings.orgs, Which::Slug(slug), &user.id)
+                let access = Access::find(db, &settings.orgs, Which::Slug(slug), &user.id)
                     .await?
                     .ok_or_else(|| {
-                        Error::not_found("You are not in that organization.").code("org_not_found")
-                    })?;
+                    Error::not_found("You are not in that organization.").code("org_not_found")
+                })?;
                 access.usable(proof.aal)?;
                 Some(access)
             }
         };
-        drop(client);
+        drop(db);
         let (id, refresh) = (uuid::Uuid::new_v4().to_string(), word(32));
         let access =
             self.access_token(settings, user, &id, proof.method, proof.aal, org.as_ref()).await;
-        let mut client = self.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &self.app.db;
+        let tx = db.begin().await?;
         // a block or a new password that came in between counts
         let made = tx
-            .execute(
+            .run(Sql::numbered(
                 "INSERT INTO auth.sessions (id, user_id, method, aal, org_id, ip, user_agent, \
                     expires_at, token_until) SELECT $1, id, $3, $4, $5::bigint, $6, $7, \
                     now() + make_interval(days => $8), now() + make_interval(secs => $9) \
@@ -135,7 +134,7 @@ impl Svc {
                     &(settings.access_token_seconds as f64),
                     &user.password,
                 ],
-            )
+            ))
             .await?;
         if made == 0 {
             return Err(signed_out(
@@ -143,24 +142,18 @@ impl Svc {
                 "try_again",
             ));
         }
-        tx.execute(
-            "INSERT INTO auth.refresh_tokens (hash, session_id) VALUES ($1, $2)",
-            &[&sha256(&refresh), &id],
-        )
+        tx.run(sql!(
+            "INSERT INTO auth.refresh_tokens (hash, session_id) VALUES ({sha256(&refresh)}, {id})"
+        ))
         .await?;
-        tx.execute("UPDATE auth.users SET last_sign_in_at = now() WHERE id = $1", &[&user.id])
-            .await?;
+        tx.run(sql!("UPDATE auth.users SET last_sign_in_at = now() WHERE id = {user.id}")).await?;
         let over: Vec<String> = tx
-            .query(
-                "SELECT id FROM auth.sessions WHERE user_id = $1 \
+            .values(sql!(
+                "SELECT id FROM auth.sessions WHERE user_id = {user.id} \
                     AND ended_at IS NULL AND expires_at > now() \
-                    ORDER BY created_at DESC, id OFFSET $2",
-                &[&user.id, &settings.max_sessions],
-            )
-            .await?
-            .iter()
-            .map(|row| row.get(0))
-            .collect();
+                    ORDER BY created_at DESC, id OFFSET {settings.max_sessions}"
+            ))
+            .await?;
         let over = if over.is_empty() {
             Ended::default()
         } else {
@@ -168,7 +161,7 @@ impl Svc {
         };
         history::note(&tx, ctx, true, Entry::of("sign_in", proof.method, user)).await?;
         tx.commit().await?;
-        drop(client);
+        drop(db);
         self.ended(over).await?;
         Ok(wire(settings, access, refresh, &id, org.as_ref(), user))
     }

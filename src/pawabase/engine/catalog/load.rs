@@ -4,15 +4,17 @@
 //! What cannot be read is logged and left out, and the rest still works. That is safe because
 //! what is not there is not allowed.
 
+use ax1s_db::{Executor, Record, Sql, sql};
 use std::collections::HashMap;
 
-use deadpool_postgres::GenericClient;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
-use tokio_postgres::Row;
 
 use super::{Catalog, Column, Link, Rules, Table, TableSettings};
-use crate::engine::policy::{Cond, Policies};
+use crate::engine::{
+    Error,
+    policy::{Cond, Policies},
+};
 
 /// Every table in the schema `public`, one row each. The columns are those [`table`] reads:
 /// name, rows, bytes, our settings, columns, primary key, links.
@@ -89,10 +91,10 @@ struct FoundLink {
 }
 
 impl Catalog {
-    pub async fn load(client: &impl GenericClient) -> anyhow::Result<Self> {
-        let policies = load_policies(client).await?;
+    pub async fn load(db: &dyn Executor) -> crate::engine::Result<Self> {
+        let policies = load_policies(db).await?;
         let mut tables = HashMap::new();
-        for row in client.query(TABLES, &[]).await? {
+        for row in db.all::<Record>(Sql::raw(TABLES)).await? {
             let table = table(&row)?;
             tables.insert(table.name.clone(), table);
         }
@@ -100,9 +102,9 @@ impl Catalog {
     }
 }
 
-async fn load_policies(client: &impl GenericClient) -> anyhow::Result<Policies> {
+async fn load_policies(db: &dyn Executor) -> crate::engine::Result<Policies> {
     let mut policies = Policies::new();
-    let rows = client.query("SELECT name, condition FROM pb.policies", &[]).await?;
+    let rows = db.all::<Record>(sql!("SELECT name, condition FROM pb.policies")).await?;
     for row in rows {
         let name: String = row.get(0);
         // One that cannot be read is left out, and what names it is refused.
@@ -117,13 +119,14 @@ async fn load_policies(client: &impl GenericClient) -> anyhow::Result<Policies> 
 }
 
 /// A list the query built. Postgres gives null, not an empty list, when there is nothing in it.
-fn list<T: DeserializeOwned>(row: &Row, index: usize) -> anyhow::Result<Vec<T>> {
+fn list<T: DeserializeOwned>(row: &Record, index: usize) -> crate::engine::Result<Vec<T>> {
     let found: Option<Value> = row.get(index);
-    let list: Option<Vec<T>> = found.map(serde_json::from_value).transpose()?;
+    let list: Option<Vec<T>> =
+        found.map(serde_json::from_value).transpose().map_err(Error::internal)?;
     Ok(list.unwrap_or_default())
 }
 
-fn table(row: &Row) -> anyhow::Result<Table> {
+fn table(row: &Record) -> crate::engine::Result<Table> {
     let name: String = row.get(0);
     let stored: Option<Value> = row.get(3);
     let exposed = stored.is_some();

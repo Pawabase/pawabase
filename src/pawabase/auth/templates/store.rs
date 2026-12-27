@@ -1,7 +1,7 @@
 //! An admin's own emails, in `auth.templates`.
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, sql};
 use serde_json::{Value, json};
 
 use super::{
@@ -11,11 +11,13 @@ use super::{
 use crate::auth::service::unprocessable;
 
 /// The email to send, and whether an admin changed it.
-pub async fn load(client: &impl GenericClient, name: &str) -> Result<(Template, bool)> {
+pub async fn load(db: &dyn Executor, name: &str) -> Result<(Template, bool)> {
     let ours = ours(name)?;
     Ok(
-        match client
-            .query_opt("SELECT subject, text, html FROM auth.templates WHERE name = $1", &[&name])
+        match db
+            .maybe::<Record>(sql!(
+                "SELECT subject, text, html FROM auth.templates WHERE name = {name}"
+            ))
             .await?
         {
             Some(row) => {
@@ -27,8 +29,8 @@ pub async fn load(client: &impl GenericClient, name: &str) -> Result<(Template, 
 }
 
 /// One email as Studio shows it, next to what it may use and what we wrote.
-pub async fn view(client: &impl GenericClient, name: &str) -> Result<Value> {
-    let (template, changed) = load(client, name).await?;
+pub async fn view(db: &dyn Executor, name: &str) -> Result<Value> {
+    let (template, changed) = load(db, name).await?;
     Ok(json!({
         "name": name,
         "subject": template.subject,
@@ -44,7 +46,7 @@ pub async fn view(client: &impl GenericClient, name: &str) -> Result<Value> {
 ///
 /// Refused when it uses a name that means nothing there, or when the text leaves out the link or
 /// code the email exists for.
-pub async fn save(client: &impl GenericClient, name: &str, template: &Template) -> Result<()> {
+pub async fn save(db: &dyn Executor, name: &str, template: &Template) -> Result<()> {
     let ours = ours(name)?;
     if template.subject.trim().is_empty()
         || template.subject.len() > 300
@@ -80,21 +82,18 @@ pub async fn save(client: &impl GenericClient, name: &str, template: &Template) 
             )));
         }
     }
-    client
-        .execute(
-            "INSERT INTO auth.templates (name, subject, text, html) \
-                VALUES ($1, $2, $3, $4) ON CONFLICT (name) \
+    db
+        .run(sql!("INSERT INTO auth.templates (name, subject, text, html) \
+                VALUES ({name}, {template.subject}, {template.text}, {template.html}) ON CONFLICT (name) \
                 DO UPDATE SET subject = excluded.subject, text = excluded.text, \
-                html = excluded.html, updated_at = now()",
-            &[&name, &template.subject, &template.text, &template.html],
-        )
+                html = excluded.html, updated_at = now()"))
         .await?;
     Ok(())
 }
 
 /// Goes back to ours.
-pub async fn forget(client: &impl GenericClient, name: &str) -> Result<()> {
+pub async fn forget(db: &dyn Executor, name: &str) -> Result<()> {
     ours(name)?;
-    client.execute("DELETE FROM auth.templates WHERE name = $1", &[&name]).await?;
+    db.run(sql!("DELETE FROM auth.templates WHERE name = {name}")).await?;
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! The worker for queued and scheduled messages, run by the engine's job queue.
 
+use ax1s_db::{Record, sql};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -25,7 +26,7 @@ pub struct Queued(pub Arc<Mail>);
 impl Handler for Queued {
     async fn run(&self, app: &Arc<App>, job: &Job) -> Outcome {
         let work = async {
-            let client = app.db().await?;
+            let db = &app.db;
             let id = match job.payload["message"].as_str() {
                 Some(id) => id.to_owned(),
                 // from another part: written down now
@@ -44,27 +45,26 @@ impl Handler for Queued {
                         ..Default::default()
                     };
                     if job.attempt == 1 {
-                        write_down(&client, &message, "queued", None, true).await?;
+                        write_down(db, &message, "queued", None, true).await?;
                     }
                     job.id.clone()
                 }
             };
             // cancelled meanwhile, or sent by a server that died before it could say so
-            let Some(row) = client
-                .query_opt(
+            let Some(row) = db
+                .maybe::<Record>(sql!(
                     "UPDATE mail.messages SET status = 'sending', \
                         attempts = attempts + 1, updated_at = now() \
-                        WHERE id = $1 AND status IN ('queued', 'scheduled', 'sending') \
+                        WHERE id = {id} AND status IN ('queued', 'scheduled', 'sending') \
                         RETURNING \"to\", subject, html, \"text\", from_email, reply_to, \
-                        coalesce(cc, '{}'), coalesce(bcc, '{}'), coalesce(attachments, \
-                        '[]')",
-                    &[&id],
-                )
+                        coalesce(cc, '{{}}'), coalesce(bcc, '{{}}'), coalesce(attachments, \
+                        '[]')"
+                ))
                 .await?
             else {
                 return Ok(Ok(false));
             };
-            drop(client);
+            drop(db);
             let parcel = Parcel {
                 id,
                 to: row.get(0),

@@ -1,6 +1,7 @@
 //! `/rest/v1/manage/tables/{table}/indexes`: the indexes of a table.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, postgres::explain};
 use ax1s_http::{Status, delete, get, post};
 use std::sync::Arc;
 
@@ -34,7 +35,10 @@ FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN \
 #[get("/tables/{table}/indexes")]
 pub async fn list(app: Arc<App>, _: Admin, table: String) -> Result<Json<Value>> {
     find_table(&app.catalog(), &table)?;
-    let rows = app.db().await?.query(INDEXES, &[&format!("public.{}", ident(&table))]).await?;
+    let rows = app
+        .db
+        .all::<Record>(Sql::numbered(INDEXES, &[&format!("public.{}", ident(&table))]))
+        .await?;
     Ok(Json(json!({
         "data": rows.iter().map(|r| json!({
             "name": r.get::<_, String>(0),
@@ -104,14 +108,14 @@ pub async fn add(
     };
     take_ownership(&app, &before).await?;
     // built beside the table's work, not in its way; that cannot be in a transaction
-    let client = app.sql.get().await?;
+    let db = app.sql.postgres().await?;
     let name = format!(
         "{}_{}_idx",
         &table[..table.len().min(30)],
         &crate::engine::id().to_lowercase()[16..]
     );
-    client.batch_execute("SET statement_timeout = '10min'").await?;
-    if let Err(error) = client
+    db.batch_execute("SET statement_timeout = '10min'").await.map_err(explain)?;
+    if let Err(error) = db
         .batch_execute(&format!(
             "CREATE {}INDEX CONCURRENTLY {} ON public.{} USING {on}",
             if body.unique { "UNIQUE " } else { "" },
@@ -120,12 +124,11 @@ pub async fn add(
         ))
         .await
     {
-        let _ =
-            client.batch_execute(&format!("DROP INDEX IF EXISTS public.{}", ident(&name))).await; // one half built is left behind otherwise
-        return Err(error.into());
+        let _ = db.batch_execute(&format!("DROP INDEX IF EXISTS public.{}", ident(&name))).await; // one half built is left behind otherwise
+        return Err(explain(error).into());
     }
     audit(
-        &app.db().await?,
+        &app.db,
         &ctx,
         "index.created",
         &format!("{table}.{name}"),
@@ -143,16 +146,15 @@ pub async fn add(
 pub async fn remove(app: Arc<App>, ctx: Admin, table: String, index: String) -> Result<Status> {
     let before = find_table(&app.catalog(), &table)?.clone();
     let row = app
-        .db()
-        .await?
-        .query_opt(
+        .db
+        .maybe::<Record>(Sql::numbered(
             "SELECT (SELECT conname::text FROM pg_constraint k WHERE \
              k.conindid = x.indexrelid AND k.contype IN ('p', 'u', 'x')), \
              x.indisprimary FROM pg_index x JOIN pg_class i ON i.oid = \
              x.indexrelid WHERE x.indrelid = to_regclass($1) AND \
              i.relname::text = $2",
             &[&format!("public.{}", ident(&table)), &index],
-        )
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such index."))?;
     if row.get(1) {
@@ -170,6 +172,6 @@ pub async fn remove(app: Arc<App>, ctx: Admin, table: String, index: String) -> 
     )
     .await?;
     app.changed(Changed::Catalog).await?;
-    audit(&app.db().await?, &ctx, "index.deleted", &format!("{table}.{index}"), json!({})).await?;
+    audit(&app.db, &ctx, "index.deleted", &format!("{table}.{index}"), json!({})).await?;
     Ok(Status::NO_CONTENT)
 }

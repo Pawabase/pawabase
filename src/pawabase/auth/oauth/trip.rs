@@ -88,7 +88,7 @@ pub async fn leave(
         session: linking.as_ref().and_then(|l| l.1.clone()),
     };
     codes::put(
-        &svc.app.db().await?,
+        &svc.app.db,
         codes::OAUTH,
         Some(&sha256(&state)),
         linking.as_ref().map(|l| l.0.as_str()),

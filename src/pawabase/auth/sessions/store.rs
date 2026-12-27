@@ -4,9 +4,8 @@
 //! is marked here, and after the commit [`Svc::ended`] has the token refused everywhere.
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, Sql, ToValue, sql};
 use serde_json::{Value, json};
-use tokio_postgres::types::ToSql;
 
 use crate::auth::service::Svc;
 
@@ -28,20 +27,20 @@ impl Svc {
 
 /// Ends the sessions a condition holds for. `which` is SQL of ours, never text from a request.
 pub async fn end(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     which: &str,
-    params: &[&(dyn ToSql + Sync)],
+    params: &[&(dyn ToValue + Sync)],
 ) -> Result<Ended> {
-    let rows = client
-        .query(
-            &format!(
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "UPDATE auth.sessions SET ended_at = now() \
                     WHERE ended_at IS NULL AND {which} \
                     RETURNING id, greatest(0, ceil(extract(epoch FROM token_until - \
                     now())))::bigint"
             ),
             params,
-        )
+        ))
         .await?;
     Ok(Ended {
         sessions: rows.iter().map(|row| row.get(0)).collect(),
@@ -50,24 +49,19 @@ pub async fn end(
 }
 
 /// Ends all of someone's sessions.
-pub async fn end_all(client: &impl GenericClient, user: &str) -> Result<Ended> {
-    end(client, "user_id = $1", &[&user]).await
+pub async fn end_all(db: &dyn Executor, user: &str) -> Result<Ended> {
+    end(db, "user_id = $1", &[&user]).await
 }
 
 /// One person's sessions, newest first. `current` is marked as the one that is asking.
-pub async fn list(
-    client: &impl GenericClient,
-    user: &str,
-    current: Option<&str>,
-) -> Result<Vec<Value>> {
-    Ok(client
-        .query(
+pub async fn list(db: &dyn Executor, user: &str, current: Option<&str>) -> Result<Vec<Value>> {
+    Ok(db
+        .all::<Record>(sql!(
             "SELECT id, method, aal, ip, user_agent, created_at, refreshed_at \
-                FROM auth.sessions WHERE user_id = $1 \
+                FROM auth.sessions WHERE user_id = {user} \
                 AND ended_at IS NULL AND expires_at > now() \
-                ORDER BY refreshed_at DESC LIMIT 200",
-            &[&user],
-        )
+                ORDER BY refreshed_at DESC LIMIT 200"
+        ))
         .await?
         .iter()
         .map(|row| {

@@ -1,5 +1,6 @@
 //! Taking a run out of the queue, or stopping it while it runs.
 
+use ax1s_db::sql;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,14 +11,12 @@ use crate::functions::state::{lock, of};
 /// Cancels a run. The server that runs it is told, whichever one that is.
 pub async fn cancel(app: &App, id: &str, kind: &str) -> Result<()> {
     let done = app
-        .db()
-        .await?
-        .execute(
+        .db
+        .run(sql!(
             "UPDATE pb.jobs SET state = 'cancelled', finished_at = \
-             now(), locked_until = NULL WHERE id = $1 AND kind = $2 AND state IN ('waiting', \
-             'running')",
-            &[&id, &kind],
-        )
+             now(), locked_until = NULL WHERE id = {id} AND kind = {kind} AND state IN ('waiting', \
+             'running')"
+        ))
         .await?;
     if done == 0 {
         return Err(Error::conflict("It is not waiting or running.").code("finished"));

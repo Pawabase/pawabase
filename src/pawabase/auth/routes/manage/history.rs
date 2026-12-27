@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Result};
+use ax1s_db::{Record, Sql};
 use ax1s_http::{Query, get, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -29,23 +30,22 @@ pub async fn history(svc: Svc, _: Admin, Query(find): Query<FindHistory>) -> Res
     let which = "WHERE ($1::text IS NULL OR user_id = $1 OR lower(email) = lower($1)) \
         AND ($2::text IS NULL OR kind = $2) \
         AND ($3::bool IS NULL OR success = $3)";
-    let client = svc.app.db().await?;
-    let total: i64 = client
-        .query_one(
-            &format!("SELECT count(*) FROM auth.history {which}"),
+    let db = &svc.app.db;
+    let total: i64 = db
+        .value(Sql::numbered(
+            format!("SELECT count(*) FROM auth.history {which}"),
             &[&find.user, &find.kind, &find.success],
-        )
-        .await?
-        .get(0);
-    let rows = client
-        .query(
-            &format!(
+        ))
+        .await?;
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT id, user_id, email, kind, method, success, reason, ip, user_agent, at \
                     FROM auth.history {which} ORDER BY id DESC \
                     LIMIT $4 OFFSET $5"
             ),
             &[&find.user, &find.kind, &find.success, &per_page, &((page - 1) * per_page)],
-        )
+        ))
         .await?;
     Ok(listed(
         rows.iter()

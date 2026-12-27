@@ -5,6 +5,7 @@
 //! `Cond::evaluate`, and by Postgres with what `Cond::to_sql` made of it. A difference between the
 //! two is a hole: one of them lets someone see what the other would not.
 
+use ax1s_db::{Record, sql};
 use pawabase::engine::{
     Caller, Credential, Org,
     caller::policy_context,
@@ -187,24 +188,21 @@ macro_rules! agree { ($($name:ident $seed:literal)*) => { $(#[tokio::test] async
 agree! { agree_1 1 agree_2 2 agree_3 3 agree_4 4 agree_5 5 agree_6 6 }
 async fn sql_and_memory_agree(name: &str, seed: u64) {
     let app = testing::app(&format!("test_policy_{name}"), &[]).await;
-    let client = app.db().await.unwrap();
-    client.batch_execute(TABLE).await.unwrap();
+    let db = &app.db;
+    db.script(TABLE).await.unwrap();
     let mut rng = StdRng::seed_from_u64(seed);
-    client
-        .execute(
-            "INSERT INTO things SELECT * FROM jsonb_populate_recordset(null::things, $1)",
-            &[&json!(rows(&mut rng))],
-        )
+    db
+        .run(sql!("INSERT INTO things SELECT * FROM jsonb_populate_recordset(null::things, {json!(rows(&mut rng))})"))
         .await
         .unwrap();
-    let rows: Vec<Value> = client
-        .query("SELECT to_jsonb(t) FROM things t ORDER BY id", &[])
+    let rows: Vec<Value> = db
+        .all::<Record>(sql!("SELECT to_jsonb(t) FROM things t ORDER BY id"))
         .await
         .unwrap()
         .iter()
         .map(|r| r.get(0))
         .collect();
-    let catalog = Catalog::load(&client).await.unwrap();
+    let catalog = Catalog::load(db).await.unwrap();
     let policies = Policies::from([(
         "mine".to_owned(),
         Cond::read(&json!({"any": [{"owner": true}, {"eq": ["$record.status", "public"]}]}))
@@ -232,16 +230,14 @@ async fn sql_and_memory_agree(name: &str, seed: u64) {
                 Where::None => vec![],
                 Where::If(sql) => {
                     some += 1;
-                    client
-                        .query(
-                            &format!("SELECT id FROM things t WHERE {sql} ORDER BY id"),
-                            &params.refs(),
-                        )
-                        .await
-                        .unwrap_or_else(|e| panic!("{written}\n{sql}\n{params:?}\n{e:?}"))
-                        .iter()
-                        .map(|r| r.get(0))
-                        .collect()
+                    db.all::<Record>(
+                        params.query(&format!("SELECT id FROM things t WHERE {sql} ORDER BY id")),
+                    )
+                    .await
+                    .unwrap_or_else(|e| panic!("{written}\n{sql}\n{params:?}\n{e:?}"))
+                    .iter()
+                    .map(|r| r.get(0))
+                    .collect()
                 }
             };
             let wanted: Vec<i64> = rows

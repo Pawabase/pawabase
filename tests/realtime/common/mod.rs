@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Axis, Uri, get, options};
 use futures::{SinkExt, StreamExt};
 use pawabase::engine::{
@@ -30,7 +31,7 @@ async fn rest(
     if owner.as_deref() == Some("barred") {
         return Err(pawabase::engine::Error::forbidden("Not you."));
     }
-    let rows = app.db().await?.query(&format!("SELECT to_jsonb(t) - 'secret' FROM \"{table}\" t WHERE $1::text IS NULL OR owner_id = $1 ORDER BY id"), &[&owner]).await?;
+    let rows = app.db.all::<Record>(Sql::numbered(format!("SELECT to_jsonb(t) - 'secret' FROM \"{table}\" t WHERE $1::text IS NULL OR owner_id = $1 ORDER BY id"), &[&owner])).await?;
     Ok(Json(
         json!({"data": rows.iter().map(|r| r.get::<_, Value>(0)).collect::<Vec<_>>(), "total": rows.len(), "asked": uri.query()}),
     ))
@@ -76,17 +77,16 @@ impl Server {
     pub async fn notes(&self) {
         let settings =
             json!({"events": true, "operations": {"list": "owner"}, "hidden": ["secret"]});
-        let client = self.app.db().await.unwrap();
-        client.batch_execute("CREATE TABLE notes (id bigint PRIMARY KEY, owner_id text, body text, secret text);
+        let db = &self.app.db;
+        db.script("CREATE TABLE notes (id bigint PRIMARY KEY, owner_id text, body text, secret text);
             CREATE TRIGGER told AFTER INSERT OR UPDATE OR DELETE ON notes FOR EACH ROW EXECUTE FUNCTION pb.capture()").await.unwrap();
-        client
-            .execute("INSERT INTO pb.tables (name, settings) VALUES ('notes', $1)", &[&settings])
+        db.run(sql!("INSERT INTO pb.tables (name, settings) VALUES ('notes', {settings})"))
             .await
             .unwrap();
         self.app.changed(Changed::Catalog).await.unwrap();
     }
     pub async fn sql(&self, sql: &str) {
-        self.app.db().await.unwrap().batch_execute(sql).await.unwrap();
+        self.app.db.script(sql).await.unwrap();
         self.app.events.wake();
     }
     pub async fn socket(&self, key: &str, token: Option<&str>) -> Socket {

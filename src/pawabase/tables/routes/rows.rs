@@ -1,5 +1,6 @@
 //! `/rest/v1/{table}` and `/rest/v1/{table}/{id}`: the rows of a table.
 
+use ax1s_db::Record;
 use ax1s_http::{Path, Query, Response, Status, delete, get, patch, post, put};
 use bytes::Bytes;
 use std::{sync::Arc, time::Instant};
@@ -31,8 +32,8 @@ pub async fn list_rows(
     let table = catalog.table(&name)?;
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = list::list_rows(&mut asking, table, &ask)?;
-    let client = app.db().await?;
-    let row = query_one_row(&client, &sql, &asking).await?;
+    let db = &app.db;
+    let row = query_one_row(db, &sql, &asking).await?;
     let (data, found, counted, last): (String, i64, Option<i64>, Option<String>) =
         (row.get(0), row.get(1), row.get(2), row.get(3));
     let number = |n: Option<i64>| n.map_or("null".to_owned(), |n| n.to_string());
@@ -77,10 +78,7 @@ pub async fn read_row(
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = one::get_row(&mut asking, catalog.table(&name)?, &id, &ask)?;
-    Ok(json_response(
-        Status::OK,
-        one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?,
-    ))
+    Ok(json_response(Status::OK, one::or_missing(query_text(&app.db, &sql, &asking).await?)?))
 }
 
 /// `POST /{table}`: makes one row from an object, or many from a list. All of them, or none.
@@ -105,9 +103,9 @@ pub async fn create_rows(
     }
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = create::insert_rows(&mut asking, table, rows, &ask)?;
-    let client = app.db().await?;
+    let db = &app.db;
     let began = Instant::now();
-    let made = client.query(&client.prepare_cached(&sql).await?, &asking.params.refs()).await;
+    let made = db.all::<Record>(asking.params.query(&sql)).await;
     trace::query("data", &sql, began, made.as_ref().ok().map(Vec::len), made.is_ok());
     let made: Vec<String> = made?.iter().map(|r| r.get(0)).collect();
     if table.settings.events {
@@ -172,10 +170,10 @@ async fn save(
         let sql = one::get_row(&mut asking, table, &id, &ask)?;
         return Ok(json_response(
             Status::OK,
-            one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?,
+            one::or_missing(query_text(&app.db, &sql, &asking).await?)?,
         ));
     };
-    let row = one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?;
+    let row = one::or_missing(query_text(&app.db, &sql, &asking).await?)?;
     if table.settings.events {
         app.events.wake();
     }
@@ -193,7 +191,7 @@ pub async fn remove(
     let table = catalog.table(&name)?;
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = delete::delete_row(&mut asking, table, &id)?;
-    one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?;
+    one::or_missing(query_text(&app.db, &sql, &asking).await?)?;
     if table.settings.events {
         app.events.wake();
     }

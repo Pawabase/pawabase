@@ -1,10 +1,10 @@
 //! A bucket as it is stored in `files.buckets`, and what it accepts.
 
 use crate::engine::{Error, Result, policy::Cond};
+use ax1s_db::Record;
 use ax1s_http::Status;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 
 use crate::files::buckets::pictures::PictureLimits;
 
@@ -47,7 +47,7 @@ impl Bucket {
     ///
     /// A policy that cannot be read allows nothing. That can only happen when the database was
     /// changed by hand, and then closed is the safe way to be wrong.
-    pub fn from(row: &Row) -> Self {
+    pub fn from(row: &Record) -> Self {
         let name: String = row.get(0);
         let policies: [Option<Value>; 5] =
             [row.get(2), row.get(3), row.get(4), row.get(5), row.get(12)];

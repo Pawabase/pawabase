@@ -137,18 +137,18 @@ impl Log {
         }
 
         let work = async {
-            let client = app.db().await?;
-            store::requests(&client, &held).await?;
-            store::dimensions(&client, dimensions).await?;
-            store::lines(&client, &said).await?;
-            store::errors(&client, &held.lines, &said).await?;
+            let db = &app.db;
+            store::requests(db, &held).await?;
+            store::dimensions(db, dimensions).await?;
+            store::lines(db, &said).await?;
+            store::errors(db, &held.lines, &said).await?;
             let measured = counts
                 .into_iter()
                 .map(|((source, name), value)| {
                     (known_as(source).to_owned(), name.to_owned(), value)
                 })
                 .collect();
-            metrics::keep(&client, Utc::now(), measured).await
+            metrics::keep(db, Utc::now(), measured).await
         };
         if let Err(error) = work.await {
             // Not through `tracing`: that line would come back here and fail again.

@@ -1,4 +1,5 @@
 use crate::common::{quick, server};
+use ax1s_db::{Record, sql};
 use pawabase::engine::testing::PUBLISHABLE;
 use pawabase::realtime::Limits;
 use serde_json::json;
@@ -131,10 +132,8 @@ async fn a_channel_is_closed_to_whoever_its_rule_does_not_name() {
     s.app.changed(pawabase::engine::app::Changed::Catalog).await.unwrap();
     let uses = async || {
         s.app
-            .db()
-            .await
-            .unwrap()
-            .query("SELECT place || ' ' || policy FROM pb.policy_uses ORDER BY 1", &[])
+            .db
+            .all::<Record>(sql!("SELECT place || ' ' || policy FROM pb.policy_uses ORDER BY 1"))
             .await
             .unwrap()
             .iter()

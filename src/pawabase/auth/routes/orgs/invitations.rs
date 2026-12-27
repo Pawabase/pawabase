@@ -1,6 +1,7 @@
 //! Inviting people.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, delete, get, post};
 use std::time::Duration;
 
@@ -46,35 +47,30 @@ pub async fn invite(
     place.access.may_give(&place.settings.orgs, role(&place.roles().await?, &sent.role)?)?;
     svc.most("invite", &place.user.id, 50, Duration::from_secs(3600))?;
     not_too_many(&svc, &email)?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     seat(&tx, &access.org).await?;
     if tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "SELECT 1 FROM auth.org_members m \
                 JOIN auth.users u ON u.id = m.user_id \
-                WHERE m.org_id = $1 AND lower(u.email) = $2",
-            &[&access.org.id, &email],
-        )
+                WHERE m.org_id = {access.org.id} AND lower(u.email) = {email}"
+        ))
         .await?
         .is_some()
     {
         return Err(Error::conflict("They are a member already.").code("already_member"));
     }
-    tx.execute(
+    tx.run(sql!(
         "UPDATE auth.org_invitations SET revoked_at = now() \
-            WHERE org_id = $1 AND lower(email) = $2 \
-            AND accepted_at IS NULL AND revoked_at IS NULL",
-        &[&access.org.id, &email],
-    )
+            WHERE org_id = {access.org.id} AND lower(email) = {email} \
+            AND accepted_at IS NULL AND revoked_at IS NULL"
+    ))
     .await?;
     let row = tx
-        .query_one(
-            "INSERT INTO auth.org_invitations (org_id, email, role, invited_by, \
-                expires_at) VALUES ($1, $2, $3, $4, now() + interval '7 days') \
-                RETURNING id, expires_at",
-            &[&access.org.id, &email, &sent.role, &place.user.id],
-        )
+        .one::<Record>(sql!("INSERT INTO auth.org_invitations (org_id, email, role, invited_by, \
+                expires_at) VALUES ({access.org.id}, {email}, {sent.role}, {place.user.id}, now() + interval '7 days') \
+                RETURNING id, expires_at"))
         .await?;
     let id: i64 = row.get(0);
     svc.queue_mail(&tx, "invitation", &email, json!({"invitation": id, "redirect_to": redirect}))
@@ -106,15 +102,14 @@ pub async fn invitations(
     let place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let (page, per_page) = paging.read();
     let rows = place
-        .client
-        .query(
+        .db
+        .all::<Record>(sql!(
             "SELECT id, email, role, expires_at, created_at, count(*) OVER () \
-                FROM auth.org_invitations WHERE org_id = $1 \
+                FROM auth.org_invitations WHERE org_id = {place.id()} \
                 AND accepted_at IS NULL AND revoked_at IS NULL \
                 AND expires_at > now() ORDER BY id DESC \
-                LIMIT $2 OFFSET $3",
-            &[&place.id(), &per_page, &((page - 1) * per_page)],
-        )
+                LIMIT {per_page} OFFSET {(page - 1) * per_page}"
+        ))
         .await?;
     let data: Vec<Value> = rows
         .iter()
@@ -140,18 +135,24 @@ pub async fn invitations(
 #[delete("/auth/v1/orgs/{slug}/invitations/{id}")]
 pub async fn revoke(svc: Svc, ctx: Ctx, slug: String, id: i64) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let row = tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "UPDATE auth.org_invitations SET revoked_at = now() \
-                WHERE id = $1 AND org_id = $2 AND accepted_at IS NULL \
-                AND revoked_at IS NULL RETURNING email",
-            &[&id, &place.access.org.id],
-        )
+                WHERE id = {id} AND org_id = {place.access.org.id} AND accepted_at IS NULL \
+                AND revoked_at IS NULL RETURNING email"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such invitation."))?;
-    note(&tx, &place.access.org, &place.user, "invitation_revoked", Some(row.get(0)), json!({}))
-        .await?;
+    note(
+        &tx,
+        &place.access.org,
+        &place.user,
+        "invitation_revoked",
+        Some(&row.get::<_, String>(0)),
+        json!({}),
+    )
+    .await?;
     tx.commit().await?;
     svc.app.events.wake();
     Ok(Status::NO_CONTENT)
@@ -169,19 +170,19 @@ pub struct Accept {
 pub async fn accept(svc: Svc, ctx: Ctx, Body(sent): Body<Accept>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     let settings = svc.settings().await?;
-    let mut client = svc.app.db().await?;
-    let user = svc.me(&client, &ctx).await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "SELECT {COLUMNS}, i.email, i.role \
                     FROM auth.org_invitations i JOIN auth.orgs o ON o.id = i.org_id \
                     WHERE i.hash = $1 AND i.accepted_at IS NULL \
                     AND i.revoked_at IS NULL AND i.expires_at > now() FOR UPDATE OF o"
             ),
             &[&sha256(&sent.token)],
-        )
+        ))
         .await?
         .ok_or_else(spent)?;
     let (org, email, given): (_, String, String) = (Details::read(&row), row.get(9), row.get(10));
@@ -196,12 +197,11 @@ pub async fn accept(svc: Svc, ctx: Ctx, Body(sent): Body<Accept>) -> Result<Json
     }
     seat(&tx, &org).await?;
     if tx
-        .execute(
+        .run(sql!(
             "UPDATE auth.org_invitations SET accepted_at = now() \
-                WHERE hash = $1 AND accepted_at IS NULL \
-                AND revoked_at IS NULL",
-            &[&sha256(&sent.token)],
-        )
+                WHERE hash = {sha256(&sent.token)} AND accepted_at IS NULL \
+                AND revoked_at IS NULL"
+        ))
         .await?
         == 0
     {
@@ -214,11 +214,10 @@ pub async fn accept(svc: Svc, ctx: Ctx, Body(sent): Body<Accept>) -> Result<Json
         member()
     };
     if tx
-        .execute(
+        .run(sql!(
             "INSERT INTO auth.org_members (org_id, user_id, role) \
-                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-            &[&org.id, &user.id, &given],
-        )
+                VALUES ({org.id}, {user.id}, {given}) ON CONFLICT DO NOTHING"
+        ))
         .await?
         == 0
     {

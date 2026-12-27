@@ -287,6 +287,6 @@ async fn straight_to_the_store() {
         415
     );
     // never finished: it goes once it is due
-    s.app.db().await.unwrap().batch_execute("UPDATE files.loose SET due = now()").await.unwrap();
+    s.app.db.script("UPDATE files.loose SET due = now()").await.unwrap();
     s.until("only the file is left", async || fake.blobs.lock().unwrap().len() == 1).await;
 }

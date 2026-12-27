@@ -7,5 +7,5 @@
 mod connect;
 mod migrate;
 
-pub use connect::{SQL_ROLE, config, open_sql, pool, sql_pool, tidy, tls};
+pub use connect::{SQL_ROLE, open, open_sql};
 pub use migrate::{MIGRATIONS, Migrations, migrate};

@@ -4,7 +4,7 @@
 //! All of it runs in the caller's transaction.
 
 use crate::engine::{Error, Result, events::Events};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, sql};
 use serde_json::{Value, json};
 
 use super::{
@@ -44,7 +44,7 @@ pub fn taken() -> Error {
 ///
 /// A username that is taken gives way to a made-up one. An address that is taken is refused.
 pub async fn create(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     settings: &Settings,
     new: New,
     actor: Option<&str>,
@@ -53,38 +53,23 @@ pub async fn create(
     let object = |v: Value| if v.is_object() { v } else { json!({}) };
     let made_up = made_up_username(new.email.as_deref().unwrap_or("guest"));
     // a username someone else took meanwhile gives way; an address does not
-    let made = client
-        .execute(
-            "INSERT INTO auth.users (id, email, username, name, avatar_url, password, \
+    let made = db
+        .run(sql!("INSERT INTO auth.users (id, email, username, name, avatar_url, password, \
                 password_changed_at, email_verified_at, user_metadata, app_metadata, \
-                anonymous) SELECT $1, $2, CASE WHEN $3::text IS NULL \
-                OR EXISTS (SELECT 1 FROM auth.users WHERE lower(username) = $3) THEN $4 ELSE \
-                $3 END, $5, $6, $7::text, CASE WHEN $7::text IS NOT NULL THEN now() END, \
-                CASE WHEN $8::bool THEN now() END, $9::jsonb, $10::jsonb, $11::bool \
-                ON CONFLICT (lower(email)) DO NOTHING",
-            &[
-                &id,
-                &new.email,
-                &new.username,
-                &made_up,
-                &new.name,
-                &new.avatar_url,
-                &new.password_hash,
-                &new.verified,
-                &object(new.user_metadata),
-                &object(new.app_metadata),
-                &new.anonymous,
-            ],
-        )
+                anonymous) SELECT {id}, {new.email}, CASE WHEN {new.username}::text IS NULL \
+                OR EXISTS (SELECT 1 FROM auth.users WHERE lower(username) = {new.username}) THEN {made_up} ELSE \
+                {new.username} END, {new.name}, {new.avatar_url}, {new.password_hash}::text, CASE WHEN {new.password_hash}::text IS NOT NULL THEN now() END, \
+                CASE WHEN {new.verified}::bool THEN now() END, {object(new.user_metadata)}::jsonb, {object(new.app_metadata)}::jsonb, {new.anonymous}::bool \
+                ON CONFLICT (lower(email)) DO NOTHING"))
         .await?;
     if made == 0 {
         return Err(taken());
     }
     if !new.anonymous {
-        set_roles(client, &id, new.roles.as_deref().unwrap_or(&settings.default_roles)).await?;
+        set_roles(db, &id, new.roles.as_deref().unwrap_or(&settings.default_roles)).await?;
     }
     Events::emit(
-        client,
+        db,
         "auth.user.created",
         &json!({
             "user_id": id,
@@ -97,43 +82,33 @@ pub async fn create(
         0,
     )
     .await?;
-    User::by_id(client, &id).await?.ok_or_else(|| Error::internal("a new account is not there"))
+    User::by_id(db, &id).await?.ok_or_else(|| Error::internal("a new account is not there"))
 }
 
 /// Gives someone exactly these roles. Keys that name no role are left out: see [`roles_exist`].
-pub async fn set_roles(client: &impl GenericClient, user: &str, roles: &[String]) -> Result<()> {
-    client
-        .execute(
-            "DELETE FROM auth.user_roles WHERE user_id = $1 AND NOT role = ANY($2)",
-            &[&user, &roles],
-        )
+pub async fn set_roles(db: &dyn Executor, user: &str, roles: &[String]) -> Result<()> {
+    db.run(sql!("DELETE FROM auth.user_roles WHERE user_id = {user} AND NOT role = ANY({roles})"))
         .await?;
-    client
-        .execute(
-            "INSERT INTO auth.user_roles (user_id, role) \
-                SELECT $1, key FROM auth.roles \
-                WHERE key = ANY($2) ON CONFLICT DO NOTHING",
-            &[&user, &roles],
-        )
-        .await?;
+    db.run(sql!(
+        "INSERT INTO auth.user_roles (user_id, role) \
+                SELECT {user}, key FROM auth.roles \
+                WHERE key = ANY({roles}) ON CONFLICT DO NOTHING"
+    ))
+    .await?;
     Ok(())
 }
 
 /// Refuses a list with a role the project does not have.
-pub async fn roles_exist(client: &impl GenericClient, roles: &[String]) -> Result<()> {
+pub async fn roles_exist(db: &dyn Executor, roles: &[String]) -> Result<()> {
     if roles.is_empty() {
         return Ok(());
     }
-    let missing: Vec<String> = client
-        .query(
-            "SELECT w FROM unnest($1::text[]) w \
-                WHERE NOT EXISTS (SELECT 1 FROM auth.roles WHERE key = w)",
-            &[&roles],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
+    let missing: Vec<String> = db
+        .values(sql!(
+            "SELECT w FROM unnest({roles}::text[]) w \
+                WHERE NOT EXISTS (SELECT 1 FROM auth.roles WHERE key = w)"
+        ))
+        .await?;
     if missing.is_empty() {
         Ok(())
     } else {
@@ -145,36 +120,32 @@ pub async fn roles_exist(client: &impl GenericClient, roles: &[String]) -> Resul
 /// be someone else, so the ways in they left go: the password, linked providers and passkeys.
 ///
 /// End their sessions too when this gives back `true`.
-pub async fn claim(client: &impl GenericClient, user: &str) -> Result<bool> {
-    let claimed = client
-        .execute(
+pub async fn claim(db: &dyn Executor, user: &str) -> Result<bool> {
+    let claimed = db
+        .run(sql!(
             "UPDATE auth.users SET email_verified_at = now(), password = NULL, \
-                updated_at = now() WHERE id = $1 \
-                AND email_verified_at IS NULL",
-            &[&user],
-        )
+                updated_at = now() WHERE id = {user} \
+                AND email_verified_at IS NULL"
+        ))
         .await?
         == 1;
     if claimed {
-        client.execute("DELETE FROM auth.identities WHERE user_id = $1", &[&user]).await?;
-        client.execute("DELETE FROM auth.passkeys WHERE user_id = $1", &[&user]).await?;
-        Events::emit(client, "auth.user.verified", &json!({"user_id": user}), Some(user), 0)
-            .await?;
+        db.run(sql!("DELETE FROM auth.identities WHERE user_id = {user}")).await?;
+        db.run(sql!("DELETE FROM auth.passkeys WHERE user_id = {user}")).await?;
+        Events::emit(db, "auth.user.verified", &json!({"user_id": user}), Some(user), 0).await?;
     }
     Ok(claimed)
 }
 
 /// Refuses taking away the last way into an account. Hold the account's row while asking.
-pub async fn has_way_in(client: &impl GenericClient, user: &str) -> Result<()> {
-    let left: bool = client
-        .query_one(
+pub async fn has_way_in(db: &dyn Executor, user: &str) -> Result<()> {
+    let left: bool = db
+        .value(sql!(
             "SELECT password IS NOT NULL OR EXISTS (SELECT 1 FROM auth.identities WHERE \
-                user_id = $1) OR EXISTS (SELECT 1 FROM auth.passkeys WHERE user_id = $1) \
-                FROM auth.users WHERE id = $1",
-            &[&user],
-        )
-        .await?
-        .get(0);
+                user_id = {user}) OR EXISTS (SELECT 1 FROM auth.passkeys WHERE user_id = {user}) \
+                FROM auth.users WHERE id = {user}"
+        ))
+        .await?;
     if left {
         Ok(())
     } else {
@@ -186,7 +157,7 @@ pub async fn has_way_in(client: &impl GenericClient, user: &str) -> Result<()> {
 /// Makes a guest a full account, once. A guest who has become one meanwhile, or an address that is
 /// taken, is refused.
 pub async fn full_account(
-    client: &impl deadpool_postgres::GenericClient,
+    db: &dyn Executor,
     settings: &config::Settings,
     user: &str,
     email: &str,
@@ -194,31 +165,28 @@ pub async fn full_account(
     name: Option<&str>,
     verified: bool,
 ) -> Result<()> {
-    let free = client
-        .query_opt("SELECT 1 FROM auth.users WHERE lower(email) = $1", &[&email])
+    let free = db
+        .maybe::<Record>(sql!("SELECT 1 FROM auth.users WHERE lower(email) = {email}"))
         .await?
         .is_none();
     let done = free
-        && client
-            .execute(
-                "UPDATE auth.users SET anonymous = false, email = $2, password = $3, \
-                    password_changed_at = CASE WHEN $3::text IS NOT NULL THEN now() END, \
-                    name = coalesce($4, name), email_verified_at = CASE WHEN $5 THEN now() END, \
-                    updated_at = now() WHERE id = $1 \
-                    AND anonymous",
-                &[&user, &email, &hash, &name, &verified],
-            )
+        && db
+            .run(sql!("UPDATE auth.users SET anonymous = false, email = {email}, password = {hash}, \
+                    password_changed_at = CASE WHEN {hash}::text IS NOT NULL THEN now() END, \
+                    name = coalesce({name}, name), email_verified_at = CASE WHEN {verified} THEN now() END, \
+                    updated_at = now() WHERE id = {user} \
+                    AND anonymous"))
             .await
             .map_err(|e| {
-                if e.code().is_some_and(|c| c.code() == "23505") { taken() } else { e.into() }
+                if e.code_str() == "unique" { taken() } else { e.into() }
             })?
             == 1;
     if !done {
         return Err(taken());
     }
-    set_roles(client, user, &settings.default_roles).await?;
+    set_roles(db, user, &settings.default_roles).await?;
     Events::emit(
-        client,
+        db,
         "auth.user.upgraded",
         &json!({"user_id": user, "email": email}),
         Some(user),

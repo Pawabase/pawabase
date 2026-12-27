@@ -5,6 +5,7 @@ use crate::engine::{
     events::Event,
     policy::{Params, Where, ident},
 };
+use ax1s_db::Record;
 use serde_json::Value;
 
 use crate::realtime::{
@@ -62,9 +63,9 @@ pub async fn read_changes(
         text(&then),
         limit.clamp(1, 1_000)
     );
-    let client = app.db().await?;
-    let mut found: Vec<Message> = client
-        .query(&client.prepare_cached(&sql).await?, &params.refs())
+    let db = &app.db;
+    let mut found: Vec<Message> = db
+        .all::<Record>(params.query(&sql))
         .await?
         .iter()
         .filter_map(|r| {

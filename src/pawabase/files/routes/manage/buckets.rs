@@ -1,5 +1,6 @@
 //! `/storage/v1/manage/buckets`: making, changing and deleting buckets.
 
+use ax1s_db::{Record, Sql, sql};
 use std::sync::Arc;
 
 use crate::engine::Json;
@@ -45,8 +46,11 @@ pub async fn list(
         FROM files.buckets b WHERE strpos(name, $1) > 0 ORDER BY \
          name LIMIT $2 OFFSET $3"
     );
-    let rows =
-        files.app.db().await?.query(&sql, &[&query.q, &per_page, &((page - 1) * per_page)]).await?;
+    let rows = files
+        .app
+        .db
+        .all::<Record>(Sql::numbered(sql, &[&query.q, &per_page, &((page - 1) * per_page)]))
+        .await?;
     let data: Vec<Value> = rows
         .iter()
         .map(|r| {
@@ -125,7 +129,7 @@ pub async fn remove(
 ) -> Result<Status> {
     files.read_buckets().await?;
     files.bucket(&name).await?;
-    let mut client = files.app.db().await?;
+    let db = &files.app.db;
     let mut gone = 0;
     if asked.files.as_deref() == Some("delete") {
         loop {
@@ -136,20 +140,22 @@ pub async fn remove(
                 arriving, due) SELECT DISTINCT blob, false, now() + \
                 make_interval(secs => $3) FROM gone ON CONFLICT (blob) DO UPDATE \
                 SET arriving = false, due = excluded.due) SELECT count(*) FROM gone";
-            let n: i64 = client
-                .query_one(sql, &[&name, &DELETE_BATCH, &files.limits.linger.as_secs_f64()])
-                .await?
-                .get(0);
+            let n: i64 = db
+                .value(Sql::numbered(
+                    sql,
+                    &[&name, &DELETE_BATCH, &files.limits.linger.as_secs_f64()],
+                ))
+                .await?;
             gone += n;
             if n == 0 {
                 break;
             }
         }
     }
-    let tx = client.transaction().await?;
-    tx.query_opt("SELECT FROM files.buckets WHERE name = $1 FOR UPDATE", &[&name]).await?;
+    let tx = db.begin().await?;
+    tx.maybe::<Record>(sql!("SELECT FROM files.buckets WHERE name = {name} FOR UPDATE")).await?;
     if tx
-        .query_opt("SELECT FROM files.objects WHERE bucket = $1 LIMIT 1", &[&name])
+        .maybe::<Record>(sql!("SELECT FROM files.objects WHERE bucket = {name} LIMIT 1"))
         .await?
         .is_some()
     {
@@ -158,11 +164,11 @@ pub async fn remove(
         )
         .code("bucket_not_empty"));
     }
-    tx.execute("DELETE FROM files.buckets WHERE name = $1", &[&name]).await?;
+    tx.run(sql!("DELETE FROM files.buckets WHERE name = {name}")).await?;
     record_policy_uses(&tx, &name, &Default::default()).await?;
     audit(&tx, &admin, "files.bucket.deleted", &name, json!({"files": gone})).await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     files.read_buckets().await?;
     Ok(Status::NO_CONTENT)
 }

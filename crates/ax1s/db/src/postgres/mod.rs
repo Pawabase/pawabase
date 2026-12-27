@@ -25,6 +25,16 @@ pub use tokio_postgres;
 /// A connection that goes back to the others when it is dropped.
 pub type Connection = deadpool_postgres::Object;
 
+/// What an error of `tokio_postgres` means, as everything else here says it.
+pub fn explain(error: tokio_postgres::Error) -> Error {
+    errors::query(error)
+}
+
+/// Takes a connection away from the others: it is closed when it is dropped.
+pub fn forget(connection: Connection) -> deadpool_postgres::ClientWrapper {
+    Connection::take(connection)
+}
+
 /// Statements one connection keeps before it begins again.
 const MOST_STATEMENTS: usize = 400;
 

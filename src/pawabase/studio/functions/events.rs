@@ -41,7 +41,7 @@ pub async fn send(studio: &Studio, body: Value) -> Result<Answer> {
         ));
     }
     let data = body.get("data").filter(|d| !d.is_null()).cloned().unwrap_or_else(|| json!({}));
-    let id = Events::emit(&studio.db().await?, kind, &data, studio.ctx.actor(), 0).await?;
+    let id = Events::emit(studio.db(), kind, &data, studio.ctx.actor(), 0).await?;
     studio.app.events.wake();
     Ok(Answer::With(http::StatusCode::CREATED, json!({"id": id, "type": kind})))
 }

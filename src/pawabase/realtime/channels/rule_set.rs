@@ -1,9 +1,9 @@
 //! All rules of a project in memory, the most exact first.
 
+use ax1s_db::{Executor, Record, sql};
 use std::sync::{Arc, LazyLock};
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
 use serde_json::json;
 
 use crate::realtime::channels::{
@@ -25,13 +25,12 @@ impl RuleSet {
     ///
     /// A rule that cannot be read allows nothing, and still stands for its channels: a looser
     /// one must not take its place.
-    pub async fn load(client: &impl GenericClient) -> Result<Self> {
-        let rows = client
-            .query(
+    pub async fn load(db: &dyn Executor) -> Result<Self> {
+        let rows = db
+            .all::<Record>(sql!(
                 "SELECT pattern, subscribe, publish, presence, history, keep, \
-                 keep_seconds, description, most, rate, max_bytes FROM realtime.channels",
-                &[],
-            )
+                 keep_seconds, description, most, rate, max_bytes FROM realtime.channels"
+            ))
             .await?;
         let mut rules: Vec<Arc<Rule>> = rows
             .iter()
@@ -70,8 +69,8 @@ impl RuleSet {
         rules.sort_by(|a, b| {
             b.exactness().cmp(&a.exactness()).then_with(|| a.pattern.cmp(&b.pattern))
         });
-        let given: Defaults = client
-            .query_opt("SELECT value FROM pb.settings WHERE name = 'realtime'", &[])
+        let given: Defaults = db
+            .maybe::<Record>(sql!("SELECT value FROM pb.settings WHERE name = 'realtime'"))
             .await?
             .and_then(|r| serde_json::from_value(r.get(0)).ok())
             .unwrap_or_default();

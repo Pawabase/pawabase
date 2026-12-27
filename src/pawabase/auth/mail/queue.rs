@@ -3,13 +3,13 @@
 //! The queue only holds what a mail is about, never a link or a code. Those are made when it is
 //! written.
 
+use ax1s_db::Executor;
 use std::time::Duration;
 
 use crate::engine::{
     Result,
     jobs::{Jobs, NewJob},
 };
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 use crate::auth::{config::Settings, jobs::QUEUE, service::Svc};
@@ -19,18 +19,15 @@ impl Svc {
     /// to is found out later, where nobody can time it.
     pub async fn queue_mail(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         what: &str,
         to: &str,
         about: Value,
     ) -> Result<()> {
         let mut payload = about;
         payload["what"] = json!(what);
-        Jobs::enqueue(
-            client,
-            &NewJob { started_by: "auth".into(), ..NewJob::new(QUEUE, to, payload) },
-        )
-        .await?;
+        Jobs::enqueue(db, &NewJob { started_by: "auth".into(), ..NewJob::new(QUEUE, to, payload) })
+            .await?;
         self.app.jobs.wake();
         Ok(())
     }

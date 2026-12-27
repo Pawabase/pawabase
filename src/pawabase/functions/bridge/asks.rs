@@ -105,14 +105,8 @@ pub async fn emit(app: &App, call: &Call, asked: Emit) -> Result<Value> {
     if asked.data.to_string().len() > LARGEST_EVENT {
         return Err(Error::invalid("An event holds at most 256 KB.").code("too_large"));
     }
-    let id = Events::emit(
-        &app.db().await?,
-        &asked.r#type,
-        &asked.data,
-        Some(&call.actor()),
-        call.depth + 1,
-    )
-    .await?;
+    let id = Events::emit(&app.db, &asked.r#type, &asked.data, Some(&call.actor()), call.depth + 1)
+        .await?;
     app.events.wake();
     Ok(json!({"id": id}))
 }

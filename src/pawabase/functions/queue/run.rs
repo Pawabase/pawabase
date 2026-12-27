@@ -1,5 +1,6 @@
 //! Running what is in the queue.
 
+use ax1s_db::sql;
 use std::sync::Arc;
 
 use crate::engine::jobs::{Handler, Job, Outcome};
@@ -69,19 +70,9 @@ async fn perform(app: &Arc<App>, job: &Job) -> Result<Outcome> {
         .clone()
         .or_else(|| (answer.status >= 400).then(|| format!("It answered {}.", answer.status)));
     let (error, logs) = (error.map(|e| e.replace('\0', "")), clean(answer.logs));
-    app.db()
-        .await?
-        .execute(
-            "INSERT INTO fn.tries (job, status, error, logs, ms) VALUES \
-             ($1, $2, $3, $4, $5)",
-            &[
-                &job.id,
-                &i32::from(answer.status),
-                &error,
-                &logs,
-                &(began.elapsed().as_millis() as i32),
-            ],
-        )
+    app.db
+        .run(sql!("INSERT INTO fn.tries (job, status, error, logs, ms) VALUES \
+             ({job.id}, {i32::from(answer.status)}, {error}, {logs}, {began.elapsed().as_millis() as i32})"))
         .await?;
     // an answer of 4xx is one: the same data will get it again
     Ok(Outcome {

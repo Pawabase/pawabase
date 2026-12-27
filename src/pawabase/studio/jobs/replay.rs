@@ -4,7 +4,7 @@
 
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Error, Result};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done};
@@ -20,10 +20,10 @@ pub async fn replay_many(studio: &Studio, kind: &'static str, body: Value) -> Re
         return Err(Error::invalid("Say which runs, or all that failed."));
     }
     let hours = body["hours"].as_i64().unwrap_or(24).clamp(1, 24 * 30) as i32;
-    let mut client = studio.db().await?;
-    let tx = client.transaction().await?;
+    let db = studio.db();
+    let tx = db.begin().await?;
     let found = tx
-        .query(
+        .all::<Record>(Sql::numbered(
             "SELECT j.id FROM pb.jobs j LEFT JOIN fn.endpoints e ON e.id \
              = j.target WHERE j.kind = $1 AND j.state NOT IN ('waiting', 'running') AND CASE \
              WHEN $2::text[] IS NULL THEN j.state = 'failed' AND j.created_at >= now() - \
@@ -40,10 +40,10 @@ pub async fn replay_many(studio: &Studio, kind: &'static str, body: Value) -> Re
                 &word("trigger"),
                 &word("source"),
             ],
-        )
+        ))
         .await?;
     for row in &found {
-        again(&tx, kind, row.get(0), None).await?;
+        again(&tx, kind, &row.get::<_, String>(0), None).await?;
     }
     tx.commit().await?;
     studio.app.jobs.wake();
@@ -64,7 +64,7 @@ pub async fn replay_one(
     id: &str,
     body: Value,
 ) -> Result<Answer> {
-    let made = again(&studio.db().await?, kind, id, body.get("data")).await?;
+    let made = again(studio.db(), kind, id, body.get("data")).await?;
     studio.app.jobs.wake();
     studio
         .audit(
@@ -80,12 +80,10 @@ pub async fn replay_one(
 pub async fn now(studio: &Studio, kind: &str, id: &str) -> Result<Answer> {
     if studio
         .db()
-        .await?
-        .execute(
-            "UPDATE pb.jobs SET due_at = now() WHERE id = $1 AND kind = \
-             $2 AND state = 'waiting'",
-            &[&id, &kind],
-        )
+        .run(sql!(
+            "UPDATE pb.jobs SET due_at = now() WHERE id = {id} AND kind = \
+             {kind} AND state = 'waiting'"
+        ))
         .await?
         == 0
     {
@@ -99,13 +97,11 @@ pub async fn now(studio: &Studio, kind: &str, id: &str) -> Result<Answer> {
 pub async fn stop(studio: &Studio, kind: &str, id: &str) -> Result<Answer> {
     if studio
         .db()
-        .await?
-        .execute(
+        .run(sql!(
             "UPDATE pb.jobs SET state = 'cancelled', finished_at = \
-             now(), locked_until = NULL WHERE id = $1 AND kind = $2 AND state IN ('waiting', \
-             'running')",
-            &[&id, &kind],
-        )
+             now(), locked_until = NULL WHERE id = {id} AND kind = {kind} AND state IN ('waiting', \
+             'running')"
+        ))
         .await?
         == 0
     {
@@ -117,17 +113,16 @@ pub async fn stop(studio: &Studio, kind: &str, id: &str) -> Result<Answer> {
 
 /// Queues a run once more: as it was, or with other data. What happened stays as it was.
 pub async fn again(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     kind: &'static str,
     id: &str,
     data: Option<&Value>,
 ) -> Result<Option<String>> {
-    let row = client
-        .query_opt(
+    let row = db
+        .maybe::<Record>(sql!(
             "SELECT target, payload, event_id, max_attempts, state IN \
-             ('waiting', 'running'), started_by FROM pb.jobs WHERE id = $1 AND kind = $2",
-            &[&id, &kind],
-        )
+             ('waiting', 'running'), started_by FROM pb.jobs WHERE id = {id} AND kind = {kind}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such run. Only the latest are kept."))?;
     if row.get(4) {
@@ -154,9 +149,7 @@ pub async fn again(
         max_attempts: row.get(3),
         ..NewJob::new(kind, row.get::<_, String>(0), payload)
     };
-    let made = Jobs::enqueue(client, &job).await?;
-    client
-        .execute("UPDATE pb.jobs SET again_of = $2, by_hand = true WHERE id = $1", &[&made, &id])
-        .await?;
+    let made = Jobs::enqueue(db, &job).await?;
+    db.run(sql!("UPDATE pb.jobs SET again_of = {id}, by_hand = true WHERE id = {made}")).await?;
     Ok(made)
 }

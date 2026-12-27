@@ -2,16 +2,15 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Result, app::audit, events::Events};
+use ax1s_db::{Executor, Record, sql};
 use ax1s_http::{Status, delete, get, post, routes};
-use deadpool_postgres::GenericClient;
 use serde_json::{Value, json};
 
 use crate::auth::{mfa, routes::manage::users::nobody, service::Svc, sessions};
 
 /// Refuses an id that is nobody's.
-async fn known(client: &impl GenericClient, id: &str) -> Result<()> {
-    client
-        .query_opt("SELECT 1 FROM auth.users WHERE id = $1", &[&id])
+async fn known(db: &dyn Executor, id: &str) -> Result<()> {
+    db.maybe::<Record>(sql!("SELECT 1 FROM auth.users WHERE id = {id}"))
         .await?
         .map(|_| ())
         .ok_or_else(nobody)
@@ -20,12 +19,12 @@ async fn known(client: &impl GenericClient, id: &str) -> Result<()> {
 /// `POST /auth/v1/manage/users/{id}/sign-out`: ends all their sessions.
 #[post("/auth/v1/manage/users/{id}/sign-out")]
 pub async fn sign_out(svc: Svc, ctx: Admin, id: String) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
-    known(&client, &id).await?;
-    let over = sessions::end_all(&client, &id).await?;
+    let db = &svc.app.db;
+    known(db, &id).await?;
+    let over = sessions::end_all(db, &id).await?;
     let ended = over.sessions.len();
-    audit(&client, &ctx, "user.signed_out", &id, json!({"sessions": ended})).await?;
-    drop(client);
+    audit(db, &ctx, "user.signed_out", &id, json!({"sessions": ended})).await?;
+    drop(db);
     svc.ended(over).await?;
     Ok(Json(json!({"ended": ended})))
 }
@@ -33,17 +32,17 @@ pub async fn sign_out(svc: Svc, ctx: Admin, id: String) -> Result<Json<Value>> {
 /// `GET /auth/v1/manage/users/{id}/sessions`: where they are signed in.
 #[get("/auth/v1/manage/users/{id}/sessions")]
 pub async fn user_sessions(svc: Svc, _: Admin, id: String) -> Result<Json<Value>> {
-    let client = svc.app.db().await?;
-    known(&client, &id).await?;
-    Ok(Json(json!({"data": sessions::list(&client, &id, None).await?})))
+    let db = &svc.app.db;
+    known(db, &id).await?;
+    Ok(Json(json!({"data": sessions::list(db, &id, None).await?})))
 }
 
 /// `DELETE /auth/v1/manage/users/{id}/mfa`: takes their second step away, for someone who lost both
 /// their authenticator and their recovery codes.
 #[delete("/auth/v1/manage/users/{id}/mfa")]
 pub async fn remove_mfa(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     known(&tx, &id).await?;
     mfa::remove(&tx, &id).await?;
     audit(&tx, &ctx, "user.mfa_removed", &id, json!({})).await?;

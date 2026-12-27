@@ -1,6 +1,7 @@
 //! Everything the page of one person can do.
 
 use crate::engine::{Error, Result};
+use ax1s_db::Sql;
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done, later, nothing};
@@ -105,7 +106,7 @@ pub async fn permissions(studio: &Studio, method: &str, id: &str, body: Value) -
         "UPDATE auth.users SET permissions = ARRAY(SELECT \
              unnest(permissions) EXCEPT SELECT unnest($2::text[]) ORDER BY 1) WHERE id = $1"
     };
-    if studio.db().await?.execute(sql, &[&id, &these]).await? == 0 {
+    if studio.db().run(Sql::numbered(sql, &[&id, &these])).await? == 0 {
         return Err(Error::not_found("There is no such person."));
     }
     studio

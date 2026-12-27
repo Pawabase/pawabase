@@ -3,6 +3,7 @@
 //! When a function runs next is in the database, and taking a schedule and planning its next time
 //! are one transaction: with several servers one of them has it.
 
+use ax1s_db::{Record, sql};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,22 +31,27 @@ pub async fn run(app: Arc<App>) {
 
 /// Queues what is due and plans each one's next time. Gives back how many there were.
 async fn tick(app: &App) -> Result<usize> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    let due = tx
-        .prepare_cached(
+    let db = &app.db;
+    let tx = db.begin().await?;
+    let rows = tx
+        .all::<Record>(sql!(
             "SELECT id, function, cron, every, timezone, data, next_at, \
              now(), EXISTS (SELECT 1 FROM pb.jobs j WHERE j.id = t.last_job AND j.state IN \
              ('waiting', 'running'))
         FROM fn.triggers t WHERE enabled AND kind = 'schedule' AND next_at <= now() \
-             ORDER BY next_at LIMIT 100 FOR UPDATE OF t SKIP LOCKED",
-        )
+             ORDER BY next_at LIMIT 100 FOR UPDATE OF t SKIP LOCKED"
+        ))
         .await?;
-    let rows = tx.query(&due, &[]).await?;
     for row in &rows {
         let (id, function, at, now): (String, String, DateTime<Utc>, DateTime<Utc>) =
             (row.get(0), row.get(1), row.get(6), row.get(7));
-        let next = match times::next(row.get(2), row.get(3), row.get(4), Some(at), now) {
+        let next = match times::next(
+            row.get::<_, Option<String>>(2).as_deref(),
+            row.get(3),
+            &row.get::<_, String>(4),
+            Some(at),
+            now,
+        ) {
             Ok(next) => Some(next),
             Err(error) => {
                 tracing::error!(function, %error, "a schedule has no next time");
@@ -67,12 +73,11 @@ async fn tick(app: &App) -> Result<usize> {
             )
             .await?
         };
-        tx.execute(
-            "UPDATE fn.triggers SET next_at = $2, last_job = \
-             coalesce($3, last_job), last_at = CASE WHEN $3::text IS NULL THEN last_at ELSE \
-             now() END WHERE id = $1",
-            &[&id, &next, &job],
-        )
+        tx.run(sql!(
+            "UPDATE fn.triggers SET next_at = {next}, last_job = \
+             coalesce({job}, last_job), last_at = CASE WHEN {job}::text IS NULL THEN last_at ELSE \
+             now() END WHERE id = {id}"
+        ))
         .await?;
     }
     tx.commit().await?;

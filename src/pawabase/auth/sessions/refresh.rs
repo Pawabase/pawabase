@@ -5,6 +5,7 @@
 //! ever one line of them. An old one that comes back later was copied: the session ends.
 
 use crate::engine::{Ctx, Error, Result, crypto::sha256};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::Value;
 
 use super::{
@@ -38,24 +39,24 @@ impl Svc {
         // a few steps: the same token sent again leads to the one that took its place, which is
         // given back as it is
         for _ in 0..5 {
-            let client = self.app.db().await?;
+            let db = &self.app.db;
             let hash = sha256(&token);
-            let sql = client
-                .prepare_cached(
+            let row = db
+                .maybe::<Record>(sql!(
                     "SELECT t.used_at IS NOT NULL, coalesce(t.used_at > now() - \
-                        make_interval(secs => $2), false), s.id, s.user_id, s.method, \
+                        make_interval(secs => {GRACE}), false), s.id, s.user_id, s.method, \
                         s.aal, s.org_id, s.ended_at IS NULL \
                         AND s.expires_at > now() FROM auth.refresh_tokens t \
                         JOIN auth.sessions s ON s.id = t.session_id \
-                        WHERE t.hash = $1",
-                )
-                .await?;
-            let row = client.query_opt(&sql, &[&hash, &GRACE]).await?.ok_or_else(|| {
-                signed_out(
-                    "This refresh token is not valid. Sign in again.",
-                    "invalid_refresh_token",
-                )
-            })?;
+                        WHERE t.hash = {hash}"
+                ))
+                .await?
+                .ok_or_else(|| {
+                    signed_out(
+                        "This refresh token is not valid. Sign in again.",
+                        "invalid_refresh_token",
+                    )
+                })?;
             let (used, just_now, session, user_id, method, aal, org_id, live): (
                 bool,
                 bool,
@@ -79,9 +80,9 @@ impl Svc {
                 return Err(signed_out("This session has ended. Sign in again.", "session_ended"));
             }
             if used && !just_now {
-                let over = end(&client, "id = $1", &[&session]).await?;
+                let over = end(db, "id = $1", &[&session]).await?;
                 history::note(
-                    &client,
+                    db,
                     ctx,
                     false,
                     Entry {
@@ -93,7 +94,7 @@ impl Svc {
                     },
                 )
                 .await?;
-                drop(client);
+                drop(db);
                 self.ended(over).await?;
                 return Err(signed_out(
                     "This session has ended. Sign in again.",
@@ -104,18 +105,16 @@ impl Svc {
                 (token, again) = (self.derive("refresh", &token), true);
                 continue;
             }
-            let user = User::by_id(&client, &user_id)
-                .await?
-                .filter(|u| u.blocked_at.is_none())
-                .ok_or_else(|| {
-                    signed_out("This session has ended. Sign in again.", "session_ended")
-                })?;
+            let user =
+                User::by_id(db, &user_id).await?.filter(|u| u.blocked_at.is_none()).ok_or_else(
+                    || signed_out("This session has ended. Sign in again.", "session_ended"),
+                )?;
             // refused before the token is used, and not as "signed out": the session goes on as it
             // was
             let access = match org {
                 Some(None) | Some(Some("")) => None,
                 Some(Some(slug)) => {
-                    let access = Access::find(&client, &settings.orgs, Which::Slug(slug), &user.id)
+                    let access = Access::find(db, &settings.orgs, Which::Slug(slug), &user.id)
                         .await?
                         .ok_or_else(|| {
                             Error::not_found("You are not in that organization.")
@@ -125,19 +124,19 @@ impl Svc {
                     Some(access)
                 }
                 None => match org_id {
-                    Some(id) => Access::find(&client, &settings.orgs, Which::Id(id), &user.id)
+                    Some(id) => Access::find(db, &settings.orgs, Which::Id(id), &user.id)
                         .await?
                         .filter(|a| a.usable(&aal).is_ok()),
                     None => None,
                 },
             };
-            drop(client);
+            drop(db);
             let signed =
                 self.access_token(&settings, &user, &session, &method, &aal, access.as_ref()).await;
             let next = if again { token.clone() } else { self.derive("refresh", &token) };
-            let client = self.app.db().await?;
-            let sql = client
-                .prepare_cached(
+            let db = &self.app.db;
+            let done = db
+                .maybe::<Record>(Sql::numbered(
                     "WITH used AS (UPDATE auth.refresh_tokens SET used_at = CASE WHEN \
                         hash <> $2 THEN now() END WHERE hash = $1 AND used_at IS NULL \
                         RETURNING session_id), made AS (INSERT INTO auth.refresh_tokens \
@@ -150,11 +149,6 @@ impl Svc {
                         $8)) ELSE now() + make_interval(days => $7) END \
                         FROM used WHERE s.id = used.session_id \
                         AND s.ended_at IS NULL RETURNING s.id",
-                )
-                .await?;
-            let done = client
-                .query_opt(
-                    &sql,
                     &[
                         &hash,
                         &sha256(&next),
@@ -165,7 +159,7 @@ impl Svc {
                         &(settings.session_days as i32),
                         &(settings.session_max_days as i32),
                     ],
-                )
+                ))
                 .await?;
             if done.is_some() {
                 return Ok(wire(&settings, signed, next, &session, access.as_ref(), &user));

@@ -5,6 +5,7 @@
 //! is the permission, see [`crate::files::links::grant`].
 
 use crate::engine::Json;
+use ax1s_db::{Record, sql};
 use ax1s_http::{
     Body, HeaderMap, Method, Path, Query, Request, Response, Status, get, header, post, put, routes,
 };
@@ -128,8 +129,7 @@ pub async fn open(
     headers: HeaderMap,
 ) -> Result<Response> {
     files.granted(READ, &bucket, &name, &asked.token)?;
-    let object =
-        files.find(&files.app.db().await?, &bucket, &name, "").await?.ok_or_else(file_not_found)?;
+    let object = files.find(&files.app.db, &bucket, &name, "").await?.ok_or_else(file_not_found)?;
     files
         .serve(
             &object,
@@ -193,9 +193,8 @@ pub async fn complete(
     };
     if files
         .app
-        .db()
-        .await?
-        .query_opt("SELECT FROM files.loose WHERE blob = $1", &[sent])
+        .db
+        .maybe::<Record>(sql!("SELECT FROM files.loose WHERE blob = {sent}"))
         .await?
         .is_none()
     {

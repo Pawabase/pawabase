@@ -1,7 +1,7 @@
 //! Which of the project's policies the rules use. A policy in use cannot be deleted.
 
 use crate::engine::{App, Result};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 
 use crate::realtime::channels::rule::Rule;
 
@@ -24,20 +24,18 @@ impl Rule {
     }
 
     /// Writes down which policies it uses, so that none of them is deleted.
-    pub async fn write_uses(&self, client: &impl GenericClient) -> Result<()> {
-        forget_uses(client, &self.pattern).await?;
+    pub async fn write_uses(&self, db: &dyn Executor) -> Result<()> {
+        forget_uses(db, &self.pattern).await?;
         let own = [true, true, self.presence.is_some(), self.history.is_some()];
         for ((place, cond), _) in
             policy_places(&self.pattern).iter().zip(&self.conds).zip(own).filter(|(_, own)| *own)
         {
             for policy in cond.policies() {
-                client
-                    .execute(
-                        "INSERT INTO pb.policy_uses (place, policy) VALUES ($1, $2) ON \
-                         CONFLICT DO NOTHING",
-                        &[place, &policy],
-                    )
-                    .await?;
+                db.run(sql!(
+                    "INSERT INTO pb.policy_uses (place, policy) VALUES ({place}, {policy}) ON \
+                         CONFLICT DO NOTHING"
+                ))
+                .await?;
             }
         }
         Ok(())
@@ -45,9 +43,7 @@ impl Rule {
 }
 
 /// A rule is gone, or about to be written again: it uses no policy any more.
-pub async fn forget_uses(client: &impl GenericClient, pattern: &str) -> Result<()> {
-    client
-        .execute("DELETE FROM pb.policy_uses WHERE place = ANY($1)", &[&policy_places(pattern)])
-        .await?;
+pub async fn forget_uses(db: &dyn Executor, pattern: &str) -> Result<()> {
+    db.run(sql!("DELETE FROM pb.policy_uses WHERE place = ANY({policy_places(pattern)})")).await?;
     Ok(())
 }

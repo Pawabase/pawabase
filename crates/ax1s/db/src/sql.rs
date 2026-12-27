@@ -42,7 +42,7 @@ impl Sql {
     /// ```
     ///
     /// **The text is not checked**, like that of [`Sql::raw`].
-    pub fn numbered(text: impl Into<String>, values: &[&dyn ToValue]) -> Self {
+    pub fn numbered(text: impl Into<String>, values: &[&(dyn ToValue + Sync)]) -> Self {
         let values = values.iter().map(|value| value.to_value()).collect();
         Self { text: text.into(), values, numbered: true, ..Self::default() }
     }

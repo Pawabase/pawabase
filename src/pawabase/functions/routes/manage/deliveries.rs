@@ -1,6 +1,7 @@
 //! `/webhooks/v1/manage/deliveries`: every message that was sent, and how it went.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql};
 use ax1s_http::{Query, Status, get, post};
 use std::sync::Arc;
 
@@ -39,7 +40,7 @@ pub async fn list(
     filters.add("j.state = $", which.state);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!(
                 "SELECT j.id, {DELIVERY} AS row FROM pb.jobs j LEFT JOIN \
              fn.endpoints e ON e.id = j.target WHERE {{}}"
@@ -64,9 +65,8 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
              'webhook' AND j.id = $1"
     );
     Ok(Json(
-        app.db()
-            .await?
-            .query_opt(&sql, &[&id])
+        app.db
+            .maybe::<Record>(Sql::numbered(sql, &[&id]))
             .await?
             .ok_or_else(|| Error::not_found("There is no such delivery."))?
             .get(0),
@@ -76,9 +76,9 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
 /// `POST …/deliveries/{id}/replay`: sends the same message again, with the same id.
 #[post("/webhooks/v1/manage/deliveries/{id}/replay")]
 pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
-    let client = app.db().await?;
-    let made = queue::again(&client, DELIVERY_JOB, &id, false).await?;
-    audit(&client, &ctx, "delivery.replayed", &id, json!({"as": made})).await?;
+    let db = &app.db;
+    let made = queue::again(db, DELIVERY_JOB, &id, false).await?;
+    audit(db, &ctx, "delivery.replayed", &id, json!({"as": made})).await?;
     app.jobs.wake();
     Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }

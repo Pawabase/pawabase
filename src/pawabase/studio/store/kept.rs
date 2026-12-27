@@ -4,6 +4,7 @@
 //! Studio adds to it, and the server's own word wins when the two differ.
 
 use crate::engine::Result;
+use ax1s_db::sql;
 use serde_json::Value;
 
 use crate::studio::client::Studio;
@@ -61,8 +62,7 @@ impl Studio {
     pub async fn forget(&self, kind: &str, name: &str) -> Result<bool> {
         Ok(self
             .db()
-            .await?
-            .execute("DELETE FROM studio.kept WHERE kind = $1 AND name = $2", &[&kind, &name])
+            .run(sql!("DELETE FROM studio.kept WHERE kind = {kind} AND name = {name}"))
             .await?
             > 0)
     }

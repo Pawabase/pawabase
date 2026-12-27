@@ -1,6 +1,7 @@
 //! Reading the queue: a list of jobs, how many there were over time, and one of them with every try it had.
 
 use crate::engine::{Error, Result};
+use ax1s_db::sql;
 use serde_json::{Value, json};
 
 use crate::studio::answer::Answer;
@@ -61,10 +62,8 @@ pub async fn list(studio: &Studio, kind: &str, query: &Asked) -> Result<Answer> 
         .await?;
     let waiting: i64 = studio
         .db()
-        .await?
-        .query_one("SELECT count(*) FROM pb.jobs WHERE kind = $1 AND state = 'waiting'", &[&kind])
-        .await?
-        .get(0);
+        .value(sql!("SELECT count(*) FROM pb.jobs WHERE kind = {kind} AND state = 'waiting'"))
+        .await?;
     Ok(json!({"data": data, "waiting": waiting}).into())
 }
 

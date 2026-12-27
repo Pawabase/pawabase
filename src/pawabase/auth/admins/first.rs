@@ -1,11 +1,10 @@
 //! The first admin of a project, whom nobody could have made.
 
 use crate::engine::{
-    Result,
+    Error, Result,
     crypto::{sha256, word},
 };
-use anyhow::ensure;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, sql};
 
 use crate::auth::{config::PasswordPolicy, service::Svc, users};
 
@@ -26,40 +25,35 @@ pub const POLICY: PasswordPolicy = PasswordPolicy {
 };
 
 /// A project without admins gets its first from the settings, or a code in the log that makes one.
-pub async fn first(svc: &Svc) -> anyhow::Result<()> {
-    let client = svc.app.db().await.map_err(|e| anyhow::anyhow!(e.message))?;
-    if any(&client).await.map_err(|e| anyhow::anyhow!(e.message))? {
+pub async fn first(svc: &Svc) -> Result<()> {
+    let db = &svc.app.db;
+    if any(db).await? {
         return Ok(());
     }
     if let (Some(email), Some(password)) =
         (&svc.app.settings.admin_email, &svc.app.settings.admin_password)
     {
         let email = users::email(email)
-            .map_err(|_| anyhow::anyhow!("ADMIN_EMAIL is not an email address"))?;
-        ensure!(
-            POLICY.check(password, &email).is_ok(),
-            "ADMIN_PASSWORD needs at least {} characters, and not to be the address",
-            POLICY.min_length
-        );
-        let hash = svc.passwords.hash(password).await.map_err(|e| anyhow::anyhow!(e.message))?;
-        if insert_first(&client, &email, &hash)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.message))?
-            .is_some()
-        {
+            .map_err(|_| Error::invalid("ADMIN_EMAIL is not an email address"))?;
+        if POLICY.check(password, &email).is_err() {
+            return Err(Error::invalid(format!(
+                "ADMIN_PASSWORD needs at least {} characters, and not to be the address",
+                POLICY.min_length
+            )));
+        }
+        let hash = svc.passwords.hash(password).await?;
+        if insert_first(db, &email, &hash).await?.is_some() {
             tracing::info!("made the first Studio admin from ADMIN_EMAIL");
         }
         return Ok(());
     }
     let code = word(18);
-    client.execute("DELETE FROM auth.codes WHERE purpose = $1", &[&FIRST]).await?;
-    client
-        .execute(
-            "INSERT INTO auth.codes (id, purpose, hash, expires_at) \
-                VALUES ($1, $2, $3, now() + interval '7 days')",
-            &[&crate::engine::id(), &FIRST, &sha256(&code)],
-        )
-        .await?;
+    db.run(sql!("DELETE FROM auth.codes WHERE purpose = {FIRST}")).await?;
+    db.run(sql!(
+        "INSERT INTO auth.codes (id, purpose, hash, expires_at) \
+                VALUES ({crate::engine::id()}, {FIRST}, {sha256(&code)}, now() + interval '7 days')"
+    ))
+    .await?;
     tracing::warn!(
         code,
         "nobody can use Studio yet: open it and make the first admin with this code. \
@@ -69,24 +63,19 @@ pub async fn first(svc: &Svc) -> anyhow::Result<()> {
 }
 
 /// Whether there is an admin.
-pub async fn any(client: &impl GenericClient) -> Result<bool> {
-    Ok(client.query_one("SELECT EXISTS (SELECT 1 FROM auth.admins)", &[]).await?.get(0))
+pub async fn any(db: &dyn Executor) -> Result<bool> {
+    Ok(db.value(sql!("SELECT EXISTS (SELECT 1 FROM auth.admins)")).await?)
 }
 
 /// The first admin, if there is none: whoever comes second gets nothing.
-pub async fn insert_first(
-    client: &impl GenericClient,
-    email: &str,
-    hash: &str,
-) -> Result<Option<String>> {
+pub async fn insert_first(db: &dyn Executor, email: &str, hash: &str) -> Result<Option<String>> {
     let id = users::new_id();
-    let made = client
-        .execute(
+    let made = db
+        .run(sql!(
             "WITH one AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext('auth first \
                 admin'))) INSERT INTO auth.admins (id, email, password) \
-                SELECT $1, $2, $3 FROM one WHERE NOT EXISTS (SELECT 1 FROM auth.admins)",
-            &[&id, &email, &hash],
-        )
+                SELECT {id}, {email}, {hash} FROM one WHERE NOT EXISTS (SELECT 1 FROM auth.admins)"
+        ))
         .await?;
     Ok((made == 1).then_some(id))
 }

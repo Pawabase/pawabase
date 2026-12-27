@@ -4,7 +4,7 @@
 //! change and the word about it happen together or not at all.
 
 use crate::engine::{Result, events::Events};
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, Sql, sql};
 use serde_json::json;
 
 use crate::files::{
@@ -33,21 +33,19 @@ impl Files {
     /// transaction that will change it.
     pub async fn find(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         bucket: &str,
         name: &str,
         lock: &str,
     ) -> Result<Option<Object>> {
-        Ok(client
-            .query_opt(
-                &client
-                    .prepare_cached(&format!(
-                        "SELECT {COLUMNS} FROM files.objects o WHERE o.bucket = $1 AND \
+        Ok(db
+            .maybe::<Record>(Sql::numbered(
+                format!(
+                    "SELECT {COLUMNS} FROM files.objects o WHERE o.bucket = $1 AND \
                          o.name = $2 {lock}"
-                    ))
-                    .await?,
+                ),
                 &[&bucket, &name],
-            )
+            ))
             .await?
             .as_ref()
             .map(Object::from))
@@ -64,7 +62,7 @@ impl Files {
     ) -> Result<Object> {
         names::check_file_name(name)?;
         judge.ever(bucket, action)?;
-        self.find(&self.app.db().await?, &bucket.name, name, "")
+        self.find(&self.app.db, &bucket.name, name, "")
             .await?
             .filter(|o| judge.may(bucket, action, &o.record()))
             .ok_or_else(file_not_found)
@@ -74,19 +72,14 @@ impl Files {
     /// row to lock.
     ///
     /// Taken in one order by everyone, so that nobody waits in a circle.
-    pub async fn lock(
-        &self,
-        client: &impl GenericClient,
-        places: &mut [(&str, &str)],
-    ) -> Result<()> {
+    pub async fn lock(&self, db: &dyn Executor, places: &mut [(&str, &str)]) -> Result<()> {
         places.sort_unstable();
         for (bucket, name) in places {
-            client
-                .execute(
-                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 7))",
-                    &[&format!("{bucket}/{name}")],
-                )
-                .await?;
+            db.run(Sql::numbered(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 7))",
+                &[&format!("{bucket}/{name}")],
+            ))
+            .await?;
         }
         Ok(())
     }
@@ -97,7 +90,7 @@ impl Files {
     /// The old one's bytes are let go, and `file.created` is written in the same transaction.
     pub async fn place(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         new: &Object,
         old: Option<&Object>,
         by: &ChangedBy,
@@ -109,9 +102,9 @@ impl Files {
             excluded.blob, owner_id = excluded.owner_id, size = \
             excluded.size, content_type = excluded.content_type, etag = \
             excluded.etag, metadata = excluded.metadata, updated_at = now()";
-        let row = client
-            .query_one(
-                &format!("{sql} RETURNING {COLUMNS}"),
+        let row = db
+            .one::<Record>(Sql::numbered(
+                format!("{sql} RETURNING {COLUMNS}"),
                 &[
                     &new.bucket,
                     &new.name,
@@ -122,27 +115,24 @@ impl Files {
                     &new.etag,
                     &new.metadata,
                 ],
-            )
+            ))
             .await?;
         if let Some(old) = old {
-            self.let_go(client, &old.blob).await?;
+            self.let_go(db, &old.blob).await?;
         }
         let placed = Object::from(&row);
         let mut event = placed.event();
         event["replaced"] = json!(old.is_some());
-        Events::emit(client, "file.created", &event, by.actor.as_deref(), by.depth).await?;
+        Events::emit(db, "file.created", &event, by.actor.as_deref(), by.depth).await?;
         Ok(placed)
     }
 
     /// Its bytes go once nobody can still be reading them, unless another file has them too.
-    pub async fn let_go(&self, client: &impl GenericClient, blob: &str) -> Result<()> {
-        client
-            .execute(
-                "INSERT INTO files.loose (blob, arriving, due) VALUES ($1, \
-                 false, now() + make_interval(secs => $2)) ON CONFLICT (blob) DO \
-                 UPDATE SET arriving = false, due = excluded.due",
-                &[&blob, &self.limits.linger.as_secs_f64()],
-            )
+    pub async fn let_go(&self, db: &dyn Executor, blob: &str) -> Result<()> {
+        db
+            .run(sql!("INSERT INTO files.loose (blob, arriving, due) VALUES ({blob}, \
+                 false, now() + make_interval(secs => {self.limits.linger.as_secs_f64()})) ON CONFLICT (blob) DO \
+                 UPDATE SET arriving = false, due = excluded.due"))
             .await?;
         Ok(())
     }
@@ -151,18 +141,15 @@ impl Files {
     /// caller: moving a file keeps them.
     pub(crate) async fn remove(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         object: &Object,
         by: &ChangedBy,
     ) -> Result<()> {
-        client
-            .execute(
-                "DELETE FROM files.objects WHERE bucket = $1 AND name = $2",
-                &[&object.bucket, &object.name],
-            )
-            .await?;
-        Events::emit(client, "file.deleted", &object.event(), by.actor.as_deref(), by.depth)
-            .await?;
+        db.run(sql!(
+            "DELETE FROM files.objects WHERE bucket = {object.bucket} AND name = {object.name}"
+        ))
+        .await?;
+        Events::emit(db, "file.deleted", &object.event(), by.actor.as_deref(), by.depth).await?;
         Ok(())
     }
 }

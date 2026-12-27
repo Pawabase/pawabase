@@ -3,10 +3,10 @@
 //! No limits are set by hand: 500 requests a minute is a quiet morning for one project and an
 //! attack on another. The last five minutes are compared with every other five minutes of the day.
 
+use ax1s_db::{Executor, Record, sql};
 use std::collections::HashMap;
 
 use crate::engine::{App, Result};
-use deadpool_postgres::GenericClient;
 
 /// This many five minutes are needed before "unusual" means anything: two hours.
 const LEAST_PAST: i32 = 24;
@@ -33,34 +33,30 @@ struct Window {
 
 /// Looks once, and writes down what it finds. What was not seen for ten minutes is over.
 pub async fn look(app: &App) -> Result<()> {
-    let client = app.db().await?;
-    let mut found = compare_with_the_day(&client).await?;
-    found.extend(suspicious_addresses(&client).await?);
+    let db = &app.db;
+    let mut found = compare_with_the_day(db).await?;
+    found.extend(suspicious_addresses(db).await?);
     for finding in &found {
-        client
-            .execute(
-                "INSERT INTO control.detections (kind, subject, severity, title)
-                VALUES ($1, $2, $3, $4)
+        db.run(sql!(
+            "INSERT INTO control.detections (kind, subject, severity, title)
+                VALUES ({finding.kind}, {finding.subject}, {finding.severity}, {finding.title})
                 ON CONFLICT (kind, subject) WHERE closed_at IS NULL
-                DO UPDATE SET last_seen = now(), title = excluded.title",
-                &[&finding.kind, &finding.subject, &finding.severity, &finding.title],
-            )
-            .await?;
-    }
-    client
-        .execute(
-            "UPDATE control.detections SET closed_at = now()
-            WHERE closed_at IS NULL AND last_seen < now() - interval '10 minutes'",
-            &[],
-        )
+                DO UPDATE SET last_seen = now(), title = excluded.title"
+        ))
         .await?;
+    }
+    db.run(sql!(
+        "UPDATE control.detections SET closed_at = now()
+            WHERE closed_at IS NULL AND last_seen < now() - interval '10 minutes'"
+    ))
+    .await?;
     Ok(())
 }
 
 /// The last day in five minutes each; 0 is the newest. Five minutes without requests are missing.
-async fn windows(client: &impl GenericClient) -> Result<HashMap<i32, Window>> {
-    let rows = client
-        .query(
+async fn windows(db: &dyn Executor) -> Result<HashMap<i32, Window>> {
+    let rows = db
+        .all::<Record>(sql!(
             "SELECT floor((extract(epoch FROM date_trunc('minute', now())) - 1
                     - extract(epoch FROM bucket)) / 300)::int,
                 sum(n)::float8,
@@ -68,9 +64,8 @@ async fn windows(client: &impl GenericClient) -> Result<HashMap<i32, Window>> {
                 (sum(dur_us) / greatest(sum(n), 1) / 1000)::float8
             FROM control.sums
             WHERE bucket >= now() - interval '1 day' AND bucket < date_trunc('minute', now())
-            GROUP BY 1",
-            &[],
-        )
+            GROUP BY 1"
+        ))
         .await?;
     Ok(rows
         .iter()
@@ -84,8 +79,8 @@ async fn windows(client: &impl GenericClient) -> Result<HashMap<i32, Window>> {
 }
 
 /// Traffic, failures and speed of the last five minutes beside the rest of the day.
-async fn compare_with_the_day(client: &impl GenericClient) -> Result<Vec<Finding>> {
-    let windows = windows(client).await?;
+async fn compare_with_the_day(db: &dyn Executor) -> Result<Vec<Finding>> {
+    let windows = windows(db).await?;
     let oldest = windows.keys().copied().max().unwrap_or(0);
     if oldest < LEAST_PAST {
         return Ok(Vec::new());
@@ -134,16 +129,15 @@ async fn compare_with_the_day(client: &impl GenericClient) -> Result<Vec<Finding
 }
 
 /// Addresses that behave like an attack: many refusals, or many addresses that do not exist.
-async fn suspicious_addresses(client: &impl GenericClient) -> Result<Vec<Finding>> {
-    let rows = client
-        .query(
+async fn suspicious_addresses(db: &dyn Executor) -> Result<Vec<Finding>> {
+    let rows = db
+        .all::<Record>(sql!(
             "SELECT ip, count(*) FILTER (WHERE status IN (401, 403)),
                 count(DISTINCT path) FILTER (WHERE status = 404)
             FROM control.requests
             WHERE at >= now() - interval '5 minutes' AND status IN (401, 403, 404) AND ip <> ''
-            GROUP BY 1 HAVING count(*) >= 50",
-            &[],
-        )
+            GROUP BY 1 HAVING count(*) >= 50"
+        ))
         .await?;
     let mut found = Vec::new();
     for row in rows {

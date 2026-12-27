@@ -1,6 +1,7 @@
 //! `/webhooks/v1/manage/received`: the messages that came, and running one again.
 
 use crate::engine::Json;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, get, post};
 use std::sync::Arc;
 
@@ -45,7 +46,7 @@ pub async fn list(
     filters.add(&format!("{STATE} = $"), which.state);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!(
                 "SELECT r.id, {} AS row FROM fn.received r LEFT JOIN pb.jobs \
              j ON j.id = r.job WHERE {{}}",
@@ -67,7 +68,7 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
         received_row()
     );
     let row =
-        app.db().await?.query_opt(&sql, &[&id]).await?.ok_or_else(|| {
+        app.db.maybe::<Record>(Sql::numbered(sql, &[&id])).await?.ok_or_else(|| {
             Error::not_found("There is no such message. Only the latest are kept.")
         })?;
     let (mut out, headers, body): (Value, Value, Vec<u8>) = (row.get(0), row.get(1), row.get(2));
@@ -84,16 +85,15 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
 /// Runs the function its address has now with the message, once more.
 #[post("/webhooks/v1/manage/received/{id}/replay")]
 pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
+        .maybe::<Record>(sql!(
             "SELECT s.name, s.function, r.refused IS NOT NULL, \
              coalesce(j.state IN ('waiting', 'running'), false) FROM fn.received r JOIN \
              fn.sources s ON s.name = r.source LEFT JOIN pb.jobs j ON j.id = r.job WHERE r.id \
-             = $1 FOR UPDATE OF r",
-            &[&id],
-        )
+             = {id} FOR UPDATE OF r"
+        ))
         .await?
         .filter(|row| !row.get::<_, bool>(2))
         .ok_or_else(|| Error::not_found("There is no such message, or it was refused."))?;
@@ -103,7 +103,7 @@ pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Js
     let function = row.get::<_, Option<String>>(1).ok_or_else(|| {
         Error::conflict("Choose a function for this webhook first.").code("no_function")
     })?;
-    let job = start_function(&tx, &id, row.get(0), &function).await?;
+    let job = start_function(&tx, &id, &row.get::<_, String>(0), &function).await?;
     audit(&tx, &ctx, "received.replayed", &id, json!({"as": job})).await?;
     tx.commit().await?;
     app.jobs.wake();

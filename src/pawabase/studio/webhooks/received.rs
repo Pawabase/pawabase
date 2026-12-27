@@ -2,6 +2,7 @@
 
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::answer::Answer;
@@ -53,20 +54,15 @@ pub async fn replay(studio: &Studio, body: Value) -> Result<Answer> {
         .map(|all| all.iter().filter_map(|v| v.as_str().map(str::to_owned)).take(1000).collect());
     let hours = body["hours"].as_i64().unwrap_or(24).clamp(1, 24 * 30) as i32;
     let source = body["source"].as_str().or(body["target"].as_str()).filter(|v| !v.is_empty());
-    let found = studio
-        .db()
-        .await?
-        .query(
-            "SELECT r.id FROM fn.received r LEFT JOIN pb.jobs j ON j.id \
+    let found = studio.db()
+        .all::<Record>(sql!("SELECT r.id FROM fn.received r LEFT JOIN pb.jobs j ON j.id \
              = r.job WHERE r.refused IS NULL AND (j.id IS NULL OR j.state NOT IN ('waiting', \
-             'running')) AND CASE WHEN $1::text[] IS NULL THEN j.state = 'failed' AND r.at >= \
-             now() - make_interval(hours => $2) ELSE r.id = ANY($1) END AND ($3::text IS NULL \
-             OR r.source = $3) ORDER BY r.id LIMIT 1000",
-            &[&ids, &hours, &source],
-        )
+             'running')) AND CASE WHEN {ids}::text[] IS NULL THEN j.state = 'failed' AND r.at >= \
+             now() - make_interval(hours => {hours}) ELSE r.id = ANY({ids}) END AND ({source}::text IS NULL \
+             OR r.source = {source}) ORDER BY r.id LIMIT 1000"))
         .await?;
     for row in &found {
-        again(studio, row.get(0), None).await?;
+        again(studio, &row.get::<_, String>(0), None).await?;
     }
     Ok(json!({"count": found.len()}).into())
 }
@@ -75,15 +71,14 @@ pub async fn replay(studio: &Studio, body: Value) -> Result<Answer> {
 pub async fn one(studio: &Studio, id: &str) -> Result<Answer> {
     let row = studio
         .db()
-        .await?
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "SELECT {GOT} || jsonb_build_object('headers', r.headers, \
              'repeats', r.repeats), r.body FROM fn.received r LEFT JOIN pb.jobs j ON j.id = \
              r.job WHERE r.id = $1"
             ),
             &[&id],
-        )
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such message. Only the latest are kept."))?;
     let (mut found, raw): (Value, Vec<u8>) = (row.get(0), row.get(1));
@@ -104,15 +99,14 @@ pub async fn run_again(studio: &Studio, id: &str, body: Value) -> Result<Answer>
 ///
 /// Gives back the new job's id. The message points at its latest run, and that run at the one before it.
 async fn again(studio: &Studio, id: &str, data: Option<&Value>) -> Result<Option<String>> {
-    let client = studio.db().await?;
-    let row = client
-        .query_opt(
+    let db = studio.db();
+    let row = db
+        .maybe::<Record>(sql!(
             "SELECT r.source, s.function, r.refused, j.state IN \
              ('waiting', 'running'), r.key, r.type, r.at, r.job FROM fn.received r JOIN \
              fn.sources s ON s.name = r.source LEFT JOIN pb.jobs j ON j.id = r.job WHERE r.id \
-             = $1",
-            &[&id],
-        )
+             = {id}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is no such message."))?;
     if row.get::<_, Option<String>>(2).is_some() {
@@ -134,20 +128,19 @@ async fn again(studio: &Studio, id: &str, data: Option<&Value>) -> Result<Option
         None => json!({"received": id}),
     };
     let made = Jobs::enqueue(
-        &client,
+        db,
         &NewJob {
             started_by: format!("webhook:{source}"),
             ..NewJob::new("function", function, payload)
         },
     )
     .await?;
-    client
-        .execute(
-            "UPDATE pb.jobs SET again_of = $2, by_hand = true WHERE id = $1",
-            &[&made, &row.get::<_, Option<String>>(7)],
-        )
-        .await?;
-    client.execute("UPDATE fn.received SET job = $2 WHERE id = $1", &[&id, &made]).await?;
+    db.run(Sql::numbered(
+        "UPDATE pb.jobs SET again_of = $2, by_hand = true WHERE id = $1",
+        &[&made, &row.get::<_, Option<String>>(7)],
+    ))
+    .await?;
+    db.run(sql!("UPDATE fn.received SET job = {made} WHERE id = {id}")).await?;
     studio.app.jobs.wake();
     Ok(made)
 }

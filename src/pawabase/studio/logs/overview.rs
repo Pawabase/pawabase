@@ -1,5 +1,6 @@
 //! The first page: what the project was asked in a span of time, beside the span before it.
 
+use ax1s_db::{Record, Sql};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::engine::Result;
@@ -29,27 +30,27 @@ pub async fn overview(
     let now = Utc::now();
     let (since, before) =
         (now - TimeDelta::minutes(minutes), now - TimeDelta::minutes(2 * minutes));
-    let client = studio.db().await?;
-    let rows = client
-        .query(
-            &format!(
+    let db = studio.db();
+    let rows = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {}, service, cls, {SUMS} FROM control.sums WHERE \
              bucket >= $1 AND ($2::text IS NULL OR service = $2) GROUP BY 1, 2, 3",
                 slot("bucket", step)
             ),
             &[&since, &service],
-        )
+        ))
         .await?;
-    let past = client
-        .query(
-            &format!(
+    let past = db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT cls, {SUMS} FROM control.sums WHERE bucket >= $1 AND \
              bucket < $2 AND ($3::text IS NULL OR service = $3) GROUP BY 1"
             ),
             &[&before, &since, &service],
-        )
+        ))
         .await?;
-    drop(client);
+    drop(db);
     let noticed = studio
         .rows(
             "SELECT jsonb_build_object('id', id, 'kind', kind, 'title', \

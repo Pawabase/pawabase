@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Path, Status, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,14 +23,14 @@ const MOST_TEAMS: i64 = 200;
 pub async fn teams(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     let data: Vec<Value> = place
-        .client
-        .query(
-            &format!(
+        .db
+        .all::<Record>(Sql::numbered(
+            format!(
                 "SELECT {TEAM} FROM auth.org_teams t \
                     WHERE t.org_id = $1 ORDER BY t.name, t.slug"
             ),
             &[&place.id()],
-        )
+        ))
         .await?
         .iter()
         .map(team_view)
@@ -60,23 +61,19 @@ pub async fn create_team(
     let (name, description) =
         (title(&new.name)?, new.description.chars().take(500).collect::<String>());
     may_give_through(&place.access, &place.settings, &place.roles().await?, new.role.as_deref())?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     let there: i64 = tx
-        .query_one("SELECT count(*) FROM auth.org_teams WHERE org_id = $1", &[&access.org.id])
-        .await?
-        .get(0);
+        .value(sql!("SELECT count(*) FROM auth.org_teams WHERE org_id = {access.org.id}"))
+        .await?;
     if there >= MOST_TEAMS {
         return Err(Error::conflict(format!("An organization has at most {MOST_TEAMS} teams."))
             .code("team_limit"));
     }
     let row = tx
-        .query_opt(
-            "INSERT INTO auth.org_teams (org_id, slug, name, description, role) \
-                VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING \
-                RETURNING slug, name, description, role, 0::bigint, created_at",
-            &[&access.org.id, &new.slug, &name, &description, &new.role],
-        )
+        .maybe::<Record>(sql!("INSERT INTO auth.org_teams (org_id, slug, name, description, role) \
+                VALUES ({access.org.id}, {new.slug}, {name}, {description}, {new.role}) ON CONFLICT DO NOTHING \
+                RETURNING slug, name, description, role, 0::bigint, created_at"))
         .await?
         .ok_or_else(|| Error::conflict("There is a team with that slug.").code("slug_taken"))?;
     note(&tx, &access.org, &place.user, "team_created", Some(&new.slug), json!({"role": new.role}))
@@ -109,7 +106,7 @@ pub async fn update_team(
         change.description.map(|d| d.chars().take(500).collect::<String>()),
     );
     let roles = place.roles().await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
     if let Some(new) = &change.role {
         may_change(
@@ -121,8 +118,8 @@ pub async fn update_team(
         may_give_through(&access, &place.settings, &roles, new.as_deref())?;
     }
     let row = tx
-        .query_opt(
-            &format!(
+        .maybe::<Record>(Sql::numbered(
+            format!(
                 "UPDATE auth.org_teams t SET name = coalesce($3, name), \
                     description = coalesce($4, description), role = CASE WHEN $5 THEN $6 ELSE \
                     role END WHERE org_id = $1 AND slug = $2 \
@@ -136,7 +133,7 @@ pub async fn update_team(
                 &change.role.is_some(),
                 &change.role.clone().flatten(),
             ],
-        )
+        ))
         .await?
         .ok_or_else(no_team)?;
     note(&tx, &access.org, &place.user, "team_changed", Some(&team), json!({"role": change.role}))
@@ -154,12 +151,11 @@ pub async fn delete_team(
     Path((org, team)): Path<(String, String)>,
 ) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
-    let tx = place.client.transaction().await?;
+    let tx = place.db.begin().await?;
     if tx
-        .execute(
-            "DELETE FROM auth.org_teams WHERE org_id = $1 AND slug = $2",
-            &[&place.access.org.id, &team],
-        )
+        .run(sql!(
+            "DELETE FROM auth.org_teams WHERE org_id = {place.access.org.id} AND slug = {team}"
+        ))
         .await?
         == 0
     {

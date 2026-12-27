@@ -6,6 +6,7 @@ mod stops;
 
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{App, Error, Result};
+use ax1s_db::{Executor, Record, sql};
 use chrono::{TimeDelta, Utc};
 use serde_json::{Value, json};
 
@@ -57,34 +58,29 @@ pub async fn put(app: &App, function: &str, payload: Value, ask: Ask) -> Result<
         max_attempts: ask.retries.unwrap_or(4).clamp(0, MOST_RETRIES) + 1,
         ..NewJob::new(RUN_JOB, function, clean(payload))
     };
-    let client = app.db().await?;
-    if let Some(id) = Jobs::enqueue(&client, &job).await? {
+    let db = &app.db;
+    if let Some(id) = Jobs::enqueue(db, &job).await? {
         app.jobs.wake();
         return Ok(json!({"id": id}));
     }
-    let id: Option<String> = client
-        .query_opt(
-            "SELECT id FROM pb.jobs WHERE kind = $1 AND target = $2 AND unique_key = $3",
-            &[&RUN_JOB, &function, &job.unique_key],
-        )
-        .await?
-        .map(|row| row.get(0));
+    let id: Option<String> = db
+        .maybe_value(sql!("SELECT id FROM pb.jobs WHERE kind = {RUN_JOB} AND target = {function} AND unique_key = {job.unique_key}"))
+        .await?;
     Ok(json!({"id": id, "already": true}))
 }
 
 /// Runs something in the history again, as it was. `once`: not when it was run again this way already.
 pub async fn again(
-    client: &impl deadpool_postgres::GenericClient,
+    db: &dyn Executor,
     kind: &'static str,
     id: &str,
     once: bool,
 ) -> Result<Option<String>> {
-    let row = client
-        .query_opt(
+    let row = db
+        .maybe::<Record>(sql!(
             "SELECT target, payload, event_id, max_attempts, state IN \
-             ('waiting', 'running'), started_by FROM pb.jobs WHERE id = $1 AND kind = $2",
-            &[&id, &kind],
-        )
+             ('waiting', 'running'), started_by FROM pb.jobs WHERE id = {id} AND kind = {kind}"
+        ))
         .await?
         .ok_or_else(|| Error::not_found("There is nothing like that in the history."))?;
     if row.get(4) {
@@ -97,9 +93,7 @@ pub async fn again(
         unique_key: once.then(|| format!("replay:{id}")),
         ..NewJob::new(kind, row.get::<_, String>(0), row.get(1))
     };
-    let made = Jobs::enqueue(client, &job).await?;
-    client
-        .execute("UPDATE pb.jobs SET again_of = $2, by_hand = true WHERE id = $1", &[&made, &id])
-        .await?;
+    let made = Jobs::enqueue(db, &job).await?;
+    db.run(sql!("UPDATE pb.jobs SET again_of = {id}, by_hand = true WHERE id = {made}")).await?;
     Ok(made)
 }

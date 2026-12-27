@@ -4,8 +4,8 @@
 //! and values only ever go in as parameters, so nothing of a search reaches the statement as it was written.
 
 use crate::engine::{Error, Result};
+use ax1s_db::ToValue;
 use chrono::{DateTime, TimeDelta, Utc};
-use tokio_postgres::types::ToSql;
 
 use crate::studio::logs::search::clauses::{OF_LINES, OF_REQUESTS, clauses};
 use crate::studio::logs::search::terms::terms;
@@ -15,11 +15,11 @@ mod clauses;
 mod terms;
 
 /// The values of a statement, in the order of their `$` numbers.
-pub type Values = Vec<Box<dyn ToSql + Sync + Send>>;
+pub type Values = Vec<Box<dyn ToValue + Sync + Send>>;
 
 /// The same values, as the database client takes them.
-pub fn refs(values: &Values) -> Vec<&(dyn ToSql + Sync)> {
-    values.iter().map(|v| &**v as &(dyn ToSql + Sync)).collect()
+pub fn refs(values: &Values) -> Vec<&(dyn ToValue + Sync)> {
+    values.iter().map(|v| &**v as &(dyn ToValue + Sync)).collect()
 }
 /// Each level: its name, and what it means for a request and for a line.
 pub const LEVELS: [(&str, &str, &str); 3] = [

@@ -4,10 +4,10 @@
 //! Whatever counts owners or seats holds the organization's row while it does, so two changes at
 //! once cannot both slip through.
 
+use ax1s_db::{Db, Executor, Record, sql};
 use std::sync::Arc;
 
 use crate::engine::{Ctx, Error, Result, events::Events};
-use deadpool_postgres::{GenericClient, Object};
 use serde_json::{Value, json};
 
 use super::{
@@ -19,7 +19,7 @@ use crate::auth::{config, service::Svc, users::User};
 
 /// Someone at work in one of their organizations.
 pub struct Place {
-    pub client: Object,
+    pub db: Db,
     pub settings: Arc<config::Settings>,
     pub user: User,
     pub access: Access,
@@ -29,12 +29,12 @@ impl Place {
     /// Whoever is not in it is told the same as when there is no such organization.
     pub async fn find(svc: &Svc, ctx: &Ctx, slug: &str) -> Result<Self> {
         let settings = svc.settings().await?;
-        let client = svc.app.db().await?;
-        let user = svc.me(&client, ctx).await?;
-        let access = Access::find(&client, &settings.orgs, Which::Slug(slug), &user.id)
+        let db = &svc.app.db;
+        let user = svc.me(db, ctx).await?;
+        let access = Access::find(db, &settings.orgs, Which::Slug(slug), &user.id)
             .await?
             .ok_or_else(not_there)?;
-        Ok(Self { client, settings, user, access })
+        Ok(Self { db: db.clone(), settings, user, access })
     }
 
     /// As [`Place::find`], for someone who may work there now and is allowed `permission`.
@@ -58,7 +58,7 @@ impl Place {
 
     /// The roles there are here, for giving someone one.
     pub async fn roles(&self) -> Result<Vec<Role>> {
-        roles_of(&self.client, &self.settings.orgs, self.id()).await
+        roles_of(&self.db, &self.settings.orgs, self.id()).await
     }
 }
 
@@ -70,16 +70,15 @@ pub fn not_there() -> Error {
 /// Holds the organization, and reads again what the person may do: it may have changed while
 /// waiting.
 pub async fn hold(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     settings: &config::Settings,
     access: &Access,
     user: &User,
 ) -> Result<Access> {
-    client
-        .query_opt("SELECT 1 FROM auth.orgs WHERE id = $1 FOR UPDATE", &[&access.org.id])
+    db.maybe::<Record>(sql!("SELECT 1 FROM auth.orgs WHERE id = {access.org.id} FOR UPDATE"))
         .await?
         .ok_or_else(not_there)?;
-    let now = Access::find(client, &settings.orgs, Which::Id(access.org.id), &user.id)
+    let now = Access::find(db, &settings.orgs, Which::Id(access.org.id), &user.id)
         .await?
         .ok_or_else(not_there)?;
     if now.role != access.role || now.permissions != access.permissions {
@@ -90,22 +89,20 @@ pub async fn hold(
 
 /// Writes down what happened, for the organization and for the project's functions.
 pub async fn note(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     org: &Details,
     user: &User,
     action: &str,
     target: Option<&str>,
     data: Value,
 ) -> Result<()> {
-    client
-        .execute(
-            "INSERT INTO auth.org_audit (org_id, action, actor, actor_email, target, \
-                data) VALUES ($1, $2, $3, $4, $5, $6)",
-            &[&org.id, &action, &user.id, &user.email, &target, &data],
-        )
-        .await?;
+    db.run(sql!(
+        "INSERT INTO auth.org_audit (org_id, action, actor, actor_email, target, \
+                data) VALUES ({org.id}, {action}, {user.id}, {user.email}, {target}, {data})"
+    ))
+    .await?;
     Events::emit(
-        client,
+        db,
         &format!("auth.org.{action}"),
         &json!({"org_id": org.id, "org": org.slug, "target": target, "details": data}),
         Some(&user.id),

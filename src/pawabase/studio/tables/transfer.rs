@@ -2,6 +2,7 @@
 
 use crate::engine::policy::ident;
 use crate::engine::{Error, Result};
+use ax1s_db::{Sql, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -23,12 +24,8 @@ pub async fn export(studio: &Studio, definition: &Value, query: &Asked) -> Resul
             &[&limit],
         )
         .await?;
-    let total: i64 = studio
-        .db()
-        .await?
-        .query_one(&format!("SELECT count(*) FROM {table_sql}"), &[])
-        .await?
-        .get(0);
+    let total: i64 =
+        studio.db().value(Sql::raw(format!("SELECT count(*) FROM {table_sql}"))).await?;
     Ok(json!({
         "resource": name,
         "columns": table.columns.iter().map(|c| &c.name).collect::<Vec<_>>(),
@@ -53,12 +50,11 @@ pub async fn import(studio: &Studio, definition: &Value, body: Value) -> Result<
     let table = studio.table(name)?;
     let (table_sql, key) = (table_name(name), text(definition, "primary_key").to_owned());
     let (mut created, mut updated, mut errors, mut failed) = (0, 0, Vec::new(), 0);
-    let mut client = studio.db().await?;
-    let mut tx = client.transaction().await?;
+    let tx = studio.db().begin().await?;
     // the only thing in this transaction that looks at who asks
-    tx.execute("SELECT set_config('pb.context', $1, true)", &[&studio.ctx.cause()]).await?;
+    tx.run(sql!("SELECT set_config('pb.context', {studio.ctx.cause()}, true)")).await?;
     if !events && table.settings.events {
-        tx.batch_execute(&format!("ALTER TABLE {table_sql} DISABLE TRIGGER pb_events")).await?;
+        tx.script(&format!("ALTER TABLE {table_sql} DISABLE TRIGGER pb_events")).await?;
     }
     for (at, row) in rows.iter().enumerate() {
         let Some(given) = row.as_object() else {
@@ -67,7 +63,7 @@ pub async fn import(studio: &Studio, definition: &Value, body: Value) -> Result<
         };
         let columns: Vec<&String> =
             given.iter().filter(|(_, v)| !v.is_null()).map(|(k, _)| k).collect();
-        let step = tx.savepoint("one").await?;
+        tx.script("SAVEPOINT one").await?;
         let made: Result<bool> = async {
             if let Some(bad) = columns.iter().find(|c| table.column(c).is_none()) {
                 return Err(Error::invalid(format!("There is no column called {bad}.")));
@@ -87,16 +83,15 @@ pub async fn import(studio: &Studio, definition: &Value, body: Value) -> Result<
             } else {
                 String::new()
             };
-            Ok(step
-                .query_one(
-                    &format!(
+            Ok(tx
+                .value(Sql::numbered(
+                    format!(
                         "INSERT INTO {table_sql} ({names}) SELECT {names} FROM \
              jsonb_populate_record(NULL::{table_sql}, $1){both} RETURNING (xmax = 0)"
                     ),
                     &[row],
-                )
-                .await?
-                .get(0))
+                ))
+                .await?)
         }
         .await;
         match made {
@@ -106,10 +101,10 @@ pub async fn import(studio: &Studio, definition: &Value, body: Value) -> Result<
                 } else {
                     updated += 1;
                 }
-                step.commit().await?;
+                tx.script("RELEASE SAVEPOINT one").await?;
             }
             Err(error) => {
-                step.rollback().await?;
+                tx.script("ROLLBACK TO SAVEPOINT one").await?;
                 failed += 1;
                 if errors.len() < 100 {
                     errors.push(json!({"row": at + 1, "error": error.message}));
@@ -118,13 +113,12 @@ pub async fn import(studio: &Studio, definition: &Value, body: Value) -> Result<
         }
     }
     if !events && table.settings.events {
-        tx.batch_execute(&format!("ALTER TABLE {table_sql} ENABLE TRIGGER pb_events")).await?;
+        tx.script(&format!("ALTER TABLE {table_sql} ENABLE TRIGGER pb_events")).await?;
     }
     if dry {
-        tx.rollback().await?;
+        tx.undo().await?;
     } else {
         tx.commit().await?;
-        drop(client);
         studio.app.events.wake();
         studio
             .audit(

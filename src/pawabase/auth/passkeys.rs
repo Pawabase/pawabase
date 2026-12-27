@@ -4,9 +4,9 @@
 //! about who has an account.
 
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Db, Record};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio_postgres::Row;
 use url::Url;
 use webauthn_rs::prelude::{Webauthn, WebauthnBuilder};
 
@@ -58,8 +58,8 @@ pub fn refused() -> Error {
 }
 
 /// Whoever changes their passkeys: a full account, with its second step done.
-pub async fn owner(svc: &Svc, ctx: &Ctx, client: &deadpool_postgres::Object) -> Result<User> {
-    let user = svc.me(client, ctx).await?;
+pub async fn owner(svc: &Svc, ctx: &Ctx, db: &Db) -> Result<User> {
+    let user = svc.me(db, ctx).await?;
     svc.second_step(ctx, &user)?;
     if user.anonymous {
         return Err(Error::conflict("A guest makes a full account first.").code("anonymous"));
@@ -71,7 +71,7 @@ pub async fn owner(svc: &Svc, ctx: &Ctx, client: &deadpool_postgres::Object) -> 
 pub const COLUMNS: &str = "id, name, device_type, backed_up, transports, created_at, last_used_at";
 
 /// As apps see it. The key itself is not in it.
-pub fn view(row: &Row) -> Value {
+pub fn view(row: &Record) -> Value {
     json!({
         "id": row.get::<_, String>(0),
         "name": row.get::<_, String>(1),

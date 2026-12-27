@@ -1,6 +1,7 @@
 //! What was said on a channel, for as long as its rule keeps it.
 
 use crate::engine::{App, Result};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::Value;
 
 use crate::realtime::{
@@ -18,14 +19,14 @@ pub async fn keep(app: &App, rule: &Rule, message: &mut Message) -> Result<()> {
     if rule.keep <= 0 {
         return Ok(());
     }
-    let client = app.db().await?;
+    let db = &app.db;
     let sql = "INSERT INTO realtime.messages (id, channel, event, payload, \
         sender, sent_at, until) VALUES ($1, $2, $3, $4, $5, \
         $6::timestamptz, $6::timestamptz + make_interval(secs => $7)) \
         RETURNING seq";
-    let row = client
-        .query_one(
-            &client.prepare_cached(sql).await?,
+    let row = db
+        .one::<Record>(Sql::numbered(
+            sql,
             &[
                 &message.id,
                 &message.channel,
@@ -35,7 +36,7 @@ pub async fn keep(app: &App, rule: &Rule, message: &mut Message) -> Result<()> {
                 &message.sent_at,
                 &f64::from(rule.keep_seconds),
             ],
-        )
+        ))
         .await?;
     message.seq = Some(row.get(0));
     Ok(())
@@ -47,12 +48,12 @@ pub async fn read(app: &App, rule: &Rule, channel: &str, limit: i64) -> Result<V
     if limit <= 0 {
         return Ok(vec![]);
     }
-    let client = app.db().await?;
+    let db = &app.db;
     let sql = "SELECT id, event, payload, sender, sent_at, seq FROM \
         realtime.messages WHERE channel = $1 AND until > now() ORDER BY \
         seq DESC LIMIT $2";
-    let mut found: Vec<Message> = client
-        .query(&client.prepare_cached(sql).await?, &[&channel, &limit])
+    let mut found: Vec<Message> = db
+        .all::<Record>(Sql::numbered(sql, &[&channel, &limit]))
         .await?
         .iter()
         .map(|r| Message {
@@ -72,17 +73,15 @@ pub async fn read(app: &App, rule: &Rule, channel: &str, limit: i64) -> Result<V
 
 /// Lets go of what is past its time, and of what is more than a channel keeps.
 pub async fn tidy(app: &App, busy: &[(String, i32)]) -> Result<()> {
-    let client = app.db().await?;
-    client.execute("DELETE FROM realtime.messages WHERE until < now()", &[]).await?;
+    let db = &app.db;
+    db.run(sql!("DELETE FROM realtime.messages WHERE until < now()")).await?;
     for (channel, keep) in busy {
-        client
-            .execute(
-                "DELETE FROM realtime.messages WHERE channel = $1 AND seq <= \
-                 (SELECT seq FROM realtime.messages WHERE channel = $1 ORDER BY \
-                 seq DESC OFFSET $2 LIMIT 1)",
-                &[channel, &i64::from(*keep)],
-            )
-            .await?;
+        db.run(sql!(
+            "DELETE FROM realtime.messages WHERE channel = {channel} AND seq <= \
+                 (SELECT seq FROM realtime.messages WHERE channel = {channel} ORDER BY \
+                 seq DESC OFFSET {i64::from(*keep)} LIMIT 1)"
+        ))
+        .await?;
     }
     Ok(())
 }

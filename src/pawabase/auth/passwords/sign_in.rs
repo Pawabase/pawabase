@@ -28,7 +28,7 @@ pub async fn by_password(svc: &Svc, ctx: &Ctx, email: &str, password: &str) -> R
         note_failure(svc, ctx, &email, None, "too many tries").await?;
         return Err(error);
     }
-    let user = User::by_email(&svc.app.db().await?, &email).await?;
+    let user = User::by_email(&svc.app.db, &email).await?;
     let good =
         svc.passwords.check(password, user.as_ref().and_then(|u| u.password.as_deref())).await?;
     let user = match user {
@@ -86,7 +86,7 @@ async fn note_failure(
 ) -> Result<()> {
     let email: String = email.chars().take(254).collect();
     history::note(
-        &svc.app.db().await?,
+        &svc.app.db,
         ctx,
         false,
         Entry {

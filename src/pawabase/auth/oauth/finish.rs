@@ -1,6 +1,7 @@
 //! What someone came back from a provider for: to add it to their account, or to sign in.
 
 use crate::engine::{Ctx, Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use super::{
@@ -73,33 +74,29 @@ pub async fn finish(
     let method = format!("oauth:{name}");
     let known: Option<String> = svc
         .app
-        .db()
-        .await?
-        .query_opt(
-            "UPDATE auth.identities SET last_sign_in_at = now(), email = coalesce($3, \
-                email) WHERE provider = $1 AND subject = $2 \
-                RETURNING user_id",
-            &[&name, &profile.subject, &email],
-        )
-        .await?
-        .map(|row| row.get(0));
+        .db
+        .maybe_value(sql!(
+            "UPDATE auth.identities SET last_sign_in_at = now(), email = coalesce({email}, \
+                email) WHERE provider = {name} AND subject = {profile.subject} \
+                RETURNING user_id"
+        ))
+        .await?;
 
     if let Some(user) = linking {
         if known.as_ref().is_some_and(|k| *k != user) {
             return Err(Error::conflict("That account belongs to someone else here.")
                 .code("identity_already_linked"));
         }
-        let mut client = svc.app.db().await?;
-        let tx = client.transaction().await?;
+        let db = &svc.app.db;
+        let tx = db.begin().await?;
         // whoever asked must still be signed in
         if tx
-            .query_opt(
+            .maybe::<Record>(sql!(
                 "SELECT 1 FROM auth.sessions s \
                     JOIN auth.users u ON u.id = s.user_id \
-                    WHERE s.id = $1 AND u.id = $2 AND s.ended_at IS NULL \
-                    AND s.expires_at > now() AND u.blocked_at IS NULL",
-                &[&trip.session, &user],
-            )
+                    WHERE s.id = {trip.session} AND u.id = {user} AND s.ended_at IS NULL \
+                    AND s.expires_at > now() AND u.blocked_at IS NULL"
+            ))
             .await?
             .is_none()
         {
@@ -128,7 +125,7 @@ pub async fn finish(
         return Ok(Done::Linked);
     }
     let user = match known {
-        Some(id) => User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(spent)?,
+        Some(id) => User::by_id(&svc.app.db, &id).await?.ok_or_else(spent)?,
         None => newcomer(svc, ctx, name, &profile, email, confirmed, trip).await?,
     };
     user.open()?;
@@ -140,7 +137,7 @@ pub async fn finish(
     if trip.code && !(user.mfa && svc.settings().await?.mfa.enabled) {
         return Ok(Done::Code(
             codes::issue(
-                &svc.app.db().await?,
+                &svc.app.db,
                 codes::EXCHANGE,
                 Some(&user.id),
                 None,

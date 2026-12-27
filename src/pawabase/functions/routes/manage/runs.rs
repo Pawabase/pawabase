@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::Maybe;
+use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Query, Status, get, post};
 use std::sync::Arc;
 
@@ -57,7 +58,7 @@ pub async fn list(
     filters.add("r.created_at >= $", which.since);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!("SELECT r.id, to_jsonb(r) AS row FROM ({RUNS}) r WHERE {{}}"),
             "id DESC",
             &filters,
@@ -69,7 +70,7 @@ pub async fn list(
 /// `GET …/runs/{id}`: one, with its logs and, for a queued one, what it was given.
 #[get("/functions/v1/manage/runs/{id}")]
 pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
-    let client = app.db().await?;
+    let db = &app.db;
     let sql = format!(
         "SELECT to_jsonb(r) || CASE WHEN r.kind = 'job' THEN (SELECT \
              jsonb_build_object('payload', j.payload, 'result', j.result, 'logs', j.logs, \
@@ -79,8 +80,7 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
              fn.calls c WHERE c.id = r.id) END FROM ({RUNS}) r WHERE r.id = $1"
     );
     Ok(Json(
-        client
-            .query_opt(&sql, &[&id])
+        db.maybe::<Record>(Sql::numbered(sql, &[&id]))
             .await?
             .ok_or_else(|| Error::not_found("There is no such run."))?
             .get(0),
@@ -90,16 +90,16 @@ pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
 /// `POST …/runs/{id}/replay`: runs a queued one again, with the same data.
 #[post("/functions/v1/manage/runs/{id}/replay")]
 pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
-    let client = app.db().await?;
-    if client.query_opt("SELECT 1 FROM fn.calls WHERE id = $1", &[&id]).await?.is_some() {
+    let db = &app.db;
+    if db.maybe::<Record>(sql!("SELECT 1 FROM fn.calls WHERE id = {id}")).await?.is_some() {
         return Err(Error::conflict(
             "Someone waited for this call. What it was sent is not kept, \
              so it cannot be run again.",
         )
         .code("not_kept"));
     }
-    let made = queue::again(&client, RUN_JOB, &id, false).await?;
-    audit(&client, &ctx, "run.replayed", &id, json!({"as": made})).await?;
+    let made = queue::again(db, RUN_JOB, &id, false).await?;
+    audit(db, &ctx, "run.replayed", &id, json!({"as": made})).await?;
     app.jobs.wake();
     Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }
@@ -108,7 +108,7 @@ pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Js
 #[post("/functions/v1/manage/runs/{id}/cancel")]
 pub async fn cancel(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
     queue::cancel(&app, &id, RUN_JOB).await?;
-    audit(&app.db().await?, &ctx, "run.cancelled", &id, json!({})).await?;
+    audit(&app.db, &ctx, "run.cancelled", &id, json!({})).await?;
     Ok(Json(json!({"id": id, "state": "cancelled"})))
 }
 
@@ -121,18 +121,15 @@ pub async fn replay_failed(
 ) -> Result<(Status, Json<Value>)> {
     let asked = asked.unwrap_or_default();
     let since = asked.since.unwrap_or_else(|| Utc::now() - TimeDelta::days(1));
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &app.db;
+    let tx = db.begin().await?;
     let rows = tx
-        .query(
-            "SELECT j.id FROM pb.jobs j WHERE j.kind = 'function' AND \
-             j.state = 'failed' AND j.finished_at >= $1 AND ($2::text IS NULL OR j.target = \
-             $2)
+        .all::<Record>(sql!("SELECT j.id FROM pb.jobs j WHERE j.kind = 'function' AND \
+             j.state = 'failed' AND j.finished_at >= {since} AND ({asked.function}::text IS NULL OR j.target = \
+             {asked.function})
         AND NOT EXISTS (SELECT 1 FROM pb.jobs again WHERE again.kind = j.kind AND \
              again.target = j.target AND again.unique_key = 'replay:' || j.id) ORDER BY j.id \
-             LIMIT $3",
-            &[&since, &asked.function, &MOST],
-        )
+             LIMIT {MOST}"))
         .await?;
     let ids: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
     let made =
@@ -168,7 +165,7 @@ pub async fn stats(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
              FILTER (WHERE failed), 'ms_median', percentile_disc(0.5) WITHIN GROUP (ORDER BY \
              ms), 'ms_p95', percentile_disc(0.95) WITHIN GROUP (ORDER BY ms)) FROM fn.calls \
              WHERE at >= date_trunc('day', now())))";
-    let mut stats: Value = app.db().await?.query_one(sql, &[]).await?.get(0);
+    let mut stats: Value = app.db.value(Sql::raw(sql)).await?;
     stats["process"] = of(&app)?.runtime.state().map_or(
         json!({"up": false}),
         |(pid, running)| json!({"up": true, "pid": pid, "running": running}),

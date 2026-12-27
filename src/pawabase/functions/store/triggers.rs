@@ -1,6 +1,7 @@
 //! The rows of triggers.
 
 use crate::engine::{App, Error, Result};
+use ax1s_db::{Record, Sql};
 use serde_json::Value;
 
 /// A trigger as Studio shows it, with its last run.
@@ -14,12 +15,11 @@ pub const TRIGGER: &str = "jsonb_build_object('id', t.id, 'function', t.function
 /// One trigger of a function.
 pub async fn find_trigger(app: &App, name: &str, id: &str) -> Result<Value> {
     Ok(readable(
-        app.db()
-            .await?
-            .query_opt(
-                &format!("SELECT {TRIGGER} FROM fn.triggers t WHERE t.id = $1 AND t.function = $2"),
+        app.db
+            .maybe::<Record>(Sql::numbered(
+                format!("SELECT {TRIGGER} FROM fn.triggers t WHERE t.id = $1 AND t.function = $2"),
                 &[&id, &name],
-            )
+            ))
             .await?
             .ok_or_else(|| Error::not_found("There is no such trigger."))?
             .get(0),

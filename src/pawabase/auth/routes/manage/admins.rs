@@ -2,6 +2,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_db::{Record, sql};
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -23,14 +24,12 @@ fn nobody() -> Error {
 pub async fn list(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
-        .db()
-        .await?
-        .query(
+        .db
+        .all::<Record>(sql!(
             "SELECT id, email, name, created_at, last_sign_in_at \
                 FROM auth.admins ORDER BY created_at, id \
-                LIMIT 200",
-            &[],
-        )
+                LIMIT 200"
+        ))
         .await?;
     let data: Vec<Value> = rows
         .iter()
@@ -62,15 +61,12 @@ pub async fn add(svc: Svc, ctx: Admin, Body(sent): Body<New>) -> Result<(Status,
     let (email, name) = (users::email(&sent.email)?, users::name(&sent.name)?);
     POLICY.check(&sent.password, &email)?;
     let hash = svc.passwords.hash(&sent.password).await?;
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let row = tx
-        .query_opt(
-            "INSERT INTO auth.admins (id, email, name, password) \
-                VALUES ($1, $2, $3, $4) ON CONFLICT (lower(email)) DO NOTHING \
-                RETURNING id, created_at",
-            &[&users::new_id(), &email, &name, &hash],
-        )
+        .maybe::<Record>(sql!("INSERT INTO auth.admins (id, email, name, password) \
+                VALUES ({users::new_id()}, {email}, {name}, {hash}) ON CONFLICT (lower(email)) DO NOTHING \
+                RETURNING id, created_at"))
         .await?
         .ok_or_else(|| {
             Error::conflict("That address is an admin's already.").code("already_exists")
@@ -107,14 +103,13 @@ pub async fn change(svc: Svc, ctx: Admin, id: String, Body(sent): Body<Change>) 
         Some(password) => Some(svc.passwords.hash(password).await?),
         None => None,
     };
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     let email: String = tx
-        .query_opt(
-            "UPDATE auth.admins SET name = coalesce($2, name), password = coalesce($3, \
-                password) WHERE id = $1 RETURNING email",
-            &[&id, &name, &hash],
-        )
+        .maybe::<Record>(sql!(
+            "UPDATE auth.admins SET name = coalesce({name}, name), password = coalesce({hash}, \
+                password) WHERE id = {id} RETURNING email"
+        ))
         .await?
         .ok_or_else(nobody)?
         .get(0);
@@ -122,7 +117,7 @@ pub async fn change(svc: Svc, ctx: Admin, id: String, Body(sent): Body<Change>) 
     audit(&tx, &ctx, "admin.changed", &email, json!({"password": hash.is_some(), "name": name}))
         .await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.app.end_sessions(&over, TOKEN).await?;
     Ok(Status::NO_CONTENT)
 }
@@ -142,15 +137,11 @@ pub async fn remove_named(svc: Svc, ctx: Admin, Query(sent): Query<Named>) -> Re
 /// `DELETE /auth/v1/manage/admins/{id}`: removes one. The last one stays.
 #[delete("/auth/v1/manage/admins/{id}")]
 pub async fn remove(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
-    let mut client = svc.app.db().await?;
-    let tx = client.transaction().await?;
+    let db = &svc.app.db;
+    let tx = db.begin().await?;
     // all of them are held, so two admins cannot remove each other at once
-    let all: Vec<String> = tx
-        .query("SELECT id FROM auth.admins ORDER BY id FOR UPDATE", &[])
-        .await?
-        .iter()
-        .map(|row| row.get(0))
-        .collect();
+    let all: Vec<String> =
+        tx.values(sql!("SELECT id FROM auth.admins ORDER BY id FOR UPDATE")).await?;
     if !all.contains(&id) {
         return Err(nobody());
     }
@@ -161,10 +152,10 @@ pub async fn remove(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
     }
     let over = end(&tx, &id).await?;
     let email: String =
-        tx.query_one("DELETE FROM auth.admins WHERE id = $1 RETURNING email", &[&id]).await?.get(0);
+        tx.value(sql!("DELETE FROM auth.admins WHERE id = {id} RETURNING email")).await?;
     audit(&tx, &ctx, "admin.removed", &email, json!({})).await?;
     tx.commit().await?;
-    drop(client);
+    drop(db);
     svc.app.end_sessions(&over, TOKEN).await?;
     Ok(Status::NO_CONTENT)
 }

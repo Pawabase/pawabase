@@ -1,6 +1,7 @@
 //! `/webhooks/v1/manage/incoming`: the addresses other services send to.
 
 use crate::engine::Json;
+use ax1s_db::sql;
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::sync::Arc;
 
@@ -60,7 +61,7 @@ pub async fn list(
     filters.add("position(lower($) IN s.name) > 0", asked.q);
     Ok(Json(
         page.of(
-            &app.db().await?,
+            &app.db,
             &format!("SELECT s.name, {} AS row FROM fn.sources s WHERE {{}}", source_row(&app)),
             "name",
             &filters,
@@ -81,21 +82,11 @@ pub async fn create(
     let function = new.function.filter(|f| !f.is_empty());
     new.options.check(new.kind)?;
     ensure_usable(&app, new.kind, secret.is_some(), function.as_deref()).await?;
-    let client = app.db().await?;
+    let db = &app.db;
     let sealed = secret.map(|s| app.seal.seal("incoming webhook", s.as_bytes()));
-    let made = client
-        .execute(
-            "INSERT INTO fn.sources (name, kind, sealed, function, \
-             options, enabled) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
-            &[
-                &new.name,
-                &kind_word(new.kind),
-                &sealed,
-                &function,
-                &json!(new.options),
-                &new.enabled.unwrap_or(true),
-            ],
-        )
+    let made = db
+        .run(sql!("INSERT INTO fn.sources (name, kind, sealed, function, \
+             options, enabled) VALUES ({new.name}, {kind_word(new.kind)}, {sealed}, {function}, {json!(new.options)}, {new.enabled.unwrap_or(true)}) ON CONFLICT DO NOTHING"))
         .await?;
     if made == 0 {
         return Err(
@@ -103,7 +94,7 @@ pub async fn create(
         );
     }
     audit(
-        &client,
+        db,
         &ctx,
         "incoming_webhook.created",
         &new.name,
@@ -147,18 +138,15 @@ pub async fn change(
         .options
         .unwrap_or_else(|| serde_json::from_value(before["options"].clone()).unwrap_or_default());
     options.check(kind)?;
-    let client = app.db().await?;
+    let db = &app.db;
     let sealed = secret.map(|s| app.seal.seal("incoming webhook", s.as_bytes()));
-    client
-        .execute(
-            "UPDATE fn.sources SET kind = $2, sealed = coalesce($3, \
-             sealed), function = $4, options = $5, enabled = coalesce($6, enabled) WHERE name \
-             = $1",
-            &[&name, &kind_word(kind), &sealed, &function, &json!(options), &new.enabled],
-        )
+    db
+        .run(sql!("UPDATE fn.sources SET kind = {kind_word(kind)}, sealed = coalesce({sealed}, \
+             sealed), function = {function}, options = {json!(options)}, enabled = coalesce({new.enabled}, enabled) WHERE name \
+             = {name}"))
         .await?;
     audit(
-        &client,
+        db,
         &ctx,
         "incoming_webhook.changed",
         &name,
@@ -172,16 +160,15 @@ pub async fn change(
 #[delete("/webhooks/v1/manage/incoming/{name}")]
 pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     find_source(&app, &name).await?;
-    let mut client = app.db().await?;
-    let tx = client.transaction().await?;
-    tx.execute(
+    let db = &app.db;
+    let tx = db.begin().await?;
+    tx.run(sql!(
         "UPDATE pb.jobs j SET state = 'cancelled', finished_at = \
-             now() FROM fn.received r WHERE r.source = $1 AND r.job = j.id AND j.state = \
-             'waiting'",
-        &[&name],
-    )
+             now() FROM fn.received r WHERE r.source = {name} AND r.job = j.id AND j.state = \
+             'waiting'"
+    ))
     .await?;
-    tx.execute("DELETE FROM fn.sources WHERE name = $1", &[&name]).await?;
+    tx.run(sql!("DELETE FROM fn.sources WHERE name = {name}")).await?;
     audit(&tx, &ctx, "incoming_webhook.deleted", &name, json!({})).await?;
     tx.commit().await?;
     Ok(Status::NO_CONTENT)

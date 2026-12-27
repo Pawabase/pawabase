@@ -1,7 +1,7 @@
 //! The SQL behind lists: files under a prefix, and the folders right below it.
 
 use crate::engine::{Result, policy::Params};
-use deadpool_postgres::GenericClient;
+use ax1s_db::Executor;
 
 /// The most folders shown for one prefix.
 const FOLDERS: usize = 1000;
@@ -23,7 +23,7 @@ pub fn under(bucket: &str, prefix: &str, params: &mut Params) -> String {
 /// The folders right below a prefix. Each is found by skipping the one before, not by reading
 /// what is in it.
 pub async fn folders(
-    client: &impl GenericClient,
+    db: &dyn Executor,
     wanted: &str,
     prefix: &str,
     params: &Params,
@@ -45,5 +45,5 @@ pub async fn folders(
         ) SELECT {start} || split_part(substr(name, {from}), \
          '/', 1) || '/' FROM f WHERE name IS NOT NULL"
     );
-    Ok(client.query(&sql, &params.refs()).await?.iter().map(|r| r.get(0)).collect())
+    Ok(db.values(params.query(&sql)).await?)
 }

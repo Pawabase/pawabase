@@ -4,7 +4,7 @@
 //! needs the server's secret.
 
 use crate::engine::Result;
-use deadpool_postgres::GenericClient;
+use ax1s_db::{Executor, Record, sql};
 use serde_json::Value;
 
 use super::tokens::{Code, TRIES, put};
@@ -19,52 +19,40 @@ impl Svc {
     /// Makes six digits about an address or an account; earlier ones stop working.
     pub async fn new_digits(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         purpose: &str,
         about: &str,
         data: &Value,
     ) -> Result<String> {
         let code = format!("{:06}", rand::random_range(0..1_000_000));
-        client
-            .execute(
-                "UPDATE auth.codes SET used_at = now() \
-                    WHERE email = $1 AND purpose = $2 \
-                    AND used_at IS NULL",
-                &[&about, &purpose],
-            )
-            .await?;
-        put(
-            client,
-            purpose,
-            Some(&self.digits_hash(purpose, about, &code)),
-            None,
-            Some(about),
-            data,
-        )
+        db.run(sql!(
+            "UPDATE auth.codes SET used_at = now() \
+                    WHERE email = {about} AND purpose = {purpose} \
+                    AND used_at IS NULL"
+        ))
         .await?;
+        put(db, purpose, Some(&self.digits_hash(purpose, about, &code)), None, Some(about), data)
+            .await?;
         Ok(code)
     }
 
     /// Tries six digits: the same statement counts the try and, when they are right, uses them up.
     pub async fn take_digits(
         &self,
-        client: &impl GenericClient,
+        db: &dyn Executor,
         purpose: &str,
         about: &str,
         code: &str,
     ) -> Result<Option<Code>> {
         let hash = self.digits_hash(purpose, about, code.trim());
-        let sql = client
-            .prepare_cached(
+        Ok(db
+            .all::<Record>(sql!(
                 "UPDATE auth.codes SET attempts = attempts + 1, \
-                    used_at = CASE WHEN hash = $3 THEN now() END \
-                    WHERE email = $1 AND purpose = $2 \
+                    used_at = CASE WHEN hash = {hash} THEN now() END \
+                    WHERE email = {about} AND purpose = {purpose} \
                     AND used_at IS NULL AND expires_at > now() \
-                    AND attempts < $4 RETURNING user_id, email, data, used_at IS NOT NULL",
-            )
-            .await?;
-        Ok(client
-            .query(&sql, &[&about, &purpose, &hash, &TRIES])
+                    AND attempts < {TRIES} RETURNING user_id, email, data, used_at IS NOT NULL"
+            ))
             .await?
             .iter()
             .find(|row| row.get(3))

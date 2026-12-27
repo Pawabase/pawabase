@@ -1,6 +1,7 @@
 //! Who is signed in now, and every try to sign in.
 
 use crate::engine::{Error, Result};
+use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use crate::studio::client::Studio;
@@ -44,17 +45,12 @@ pub async fn events(studio: &Studio, query: &Asked) -> Result<Value> {
 /// A token is good by itself until it runs out, so every server is told not to take this one for as long as that would still be. With `person`, the session has
 /// to be theirs.
 pub async fn end(studio: &Studio, person: Option<&str>, id: &str) -> Result<()> {
-    let row = studio
-        .db()
-        .await?
-        .query_opt(
-            "UPDATE auth.sessions SET ended_at = now() WHERE id = $1 AND \
-             ($2::text IS NULL OR user_id = $2) AND ended_at IS NULL RETURNING greatest(0, \
-             extract(epoch FROM token_until - now()))::bigint, user_id",
-            &[&id, &person],
-        )
+    let row = studio.db()
+        .maybe::<Record>(sql!("UPDATE auth.sessions SET ended_at = now() WHERE id = {id} AND \
+             ({person}::text IS NULL OR user_id = {person}) AND ended_at IS NULL RETURNING greatest(0, \
+             extract(epoch FROM token_until - now()))::bigint, user_id"))
         .await?
         .ok_or_else(|| Error::not_found("That session is over already."))?;
     studio.app.end_sessions(&[id.to_owned()], row.get(0)).await?;
-    studio.audit("session.ended", row.get(1), json!({"session": id})).await
+    studio.audit("session.ended", &row.get::<_, String>(1), json!({"session": id})).await
 }
