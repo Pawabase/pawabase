@@ -1,0 +1,21 @@
+# Publishes the packages in crates/ax1s whose version is not on crates.io yet, and gives each a tag and a release.
+# Raise a version, merge it, then: gh workflow run release-ax1s.yml
+name: release ax1s
+on:
+  workflow_dispatch:
+
+permissions: {contents: write}
+concurrency: {group: release-ax1s, cancel-in-progress: false}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # crates.io takes five new names at once, and then one every ten minutes.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: python3 bin/release-ax1s.py
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

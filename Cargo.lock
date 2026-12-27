@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-auth"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "argon2",
  "ax1s-core",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-cache"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-db",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "fastrand",
  "serde",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-db"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-db-macros",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-db-macros"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-dns"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "fastrand",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-http"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-http-macros",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-http-macros"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-image"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-http",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-middleware"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-http",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-migrate"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-db",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-migrate-macros"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-queue"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-db",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-queue-macros"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "proc-macro2",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-realtime"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-http",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-scheduler"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-db",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-storage"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-http",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-validate"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-core",
  "ax1s-validate-macros",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "ax1s-validate-macros"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3785,7 +3785,7 @@ checksum = "03351d0f1c066c114015408dc6a3e101f080fc03ef9d8d799aa58ec760cac5a6"
 
 [[package]]
 name = "pawabase"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5259,7 +5259,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ax1s-cache",
  "ax1s-core",
