@@ -545,7 +545,7 @@ function navIcon(navKey, icon) {
 }
 
 /** Pages that aren't finished, or aren't there yet: the sidebar says so next to their name. */
-const PAGE_STAGE = { import: "Beta", functions: "Beta" };
+const PAGE_STAGE = { import: "Beta", functions: "Beta", explorer: "Soon", integrations: "Soon" };
 
 export function NavigationItem({ item: [navKey, label, to, icon], env, section, subnav, onExpand, onNavigate }) {
   const active = holdsSection([navKey], section);

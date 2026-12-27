@@ -113,6 +113,29 @@ function Greeting({ line }) {
   );
 }
 
+/** How far Pawabase itself is. Move `NOW` along when it gets there. */
+const STAGES = ["Internal alpha", "Beta", "Launch"];
+const NOW = 0;
+
+function Stage() {
+  return (
+    <div className="animate-fade text-right [animation-delay:600ms] max-phone:text-left">
+      <ol aria-label="Where Pawabase is" className="flex items-center gap-2.5 text-ui-sm">
+        {STAGES.map((name, i) => (
+          <li key={name} aria-current={i === NOW ? "step" : undefined} className={cn("flex items-center gap-2.5", i === NOW ? "font-semibold text-fg" : "text-faint")}>
+            {i > 0 && <i aria-hidden="true" className="h-px w-6 bg-line-hover" />}
+            <span className="flex items-center gap-1.5">
+              <i aria-hidden="true" className={cn("size-1.5 rounded-full", i <= NOW ? "bg-fg" : "border border-line-hover")} />
+              {name}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-1.5 text-xs text-muted">We are still building. Things will change.</p>
+    </div>
+  );
+}
+
 /* ── the board's parts ─────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /** The head of a region of the board: its title, then what sits on the right. */
@@ -372,6 +395,7 @@ export default function Overview({ runtime, envs, env }) {
       {/* The welcome: a greeting by name and what this page shows. Everything else lives on the device below. */}
       <div data-bleed className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6 border-b border-line px-gutter pt-8 pb-7">
         <Greeting line={<>Here is how <b className="font-medium text-fg">{label.project}</b> is doing over the last 24 hours.</>} />
+        <Stage />
       </div>
 
       {gap ? <EmptyState title={gap.title}>{gap.why}</EmptyState> : <ServiceBoard env={env} />}

@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SectionPage } from "@/app/routing/section-page";
-import Page from "@/features/integrations/IntegrationsPage";
+import { comingSoon } from "@/shared/components/ComingSoon";
+
+const Page = comingSoon({
+  title: "Integrations",
+  what: "Payments, messages and the other services you use, connected in a few clicks. Until then, functions and webhooks can reach any of them.",
+});
 
 export const Route = createFileRoute("/_studio/integrations/")({
   staticData: { section: "integrations" },
