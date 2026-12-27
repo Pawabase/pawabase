@@ -46,6 +46,7 @@ pub async fn create(
         return Err(Error::invalid("A key is publishable or secret."));
     }
     let db = &app.db;
+    app.allowance.one_more("max_api_keys", keys::list(db).await?.len() as i64, "API keys")?;
     let (id, key) = Keys::make(db, name, &body.kind, ctx.actor()).await?;
     // Every server of the project reads its keys again, so the key works at once.
     app.changed(Changed::Keys).await?;

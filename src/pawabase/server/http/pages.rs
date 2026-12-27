@@ -31,7 +31,7 @@ const RULES: &str = concat!(
     "object-src 'none'",
 );
 /// Where the API is. A wrong address there is a 404, not a page.
-const API: [&str; 12] = [
+const API: [&str; 14] = [
     "rest",
     "auth",
     "mail",
@@ -41,6 +41,8 @@ const API: [&str; 12] = [
     "storage",
     "control",
     "logs",
+    "platform",
+    "ops",
     "health",
     "healthz",
     "openapi.json",

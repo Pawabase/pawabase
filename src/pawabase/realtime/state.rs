@@ -34,6 +34,13 @@ pub struct Realtime {
 }
 
 impl Realtime {
+    /// The limits of this server, or those of the plan where they are lower.
+    pub(crate) fn within_plan(&self) -> Limits {
+        let most = self.app.allowance.most("max_active_connections").map(|most| most as usize);
+        let connections = self.limits.connections.min(most.unwrap_or(usize::MAX));
+        Limits { connections, ..self.limits.clone() }
+    }
+
     /// A connection ended: its live queries and its channels let go of it.
     pub(crate) fn gone(&self, conn: &Connection) {
         Live::close_all(self, conn);

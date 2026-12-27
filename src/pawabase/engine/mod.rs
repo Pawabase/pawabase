@@ -15,11 +15,13 @@
 //! | [`events`], [`jobs`]      | What happened, and the work nobody waits for                   |
 //! | [`post`]                  | Sending email, for parts that do not know how                  |
 //! | [`error`]                 | The one shape of everything that goes wrong                    |
+//! | [`allowance`]             | What the project's plan allows, and what was used of it         |
 //! | [`net`], [`limits`]       | Asking other people's addresses; counting requests             |
 //! | [`crypto`]                | Sealing, hashing and random words                              |
 //! | [`settings`], [`trace`]   | What the server was started with; what it does while it answers |
 
 pub mod access;
+pub mod allowance;
 pub mod app;
 pub mod caller;
 pub mod catalog;

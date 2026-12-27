@@ -24,6 +24,7 @@ use tokio::sync::broadcast;
 
 use crate::engine::{
     Error,
+    allowance::{Allowance, PLAN},
     catalog::Catalog,
     crypto::Seal,
     db::{self, Migrations},
@@ -49,6 +50,8 @@ pub struct App {
     pub sql: Db,
     pub seal: Seal,
     pub limits: Limits,
+    /// What the plan allows, and what was used of it.
+    pub allowance: Allowance,
     pub events: Events,
     pub jobs: Jobs,
     /// For services we chose ourselves. For addresses people gave us, use [`crate::engine::net`].
@@ -74,6 +77,8 @@ pub enum Changed {
     Keys,
     /// Tables, their settings and the policies.
     Catalog,
+    /// What the plan allows.
+    Plan,
 }
 
 impl Changed {
@@ -82,6 +87,7 @@ impl Changed {
         match self {
             Self::Keys => "keys",
             Self::Catalog => "catalog",
+            Self::Plan => "plan",
         }
     }
 }
@@ -112,12 +118,13 @@ impl App {
             .build()?;
         // Half the connections are always left for requests.
         let at_once = (settings.functions.at_once / 2).max(2);
-        Ok(Arc::new(Self {
+        let app = Arc::new(Self {
             db,
             sql,
             seal,
             http,
             limits: Limits::default(),
+            allowance: Allowance::default(),
             events: Events::default(),
             jobs: Jobs::new(at_once),
             keys: ArcSwap::from_pointee(keys),
@@ -127,7 +134,9 @@ impl App {
             news: broadcast::channel(NEWS_HELD).0,
             shared: RwLock::default(),
             settings,
-        }))
+        });
+        app.read_plan().await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        Ok(app)
     }
 
     /// The keys as they are now. Whoever holds them does not see later changes.
@@ -162,6 +171,12 @@ impl App {
         Ok(())
     }
 
+    async fn read_plan(&self) -> crate::engine::Result<()> {
+        let kept = self.setting(PLAN).await?.unwrap_or_default();
+        self.allowance.set_plan(serde_json::from_value(kept).unwrap_or_default());
+        Ok(())
+    }
+
     async fn read_again(&self, what: Changed) -> crate::engine::Result<()> {
         match what {
             Changed::Keys => {
@@ -174,6 +189,7 @@ impl App {
                 let catalog = Catalog::load(&self.db).await.map_err(Error::internal)?;
                 self.catalog.store(Arc::new(catalog));
             }
+            Changed::Plan => self.read_plan().await?,
         }
         Ok(())
     }

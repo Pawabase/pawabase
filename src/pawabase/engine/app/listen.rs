@@ -33,7 +33,7 @@ impl App {
     async fn hear(&self) -> Result<()> {
         let mut news = self.db.listen(CHANNEL).await?;
         // Whatever was said while nobody listened is lost, so everything is read again.
-        for what in [Changed::Keys, Changed::Catalog] {
+        for what in [Changed::Keys, Changed::Catalog, Changed::Plan] {
             self.read_again(what).await?;
         }
         let _ = self.news.send(String::new());
@@ -41,6 +41,7 @@ impl App {
             match news.next().await?.as_str() {
                 "keys" => self.read_again(Changed::Keys).await?,
                 "catalog" => self.read_again(Changed::Catalog).await?,
+                "plan" => self.read_again(Changed::Plan).await?,
                 word => {
                     let _ = self.news.send(word.to_owned());
                 }

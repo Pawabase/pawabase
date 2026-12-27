@@ -89,6 +89,8 @@ pub async fn create(
     let name = new.name.clone().unwrap_or_else(|| id.to_lowercase());
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
     let db = &app.db;
+    let have = db.value(sql!("SELECT count(*) FROM fn.endpoints")).await?;
+    app.allowance.one_more("max_webhooks", have, "webhooks")?;
     let made = db
         .run(Sql::numbered(
             "INSERT INTO fn.endpoints (id, url, events, description, \

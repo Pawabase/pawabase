@@ -162,6 +162,7 @@ impl Svc {
                 ))
                 .await?;
             if done.is_some() {
+                self.seen_this_month(&user.id).await?;
                 return Ok(wire(&settings, signed, next, &session, access.as_ref(), &user));
             }
             // another request was a moment faster: go the way it went

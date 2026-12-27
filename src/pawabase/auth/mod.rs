@@ -47,6 +47,7 @@ pub use service::counted;
 pub const MIGRATIONS: crate::engine::db::Migrations = &[
     ("auth/0001_auth", include_str!("migrations/0001_auth.sql")),
     ("auth/0002_studio", include_str!("migrations/0002_studio.sql")),
+    ("auth/0003_active", include_str!("migrations/0003_active.sql")),
 ];
 
 /// What is sent here is small.

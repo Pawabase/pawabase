@@ -8,9 +8,9 @@ use std::{sync::Arc, time::Instant};
 use ax1s_http::{Failed, HeaderMap, HeaderName, HeaderValue, Next, Request, Response, header};
 use hyper::body::Body as _;
 
-use crate::engine::{Credential, Ctx, trace::Here};
+use crate::engine::{App, Credential, Ctx, allowance::Meter, trace::Here};
 
-use super::pages;
+use super::{counted::Counted, pages};
 use crate::control::request_log::{Line, Log};
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -53,7 +53,7 @@ impl Asker {
 ///
 /// Not everything is written down. Studio's own files and questions, and the health check, are no
 /// traffic of the project's: counting them would make a quiet project look busy.
-pub async fn watch(log: Arc<Log>, request: Request, next: Next) -> Response {
+pub async fn watch(app: Arc<App>, log: Arc<Log>, request: Request, next: Next) -> Response {
     let began = Instant::now();
     let id = crate::engine::id();
     let method = request.method().to_string();
@@ -82,6 +82,7 @@ pub async fn watch(log: Arc<Log>, request: Request, next: Next) -> Response {
         return response;
     }
 
+    app.allowance.add(Meter::Requests, 1);
     let caller = ctx.and_then(|ctx| ctx.caller.as_ref());
     let role = if caller.is_some() {
         "authenticated"
@@ -116,7 +117,8 @@ pub async fn watch(log: Arc<Log>, request: Request, next: Next) -> Response {
         spans: here.spans(),
         path,
     });
-    response
+    let (head, body) = response.into_parts();
+    Response::from_parts(head, Counted::body(body, &app))
 }
 
 /// Gives pages from files and functions an origin of their own.

@@ -29,8 +29,9 @@ function useAddress() {
   const [at, setAt] = useState(address);
   useEffect(() => {
     const read = () => setAt(address());
-    window.addEventListener("popstate", read);
-    return () => window.removeEventListener("popstate", read);
+    const moves = ["popstate", "locationchange"]; // back and forward; a link to this same page, such as the sidebar's
+    moves.forEach((move) => window.addEventListener(move, read));
+    return () => moves.forEach((move) => window.removeEventListener(move, read));
   }, []);
   const go = (params) => {
     const url = new URL(window.location.href);

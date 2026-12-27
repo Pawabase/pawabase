@@ -3,7 +3,7 @@
 
 use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
-use ax1s_db::{Record, Sql};
+use ax1s_db::{Record, Sql, sql};
 use serde_json::{Map, Value, json};
 
 use crate::files::{
@@ -139,6 +139,10 @@ impl Files {
     ) -> Result<Json<Value>> {
         check_policies(&draft.policies, &self.app.catalog().policies)?;
         let db = &self.app.db;
+        if new {
+            let have = db.value(sql!("SELECT count(*) FROM files.buckets")).await?;
+            self.app.allowance.one_more("max_buckets", have, "buckets")?;
+        }
         let tx = db.begin().await?;
         let [read, write, delete, list, update] = &draft.policies;
         let sql = if new {

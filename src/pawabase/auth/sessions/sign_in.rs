@@ -2,6 +2,7 @@
 
 use crate::engine::{
     Ctx, Error, Result,
+    allowance::Meter,
     crypto::{sha256, word},
 };
 use ax1s_db::{Sql, sql};
@@ -113,6 +114,7 @@ impl Svc {
         let access =
             self.access_token(settings, user, &id, proof.method, proof.aal, org.as_ref()).await;
         let db = &self.app.db;
+        self.active(user).await?;
         let tx = db.begin().await?;
         // a block or a new password that came in between counts
         let made = tx
@@ -164,6 +166,37 @@ impl Svc {
         drop(db);
         self.ended(over).await?;
         Ok(wire(settings, access, refresh, &id, org.as_ref(), user))
+    }
+
+    /// Notes that someone was here this month. A new face is refused when the plan has no room for
+    /// more; who was here before always gets in.
+    async fn active(&self, user: &User) -> Result<()> {
+        let (db, allowance) = (&self.app.db, &self.app.allowance);
+        if allowance.room(Meter::Users, 1).is_err() {
+            let known: bool = db
+                .value(sql!(
+                    "SELECT EXISTS (SELECT FROM auth.active WHERE user_id = {user.id}
+                    AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date)"
+                ))
+                .await?;
+            return if known { Ok(()) } else { allowance.room(Meter::Users, 1) };
+        }
+        self.seen_this_month(&user.id).await
+    }
+
+    /// Counts someone once a month.
+    pub(super) async fn seen_this_month(&self, user: &str) -> Result<()> {
+        let new = self
+            .app
+            .db
+            .run(sql!(
+                "INSERT INTO auth.active (month, user_id)
+                VALUES (date_trunc('month', now() AT TIME ZONE 'UTC')::date, {user})
+                ON CONFLICT DO NOTHING"
+            ))
+            .await?;
+        self.app.allowance.add(Meter::Users, new as i64);
+        Ok(())
     }
 
     /// Signs an access token. The project's own function may add claims to it.

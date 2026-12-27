@@ -110,6 +110,10 @@ pub async fn create(
         }
     };
     let (id, db) = (crate::engine::id(), &app.db);
+    if kind == "schedule" {
+        let have = db.value(sql!("SELECT count(*) FROM fn.triggers WHERE kind = 'schedule'"));
+        app.allowance.one_more("max_scheduled_jobs", have.await?, "schedules")?;
+    }
     db
         .run(sql!("INSERT INTO fn.triggers (id, function, kind, event, cron, \
              every, timezone, data, enabled, next_at) VALUES ({id}, {name}, {kind}, {plan.event}, {plan.cron}, {plan.every}, {plan.timezone}, {asked.data}, \

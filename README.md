@@ -167,7 +167,7 @@ You only need Docker.
 ```sh
 git clone https://github.com/Pawabase/pawabase && cd pawabase
 ./setup.sh
-IMAGE=pawabase/pawabase:2.0.1 docker compose up -d
+IMAGE=pawabase/pawabase:2.1.0 docker compose up -d
 ```
 
 Open <http://localhost:8000> and sign in with the `ADMIN_PASSWORD` that `setup.sh` put in `.env`. The address, project and key your app needs are under **Connect**. That's your backend. Go and build something.

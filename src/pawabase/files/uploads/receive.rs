@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use crate::engine::{Error, Result};
+use crate::engine::{Error, Result, allowance::Meter};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
@@ -52,12 +52,16 @@ const LONGEST_UPLOAD: Duration = Duration::from_secs(86_400);
 impl Files {
     /// Takes the file out of a request: its body, or the one file of a form.
     pub async fn take(self: &Arc<Self>, upload: Upload<'_>, request: Request) -> Result<Object> {
+        let allowance = &self.app.allowance;
+        let mut upload = upload;
+        upload.most = upload.most.min(allowance.most("max_upload_bytes").unwrap_or(i64::MAX));
         let kind = header_text(request.headers(), header::CONTENT_TYPE).unwrap_or_default();
         if !kind.to_ascii_lowercase().starts_with("multipart/form-data") {
             if let Some(length) = header_text(request.headers(), header::CONTENT_LENGTH)
                 .and_then(|l| l.parse::<u64>().ok())
             {
                 upload.fits(length)?;
+                allowance.room(Meter::Files, length as i64)?;
             }
             return self.upload(upload, &kind, request.into_body().pieces()).await;
         }
@@ -131,6 +135,7 @@ impl Files {
         let content_type = sniff::settle_type(declared, &head);
         upload.bucket.accepts(&content_type, size as i64)?;
         upload.typed(&content_type)?;
+        self.app.allowance.room(Meter::Files, size as i64)?;
         let sha256 = hex::encode(hash.finalize());
         let arrived = Arrived {
             blob: arriving.blob.clone(),
@@ -165,6 +170,7 @@ impl Files {
         let placed = self.place(&tx, &new, old.as_ref(), &upload.by).await?;
         tx.commit().await?;
         arriving.placed = true;
+        self.app.allowance.add(Meter::Files, new.size);
         self.app.events.wake();
         Ok(placed)
     }

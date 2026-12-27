@@ -49,7 +49,7 @@ pub async fn listen(
         realtime.authorize(channel, Action::Subscribe, &who, &Value::Null)?;
     }
     let (conn, queue) = Connection::new(who, &realtime.limits);
-    realtime.hub.admit(&conn, &realtime.limits)?;
+    realtime.hub.admit(&conn, &realtime.within_plan())?;
     let leaving = Leaving(realtime.clone(), conn.clone());
     conn.say(json!({"type": "welcome", "connection_id": conn.id, "channels": channels}));
     for channel in &channels {

@@ -39,7 +39,7 @@ impl Drop for Leaving {
 /// One WebSocket from welcome to farewell.
 pub(crate) async fn serve_socket(realtime: Arc<Realtime>, who: Identity, mut socket: Socket) {
     let (conn, queue) = Connection::new(who, &realtime.limits);
-    if let Err(error) = realtime.hub.admit(&conn, &realtime.limits) {
+    if let Err(error) = realtime.hub.admit(&conn, &realtime.within_plan()) {
         return farewell(socket, &CloseReason(close_codes::FULL, error.message)).await;
     }
     let _leaving = Leaving(realtime.clone(), conn.clone());
