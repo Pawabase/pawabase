@@ -56,6 +56,9 @@ cargo test -p ax1s-http        # one package
 cd studio && npm test && npm run typecheck
 ```
 
+Before something is rewritten, keep the program as it was. `OLD=kept/pawabase NEW=target/debug/pawabase node tests/contract/run.mjs` starts both, asks them the same 1,600 things as five kinds of
+caller, and shows every answer that differs. A new address goes in `tests/contract/addresses.txt`.
+
 The packages have their own notes in [crates/ax1s](../crates/ax1s/README.md).
 
 `pawabase::engine::testing::app("name", &[MIGRATIONS])` makes a fresh database of that name and opens an `App`; `pawabase::engine::testing::Client` sends requests to a router in memory. Test what could
