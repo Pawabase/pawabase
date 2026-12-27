@@ -25,6 +25,7 @@ async fn main() -> Result {
 | [`ax1s-realtime`](#realtime) | WebSockets as routes, with topics, history and who is there |
 | [`ax1s-auth`](#auth) | Passwords, sessions, codes, passkeys, tokens, API keys, sign-in with others |
 | [`ax1s-image`](#image) | Opens uploaded pictures, changes them and writes them small |
+| [`ax1s-storage`](#storage) | Files in S3 and everything like it, in a folder or in memory, with links and uploads |
 | [`ax1s-middleware`](#middleware) | CORS, compression, limits, timeouts, logging |
 | [`ax1s-validate`](#validate) | Checks input and says what is wrong |
 | [`ax1s-db`](#db) | Postgres, MySQL and SQLite: queries, rows, transactions |
@@ -304,6 +305,35 @@ async fn photo(name: String, change: Change, images: Images) -> Result<Made> {
 ```
 
 Also in it: rounding, blurring, sharpening, logos, moving GIFs, a file under a given size, and a blurry preview while a picture loads. See [its README](crates/image/README.md).
+
+---
+
+## Storage
+
+```sh
+cargo add ax1s-storage
+```
+
+```rust
+let files = Storage::s3(S3::aws("my-files", "eu-west-1"))?; // or S3::r2(…), or Storage::local("./files")?
+
+files.put("photos/cat.jpg", bytes).cache("365d").only_new().await?;
+let bytes = files.get("photos/cat.jpg").await?;
+let link = files.link("photos/cat.jpg", "1h").await?;
+
+let project = files.within("projects/42")?;                 // and nothing outside of it
+```
+
+A route that answers with a file, also with the part of a film that a player wants:
+
+```rust
+#[get("/files/{*name}")]
+async fn file(name: String, want: Want, files: Storage) -> Result<Served> {
+    files.serve(name, &want).await
+}
+```
+
+Also in it: streams of any size, sent in parts; lists with folders; copies; and uploads that go from the browser straight to the storage. When S3 fails or stops halfway, it is asked again where that is safe. See [its README](crates/storage/README.md).
 
 ---
 
@@ -796,4 +826,4 @@ cargo test --workspace --all-features
 
 ## Next
 
-`storage`, `mail`, `token`, `password`, `session`, `otp`, `passkey`, `oauth`, `webhook`, `client`, `policy`, `crypto`, `openapi`, `trace`, `config`, `cli`, and more.
+`mail`, `token`, `password`, `session`, `otp`, `passkey`, `oauth`, `webhook`, `client`, `policy`, `crypto`, `openapi`, `trace`, `config`, `cli`, and more.

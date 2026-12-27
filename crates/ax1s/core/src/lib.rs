@@ -20,10 +20,12 @@ mod backoff;
 pub mod duration;
 mod error;
 mod id;
+mod range;
 pub mod size;
 
 pub use backoff::Backoff;
 pub use duration::IntoDuration;
 pub use error::{Error, Kind, OrError, Result};
 pub use id::{Id, IdError};
+pub use range::ByteRange;
 pub use size::IntoSize;

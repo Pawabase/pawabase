@@ -144,6 +144,8 @@ let app = Axis::new(options! {
 | `max_connections` | more have to wait | 50,000 |
 | `drain` | how long open requests may take when it stops | 30 s |
 
+A route that takes files can have more than `max_body`: read them with `body.limit("5gb")`, a piece at a time.
+
 `listen` stops on Ctrl-C and SIGTERM. `serve(listener)` takes a port that is open already, and `serve_until(listener, future)` stops when you say so. `test()` gives the app without a port, for tests.
 
 ## Good to know

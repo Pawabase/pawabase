@@ -1,10 +1,8 @@
 //! Takes connections, and lets them finish when the app stops.
 
 use crate::{
-    Body, IntoResponse, Response, Result, Stopping, body::too_large, connection::Connection,
-    options::Settings, router::Router,
+    Body, Response, Result, Stopping, connection::Connection, options::Settings, router::Router,
 };
-use http::header::CONTENT_LENGTH;
 use hyper::{body::Incoming, service::service_fn};
 use hyper_util::{
     rt::{TokioExecutor, TokioIo, TokioTimer},
@@ -102,10 +100,6 @@ async fn answer(
     connection: Arc<Connection>,
     most: usize,
 ) -> Response {
-    let length = req.headers().get(CONTENT_LENGTH).and_then(|value| value.to_str().ok());
-    if length.and_then(|value| value.parse::<u64>().ok()).is_some_and(|size| size > most as u64) {
-        return too_large().into_response();
-    }
     router.answer(req.map(|body| Body::incoming(body, most)), connection).await
 }
 

@@ -134,6 +134,9 @@ One crate, since `password`, `session`, `otp`, `passkey`, `oauth` and `token` sh
 ### image
 One `Image` whose changes give it back, so nothing fails before it is written. Turning and colors wait until after resizing, which is quicker. Resizing with `fast_image_resize`, WebP with libwebp (feature `webp`), AVIF with `ravif` (off: slow). `Change` is a change as an address says it; `Images` makes each one once, within a limit on memory. Not in it: reading HEIC and AVIF, SVG, writing text.
 
+### storage
+One small `Backend` (put, read, info, remove, copy, list, and the parts of an upload) with S3, a folder and memory; everything else is made once on top. S3 has our own signer, checked against the examples that AWS publishes, and `reqwest`; no SDK. Tested against `s3s`, someone else's S3 server, behind a line that breaks. In a folder, a file is a plain file, and what is known about it is under `.ax1s`. Not in it: Azure, two places at once, versions.
+
 ## Quality
 
 - Every module starts with `//!`; every public item has `///` with an example where it helps. Files under about 250 lines, one job each. Plain words.

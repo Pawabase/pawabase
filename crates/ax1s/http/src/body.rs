@@ -93,6 +93,15 @@ impl Body {
         Self(Kind::Incoming(Mutex::new(body), most))
     }
 
+    /// Takes this much, whatever `max_body` of the app says: for a route that takes files. Say it
+    /// before reading.
+    pub fn limit(mut self, most: impl IntoSize) -> Self {
+        if let Kind::Incoming(_, left) = &mut self.0 {
+            *left = most.into_size();
+        }
+        self
+    }
+
     /// The next piece, or `None` at the end.
     pub async fn next(&mut self) -> Option<Result<Bytes>> {
         loop {
@@ -159,6 +168,11 @@ impl http_body::Body for Body {
                 Poll::Ready((!bytes.is_empty()).then(|| Ok(Frame::data(bytes))))
             }
             Kind::Incoming(body, left) => {
+                // When it says how long it is, none of what is too much has to be read.
+                if body.get_mut().size_hint().lower() > *left as u64 {
+                    self.0 = Kind::Empty;
+                    return Poll::Ready(Some(Err(too_large())));
+                }
                 let frame = ready!(Pin::new(body.get_mut()).poll_frame(cx));
                 Poll::Ready(match frame {
                     Some(Ok(frame)) => {
