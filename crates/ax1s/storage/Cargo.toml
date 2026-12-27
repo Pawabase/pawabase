@@ -1,0 +1,67 @@
+[package]
+name = "ax1s-storage"
+description = "Files in S3 and everything like it, in a folder or in memory: streams, parts, links and uploads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["s3", "http"]
+# Amazon S3, and all that speak the same language.
+s3 = ["dep:reqwest", "dep:quick-xml", "dep:md-5"]
+# Answers ax1s-http requests with files, and takes uploads.
+http = ["dep:ax1s-http"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-http = { workspace = true, optional = true }
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+md-5 = { version = "0.10", optional = true }
+parking_lot.workspace = true
+percent-encoding.workspace = true
+quick-xml = { version = "0.38", features = ["serialize"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"], optional = true }
+ring = { version = "0.17", features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+hyper-util.workspace = true
+s3s = "0.17"
+s3s-fs = "0.17"
+reqwest = { version = "0.12", default-features = false }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[[test]]
+name = "same"
+required-features = ["s3"]
+
+[[test]]
+name = "local"
+required-features = ["s3"]
+
+[[test]]
+name = "trouble"
+required-features = ["s3"]
+
+[[test]]
+name = "web"
+required-features = ["http", "s3"]
+
+[lints]
+workspace = true
+
+[[example]]
+name = "app"
+required-features = ["http"]
+
+[[example]]
+name = "speed"
+required-features = ["s3"]

@@ -1,0 +1,18 @@
+# ax1s-http beside Axum: the same routes, the same settings. Not a part of the workspace.
+[workspace]
+
+[package]
+name = "compare"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ax1s-http = { path = "../crates/http" }
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

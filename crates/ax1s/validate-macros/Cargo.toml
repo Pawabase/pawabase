@@ -1,0 +1,22 @@
+[package]
+name = "ax1s-validate-macros"
+description = "The macros of ax1s-validate. Use that package instead of this one"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+proc-macro = true
+
+[features]
+regex = ["dep:regex"]
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+regex = { workspace = true, optional = true }
+
+[lints]
+workspace = true

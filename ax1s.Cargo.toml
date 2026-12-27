@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*"]
+exclude = ["compare"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.dependencies]
+ax1s-core = { path = "crates/core", version = "0.1.0" }
+ax1s-http = { path = "crates/http", version = "0.1.0" }
+ax1s-http-macros = { path = "crates/http-macros", version = "0.1.0" }
+ax1s-middleware = { path = "crates/middleware", version = "0.1.0" }
+ax1s-validate = { path = "crates/validate", version = "0.1.0" }
+ax1s-validate-macros = { path = "crates/validate-macros", version = "0.1.0" }
+ax1s-db = { path = "crates/db", version = "0.1.0", default-features = false }
+ax1s-db-macros = { path = "crates/db-macros", version = "0.1.0" }
+ax1s-migrate = { path = "crates/migrate", version = "0.1.0" }
+ax1s-migrate-macros = { path = "crates/migrate-macros", version = "0.1.0" }
+ax1s-queue = { path = "crates/queue", version = "0.1.0" }
+ax1s-queue-macros = { path = "crates/queue-macros", version = "0.1.0" }
+ax1s-realtime = { path = "crates/realtime", version = "0.1.0" }
+ax1s-auth = { path = "crates/auth", version = "0.1.0" }
+ax1s-image = { path = "crates/image", version = "0.1.0" }
+ax1s-storage = { path = "crates/storage", version = "0.1.0" }
+ax1s-scheduler = { path = "crates/scheduler", version = "0.1.0" }
+ax1s-cache = { path = "crates/cache", version = "0.1.0" }
+ax1s-dns = { path = "crates/dns", version = "0.1.0" }
+
+base64 = "0.22"
+brotli = "8"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+croner = "5"
+fastrand = "2"
+form_urlencoded = "1"
+flate2 = "1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await", "sink"] }
+getrandom = "0.3"
+hashbrown = "0.17"
+http = "1"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "server-graceful", "service", "http1", "http2"] }
+matchit = "0.8"
+parking_lot = "0.12"
+percent-encoding = "2"
+proc-macro2 = "1"
+quote = "1"
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams", "cluster-async"] }
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+sha1 = "0.10"
+sha2 = "0.10"
+syn = { version = "2", features = ["full"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net", "io-util", "signal"] }
+tokio-postgres = "0.7"
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+uuid = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+debug = "line-tables-only"

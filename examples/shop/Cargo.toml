@@ -1,0 +1,24 @@
+[package]
+name = "shop"
+description = "Every package in one small program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ax1s-cache = { workspace = true }
+ax1s-core = { workspace = true }
+ax1s-db = { workspace = true, features = ["postgres", "mysql", "sqlite", "tls"] }
+ax1s-http = { workspace = true }
+ax1s-middleware = { workspace = true }
+ax1s-migrate = { workspace = true }
+ax1s-queue = { workspace = true, features = ["db"] }
+ax1s-scheduler = { workspace = true, features = ["db"] }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tracing = { workspace = true }
+tracing-subscriber = "0.3"
+
+[lints]
+workspace = true

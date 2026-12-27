@@ -1,0 +1,39 @@
+[package]
+name = "ax1s-http"
+description = "A small, fast HTTP server: routes, extractors and answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# `#[check(pattern("…"))]`
+regex = ["ax1s-validate/regex"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-http-macros.workspace = true
+ax1s-validate.workspace = true
+bytes.workspace = true
+form_urlencoded.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+matchit.workspace = true
+parking_lot.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+smallvec = "1"
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true
