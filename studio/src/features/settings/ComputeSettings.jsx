@@ -4,14 +4,14 @@ import { DotProgress } from "@/shared/ui/loader";
 import { fn, who } from "@/app/cloud/pawabase";
 import { every } from "@/app/core/reads";
 import { isManager } from "@/shared/lib/format";
-import { monthly, naira } from "@/shared/lib/money";
+import { monthly, money } from "@/shared/lib/money";
 
 // Settings → Compute (Cloud): the server this project runs on, moving to another size or a bigger disk, and from SQLite to Postgres. The page asks
 // Cloud and not the project, so it goes on while the project restarts.
 
 export const DATABASES = { sqlite: "SQLite", postgres: "Postgres" };
 export const memory = (gb) => (gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
-export const price = (hour) => `${naira(monthly(hour))} a month`;
+export const price = (hour) => `${money(monthly(hour))} a month`;
 
 /** Why *size* cannot be chosen now, or null: the server's reason first, then that it is the one in use. */
 export const blocked = (size, current) => (size.code === current ? "Current" : size.on_request ? "On request" : size.why_not || null);
@@ -63,15 +63,16 @@ function Change({ change }) {
 }
 
 function ConfirmResize({ now, size, disk, onClose, onSubmit, busy }) {
-  const next = (size || now.size).hour + (disk || now.disk).hour;
+  const room = disk || size?.disk || now.disk;
+  const next = (size || now.size).hour + room.hour;
   return (
     <Modal title={size ? `Move to ${size.name}?` : `Grow the disk to ${memory(disk.gb)}?`} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" disabled={busy} onClick={onSubmit}>{size ? "Change compute" : "Grow disk"}</Button></>}>
       <div className="flex flex-col">
         {size && <Fact label="Size">{now.size.name} → {size.name}</Fact>}
         {size && <Fact label="Memory">{memory(now.size.memory_gb)} → {memory(size.memory_gb)}</Fact>}
-        {disk && <Fact label="Disk">{memory(now.disk.gb)} → {memory(disk.gb)}</Fact>}
-        <Fact label="Price">{naira(monthly(now.size.hour + now.disk.hour))} → {price(next)}</Fact>
+        {room.gb !== now.disk.gb && <Fact label="Disk">{memory(now.disk.gb)} → {memory(room.gb)}</Fact>}
+        <Fact label="Price">{money(monthly(now.size.hour + now.disk.hour))} → {price(next)}</Fact>
       </div>
       <p className="m-0 text-muted">{size ? "Your project restarts and is away for a minute or two. Its address and data stay the same." : "Your project keeps running. A disk can't be made smaller later."}</p>
     </Modal>
@@ -110,6 +111,9 @@ function MoveToPostgres({ slug, now, onClose, onUpgrade, onMoving }) {
   );
 }
 
+/** The small sizes share their processors, so a number would promise too much. */
+const cpuText = (size) => (size.shared_cpu ? "Shared" : `${size.vcpus} vCPU`);
+
 export default function ComputeSettings({ slug }) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const [dialog, setDialog] = useState(null);
@@ -142,7 +146,7 @@ export default function ComputeSettings({ slug }) {
             <Change change={now.change} />
             <Card title="This project">
               <Fact label="Size">{now.size.name}</Fact>
-              <Fact label="CPU">{now.size.vcpus} vCPU</Fact>
+              <Fact label="CPU">{cpuText(now.size)}</Fact>
               <Fact label="Memory">{memory(now.size.memory_gb)}</Fact>
               <Fact label="Disk">
                 {manager && now.state === "active" && now.disks.length > 1 ? (
@@ -158,18 +162,19 @@ export default function ComputeSettings({ slug }) {
               <Fact label="Price">{price(now.size.hour + now.disk.hour)}</Fact>
             </Card>
             <Table
-              framed rows={now.sizes.map((s) => ({ ...s, id: s.code }))} search="sizes" text={(s) => `${s.name} ${s.vcpus} vCPU ${s.memory_gb} GB`}
+              framed rows={now.sizes.map((s) => ({ ...s, id: s.code }))} search="sizes" text={(s) => `${s.name} ${cpuText(s)} ${s.memory_gb} GB`}
               filters={[{ any: "Any kind", of: (s) => s.family, options: Object.entries(families) }, { any: "Any memory", of: (s) => (s.memory_gb <= 4 ? "small" : s.memory_gb <= 16 ? "medium" : "large"), options: [["small", "Up to 4 GB"], ["medium", "8 to 16 GB"], ["large", "Over 16 GB"]] }]}
               columns={[
                 { label: "Size", key: "name", render: (s) => <span className="font-medium">{s.name}</span> },
-                { label: "CPU", key: "vcpus" },
+                { label: "CPU", key: "vcpus", render: cpuText },
                 { label: "Memory", key: "memory_gb", render: (s) => memory(s.memory_gb) },
-                { label: "A month", key: "hour", align: "right", render: (s) => naira(monthly(s.hour)) },
+                { label: "A month", key: "hour", align: "right", render: (s) => money(monthly(s.hour)) },
                 { label: "", align: "right", render: (s) => (blocked(s, now.size.code)
                   ? <span className="text-ui-sm text-muted">{blocked(s, now.size.code)}</span>
                   : <Button size="sm" disabled={!manager} onClick={() => pick(s.code)}>Choose</Button>) },
               ]}
             />
+            {now.sizes.some((s) => s.shared_cpu) && <p className="m-0 text-ui-sm text-muted">Shared CPU speeds up for short bursts. For steady heavy work, pick a size with its own CPU.</p>}
             {dialog?.move && <MoveToPostgres slug={slug} now={now} onClose={() => setDialog(null)} onUpgrade={pick} onMoving={() => { setDialog(null); load(); }} />}
             {(dialog?.size || dialog?.disk) && <ConfirmResize now={now} size={dialog.size} disk={dialog.disk} busy={busy} onClose={() => setDialog(null)} onSubmit={() => resize(dialog.size ? { size: dialog.size.code } : { disk_gb: dialog.disk.gb })} />}
           </div>

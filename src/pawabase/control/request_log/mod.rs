@@ -26,7 +26,7 @@ use std::{
 use crate::engine::{App, trace};
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 
-use crate::control::metrics;
+use crate::control::{metrics, store::usage};
 use dimensions::Dimensions;
 pub use line::Line;
 use naming::known_as;
@@ -84,6 +84,8 @@ impl Log {
                 }
             }
         });
+        app.every("10s", "counting usage", |app| async move { usage::count(&app).await });
+        app.every("1m", "measuring usage", |app| async move { usage::measure(&app).await });
         app.every("5m", "old requests", |app| async move { store::tidy(&app).await });
         metrics::start(app);
         log
@@ -104,6 +106,9 @@ impl Log {
     /// Writes down all that is held. For when the server stops.
     pub async fn finish(&self, app: &App) {
         self.write_down(app, true).await;
+        if let Err(error) = usage::count(app).await {
+            eprintln!("usage could not be written down: {}", error.message);
+        }
     }
 
     /// Takes what is held and writes it to the database.

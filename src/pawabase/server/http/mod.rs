@@ -4,6 +4,7 @@
 //! websites (CORS), compression and the largest body, and then the parts' own routes. Addresses no
 //! part answers are [`pages`]: Studio.
 
+mod counted;
 pub mod origins;
 pub mod pages;
 mod watch;
@@ -45,8 +46,10 @@ pub async fn around(app: &Arc<App>, log: &Arc<Log>, routes: Options) -> Result<O
         }
     };
 
-    let log = log.clone();
-    let watch = move |request: Request, next: Next| watch::watch(log.clone(), request, next);
+    let (log, app_) = (log.clone(), app.clone());
+    let watch = move |request: Request, next: Next| {
+        watch::watch(app_.clone(), log.clone(), request, next)
+    };
     // The first is the outermost.
     Ok(Options::new()
         .wrap(watch)

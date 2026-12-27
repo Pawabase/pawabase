@@ -2,7 +2,7 @@
 
 use std::{sync::atomic::Ordering, time::Duration};
 
-use crate::engine::{Credential, Error, Result};
+use crate::engine::{Credential, Error, Result, allowance::Meter};
 use serde_json::Value;
 
 use crate::realtime::{
@@ -55,6 +55,7 @@ impl Realtime {
         } else {
             who.user_id().map(str::to_owned)
         };
+        self.app.allowance.room(Meter::Messages, 1)?;
         let mut message = Message::new(channel, event, payload, from);
         history::keep(&self.app, &rule, &mut message).await?;
         if rule.keep > 0 {
@@ -64,6 +65,7 @@ impl Realtime {
             }
         }
         self.hub.messages.fetch_add(1, Ordering::Relaxed);
+        self.app.allowance.add(Meter::Messages, 1);
         self.fanout.send(&self.hub, channel, message.frame()).await;
         Ok(message)
     }

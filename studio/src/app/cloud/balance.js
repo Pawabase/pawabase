@@ -19,7 +19,7 @@ export function useOrgBilling(org) {
 }
 
 /** What the state is called on a badge. */
-export const STATE_LABEL = { free: "Free allowance", active: "Pay as you go", overdue: "Below zero", paused: "Paused", capped: "Limit reached" };
+export const STATE_LABEL = { free: "No plan", active: "Pay as you go", overdue: "Below zero", paused: "Paused", capped: "Limit reached" };
 
 // Hiding the balance: someone sharing their screen, or working in a café, can mask the amount everywhere at once (the dashboard and
 // Studio). Kept on this device only; a page that cannot store it still hides for as long as it is open.

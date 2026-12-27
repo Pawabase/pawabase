@@ -1,5 +1,6 @@
 //! The project itself: its settings and how people sign in, API keys, secrets, what was asked of it and who changed what.
 
+use crate::control::store::usage;
 use crate::engine::{Result, scopes};
 use serde_json::{Value, json};
 
@@ -56,7 +57,7 @@ pub async fn answer(
         // what this server does not do: its lists are empty, and changing it says so
         ("GET", ["integrations"]) => json!({"data": []}),
         ("GET", ["imports"]) => json!({"imports": []}),
-        ("GET", ["plan-usage"]) => json!({"plan": null, "usage": []}),
+        ("GET", ["plan-usage"]) => usage::usage(&studio.app, None).await?,
         (_, ["integrations", ..]) => return Err(later("Integrations")),
         (_, ["imports", ..]) => return Err(later("Importing from another service")),
         (_, ["code", ..]) => return Err(later("The project as code")),

@@ -61,7 +61,7 @@ export function Body({ project, usage, slug, run, reload }) {
         <Row label="Messages included">{count(usage?.allowed ?? included)}</Row>
         <Row label="Used">{count(usage?.used ?? 0)}</Row>
         <Row label="Left">{count(usage?.left ?? included)}</Row>
-        {on && <Row label="Extra messages used" hint={`${naira(builder.extra_price)} each, from the balance`}>{count(extra?.used ?? 0)}</Row>}
+        {on && <Row label="Extra messages used" hint={`${money(builder.extra_price)} each, from the balance`}>{count(extra?.used ?? 0)}</Row>}
         <p className="m-0 pt-1 text-xs text-faint">A new conversation and each message after it count as one. Approving or undoing changes doesn't.</p>
       </Card>
 
@@ -70,7 +70,7 @@ export function Body({ project, usage, slug, run, reload }) {
           checked={on}
           onChange={(next) => run(() => fn("projects.configure", { project: slug, builder_extra: next }), next ? "Extra messages on" : "Extra messages off").then((ok) => ok && reload())}
           label="Keep building after the allowance"
-          hint={`Each message past the plan's costs ${naira(builder.extra_price)} from the balance (${naira(builder.balance)} now). They stop when the balance runs out, and at ${count(builder.extra_max)} a month.`}
+          hint={`Each message past the plan's costs ${money(builder.extra_price)} from the balance (${money(builder.balance)} now). They stop when the balance runs out, and at ${count(builder.extra_max)} a month.`}
         />
         {on && builder.balance <= 0 && (
           <p className="m-0 text-ui-sm text-muted">

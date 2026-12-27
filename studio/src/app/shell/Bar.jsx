@@ -5,7 +5,7 @@ import { BrandMark } from "@/shared/ui/brandMark";
 import { Icon } from "@/shared/dashboard/icons";
 import { isManager } from "@/shared/lib/format";
 import { MASK, useHiddenBalance, useOrgBilling } from "@/app/cloud/balance";
-import { naira } from "@/shared/lib/money";
+import { money } from "@/shared/lib/money";
 import { useEffect, useReducer } from "react";
 import { onSession, signOut, who } from "@/app/cloud/pawabase";
 import { setTheme, useTheme } from "@/app/core/theme";
@@ -266,7 +266,7 @@ function BalanceChip({ billing, org, go }) {
   const tone = ATTENTION[billing.state];
   const free = billing.state === "free" && !billing.planCreditLeft && !billing.balance;
   // Money is shown as money: an organization paying nothing has a balance of ₦0, not a word.
-  const amount = !billing.loaded ? "—" : free ? naira(0) : hidden ? MASK : naira(billing.credits);
+  const amount = !billing.loaded ? "—" : free ? money(0) : hidden ? MASK : money(billing.credits);
   return (
     <div className={cn("inline-flex h-control shrink-0 items-stretch overflow-hidden rounded-control border text-ui-sm font-medium-plus tabular-nums max-phone:hidden",
       tone === "danger" ? "border-danger/40 bg-danger-soft" : tone === "warn" ? "border-warn/40 bg-warn-soft" : "border-line bg-surface")}>
@@ -293,12 +293,12 @@ function BalanceChip({ billing, org, go }) {
 
 /** The panel under the balance: the total, where it comes from, this month, and what to do next. */
 function BalancePanel({ billing, hidden, toggleHidden, go, org }) {
-  const show = (kobo) => (hidden ? MASK : naira(kobo));
+  const show = (kobo) => (hidden ? MASK : money(kobo));
   const tone = ATTENTION[billing.state];
   const manager = isManager(billing.role);
   const limitShare = billing.spendLimit ? Math.min(100, ((billing.month || 0) / billing.spendLimit) * 100) : null;
   const rows = [
-    billing.planCreditLeft > 0 || !["", "Free"].includes(billing.planLabel) ? ["From your plan, left this month", show(billing.planCreditLeft)] : null,
+    billing.planCreditLeft > 0 || !["", "Free", "No plan"].includes(billing.planLabel) ? ["From your plan, left this month", show(billing.planCreditLeft)] : null,
     ["Credits bought", show(billing.balance), billing.balance < 0],
     ["Spent this month", show(billing.month)],
     billing.forecast != null && billing.forecast !== billing.month ? ["Expected by month end", show(billing.forecast)] : null,
@@ -332,7 +332,7 @@ function BalancePanel({ billing, hidden, toggleHidden, go, org }) {
         <div className="border-t border-line px-4 py-3">
           <div className="mb-1.5 flex items-baseline justify-between text-ui-sm">
             <span className="text-muted">Spending limit</span>
-            <span className="tabular-nums text-fg">{hidden ? MASK : `${naira(billing.month || 0)} of ${naira(billing.spendLimit)}`}</span>
+            <span className="tabular-nums text-fg">{hidden ? MASK : `${money(billing.month || 0)} of ${money(billing.spendLimit)}`}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
             <div className={cn("h-full rounded-full", limitShare >= 100 ? "bg-danger" : limitShare >= 80 ? "bg-warn" : "bg-brand")}

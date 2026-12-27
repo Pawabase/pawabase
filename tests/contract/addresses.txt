@@ -118,6 +118,8 @@ GET /control/v1/overview
 GET /control/v1/settings
 PATCH /control/v1/settings
 GET /control/v1/status
+GET /ops/v1/manage/plan-usage
+PUT /platform/v1/plan
 GET /functions/v1/manage/functions
 POST /functions/v1/manage/functions
 POST /functions/v1/manage/functions/check

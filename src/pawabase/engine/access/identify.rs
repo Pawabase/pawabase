@@ -10,6 +10,7 @@ use serde::Deserialize;
 use super::{Ctx, address};
 use crate::engine::{
     App, Credential, Error, Result,
+    allowance::Meter,
     keys::{Keys, STUDIO},
 };
 
@@ -108,6 +109,21 @@ fn studio(keys: &Keys, token: &str) -> Option<Credential> {
     Some(Credential::Studio { id: token.sub, email: token.email })
 }
 
+/// Refuses what the project's plan has no room for. Studio always works.
+fn within_plan(app: &App, ctx: &Ctx) -> Result<()> {
+    let allowance = &app.allowance;
+    allowance.room(Meter::Requests, 1)?;
+    allowance.room(Meter::Traffic, 1)?;
+    if ctx.path.starts_with("/rest/v1") && !matches!(&*ctx.method, "GET" | "HEAD" | "DELETE") {
+        allowance.room(Meter::Database, 1)?;
+    }
+    if let Some(most) = allowance.most("rate_limit") {
+        let window = allowance.most("rate_window").unwrap_or(60) as u64;
+        app.limits.hit("plan:requests", most as u32, Duration::from_secs(window))?;
+    }
+    Ok(())
+}
+
 fn read(app: &App, request: &Request) -> Result<Ctx> {
     let headers = request.headers();
     let ip = address(headers, request.ip(), app.settings.trusted_proxies);
@@ -162,6 +178,9 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
         && !ctx.path.starts_with("/auth/v1/studio/");
     if is_api && let Some(error) = keys.closed(&ctx.credential) {
         return Err(error);
+    }
+    if is_api && !matches!(ctx.credential, Credential::Studio { .. }) {
+        within_plan(app, &ctx)?;
     }
     Ok(ctx)
 }

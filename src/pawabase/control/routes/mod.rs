@@ -8,6 +8,7 @@ mod events;
 mod keys;
 mod logs;
 mod overview;
+mod plan;
 mod query;
 mod settings;
 mod status;
@@ -21,6 +22,7 @@ use crate::engine::{App, db::Migrations};
 pub const MIGRATIONS: Migrations = &[
     ("control/0001_control", include_str!("../migrations/0001_control.sql")),
     ("control/0002_numbers", include_str!("../migrations/0002_numbers.sql")),
+    ("control/0003_usage", include_str!("../migrations/0003_usage.sql")),
 ];
 
 /// The version of this program, as `status` and `overview` say it.
@@ -50,5 +52,8 @@ pub fn routes() -> Routes {
         // The project's name and the websites that may call it.
         settings::show,
         settings::change,
+        // What Pawabase Cloud asks and tells.
+        plan::show,
+        plan::change,
     ]
 }

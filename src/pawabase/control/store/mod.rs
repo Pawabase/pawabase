@@ -8,3 +8,4 @@ pub mod events;
 pub mod keys;
 pub mod overview;
 pub mod requests;
+pub mod usage;
