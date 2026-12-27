@@ -17,7 +17,9 @@ COPY src ./src
 COPY examples ./examples
 COPY runner/runner.wasm ./runner/runner.wasm
 ARG JOBS=6
+# Cargo goes by the time of a file. One changed while an earlier image was being built would seem old.
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git --mount=type=cache,target=/src/target \
+    find src crates examples -name '*.rs' -exec touch {} + && \
     cargo build --release --locked -j $JOBS -p pawabase && cp target/release/pawabase /pawabase && /pawabase version
 
 FROM debian:bookworm-slim
