@@ -28,6 +28,7 @@ ax1s-queue = { path = "crates/queue", version = "0.1.0" }
 ax1s-queue-macros = { path = "crates/queue-macros", version = "0.1.0" }
 ax1s-realtime = { path = "crates/realtime", version = "0.1.0" }
 ax1s-auth = { path = "crates/auth", version = "0.1.0" }
+ax1s-image = { path = "crates/image", version = "0.1.0" }
 ax1s-scheduler = { path = "crates/scheduler", version = "0.1.0" }
 ax1s-cache = { path = "crates/cache", version = "0.1.0" }
 ax1s-dns = { path = "crates/dns", version = "0.1.0" }

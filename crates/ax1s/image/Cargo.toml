@@ -1,0 +1,38 @@
+[package]
+name = "ax1s-image"
+description = "Pictures: resize, cut, turn and write as WebP, AVIF, JPEG, PNG or GIF, fast and within limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["webp", "http"]
+# Writes WebP with less than every detail, and moving WebP. Builds libwebp, which is C.
+webp = ["dep:webp"]
+# Writes AVIF: smaller than WebP, and much slower to make.
+avif = ["image/avif"]
+# A change as an argument of ax1s-http routes, and a picture as their answer.
+http = ["dep:ax1s-http"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-http = { workspace = true, optional = true }
+base64.workspace = true
+bytes.workspace = true
+fast_image_resize = "6"
+form_urlencoded.workspace = true
+hashbrown.workspace = true
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+moxcms = "0.8"
+parking_lot.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+webp = { version = "0.3", default-features = false, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

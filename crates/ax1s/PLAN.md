@@ -131,6 +131,9 @@ largest name. Random ids and ports, and the question in the answer must match. T
 ### auth
 One crate, since `password`, `session`, `otp`, `passkey`, `oauth` and `token` share the store, the key and the limits against guessing; each still works alone. One small `Backend` (add, put, get, swap, take, list, hit) with memory, Redis and one table in three databases. Crypto from `ring` and `argon2`. Not in it: SAML, LDAP, client certificates, being a provider for others.
 
+### image
+One `Image` whose changes give it back, so nothing fails before it is written. Turning and colors wait until after resizing, which is quicker. Resizing with `fast_image_resize`, WebP with libwebp (feature `webp`), AVIF with `ravif` (off: slow). `Change` is a change as an address says it; `Images` makes each one once, within a limit on memory. Not in it: reading HEIC and AVIF, SVG, writing text.
+
 ## Quality
 
 - Every module starts with `//!`; every public item has `///` with an example where it helps. Files under about 250 lines, one job each. Plain words.

@@ -24,6 +24,7 @@ async fn main() -> Result {
 | [`ax1s-http`](#http) | Server, routes, requests and responses |
 | [`ax1s-realtime`](#realtime) | WebSockets as routes, with topics, history and who is there |
 | [`ax1s-auth`](#auth) | Passwords, sessions, codes, passkeys, tokens, API keys, sign-in with others |
+| [`ax1s-image`](#image) | Opens uploaded pictures, changes them and writes them small |
 | [`ax1s-middleware`](#middleware) | CORS, compression, limits, timeouts, logging |
 | [`ax1s-validate`](#validate) | Checks input and says what is wrong |
 | [`ax1s-db`](#db) | Postgres, MySQL and SQLite: queries, rows, transactions |
@@ -274,6 +275,35 @@ async fn sign_in(form: Credentials, visit: Visit, auth: Auth, db: Db) -> Result<
 ```
 
 Also in it: codes and links, authenticator apps and recovery codes, passkeys, signed and refresh tokens, API keys, signed messages between servers, signing in a TV with a phone, and roles. Each part works without the others and without `ax1s-http`. See [its README](crates/auth/README.md).
+
+---
+
+## Image
+
+```sh
+cargo add ax1s-image
+```
+
+```rust
+let small = Image::open(&upload)?.cover(400, 300, Focus::Smart).webp(80)?;
+```
+
+Photos stand upright, their colors are right, and where they were taken is gone. A file that lies about its size, or is broken, is an error and never a crash.
+
+The same as a route, with every picture made once:
+
+```rust
+#[get("/photos/{name}")]
+async fn photo(name: String, change: Change, images: Images) -> Result<Made> {
+    images.get(&name, &change, async || files.read(&name).await).await
+}
+```
+
+```html
+<img src="/photos/cat?w=400&h=300&fit=cover&focus=smart&f=auto">
+```
+
+Also in it: rounding, blurring, sharpening, logos, moving GIFs, a file under a given size, and a blurry preview while a picture loads. See [its README](crates/image/README.md).
 
 ---
 
