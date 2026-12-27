@@ -15,6 +15,8 @@ pub struct Options {
     pub(crate) shared: Shared,
     pub(crate) fallback: Option<Arc<dyn Endpoint>>,
     pub(crate) settings: Settings,
+    #[cfg(feature = "tls")]
+    pub(crate) tls: Option<crate::Tls>,
 }
 
 #[derive(Clone, Copy)]
@@ -44,6 +46,8 @@ impl Options {
                 header_wait: Duration::from_secs(15),
                 connections: 50_000,
             },
+            #[cfg(feature = "tls")]
+            tls: None,
         }
     }
 
@@ -62,6 +66,40 @@ impl Options {
     /// Lets every route have this. One of each type.
     pub fn share<T: Clone + Send + Sync + 'static>(mut self, value: T) -> Self {
         self.shared.insert(value);
+        self
+    }
+
+    /// Adds what other options have: their routes, with what wraps them, and what they share. The
+    /// rest of them, such as a limit, is for the app to say.
+    ///
+    /// So a part of an app can bring all it needs:
+    ///
+    /// ```
+    /// use ax1s_http::{Axis, Options, get, options};
+    ///
+    /// #[derive(Clone)]
+    /// struct Shelf(u32);
+    ///
+    /// #[get("/books")]
+    /// async fn books(shelf: Shelf) -> String { format!("{} books", shelf.0) }
+    ///
+    /// fn library() -> Options {
+    ///     options! { routes: [books], share: [Shelf(3)] }
+    /// }
+    ///
+    /// let app = Axis::new(options! { with: [library()] });
+    /// # app.test();
+    /// ```
+    pub fn with(mut self, other: Options) -> Self {
+        self.routes = self.routes.and(other.routes);
+        self.shared.join(other.shared);
+        self
+    }
+
+    /// Speaks HTTPS.
+    #[cfg(feature = "tls")]
+    pub fn tls(mut self, tls: crate::Tls) -> Self {
+        self.tls = Some(tls);
         self
     }
 

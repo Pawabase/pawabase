@@ -1,6 +1,6 @@
 //! The app, and how it runs.
 
-use crate::{App, Options, Result, TestApp, router::Router, serve};
+use crate::{App, Listener, Options, Result, TestApp, router::Router, serve};
 use std::sync::Arc;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
@@ -38,19 +38,23 @@ impl Axis {
         self.serve(TcpListener::bind(address).await?).await
     }
 
-    /// Like [`Axis::listen`], on a port that is open already.
-    pub async fn serve(self, listener: TcpListener) -> Result {
+    /// Like [`Axis::listen`], on a port that is open already, or a Unix socket.
+    pub async fn serve(self, listener: impl Listener) -> Result {
         self.serve_until(listener, serve::asked_to_stop()).await
     }
 
     /// Like [`Axis::serve`], until something of your own happens.
     pub async fn serve_until(
         self,
-        listener: TcpListener,
+        listener: impl Listener,
         stop: impl Future<Output = ()> + Send,
     ) -> Result {
         let settings = self.0.settings;
-        serve::run(self.build()?, listener, settings, stop).await
+        #[cfg(feature = "tls")]
+        let secure = self.0.tls.clone();
+        #[cfg(not(feature = "tls"))]
+        let secure = ();
+        serve::run(self.build()?, listener, settings, secure, stop).await
     }
 
     /// The app without a port, for asking it from inside the program. Bodies have no limit here but

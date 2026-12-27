@@ -11,8 +11,18 @@ use syn::{
     token::{Brace, Bracket},
 };
 
-const NAMES: [&str; 8] =
-    ["routes", "groups", "share", "wrap", "fallback", "max_body", "max_connections", "drain"];
+const NAMES: [&str; 10] = [
+    "routes",
+    "groups",
+    "with",
+    "share",
+    "wrap",
+    "fallback",
+    "max_body",
+    "max_connections",
+    "drain",
+    "tls",
+];
 
 pub fn expand(list: TokenStream) -> Result<TokenStream> {
     options.parse2(list)
@@ -55,11 +65,11 @@ fn one(name: &Ident, value: &Expr) -> Result<TokenStream> {
             let routes = routes(value);
             quote_spanned!(span=> .routes(#routes))
         }
-        ("share" | "wrap", Expr::Array(ExprArray { elems, .. })) => {
+        ("share" | "wrap" | "with", Expr::Array(ExprArray { elems, .. })) => {
             let values = elems.iter();
             quote_spanned!(span=> #(.#name(#values))*)
         }
-        ("share" | "wrap", _) => {
+        ("share" | "wrap" | "with", _) => {
             let example = format!("Write a list: `{name}: [{}]`.", value.to_token_stream());
             return Err(Error::new(value.span(), example));
         }

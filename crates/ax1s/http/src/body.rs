@@ -121,6 +121,15 @@ impl Body {
         }
     }
 
+    /// The pieces as a [`Stream`], for what wants one.
+    pub fn pieces(self) -> impl Stream<Item = Result<Bytes, Stopped>> + Send + Unpin + 'static {
+        futures_util::stream::unfold(self, async |mut body| {
+            let piece = body.next().await?;
+            Some((piece.map_err(Stopped), body))
+        })
+        .boxed()
+    }
+
     /// Everything, if it is not more than this: `body.bytes("1mb").await?`.
     pub async fn bytes(mut self, most: impl IntoSize) -> Result<Bytes> {
         let most = most.into_size();
@@ -152,6 +161,18 @@ impl Body {
         }
     }
 }
+
+/// Why a body ended early. It is a standard error, which [`Error`] is not.
+#[derive(Debug)]
+pub struct Stopped(pub Error);
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for Stopped {}
 
 pub(crate) fn too_large() -> Error {
     Error::too_large("This is larger than what is taken here.")

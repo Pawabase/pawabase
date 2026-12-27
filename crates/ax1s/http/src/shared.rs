@@ -20,6 +20,15 @@ impl Shared {
         }
     }
 
+    pub fn join(&mut self, other: Self) {
+        self.twice = self.twice.or(other.twice);
+        for (id, value) in other.values {
+            if self.values.insert(id, value).is_some() {
+                self.twice.get_or_insert("one that is in two of `with`");
+            }
+        }
+    }
+
     pub fn get<T: 'static>(&self) -> Option<&T> {
         self.values.get(&TypeId::of::<T>())?.downcast_ref()
     }

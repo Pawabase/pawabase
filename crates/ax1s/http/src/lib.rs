@@ -37,8 +37,13 @@ mod connection;
 mod context;
 mod cookie;
 mod extract;
+#[cfg(feature = "folder")]
+mod folder;
 mod handler;
 mod json;
+mod listener;
+#[cfg(feature = "multipart")]
+mod multipart;
 mod options;
 #[allow(missing_docs)]
 mod pick;
@@ -47,13 +52,15 @@ mod routes;
 mod serve;
 mod shared;
 mod test;
+#[cfg(feature = "tls")]
+mod tls;
 
 pub use answer::{Event, Failed, Html, IntoEvent, IntoResponse, Redirect, Sse};
 pub use app::App;
 pub use ax1s_core::{Error, OrError, Result};
 pub use ax1s_http_macros::{Input, any, delete, get, head, patch, post, put, route};
 pub use axis::Axis;
-pub use body::Body;
+pub use body::{Body, Stopped};
 pub use chain::{Middleware, Next};
 pub use connection::{Io, Stopping, Upgrade};
 pub use context::RequestExt;
@@ -62,15 +69,22 @@ pub use extract::{
     Form, FromParts, FromRequest, Given, Input, Path, Peer, Query, Simple, Use, Valid, ViaParts,
     ViaRequest,
 };
+#[cfg(feature = "folder")]
+pub use folder::Folder;
 pub use handler::Handler;
 pub use http::{
     HeaderMap, HeaderName, HeaderValue, Method, StatusCode as Status, Uri, header, request::Parts,
 };
 pub use json::Json;
+pub use listener::Listener;
+#[cfg(feature = "multipart")]
+pub use multipart::{Multipart, Part};
 pub use options::Options;
 pub use routes::{Routed, Routes, any, delete, get, head, patch, post, put, route};
 pub use shared::Needs;
 pub use test::{Reply, TestApp, TestRequest};
+#[cfg(feature = "tls")]
+pub use tls::Tls;
 
 /// What an app is made of. All of it can be left out, and what is misspelled does not compile.
 ///
@@ -83,6 +97,8 @@ pub use test::{Reply, TestApp, TestRequest};
 /// | `fallback: async \|\| "Nothing here"` | answers what no route does | 404 |
 /// | `max_body: "5mb"` | the largest body it takes | 2 MB |
 /// | `max_connections: 10_000` | more have to wait | 50,000 |
+/// | `with: [shop::part()]` | the routes of other options and what they share, for an app in parts | |
+/// | `tls: Tls::files("cert.pem", "key.pem")?` | speaks HTTPS, with the feature `tls` | HTTP |
 /// | `drain: "30s"` | how long open requests may take when it stops | 30 s |
 ///
 /// ```

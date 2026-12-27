@@ -1,7 +1,8 @@
 //! Takes connections, and lets them finish when the app stops.
 
 use crate::{
-    Body, Response, Result, Stopping, connection::Connection, options::Settings, router::Router,
+    Body, Listener, Response, Result, Stopping, connection::Connection, options::Settings,
+    router::Router,
 };
 use hyper::{body::Incoming, service::service_fn};
 use hyper_util::{
@@ -9,15 +10,28 @@ use hyper_util::{
     server::{conn::auto, graceful::GracefulShutdown},
 };
 use std::{convert::Infallible, io, pin::pin, sync::Arc, time::Duration};
-use tokio::{
-    net::TcpListener,
-    sync::{Semaphore, watch},
-};
+use tokio::sync::{Semaphore, watch};
+
+/// With the feature `tls`, how connections become secure, if they do.
+#[cfg(feature = "tls")]
+pub(crate) type Secure = Option<crate::Tls>;
+#[cfg(not(feature = "tls"))]
+pub(crate) type Secure = ();
+
+macro_rules! talk {
+    ($builder:ident, $stream:ident, $service:ident, $watcher:ident) => {{
+        let connection = $builder.serve_connection_with_upgrades(TokioIo::new($stream), $service);
+        if let Err(error) = $watcher.watch(connection.into_owned()).await {
+            tracing::debug!("a connection ended early: {error}");
+        }
+    }};
+}
 
 pub(crate) async fn run(
     router: Router,
-    listener: TcpListener,
+    listener: impl Listener,
     settings: Settings,
+    secure: Secure,
     stop: impl Future<Output = ()> + Send,
 ) -> Result {
     let router = Arc::new(router);
@@ -33,12 +47,12 @@ pub(crate) async fn run(
         .timer(TokioTimer::new())
         .keep_alive_interval(Duration::from_secs(30));
     let builder = Arc::new(builder);
-    if let Ok(address) = listener.local_addr() {
-        tracing::info!("listening on http://{address}");
-    }
+    tracing::info!("listening on {}", listener.place());
 
     let (stop_all, stopping) = watch::channel(());
     let stopping = Stopping(Some(stopping));
+    #[cfg(not(feature = "tls"))]
+    let () = secure;
     let mut stop = pin!(stop);
     loop {
         let next = async {
@@ -57,13 +71,11 @@ pub(crate) async fn run(
                 continue;
             }
         };
-        let _ = stream.set_nodelay(true);
         let (builder, router, watcher) = (builder.clone(), router.clone(), open.watcher());
-        let connection = Arc::new(Connection {
-            peer: Some(peer),
-            stopping: stopping.clone(),
-            _place: permit.ok(),
-        });
+        let connection =
+            Arc::new(Connection { peer, stopping: stopping.clone(), _place: permit.ok() });
+        #[cfg(feature = "tls")]
+        let secure = secure.clone();
         tokio::spawn(async move {
             let service = service_fn(move |req| {
                 let (router, connection) = (router.clone(), connection.clone());
@@ -71,10 +83,15 @@ pub(crate) async fn run(
                     Ok::<_, Infallible>(answer(&router, req, connection, settings.max_body).await)
                 }
             });
-            let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
-            if let Err(error) = watcher.watch(connection.into_owned()).await {
-                tracing::debug!("a connection ended early: {error}");
+            #[cfg(feature = "tls")]
+            if let Some(tls) = secure {
+                match tls.accept(stream).await {
+                    Ok(stream) => talk!(builder, stream, service, watcher),
+                    Err(error) => tracing::debug!("a connection did not become secure: {error}"),
+                }
+                return;
             }
+            talk!(builder, stream, service, watcher);
         });
     }
 

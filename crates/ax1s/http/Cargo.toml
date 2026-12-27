@@ -9,6 +9,14 @@ license.workspace = true
 [features]
 # `#[check(pattern("…"))]`
 regex = ["ax1s-validate/regex"]
+# `Multipart`: forms with files in them.
+multipart = ["dep:multer"]
+# `Folder`: the files of a website.
+folder = ["dep:mime_guess", "dep:httpdate", "tokio/fs"]
+# `Tls::files`: HTTPS.
+tls = ["dep:rustls", "dep:tokio-rustls"]
+# `Tls::domains`: certificates from Let's Encrypt.
+acme = ["tls", "dep:rustls-acme"]
 
 [dependencies]
 ax1s-core.workspace = true
@@ -22,17 +30,26 @@ http.workspace = true
 http-body.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+httpdate = { version = "1", optional = true }
 matchit.workspace = true
+mime_guess = { version = "2", optional = true }
+multer = { version = "3", optional = true }
 parking_lot.workspace = true
 percent-encoding.workspace = true
+rustls = { workspace = true, optional = true }
+rustls-acme = { version = "0.16", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true
 smallvec = "1"
 tokio.workspace = true
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
 tracing.workspace = true
 
 [dev-dependencies]
+rcgen = "0.14"
+reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls"] }
+tempfile = "3"
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
