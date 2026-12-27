@@ -66,7 +66,7 @@ pub use members::{Member, Presence};
 pub use message::{Kind, Message, Place};
 pub use subscription::{Subscription, Update};
 #[cfg(feature = "http")]
-pub use web::{Action, Ask, CLIENT, Frame, Socket, Verdict, everyone};
+pub use web::{Action, Ask, CLIENT, Frame, Opening, Socket, Verdict, everyone};
 
 /// Stands in front of a topic's name for the news about its members. People cannot write it.
 const MEMBERS: char = '\u{1}';

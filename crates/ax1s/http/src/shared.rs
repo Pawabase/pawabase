@@ -4,18 +4,19 @@ use http::Method;
 use std::{
     any::{Any, TypeId, type_name},
     collections::HashMap,
+    sync::Arc,
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Shared {
-    values: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
+    values: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
     /// Two values of one type: a mistake that is told when the app starts.
     pub twice: Option<&'static str>,
 }
 
 impl Shared {
     pub fn insert<T: Send + Sync + 'static>(&mut self, value: T) {
-        if self.values.insert(TypeId::of::<T>(), Box::new(value)).is_some() {
+        if self.values.insert(TypeId::of::<T>(), Arc::new(value)).is_some() {
             self.twice = Some(type_name::<T>());
         }
     }
@@ -39,7 +40,7 @@ impl Shared {
 }
 
 /// What the arguments of a handler need from the app. Checked when it starts.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Needs {
     pub(crate) list: Vec<Need>,
     /// How many arguments take the body.
@@ -47,6 +48,7 @@ pub struct Needs {
     has_body: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Need {
     pub id: TypeId,
     pub name: &'static str,

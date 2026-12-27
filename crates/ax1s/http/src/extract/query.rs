@@ -2,7 +2,7 @@
 
 use super::{FromParts, FromRequest};
 use crate::{Error, Request, RequestExt, Result};
-use http::request::Parts;
+use http::{Uri, request::Parts};
 use serde::de::DeserializeOwned;
 
 /// What stands after the `?` of the address, in a struct of yours.
@@ -25,8 +25,25 @@ impl<T: DeserializeOwned> FromParts for Query<T> {
     }
 }
 
+impl<T: DeserializeOwned> Query<T> {
+    /// Reads an address that is not the one of a request.
+    ///
+    /// ```
+    /// use ax1s_http::{Query, Uri};
+    /// let Query(numbers) = Query::<Vec<(String, u8)>>::read(&Uri::from_static("/?a=1&b=2")).unwrap();
+    /// assert_eq!(numbers[1], ("b".into(), 2));
+    /// ```
+    pub fn read(uri: &Uri) -> Result<Self> {
+        read(uri).map(Self)
+    }
+}
+
 pub(crate) fn query<T: DeserializeOwned>(parts: &Parts) -> Result<T> {
-    let text = parts.uri.query().unwrap_or_default();
+    read(&parts.uri)
+}
+
+fn read<T: DeserializeOwned>(uri: &Uri) -> Result<T> {
+    let text = uri.query().unwrap_or_default();
     serde_urlencoded::from_str(text).map_err(|error| {
         Error::invalid(format!("The address is not right: {error}.")).code("invalid_query")
     })

@@ -1,10 +1,11 @@
 //! From a request to an open socket.
 
 use super::socket::{Inner, Socket};
-use ax1s_core::{Error, IntoSize, Result};
+use ax1s_core::{Error, IntoDuration, IntoSize, Result};
 use ax1s_http::{__private::Asked, FromParts, OrError, Parts, Response, Status, Stopping, Upgrade};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use sha1::{Digest, Sha1};
+use std::time::Duration;
 use tokio::sync::oneshot;
 
 /// A request that wants a WebSocket.
@@ -17,6 +18,7 @@ pub struct Opening {
     host: String,
     origins: Vec<String>,
     largest: usize,
+    silence: Duration,
 }
 
 impl FromParts for Opening {
@@ -34,8 +36,8 @@ impl FromParts for Opening {
         let stopping = Stopping::from_parts(parts).await?;
         let upgrade = Upgrade::from_parts(parts).await.ok().filter(|it| it.to() == "websocket");
         let upgrade = upgrade.ok_or_else(wrong)?;
-        let (origins, largest) = (Vec::new(), 256 << 10);
-        Ok(Self { upgrade, stopping, accept, origin, host, origins, largest })
+        let (origins, largest, silence) = (Vec::new(), 256 << 10, Duration::from_secs(60));
+        Ok(Self { upgrade, stopping, accept, origin, host, origins, largest, silence })
     }
 }
 
@@ -63,6 +65,13 @@ impl Opening {
         self
     }
 
+    /// How long the other side may say nothing before it is let go, 60 seconds if this is not
+    /// set. It is asked a few times before that, and a browser answers by itself.
+    pub fn silence(mut self, most: impl IntoDuration) -> Self {
+        self.silence = most.into_duration();
+        self
+    }
+
     /// A browser lets any page open a WebSocket to any site, and sends its cookies along. So a page
     /// of another site is only let in when the route says so. What is no browser says no origin.
     pub fn check(self) -> Result<Self> {
@@ -79,14 +88,14 @@ impl Opening {
         Run: FnOnce(Socket) -> Later + Send + 'static,
         Later: Future<Output = Result> + Send + 'static,
     {
-        let Self { upgrade, stopping, accept, largest, .. } = self;
+        let Self { upgrade, stopping, accept, largest, silence, .. } = self;
         tokio::spawn(async move {
             let io = match upgrade.io().await {
                 Ok(io) => io,
                 Err(error) => return tracing::debug!("a socket did not open: {error:?}"),
             };
             let (home, back) = oneshot::channel();
-            let result = run(Socket::new(Inner::new(io, stopping, largest), home)).await;
+            let result = run(Socket::new(Inner::new(io, stopping, largest, silence), home)).await;
             if let Err(error) = &result
                 && error.status() >= 500
             {

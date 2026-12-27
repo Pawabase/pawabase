@@ -9,6 +9,7 @@ use ax1s_core::{IntoDuration, IntoSize};
 use std::{marker::PhantomData, sync::Arc, time::Duration};
 
 /// What an app is made of. [`options!`](crate::options) writes it, and says what each means.
+#[derive(Clone)]
 #[must_use]
 pub struct Options {
     pub(crate) routes: Routes,

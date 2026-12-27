@@ -30,13 +30,14 @@ use std::{marker::PhantomData, sync::Arc};
 ///     groups: { "/users": users() },
 /// });
 /// ```
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[must_use]
 pub struct Routes {
     pub(crate) list: Vec<Route>,
     pub(crate) layers: Vec<Arc<dyn Layer>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct Route {
     /// `None` is any.
     pub method: Option<Method>,

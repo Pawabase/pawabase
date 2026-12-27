@@ -6,21 +6,28 @@ use crate::{
 };
 use ax1s_core::{Error, Result};
 use ax1s_http::{Io, Stopping};
-use bytes::BytesMut;
-use futures_util::future::BoxFuture;
+use bytes::{Buf, BytesMut};
+use futures_util::{Stream, StreamExt, future::BoxFuture, stream::BoxStream};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{future::poll_fn, time::Duration};
+use std::{
+    future::poll_fn,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Duration,
+};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncWrite, AsyncWriteExt},
     sync::oneshot,
     time::{Instant, Interval, interval_at, timeout},
 };
+use tokio_util::io::poll_read_buf;
 
-/// How often it asks whether the other side is still there, and how long that may say nothing.
+/// How often it asks whether the other side is still there.
 const BEAT: Duration = Duration::from_secs(25);
-const SILENCE: Duration = Duration::from_secs(60);
 /// How long the other side may take nothing of what is sent.
 const STUCK: Duration = Duration::from_secs(15);
+/// How long saying goodbye may take.
+const GOODBYE: Duration = Duration::from_secs(5);
 /// How much is written at once. More waits in its topic, where it costs nothing.
 const BATCH: usize = 64 << 10;
 
@@ -45,6 +52,12 @@ pub(crate) struct Inner {
     largest: usize,
     beat: Interval,
     heard: Instant,
+    /// How long the other side may say nothing, not even that it is there.
+    silence: Duration,
+    /// When something last went out, or was put in an empty line.
+    wrote: Instant,
+    unflushed: bool,
+    source: Option<BoxStream<'static, Frame>>,
     stop: BoxFuture<'static, ()>,
     open: bool,
     topics: Option<Subscription>,
@@ -150,6 +163,30 @@ impl Socket {
         self.inner().topics(live)?.watch_members(topic).await
     }
 
+    /// Sends all that this stream has, as fast as the other side takes it, while
+    /// [`next`](Self::next) waits. Nothing is read from it that there is no room for. There is
+    /// one at a time: another takes its place.
+    ///
+    /// ```
+    /// use ax1s_realtime::{Result, Socket, ws};
+    /// use futures_util::{StreamExt, stream};
+    ///
+    /// #[ws("/count")]
+    /// async fn count(mut socket: Socket) -> Result {
+    ///     socket.send_all(stream::iter(0..1_000_000).map(|n| n.to_string()));
+    ///     while let Some(frame) = socket.next().await {
+    ///         println!("{frame:?}");
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn send_all<S>(&mut self, frames: S)
+    where
+        S: Stream<Item: Into<Frame>> + Send + 'static,
+    {
+        self.inner().source = Some(frames.map(Into::into).boxed());
+    }
+
     /// Closes it, with a code from 3000 to 4999 of your own, or 1000 when all is well.
     pub async fn close(mut self, code: u16, reason: &str) {
         self.inner().close(code, reason).await;
@@ -165,15 +202,20 @@ impl Drop for Socket {
 }
 
 impl Inner {
-    pub fn new(io: Io, stopping: Stopping, largest: usize) -> Self {
+    pub fn new(io: Io, stopping: Stopping, largest: usize, silence: Duration) -> Self {
+        let beat = BEAT.min(silence / 2).max(Duration::from_millis(10));
         Self {
             io,
             input: BytesMut::new(),
             out: BytesMut::new(),
             reader: Reader::default(),
             largest,
-            beat: interval_at(Instant::now() + BEAT, BEAT),
+            beat: interval_at(Instant::now() + beat, beat),
             heard: Instant::now(),
+            silence,
+            wrote: Instant::now(),
+            unflushed: false,
+            source: None,
             stop: Box::pin(async move { stopping.wait().await }),
             open: true,
             topics: None,
@@ -233,9 +275,13 @@ impl Inner {
         let mut data = code.to_be_bytes().to_vec();
         data.extend_from_slice(reason.as_bytes());
         frame::write(&mut self.out, CLOSE, &data);
-        self.flush().await;
         self.open = false;
-        let _ = timeout(Duration::from_secs(1), self.io.shutdown()).await;
+        let goodbye = async {
+            self.io.write_all_buf(&mut self.out).await?;
+            self.io.flush().await?;
+            self.io.shutdown().await
+        };
+        let _ = timeout(GOODBYE, goodbye).await;
     }
 
     pub async fn finish(&mut self, result: Result) {
@@ -265,42 +311,94 @@ impl Inner {
                     break;
                 }
             };
-            self.flush().await;
-            if !self.open {
-                break;
-            }
             self.input.reserve(missing.clamp(1024, BATCH));
-            let (out, wrapped, mut lost) = (&mut self.out, self.wrapped, false);
-            let topics = &mut self.topics;
-            let news = poll_fn(|cx| match topics {
-                None => std::task::Poll::Pending,
-                Some(topics) => topics.poll_read(cx, |found| {
-                    lost |= put(out, found, wrapped);
-                    out.len() < BATCH
-                }),
-            });
-            tokio::select! {
-                () = &mut self.stop => {
-                    self.close(1001, "The server stops.").await;
-                    break;
+            match poll_fn(|cx| self.poll_turn(cx)).await {
+                Turn::Read => self.heard = Instant::now(),
+                Turn::Gone => self.open = false,
+                Turn::Lost => self.close(1013, "This was too slow. Connect again.").await,
+                Turn::Stop => self.close(1001, "The server stops.").await,
+                Turn::Beat if self.heard.elapsed() > self.silence => {
+                    self.close(1001, "Nothing was heard from you.").await;
                 }
-                read = self.io.read_buf(&mut self.input) => match read {
-                    Ok(1..) => self.heard = Instant::now(),
-                    _ => self.open = false,
-                },
-                () = news => if lost {
-                    self.close(1013, "This was too slow. Connect again.").await;
-                },
-                _ = self.beat.tick() => {
-                    if self.heard.elapsed() > SILENCE {
-                        self.open = false;
-                    } else {
-                        frame::write(&mut self.out, PING, b"");
-                    }
+                Turn::Beat if !self.out.is_empty() && self.wrote.elapsed() > STUCK => {
+                    self.open = false;
                 }
+                Turn::Beat => frame::write(&mut self.out, PING, b""),
             }
         }
         None
+    }
+}
+
+/// What came first while it waited.
+enum Turn {
+    Read,
+    Gone,
+    Lost,
+    Stop,
+    Beat,
+}
+
+impl Inner {
+    /// Writes and reads at once, so that someone who takes nothing can still be heard.
+    fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<Turn> {
+        if self.stop.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Turn::Stop);
+        }
+        loop {
+            // What is published joins the line, as far as there is room.
+            let (room, mut lost) = (self.out.len() < BATCH, false);
+            if let Some(topics) = self.topics.as_mut().filter(|_| room) {
+                let (out, wrapped) = (&mut self.out, self.wrapped);
+                let _ = topics.poll_read(cx, |found| {
+                    lost |= put(out, found, wrapped);
+                    out.len() < BATCH
+                });
+            }
+            if lost {
+                return Poll::Ready(Turn::Lost);
+            }
+            while let Some(source) = self.source.as_mut().filter(|_| self.out.len() < BATCH) {
+                match source.poll_next_unpin(cx) {
+                    Poll::Ready(Some(Frame { text, data })) => {
+                        frame::write(&mut self.out, if text { TEXT } else { BINARY }, &data);
+                    }
+                    Poll::Ready(None) => self.source = None,
+                    Poll::Pending => break,
+                }
+            }
+            if self.out.is_empty() {
+                break;
+            }
+            match Pin::new(&mut self.io).poll_write(cx, &self.out) {
+                Poll::Ready(Ok(size @ 1..)) => {
+                    self.out.advance(size);
+                    (self.wrote, self.unflushed) = (Instant::now(), true);
+                }
+                Poll::Ready(_) => return Poll::Ready(Turn::Gone),
+                Poll::Pending => break,
+            }
+        }
+        if self.out.is_empty() {
+            self.wrote = Instant::now();
+            if self.out.capacity() > 4096 {
+                // Most sockets are quiet most of the time, and there may be a great many.
+                self.out = BytesMut::new();
+            }
+        }
+        if self.unflushed {
+            match Pin::new(&mut self.io).poll_flush(cx) {
+                Poll::Ready(Ok(())) => self.unflushed = false,
+                Poll::Ready(Err(_)) => return Poll::Ready(Turn::Gone),
+                Poll::Pending => {}
+            }
+        }
+        match poll_read_buf(Pin::new(&mut self.io), cx, &mut self.input) {
+            Poll::Ready(Ok(1..)) => return Poll::Ready(Turn::Read),
+            Poll::Ready(_) => return Poll::Ready(Turn::Gone),
+            Poll::Pending => {}
+        }
+        self.beat.poll_tick(cx).map(|_| Turn::Beat)
     }
 }
 

@@ -782,6 +782,7 @@ dependencies = [
  "sha1 0.10.7",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "tracing",
 ]
 

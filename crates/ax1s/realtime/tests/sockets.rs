@@ -295,3 +295,51 @@ async fn sockets_and_events_end_when_the_app_stops() {
     assert_eq!(closed(&mut client).await.0, 1001);
     timeout(Duration::from_secs(1), app.server).await.unwrap().unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn someone_who_takes_nothing_is_still_heard() {
+    use ax1s_http::{Axis, get, options};
+    use ax1s_realtime::Opening;
+    use futures_util::{SinkExt, StreamExt, stream};
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let app = Axis::new(options! {
+        routes: [get("/flood", move |opening: Opening| {
+            let tell = tell.clone();
+            async move {
+                opening.silence("1s").start(async move |mut socket| {
+                    // More than the network holds between the two.
+                    socket.send_all(stream::iter(vec!["x".repeat(60_000); 400]));
+                    while let Some(frame) = socket.next().await {
+                        let _ = tell.send(frame.text().unwrap_or_default().to_owned());
+                    }
+                    Ok(())
+                })
+            }
+        })],
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(app.serve(listener));
+    let (mut line, _) = connect_async(format!("ws://{address}/flood")).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    line.send(Message::text("still here")).await.unwrap();
+    assert_eq!(told.recv().await.unwrap(), "still here");
+
+    let (mut got, mut end) = (0, None);
+    while let Some(Ok(message)) = line.next().await {
+        match message {
+            Message::Text(text) => got += text.len(),
+            Message::Close(why) => end = why,
+            _ => {}
+        }
+        if got == 400 * 60_000 {
+            // It answers no ping any more, because nobody reads.
+            tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+            got += 1;
+        }
+    }
+    assert_eq!(got, 400 * 60_000 + 1);
+    assert_eq!(end.map(|why| u16::from(why.code)), Some(1001));
+}

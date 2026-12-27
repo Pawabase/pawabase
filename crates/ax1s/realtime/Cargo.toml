@@ -9,7 +9,7 @@ license.workspace = true
 [features]
 default = ["http"]
 # WebSockets as routes of ax1s-http. Without it there are only topics.
-http = ["dep:tracing", "dep:ax1s-http", "dep:ax1s-http-macros", "dep:base64", "dep:sha1"]
+http = ["dep:tracing", "dep:ax1s-http", "dep:ax1s-http-macros", "dep:base64", "dep:sha1", "dep:tokio-util"]
 redis = ["dep:redis", "dep:tracing"]
 # Encrypted connections to Redis: `rediss://…`
 tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
@@ -31,6 +31,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha1 = { workspace = true, optional = true }
 tokio.workspace = true
+tokio-util = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
