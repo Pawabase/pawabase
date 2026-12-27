@@ -1,6 +1,6 @@
 //! What every part of Pawabase stands on.
 //!
-//! The parts (`tablo`, `auth`, `functions`, `realtime`, `files`, `mail`) use this crate and never
+//! The parts (`tables`, `auth`, `functions`, `realtime`, `files`, `mail`) use this module and never
 //! each other. What two of them need belongs here, or is described here as a trait that one part
 //! fulfils and another asks for ([`post`] is an example).
 //!

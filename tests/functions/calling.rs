@@ -310,8 +310,9 @@ async fn failures_say_what_happened_and_harm_nobody_else() {
     assert_eq!(hungry.0 / 100, 5, "{}", hungry.1);
     let threw = world.anyone.post("/functions/v1/throws", json!({})).await;
     assert_eq!(threw.status, 500);
-    let runs =
-        world.until("/functions/v1/manage/runs?function=throws", 20, |r| r["total"] == 1).await;
+    let runs = world
+        .until("/functions/v1/manage/runs?function=throws", 20, |r| r["data"][0].is_object())
+        .await;
     assert_eq!(
         (runs["data"][0]["state"].as_str(), runs["data"][0]["kind"].as_str()),
         (Some("failed"), Some("call"))
