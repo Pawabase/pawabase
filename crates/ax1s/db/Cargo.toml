@@ -1,0 +1,42 @@
+[package]
+name = "ax1s-db"
+description = "Postgres, MySQL and SQLite behind one clean interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["postgres", "tls"]
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres"]
+mysql = ["dep:mysql_async"]
+sqlite = ["dep:rusqlite"]
+tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots", "mysql_async?/rustls-tls", "mysql_async?/ring", "mysql_async?/tls12"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-db-macros.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+uuid.workspace = true
+
+deadpool-postgres = { version = "0.14", optional = true }
+tokio-postgres = { workspace = true, features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"], optional = true }
+tokio-postgres-rustls = { version = "0.13", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "chrono"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled"], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

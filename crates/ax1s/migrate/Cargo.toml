@@ -1,0 +1,37 @@
+[package]
+name = "ax1s-migrate"
+description = "Changes to the database, built into your program and run in order"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[features]
+default = []
+postgres = ["ax1s-db/postgres"]
+mysql = ["ax1s-db/mysql"]
+sqlite = ["ax1s-db/sqlite"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-db.workspace = true
+ax1s-migrate-macros.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[[test]]
+name = "engines"
+required-features = ["postgres", "mysql", "sqlite"]
+
+[[example]]
+name = "built_in"
+required-features = ["sqlite"]
+
+[lints]
+workspace = true

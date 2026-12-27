@@ -1,0 +1,125 @@
+//! `POST /webhooks/v1/{name}`: a message from another service.
+//!
+//! It is checked, written down, then answered: what the function does with it is never the
+//! sender's to wait for.
+
+use crate::engine::Json;
+use ax1s_db::{Record, sql};
+use ax1s_http::{HeaderMap, IntoResponse, Request, Response, Status, header::RETRY_AFTER, post};
+use std::sync::Arc;
+
+use crate::engine::{App, Error, Open, Result};
+use chrono::Utc;
+use serde_json::{Value, json};
+
+use crate::functions::history::clean;
+use crate::functions::state::of;
+use crate::functions::store::sources::read_kind;
+use crate::functions::webhooks::receiving::{refuse, start_function};
+use crate::functions::webhooks::verify::Options;
+use crate::functions::webhooks::verify::{Kind, check_message};
+use crate::functions::wire;
+
+/// The largest message that is taken.
+const LARGEST: usize = 1 << 20;
+
+/// Takes a message: checks its signature, writes it down once, and queues the function it is for.
+#[post("/webhooks/v1/{name}")]
+pub async fn receive(
+    app: Arc<App>,
+    Open(ctx): Open,
+    name: String,
+    request: Request,
+) -> Result<Response> {
+    let functions = of(&app)?;
+    let (parts, body) = request.into_parts();
+    let row = {
+        let db = &app.db;
+        db.maybe::<Record>(sql!(
+            "SELECT kind, sealed, function, enabled, options FROM \
+             fn.sources WHERE name = {name}"
+        ))
+        .await?
+        .ok_or_else(|| Error::not_found("Nothing is received at this address."))?
+    };
+    let (kind, function): (Kind, Option<String>) = (read_kind(row.get(0))?, row.get(2));
+    if !row.get::<_, bool>(3) {
+        return Ok(later("This webhook is turned off for now.", 3600));
+    }
+    let options: Options = serde_json::from_value(row.get(4)).unwrap_or_default();
+    let secret = match row.get::<_, Option<Vec<u8>>>(1) {
+        Some(sealed) => {
+            String::from_utf8(app.seal.open("incoming webhook", &sealed)?).unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    let body = body.bytes(LARGEST).await.map_err(|_| {
+        Error::new(Status::PAYLOAD_TOO_LARGE, "too_large", "A webhook takes at most 1 MB.")
+    })?;
+    let message =
+        match check_message(kind, &options, &secret, &parts.headers, &body, Utc::now().timestamp())
+        {
+            Ok(message) => message,
+            Err(why) => {
+                refuse(&app, &functions, &name, &why, &ctx.ip).await?;
+                return Err(Error::unauthorized("The signature of this message was not accepted.")
+                    .code("refused"));
+            }
+        };
+    if let Some(answer) = message.answer {
+        return Ok(Json(answer).into_response());
+    }
+    if function.is_some() && functions.room(&app).await.is_err() {
+        return Ok(later("Too much is waiting. Send it again later.", 60));
+    }
+    let db = &app.db;
+    let tx = db.begin().await?;
+    let (id, kind): (String, String) =
+        (crate::engine::id(), message.kind.replace('\0', "").chars().take(200).collect());
+    let key = message.id.map(|key| {
+        if key.len() > 200 { crate::engine::crypto::sha256(&key) } else { key.replace('\0', "") }
+    });
+    let made = tx
+        .run(sql!("INSERT INTO fn.received (id, source, key, type, ip, \
+             headers, body) VALUES ({id}, {name}, {key}, {kind}, {ctx.ip}, {clean(headers_kept(&parts.headers))}, {&body[..]}) ON CONFLICT (source, key) \
+             WHERE key IS NOT NULL DO NOTHING"))
+        .await?;
+    if made == 0 {
+        // it was here before: the sender hears it was taken, and nothing is done again
+        tx.run(sql!(
+            "UPDATE fn.received SET repeats = repeats + 1 WHERE source = {name} AND key = {key}"
+        ))
+        .await?;
+    } else if let Some(function) = &function {
+        start_function(&tx, &id, &name, function).await?;
+    }
+    tx.commit().await?;
+    app.jobs.wake();
+    Ok(Json(json!({"received": true})).into_response())
+}
+
+/// Most senders keep a message that was not taken and send it again, so nothing is lost.
+fn later(message: &str, seconds: u64) -> Response {
+    let mut response = Error::unavailable(message).into_response();
+    response.headers_mut().insert(RETRY_AFTER, seconds.into());
+    response
+}
+
+/// The sender's headers that are written down: not what opens something.
+fn headers_kept(headers: &HeaderMap) -> Value {
+    let hidden = |name: &str| {
+        wire::is_hop(name)
+            || matches!(
+                name,
+                "host" | "cookie" | "apikey" | "authorization" | "forwarded" | "x-real-ip"
+            )
+            || name.starts_with("x-forwarded-")
+    };
+    Value::Object(
+        headers
+            .iter()
+            .filter(|(name, _)| !hidden(name.as_str()))
+            .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.into())))
+            .collect(),
+    )
+}

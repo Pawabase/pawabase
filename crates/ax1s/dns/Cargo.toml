@@ -1,0 +1,20 @@
+[package]
+name = "ax1s-dns"
+description = "DNS lookups and a DNS server, written from scratch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ax1s-core.workspace = true
+fastrand.workspace = true
+getrandom = { workspace = true, features = ["std"] }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

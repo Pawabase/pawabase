@@ -1,0 +1,47 @@
+[package]
+name = "ax1s-queue"
+description = "Background jobs with retries and delays, in memory, Redis, Postgres, MySQL or SQLite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = []
+redis = ["dep:redis"]
+# Encrypted connections to Redis: `rediss://…`
+tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
+db = ["dep:ax1s-db", "dep:fastrand"]
+postgres = ["db", "ax1s-db/postgres"]
+mysql = ["db", "ax1s-db/mysql"]
+sqlite = ["db", "ax1s-db/sqlite"]
+
+[dependencies]
+ax1s-core.workspace = true
+ax1s-db = { workspace = true, optional = true }
+ax1s-queue-macros.workspace = true
+fastrand = { workspace = true, optional = true }
+futures-util.workspace = true
+parking_lot.workspace = true
+redis = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[[example]]
+name = "jobs"
+
+[[example]]
+name = "speed"
+
+[lints]
+workspace = true

@@ -1,0 +1,215 @@
+//! The end of every sign-in: the second step, and then a session with its tokens.
+
+use crate::engine::{
+    Ctx, Error, Result,
+    crypto::{sha256, word},
+};
+use ax1s_db::{Sql, sql};
+use serde_json::{Value, json};
+
+use super::store::{Ended, end};
+use crate::auth::{
+    codes,
+    config::Settings,
+    history::{self, Entry},
+    hooks, mfa,
+    orgs::{Access, Which},
+    service::Svc,
+    users::User,
+};
+
+/// How someone just showed who they are: the method, how sure it is (`aal1` or `aal2`), and the
+/// organization they want to work in.
+pub struct Proof<'a> {
+    pub method: &'a str,
+    pub aal: &'a str,
+    pub org: Option<&'a str>,
+}
+
+/// A 401: whoever gets it has to sign in again.
+pub fn signed_out(message: &str, code: &'static str) -> Error {
+    Error::unauthorized(message).code(code)
+}
+
+impl Svc {
+    /// The last step of every sign-in: tokens, or a question for the second step.
+    ///
+    /// Where a second step is required and there is none yet, the refusal carries a token to set
+    /// one up with.
+    pub async fn sign_in(&self, ctx: &Ctx, user: &User, proof: Proof<'_>) -> Result<Value> {
+        user.open()?;
+        let settings = self.settings().await?;
+        if proof.aal != "aal2" && settings.mfa.enabled {
+            let db = &self.app.db;
+            let data = json!({"method": proof.method, "org": proof.org});
+            if user.mfa {
+                let token = codes::issue(db, codes::MFA, Some(&user.id), None, &data).await?;
+                let factors = mfa::kinds(db, &user.id).await?;
+                if !factors.iter().any(|f| f == "totp") && factors.iter().any(|f| f == "email") {
+                    self.queue_mail(
+                        db,
+                        "mfa_code",
+                        user.email.as_deref().unwrap_or_default(),
+                        json!({"user_id": user.id}),
+                    )
+                    .await?;
+                }
+                history::note(db, ctx, true, Entry::of("mfa_asked", proof.method, user)).await?;
+                return Ok(json!({"mfa_required": true, "mfa_token": token, "factors": factors}));
+            }
+            if settings.mfa.required && !user.anonymous {
+                let token = codes::issue(db, codes::MFA_SETUP, Some(&user.id), None, &data).await?;
+                return Err(Error::forbidden("Set up a second step to finish signing in.")
+                    .code("mfa_setup_required")
+                    .details(json!({"mfa_token": token, "methods": mfa::offered(&settings)})));
+            }
+        }
+        self.start_session(ctx, &settings, user, proof).await
+    }
+
+    /// As [`Svc::sign_in`], where the client can only take a session.
+    pub async fn sign_in_whole(
+        &self,
+        ctx: &Ctx,
+        user: &User,
+        proof: Proof<'_>,
+        done: &str,
+    ) -> Result<Value> {
+        let answer = self.sign_in(ctx, user, proof).await?;
+        if answer.get("mfa_required").is_some() {
+            return Err(Error::forbidden(format!("{done} Now sign in with your second step."))
+                .code("mfa_required")
+                .details(answer));
+        }
+        Ok(answer)
+    }
+
+    /// Writes a session down and gives back its tokens.
+    ///
+    /// The account must be as it was when its password was checked: a block or a new password that
+    /// came in between stops this. When someone has more sessions than allowed, the oldest end.
+    async fn start_session(
+        &self,
+        ctx: &Ctx,
+        settings: &Settings,
+        user: &User,
+        proof: Proof<'_>,
+    ) -> Result<Value> {
+        let db = &self.app.db;
+        let org = match proof.org.filter(|o| !o.is_empty()) {
+            None => None,
+            Some(slug) => {
+                let access = Access::find(db, &settings.orgs, Which::Slug(slug), &user.id)
+                    .await?
+                    .ok_or_else(|| {
+                    Error::not_found("You are not in that organization.").code("org_not_found")
+                })?;
+                access.usable(proof.aal)?;
+                Some(access)
+            }
+        };
+        drop(db);
+        let (id, refresh) = (uuid::Uuid::new_v4().to_string(), word(32));
+        let access =
+            self.access_token(settings, user, &id, proof.method, proof.aal, org.as_ref()).await;
+        let db = &self.app.db;
+        let tx = db.begin().await?;
+        // a block or a new password that came in between counts
+        let made = tx
+            .run(Sql::numbered(
+                "INSERT INTO auth.sessions (id, user_id, method, aal, org_id, ip, user_agent, \
+                    expires_at, token_until) SELECT $1, id, $3, $4, $5::bigint, $6, $7, \
+                    now() + make_interval(days => $8), now() + make_interval(secs => $9) \
+                    FROM auth.users WHERE id = $2 AND blocked_at IS NULL \
+                    AND password IS NOT DISTINCT FROM $10 FOR NO KEY UPDATE",
+                &[
+                    &id,
+                    &user.id,
+                    &proof.method,
+                    &proof.aal,
+                    &org.as_ref().map(|o| o.org.id),
+                    &ctx.ip,
+                    &ctx.agent,
+                    &(settings.session_days as i32),
+                    &(settings.access_token_seconds as f64),
+                    &user.password,
+                ],
+            ))
+            .await?;
+        if made == 0 {
+            return Err(signed_out(
+                "This account changed while you were signing in. Try again.",
+                "try_again",
+            ));
+        }
+        tx.run(sql!(
+            "INSERT INTO auth.refresh_tokens (hash, session_id) VALUES ({sha256(&refresh)}, {id})"
+        ))
+        .await?;
+        tx.run(sql!("UPDATE auth.users SET last_sign_in_at = now() WHERE id = {user.id}")).await?;
+        let over: Vec<String> = tx
+            .values(sql!(
+                "SELECT id FROM auth.sessions WHERE user_id = {user.id} \
+                    AND ended_at IS NULL AND expires_at > now() \
+                    ORDER BY created_at DESC, id OFFSET {settings.max_sessions}"
+            ))
+            .await?;
+        let over = if over.is_empty() {
+            Ended::default()
+        } else {
+            end(&tx, "id = ANY($1)", &[&over]).await?
+        };
+        history::note(&tx, ctx, true, Entry::of("sign_in", proof.method, user)).await?;
+        tx.commit().await?;
+        drop(db);
+        self.ended(over).await?;
+        Ok(wire(settings, access, refresh, &id, org.as_ref(), user))
+    }
+
+    /// Signs an access token. The project's own function may add claims to it.
+    pub async fn access_token(
+        &self,
+        settings: &Settings,
+        user: &User,
+        session: &str,
+        method: &str,
+        aal: &str,
+        org: Option<&Access>,
+    ) -> String {
+        let mut caller = user.caller(session, aal);
+        caller.org = org.map(Access::claims);
+        let about = json!({
+            "user": user.view(),
+            "session": {"id": session, "method": method, "aal": aal},
+            "org": org.map(|o| json!({"id": o.org.id, "slug": o.org.slug, "role": o.role})),
+        });
+        caller.claims = hooks::before_token(settings.hooks.before_token.as_deref(), about).await;
+        self.app.keys().sign(&crate::engine::keys::issue(
+            &caller,
+            &self.app.settings.public_url,
+            settings.access_token_seconds,
+        ))
+    }
+}
+
+/// What an app gets after signing in or refreshing.
+pub fn wire(
+    settings: &Settings,
+    access: String,
+    refresh: String,
+    session: &str,
+    org: Option<&Access>,
+    user: &User,
+) -> Value {
+    json!({
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "bearer",
+        "expires_in": settings.access_token_seconds,
+        "expires_at": chrono::Utc::now().timestamp() + settings.access_token_seconds,
+        "session_id": session,
+        "org": org.map(|o| &o.org.slug),
+        "org_role": org.map(|o| &o.role),
+        "user": user.view(),
+    })
+}
