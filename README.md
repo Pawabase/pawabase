@@ -1,48 +1,67 @@
+<p align="center"><img src="badges/banner.png" alt="Pawabase: your whole backend, in one place" width="100%"></p>
+
+<p align="center"><a href="https://nobus.io"><img src="badges/host-on-nobus.png" alt="Host Pawabase on Nobus" height="44"></a></p>
+
 # Pawabase
 
-A backend in one program beside Postgres: a data API, sign-in, functions, a queue and schedules, webhooks, realtime and files, with Studio to run it from.
+**Your whole backend, in one place. You build the app, we've done the rest.**
 
-- **One Rust program and Postgres.** No Redis, no workers, no other services. Postgres holds the data, the queue and the events.
-- **Policies** are written once as data, and become part of the SQL, so a list is filtered in the database.
-- **Functions** run in Spin, in a process of their own that knows no database password and no key. They start for a request, an event, a schedule or a queued job.
+Every new app starts with the same two months: sign-in, a database, an API, file uploads, live updates, and the job that has to run at midnight. Nobody ever downloaded an app for any of that.
 
-## Start
+Pawabase gives you all of it on day one. It's an open-source backend as a service that you can run anywhere, with a dashboard your whole team can use.
 
-```sh
-./setup.sh               # writes .env with new secrets
-docker compose up -d
-```
+**Skip the plumbing. Ship the app.**
 
-Open `http://localhost:8000` and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`. Apps use the same address, with `PUBLISHABLE_KEY`.
+## What you get
 
-On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED_PROXIES=1`), or let it serve HTTPS itself: `TLS_LISTEN=0.0.0.0:8443` with `TLS_DOMAINS=api.example.com`
-(a certificate is fetched and renewed; port 443 must reach it), or with `TLS_CERT` and `TLS_KEY`.
+- 🔑 **Sign-in, sorted.** Passwords, passkeys, magic links, Google and GitHub, teams and roles.
+- 🗂️ **A database with an API already on it.** Make a table, and your app can use it straight away.
+- 🛡️ **Rules in one place.** Say who can see and change what, once, and it holds everywhere.
+- ⚡ **Functions.** Write a little code and run it when someone calls, when something happens, or every Monday at nine.
+- 📡 **Realtime.** Chat, live orders, who's online. Everyone sees it the moment it happens.
+- 🖼️ **Files.** Upload, share and resize pictures, on your own disk or in S3.
+- 💌 **Email and webhooks.** Send the receipt, hear about the payment, and try again when something is down.
+- 🎛️ **Studio.** One friendly dashboard for your data, your users and everything that happened today.
 
-## Settings
+## Small server? No problem
 
-| Name | What | Unless set |
-| --- | --- | --- |
-| `DATABASE_URL` | Postgres 16 or later; the role must own the database | needed |
-| `PAWABASE_SECRET` | 32 or more characters; seals everything secret in the database. Losing it loses them | needed |
-| `PUBLIC_URL` | where people reach it | `http://localhost:8000` |
-| `PUBLISHABLE_KEY`, `SECRET_KEY` | the first API keys | made at the first start |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the first person in Studio | a code in the log |
-| `ALLOWED_ORIGINS` | websites that may call it from a browser | any |
-| `TRUSTED_PROXIES` | how many proxies are in front | 0 |
-| `RATE_PER_MINUTE` | requests one address may make | no limit |
-| `MAX_BODY_MB`, `STATEMENT_TIMEOUT_MS`, `DATABASE_CONNECTIONS` | limits | 10, 15000, 4 for each CPU |
-| `FUNCTIONS`, `FUNCTIONS_MEMORY_MB`, `FUNCTIONS_TIMEOUT`, `FUNCTIONS_AT_ONCE`, `FUNCTIONS_PRIVATE_NETWORK` | functions | on, 64, 30 s, 8 for each CPU, off |
-| `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PREFIX` | where files are kept | the `DATA` folder |
-| `SMTP_URL`, `MAIL_FROM` | sending sign-in email | none is sent |
-| `LOG`, `LOG_FORMAT=json` | what is logged | `info` |
+Pawabase is one program and a Postgres database. That's the whole list. It starts in seconds and is happy on a 512 MB server, so your side project doesn't need a big project's bill.
 
-## Work on it
+And because it's plain Postgres underneath, your data is always yours to take.
+
+## Try it
+
+You only need Docker.
 
 ```sh
-docs/test-db.sh          # a Postgres for the tests
-cargo test
+git clone https://github.com/Pawabase/pawabase && cd pawabase
+./setup.sh
+IMAGE=pawabase/pawabase:2.0.0 docker compose up -d
 ```
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, and what happens to a request
-- [docs/BUILDING.md](docs/BUILDING.md): where code goes, and the rules it keeps to
-- [docs/API.md](docs/API.md): every address
+Open <http://localhost:8000> and sign in with the `ADMIN_PASSWORD` that `setup.sh` put in `.env`. That's your backend. Go and build something.
+
+Putting it on a real server? [Settings](docs/SETTINGS.md) covers HTTPS, file storage and email.
+
+> **Coming from 1.x?** Version 2 is a new program, and there's no way to move a 1.x project to it yet. Stay on your current version for now.
+
+## Don't want to run it yourself?
+
+[Pawabase Cloud](https://pawabase.com) hosts Pawabase for you. Prefer your own server? We like [Nobus](https://nobus.io), a cloud in Lagos.
+
+## Who's behind this
+
+A handful of developers with very little money and a lot of care. If Pawabase saves you a weekend, give it a star, tell a friend, or send us an idea. It matters more than you'd think.
+
+## Join in
+
+- Found a bug or missing something? [Open an issue](https://github.com/Pawabase/pawabase/issues/new/choose).
+- Found a security problem? Please [tell us privately](SECURITY.md).
+- Want to work on the code? Start with [how it's built](docs/ARCHITECTURE.md) and [where things go](docs/BUILDING.md). Every address is in the [API list](docs/API.md).
+- Writing Rust? The pieces underneath are packages of their own: meet [AX1S](crates/ax1s/README.md).
+
+Everyone is welcome, and we ask everyone to be [kind](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE).
