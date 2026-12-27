@@ -18,4 +18,4 @@ SECRET_KEY=pb_sk_$(word 40)
 ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
 ADMIN_PASSWORD=$(word 20)
 EOF
-echo "Wrote .env. Start with: docker compose up -d   Then open ${PUBLIC_URL:-http://localhost:$port}/studio/ and sign in with ADMIN_EMAIL and ADMIN_PASSWORD from .env"
+echo "Wrote .env. Start with: docker compose up -d   Then open ${PUBLIC_URL:-http://localhost:$port} and sign in with ADMIN_EMAIL and ADMIN_PASSWORD from .env"

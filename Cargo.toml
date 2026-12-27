@@ -5,35 +5,36 @@ exclude = ["bench"]
 
 # For the packages in crates/ax1s. Each may leave this and have a version of its own.
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/Pawabase/pawabase"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 
 [workspace.dependencies]
-ax1s-core = { path = "crates/ax1s/core", version = "0.1.0" }
-ax1s-http = { path = "crates/ax1s/http", version = "0.1.0" }
-ax1s-http-macros = { path = "crates/ax1s/http-macros", version = "0.1.0" }
-ax1s-middleware = { path = "crates/ax1s/middleware", version = "0.1.0" }
-ax1s-validate = { path = "crates/ax1s/validate", version = "0.1.0" }
-ax1s-validate-macros = { path = "crates/ax1s/validate-macros", version = "0.1.0" }
-ax1s-db = { path = "crates/ax1s/db", version = "0.1.0", default-features = false }
-ax1s-db-macros = { path = "crates/ax1s/db-macros", version = "0.1.0" }
-ax1s-migrate = { path = "crates/ax1s/migrate", version = "0.1.0" }
-ax1s-migrate-macros = { path = "crates/ax1s/migrate-macros", version = "0.1.0" }
-ax1s-queue = { path = "crates/ax1s/queue", version = "0.1.0" }
-ax1s-queue-macros = { path = "crates/ax1s/queue-macros", version = "0.1.0" }
-ax1s-realtime = { path = "crates/ax1s/realtime", version = "0.1.0" }
-ax1s-auth = { path = "crates/ax1s/auth", version = "0.1.0" }
-ax1s-image = { path = "crates/ax1s/image", version = "0.1.0" }
-ax1s-storage = { path = "crates/ax1s/storage", version = "0.1.0" }
-ax1s-scheduler = { path = "crates/ax1s/scheduler", version = "0.1.0" }
-ax1s-cache = { path = "crates/ax1s/cache", version = "0.1.0" }
-ax1s-dns = { path = "crates/ax1s/dns", version = "0.1.0" }
+ax1s-core = { path = "crates/ax1s/core", version = "0.0.1" }
+ax1s-http = { path = "crates/ax1s/http", version = "0.0.1" }
+ax1s-http-macros = { path = "crates/ax1s/http-macros", version = "0.0.1" }
+ax1s-middleware = { path = "crates/ax1s/middleware", version = "0.0.1" }
+ax1s-validate = { path = "crates/ax1s/validate", version = "0.0.1" }
+ax1s-validate-macros = { path = "crates/ax1s/validate-macros", version = "0.0.1" }
+ax1s-db = { path = "crates/ax1s/db", version = "0.0.1", default-features = false }
+ax1s-db-macros = { path = "crates/ax1s/db-macros", version = "0.0.1" }
+ax1s-migrate = { path = "crates/ax1s/migrate", version = "0.0.1" }
+ax1s-migrate-macros = { path = "crates/ax1s/migrate-macros", version = "0.0.1" }
+ax1s-queue = { path = "crates/ax1s/queue", version = "0.0.1" }
+ax1s-queue-macros = { path = "crates/ax1s/queue-macros", version = "0.0.1" }
+ax1s-realtime = { path = "crates/ax1s/realtime", version = "0.0.1" }
+ax1s-auth = { path = "crates/ax1s/auth", version = "0.0.1" }
+ax1s-image = { path = "crates/ax1s/image", version = "0.0.1" }
+ax1s-storage = { path = "crates/ax1s/storage", version = "0.0.1" }
+ax1s-scheduler = { path = "crates/ax1s/scheduler", version = "0.0.1" }
+ax1s-cache = { path = "crates/ax1s/cache", version = "0.0.1" }
+ax1s-dns = { path = "crates/ax1s/dns", version = "0.0.1" }
 
 base64 = "0.22"
 brotli = "8"
@@ -76,7 +77,7 @@ uuid = "1"
 [package]
 name = "pawabase"
 description = "A backend in one program beside Postgres"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

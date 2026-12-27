@@ -6,7 +6,8 @@
 use std::path::Path;
 
 use ax1s_http::{
-    Folder, HeaderName, HeaderValue, Html, IntoResponse, Method, Request, Response, header,
+    Folder, HeaderName, HeaderValue, Html, IntoResponse, Method, Redirect, Request, Response,
+    header,
 };
 use bytes::Bytes;
 
@@ -90,6 +91,10 @@ impl Pages {
     pub async fn answer(&self, request: Request) -> Response {
         let (method, path) = (request.method(), request.uri().path());
         let Some(built) = &self.0 else { return super::nothing().await.into_response() };
+        // Studio is at `/`. Whoever guesses finds it.
+        if matches!(path, "/studio" | "/studio/") {
+            return dress(Redirect::to("/").into_response(), path);
+        }
         if let Some(file) = built.files.find(method, path, request.headers()).await {
             return dress(file, path);
         }

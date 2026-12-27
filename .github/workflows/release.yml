@@ -1,0 +1,41 @@
+# A tag such as 2.0.0 builds the image for both kinds of processor and puts it on Docker Hub.
+# `latest` is not moved: it is still the Python version, and there is no way from that one to this.
+name: release
+on:
+  push: {tags: ["[0-9]+.[0-9]+.[0-9]+"]}
+
+permissions: {contents: write}
+env: {IMAGE: pawabase/pawabase}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, on: ubuntu-latest}
+          - {arch: arm64, on: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: {username: "${{ secrets.DOCKERHUB_USERNAME }}", password: "${{ secrets.DOCKERHUB_TOKEN }}"}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: false
+          build-args: JOBS=4
+          tags: ${{ env.IMAGE }}:${{ github.ref_name }}-${{ matrix.arch }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with: {username: "${{ secrets.DOCKERHUB_USERNAME }}", password: "${{ secrets.DOCKERHUB_TOKEN }}"}
+      - run: docker buildx imagetools create -t $IMAGE:$TAG $IMAGE:$TAG-amd64 $IMAGE:$TAG-arm64
+        env: {TAG: "${{ github.ref_name }}"}
+      - run: gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes "One program beside Postgres. There is no upgrade from 1.x. Image - docker pull $IMAGE:$TAG"
+        env: {TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}"}
