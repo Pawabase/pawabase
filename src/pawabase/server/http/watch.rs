@@ -78,7 +78,7 @@ pub async fn watch(log: Arc<Log>, request: Request, next: Next) -> Response {
 
     let ctx = response.extensions().get::<Ctx>();
     let by_studio = ctx.is_some_and(|ctx| matches!(ctx.credential, Credential::Studio { .. }));
-    if by_studio || path == "/healthz" {
+    if by_studio || matches!(path.as_str(), "/healthz" | "/health") {
         return response;
     }
 

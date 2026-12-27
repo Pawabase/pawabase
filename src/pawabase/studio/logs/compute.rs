@@ -7,8 +7,14 @@ use crate::engine::Result;
 use chrono::{TimeDelta, Utc};
 use serde_json::{Value, json};
 
+use crate::control::request_log::naming::PARTS;
 use crate::studio::client::Studio;
 use crate::studio::logs::times::{said, slot, step_for};
+
+/// After so many seconds without a number, a program is not reporting any more.
+const SILENT: f64 = 150.0;
+/// The name this program writes its numbers under.
+const PROGRAM: &str = "pawabase";
 
 /// Each process with its latest numbers, its highest, and a chart. One that wrote nothing for 150 seconds is not reporting any more.
 pub async fn compute(studio: &Studio, minutes: i64) -> Result<Value> {
@@ -47,12 +53,21 @@ pub async fn compute(studio: &Studio, minutes: i64) -> Result<Value> {
         .iter()
         .map(|row| (row.get(0), row.get(1)))
         .collect();
+    // The parts are one program and run or stop together. Studio lists each by its name.
+    let seen = |name: &str| ages.get(name).is_some_and(|age| *age < SILENT);
+    let program = seen(PROGRAM);
+    if program {
+        for part in PARTS {
+            all.entry(part.into()).or_default();
+        }
+    }
+    let running = |name: &str| seen(name) || program && PARTS.contains(&name);
     Ok(json!({
         "window_minutes": minutes,
         "step_seconds": step,
         "services": all.iter().map(|(name, series)| json!({
             "service": name, "latest": series.iter().filter_map(|(k, v)| Some((k.clone(), v.last()?.1))).collect::<BTreeMap<_, _>>(), "peak": series.iter().map(|(k, v)| (k.clone(), v.iter().map(|p| p.2).fold(0.0, f64::max))).collect::<BTreeMap<_, _>>(),
-            "series": series.iter().map(|(k, v)| (k.clone(), v.iter().map(|(t, avg, max)| json!({"t": said(*t), "avg": avg, "max": max})).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>(), "seconds_since_seen": ages.get(name), "reporting": ages.get(name).is_some_and(|a| *a < 150.0),
+            "series": series.iter().map(|(k, v)| (k.clone(), v.iter().map(|(t, avg, max)| json!({"t": said(*t), "avg": avg, "max": max})).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>(), "seconds_since_seen": ages.get(name), "reporting": running(name),
         })).collect::<Vec<_>>()
     }))
 }

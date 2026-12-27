@@ -30,6 +30,12 @@ pub fn routes() -> Routes {
     routes![
         // Is it up? `healthz` only says the program answers; `status` asks the database too.
         status::healthz,
+        status::health,
+        status::project,
+        status::auth,
+        status::storage,
+        status::realtime,
+        status::mail,
         status::status,
         // The project at a glance.
         overview::overview,

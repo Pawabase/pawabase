@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/shared/ui";
 
-/** The password screen of a self-hosted Studio: the operator password is the instance's ADMIN_TOKEN, checked by the studio service. */
+/** The password screen of a self-hosted Studio: the operator password is the instance's ADMIN_PASSWORD, checked by the studio service. */
 export default function OperatorLogin({ project, onSignedIn }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -32,7 +32,7 @@ export default function OperatorLogin({ project, onSignedIn }) {
         </label>
         {error && <p role="alert" className="type-caption text-danger">{error}</p>}
         <Button variant="primary" type="submit" className="w-full" busy={busy} disabled={!password || busy}>Open Studio</Button>
-        <p className="type-caption">It is the ADMIN_TOKEN in this instance's .env.</p>
+        <p className="type-caption">It is the ADMIN_PASSWORD in this instance's .env.</p>
       </form>
     </main>
   );

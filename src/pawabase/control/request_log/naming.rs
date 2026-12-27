@@ -11,6 +11,10 @@ use regex::Regex;
 const MOST_PARTS: usize = 7;
 const LONGEST_PART: usize = 60;
 
+/// Every name that [`known_as`] gives.
+pub const PARTS: [&str; 7] =
+    ["tablo", "idhub", "storage_api", "functions", "realtime", "mail", "control"];
+
 /// What Studio calls each part. The names are those of the services Pawabase had before it was one
 /// program, and Studio still asks by them.
 pub fn known_as(service: &str) -> &'static str {

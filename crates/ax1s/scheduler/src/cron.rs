@@ -12,11 +12,12 @@ use std::fmt;
 /// as those of your users in a database.
 ///
 /// ```
-/// use ax1s_scheduler::{CronTimes, DateTime, Tz};
+/// use ax1s_scheduler::{CronTimes, Tz};
 ///
 /// let mondays = CronTimes::read("0 9 * * mon")?;
 /// let zone: Tz = "Africa/Lagos".parse().unwrap();
-/// let saturday = DateTime::parse_from_rfc3339("2026-12-26T12:00:00Z").unwrap().with_timezone(&zone);
+/// let saturday = chrono::DateTime::parse_from_rfc3339("2026-12-26T12:00:00Z").unwrap();
+/// let saturday = saturday.with_timezone(&zone);
 /// assert_eq!(mondays.after(saturday).unwrap().to_rfc3339(), "2026-12-28T09:00:00+01:00");
 /// # ax1s_core::Result::<()>::Ok(())
 /// ```

@@ -19,7 +19,9 @@ async fn keys_settings_and_the_log() {
     let router = crate::parts::parts(&app).await.unwrap();
     let admin = Client::new(&app, router, SECRET);
     let app_key = admin.with(PUBLISHABLE, None);
-    ok!(admin.with("", None).get("/healthz").await, 200);
+    for path in ["healthz", "health", "health/v1", "auth/v1/health", "storage/v1/health"] {
+        ok!(admin.with("", None).get(&format!("/{path}")).await, 200);
+    }
     for path in ["overview", "logs", "keys", "audit", "events", "settings"] {
         ok!(admin.get(&format!("/control/v1/{path}")).await, 200);
         ok!(app_key.get(&format!("/control/v1/{path}")).await, 403);

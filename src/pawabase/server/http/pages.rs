@@ -30,7 +30,7 @@ const RULES: &str = concat!(
     "object-src 'none'",
 );
 /// Where the API is. A wrong address there is a 404, not a page.
-const API: [&str; 11] = [
+const API: [&str; 12] = [
     "rest",
     "auth",
     "mail",
@@ -40,6 +40,7 @@ const API: [&str; 11] = [
     "storage",
     "control",
     "logs",
+    "health",
     "healthz",
     "openapi.json",
 ];
@@ -55,7 +56,7 @@ fn is_page(path: &str) -> bool {
     let first = parts.next().unwrap_or_default();
     let second = parts.next().unwrap_or_default();
     let has_version = second == "v1" || second.starts_with("v1.");
-    let has_no_version = matches!(first, "healthz" | "openapi.json");
+    let has_no_version = matches!(first, "health" | "healthz" | "openapi.json");
     !(API.contains(&first) && (has_version || has_no_version))
 }
 
