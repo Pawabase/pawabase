@@ -41,7 +41,7 @@ enum Kind {
     /// only make a `&Request` something that can be kept across an `await`.
     Incoming(Mutex<Incoming>, usize),
     Stream(Mutex<BoxStream<'static, Result<Bytes>>>),
-    Other(Mutex<Pin<Box<dyn http_body::Body<Data = Bytes, Error = Error> + Send>>>),
+    Other(Mutex<Pin<Box<dyn http_body::Body<Data = Bytes, Error = Error> + Send>>>, usize),
 }
 
 impl Body {
@@ -63,7 +63,7 @@ impl Body {
 
     /// The body of another library.
     pub fn new(body: impl http_body::Body<Data = Bytes, Error = Error> + Send + 'static) -> Self {
-        Self(Kind::Other(Mutex::new(Box::pin(body))))
+        Self(Kind::Other(Mutex::new(Box::pin(body)), usize::MAX))
     }
 
     /// The same body, which ends when this happens.
@@ -96,8 +96,13 @@ impl Body {
     /// Takes this much, whatever `max_body` of the app says: for a route that takes files. Say it
     /// before reading.
     pub fn limit(mut self, most: impl IntoSize) -> Self {
-        if let Kind::Incoming(_, left) = &mut self.0 {
-            *left = most.into_size();
+        let most = most.into_size();
+        match &mut self.0 {
+            Kind::Incoming(_, left) | Kind::Other(_, left) => *left = most,
+            Kind::Full(bytes) if bytes.len() > most => {
+                return Self::stream(futures_util::stream::iter([Err::<Bytes, _>(too_large())]));
+            }
+            _ => {}
         }
         self
     }
@@ -194,7 +199,17 @@ impl http_body::Body for Body {
             Kind::Stream(stream) => {
                 stream.get_mut().poll_next_unpin(cx).map(|piece| piece.map(|p| p.map(Frame::data)))
             }
-            Kind::Other(body) => body.get_mut().as_mut().poll_frame(cx),
+            Kind::Other(body, left) => {
+                let frame = ready!(body.get_mut().as_mut().poll_frame(cx));
+                let size = frame.as_ref().and_then(|frame| frame.as_ref().ok()?.data_ref());
+                let size = size.map_or(0, Bytes::len);
+                if size > *left {
+                    self.0 = Kind::Empty;
+                    return Poll::Ready(Some(Err(too_large())));
+                }
+                *left -= size;
+                Poll::Ready(frame)
+            }
         }
     }
 
@@ -212,7 +227,7 @@ impl http_body::Body for Body {
             Kind::Full(bytes) => SizeHint::with_exact(bytes.len() as u64),
             Kind::Incoming(body, _) => body.lock().size_hint(),
             Kind::Stream(_) => SizeHint::default(),
-            Kind::Other(body) => body.lock().size_hint(),
+            Kind::Other(body, _) => body.lock().size_hint(),
         }
     }
 }

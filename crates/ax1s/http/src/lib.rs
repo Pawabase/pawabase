@@ -29,6 +29,7 @@
 //! speaks `http` fits.
 
 mod answer;
+mod app;
 mod axis;
 mod body;
 mod chain;
@@ -47,9 +48,10 @@ mod serve;
 mod shared;
 mod test;
 
-pub use answer::{Event, Html, IntoEvent, IntoResponse, Redirect, Sse};
+pub use answer::{Event, Failed, Html, IntoEvent, IntoResponse, Redirect, Sse};
+pub use app::App;
 pub use ax1s_core::{Error, OrError, Result};
-pub use ax1s_http_macros::{Input, delete, get, head, patch, post, put, route};
+pub use ax1s_http_macros::{Input, any, delete, get, head, patch, post, put, route};
 pub use axis::Axis;
 pub use body::Body;
 pub use chain::{Middleware, Next};
@@ -66,7 +68,7 @@ pub use http::{
 };
 pub use json::Json;
 pub use options::Options;
-pub use routes::{Routed, Routes, delete, get, head, patch, post, put, route};
+pub use routes::{Routed, Routes, any, delete, get, head, patch, post, put, route};
 pub use shared::Needs;
 pub use test::{Reply, TestApp, TestRequest};
 

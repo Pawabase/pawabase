@@ -21,6 +21,8 @@ pub(crate) struct Endless;
 pub(crate) struct Router {
     /// One tree for each method, the ones asked for most first.
     trees: Vec<(Method, matchit::Router<Target>)>,
+    /// What answers any method.
+    any: matchit::Router<Target>,
     missing: Arc<Chain>,
     not_allowed: Arc<Chain>,
     shared: Arc<Shared>,
@@ -48,8 +50,10 @@ impl Router {
             Arc::new(Chain { layers, end })
         };
         let mut trees: Vec<(Method, matchit::Router<Target>)> = Vec::new();
+        let mut any = matchit::Router::new();
         for route in routes.list {
-            let name = format!("{} {}", route.method, route.path);
+            let method = route.method.as_ref().map_or("any method at", |method| method.as_str());
+            let name = format!("{method} {}", route.path);
             if let Some(need) = route.needs.list.iter().find(|need| !shared.has(need.id)) {
                 let hint = match need.guessed {
                     true => " Or derive `Input` for it, if it comes with the request.",
@@ -70,13 +74,16 @@ impl Router {
                 pattern: Arc::new(Pattern { text: route.path.clone(), names }),
                 chain: around(route.layers, route.end),
             };
-            let tree = match trees.iter().position(|(method, _)| *method == route.method) {
-                Some(i) => &mut trees[i].1,
-                None => {
-                    trees.push((route.method, matchit::Router::new()));
-                    let last = trees.len() - 1;
-                    &mut trees[last].1
-                }
+            let tree = match route.method {
+                None => &mut any,
+                Some(wanted) => match trees.iter().position(|(method, _)| *method == wanted) {
+                    Some(i) => &mut trees[i].1,
+                    None => {
+                        trees.push((wanted, matchit::Router::new()));
+                        let last = trees.len() - 1;
+                        &mut trees[last].1
+                    }
+                },
             };
             tree.insert(route.path, target).map_err(|error| match error {
                 matchit::InsertError::Conflict { with } => Error::internal(format!(
@@ -87,6 +94,7 @@ impl Router {
         }
         Ok(Self {
             trees,
+            any,
             missing: around(vec![], fallback.unwrap_or_else(|| Arc::new(Missing))),
             not_allowed: around(vec![], Arc::new(NotAllowed)),
             shared: Arc::new(shared),
@@ -140,6 +148,7 @@ impl Router {
         };
         of(req.method())
             .or_else(|| if req.method() == Method::HEAD { of(&Method::GET) } else { None })
+            .or_else(|| self.any.at(path).ok())
     }
 
     /// The methods this path does have.

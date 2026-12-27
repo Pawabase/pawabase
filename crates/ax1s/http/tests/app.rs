@@ -134,3 +134,44 @@ async fn layers_go_around_everything_in_order() {
     assert_eq!(app.get("/me").await.status(), 401);
     assert_eq!(app.get("/me").header("x-user", "1").await.text(), "Ada");
 }
+
+#[any("/echo/{*rest}")]
+async fn echo(method: Method, rest: String, body: Body) -> Result<String> {
+    let body = String::from_utf8_lossy(&body.bytes("1kb").await?).into_owned();
+    Ok(format!("{method} {rest} {body}"))
+}
+
+#[tokio::test]
+async fn any_method_and_limits_of_their_own() {
+    let app = Axis::new(options! {
+        routes: [
+            echo,
+            get("/echo/{*rest}", async || "mine"),
+            routes![post("/small", async |body: String| body)].max_body("4b"),
+        ],
+    });
+    let app = app.test();
+    assert_eq!(app.put("/echo/a/b").body("x").await.text(), "PUT a/b x");
+    assert_eq!(app.request("PURGE".parse().unwrap(), "/echo/a").await.text(), "PURGE a ");
+    // the route that says which method goes first
+    assert_eq!(app.get("/echo/a").await.text(), "mine");
+    assert_eq!(app.post("/small").body("four").await.text(), "four");
+    let reply = app.post("/small").body("fives").await;
+    assert_eq!(reply.status(), 413);
+}
+
+#[tokio::test]
+async fn an_app_answers_from_inside() {
+    let app = Axis::new(options! {
+        routes: [get("/who", async |Given(who): Given<&'static str>| who)],
+    });
+    let app = app.ready().unwrap();
+    let mut req = Request::default();
+    *req.uri_mut() = "/who".parse().unwrap();
+    let failed = app.send(req).await;
+    assert_eq!(failed.extensions().get::<Failed>().unwrap().code, "internal");
+    let mut req = Request::default();
+    *req.uri_mut() = "/who".parse().unwrap();
+    req.extensions_mut().insert("Ada");
+    assert_eq!(app.send(req).await.into_body().bytes("1kb").await.unwrap(), "Ada");
+}

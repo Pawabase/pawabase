@@ -28,6 +28,13 @@ methods! {
     head HEAD;
 }
 
+/// See `ax1s_http::any`.
+#[proc_macro_attribute]
+pub fn any(arguments: TokenStream, function: TokenStream) -> TokenStream {
+    let written = route::with_any(arguments.into());
+    done(written.and_then(|written| route::expand(written, function.into())))
+}
+
 /// See `ax1s_http::route`.
 #[proc_macro_attribute]
 pub fn route(arguments: TokenStream, function: TokenStream) -> TokenStream {

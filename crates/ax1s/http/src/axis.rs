@@ -1,6 +1,7 @@
 //! The app, and how it runs.
 
-use crate::{Options, Result, TestApp, router::Router, serve};
+use crate::{App, Options, Result, TestApp, router::Router, serve};
+use std::sync::Arc;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 /// An app. Say what it is made of, and let it listen.
@@ -50,6 +51,12 @@ impl Axis {
     ) -> Result {
         let settings = self.0.settings;
         serve::run(self.build()?, listener, settings, stop).await
+    }
+
+    /// The app without a port, for asking it from inside the program. Bodies have no limit here but
+    /// that of [`Routes::max_body`](crate::Routes::max_body): what comes from inside is ours.
+    pub fn ready(self) -> Result<App> {
+        Ok(App(Arc::new(self.build()?)))
     }
 
     /// The app without a port, for tests.

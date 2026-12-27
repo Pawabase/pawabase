@@ -62,6 +62,8 @@ async fn list(page: Option<u32>) -> String {
 
 `Input` reads and checks: everything that is wrong is answered at once, before your code runs. The checks are those of `ax1s-validate`, and `#[serde(…)]` works as always. On `struct UserId(i64)`, or on an enum of names, it makes one value that can stand in an address.
 
+`#[any("/path")]` answers every method that has no route of its own there.
+
 For arguments of your own, implement `FromParts` or `FromRequest`.
 
 ## Answers
@@ -144,9 +146,9 @@ let app = Axis::new(options! {
 | `max_connections` | more have to wait | 50,000 |
 | `drain` | how long open requests may take when it stops | 30 s |
 
-A route that takes files can have more than `max_body`: read them with `body.limit("5gb")`, a piece at a time.
+A route that takes files can have more than `max_body`: read them with `body.limit("5gb")`, a piece at a time. `routes![…].max_body("50mb")` says it for some routes.
 
-`listen` stops on Ctrl-C and SIGTERM. `serve(listener)` takes a port that is open already, and `serve_until(listener, future)` stops when you say so. `test()` gives the app without a port, for tests.
+`listen` stops on Ctrl-C and SIGTERM. `serve(listener)` takes a port that is open already, and `serve_until(listener, future)` stops when you say so. `ready()` gives the app without a port, to ask it from inside the program or to put it behind another server, and `test()` the same for tests.
 
 ## Good to know
 

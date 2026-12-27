@@ -12,7 +12,8 @@ use syn::{
 
 /// What stands in the attribute.
 pub struct Written {
-    method: Ident,
+    /// `None` is any.
+    method: Option<Ident>,
     path: LitStr,
     status: Option<LitInt>,
     socket: Option<Socket>,
@@ -30,14 +31,19 @@ impl Parse for Written {
     fn parse(input: ParseStream) -> Result<Self> {
         let method: Ident = input.parse()?;
         input.parse::<Token![,]>()?;
-        rest(method, input)
+        rest(Some(method), input)
     }
 }
 
 /// `#[get("/")]`
 pub fn with_method(method: &str, arguments: TokenStream) -> Result<Written> {
     let method = Ident::new(method, Span::call_site());
-    (|input: ParseStream| rest(method.clone(), input)).parse2(arguments)
+    (|input: ParseStream| rest(Some(method.clone()), input)).parse2(arguments)
+}
+
+/// `#[any("/")]`
+pub fn with_any(arguments: TokenStream) -> Result<Written> {
+    (|input: ParseStream| rest(None, input)).parse2(arguments)
 }
 
 /// `#[ws("/")]`
@@ -63,7 +69,7 @@ pub fn with_socket(arguments: TokenStream) -> Result<Written> {
             }
         }
         let method = Ident::new("GET", Span::call_site());
-        Ok(Written { method, path, status: None, socket: Some(socket) })
+        Ok(Written { method: Some(method), path, status: None, socket: Some(socket) })
     };
     read.parse2(arguments)
 }
@@ -79,7 +85,7 @@ fn path(input: ParseStream) -> Result<LitStr> {
     Ok(path)
 }
 
-fn rest(method: Ident, input: ParseStream) -> Result<Written> {
+fn rest(method: Option<Ident>, input: ParseStream) -> Result<Written> {
     let path = path(input)?;
     let mut status = None;
     while !input.is_empty() {
@@ -152,6 +158,13 @@ pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
         });
     }
 
+    let some = quote!(::core::option::Option::Some);
+    let (method, body) = match &method {
+        Some(method) => {
+            (quote!(#some(::ax1s_http::Method::#method)), quote!(::ax1s_http::Method::#method))
+        }
+        None => (quote!(::core::option::Option::None), quote!(::ax1s_http::Method::POST)),
+    };
     let wait = sig.asyncness.map(|_| quote!(.await));
     let output = match &sig.output {
         syn::ReturnType::Type(_, ty) => ty.span(),
@@ -210,9 +223,9 @@ pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
                     ByText as _, Empty as _, Maybe as _, MaybeReady as _, Ready as _,
                     TextInPath as _, Tried as _, Values as _, WithStatus as _,
                 };
-                let mut #needs = ::ax1s_http::Needs::of(&::ax1s_http::Method::#method);
+                let mut #needs = ::ax1s_http::Needs::of(&#body);
                 #asks
-                #private::made(::ax1s_http::Method::#method, #path, #needs, |req: ::ax1s_http::Request| {
+                #private::made(#method, #path, #needs, |req: ::ax1s_http::Request| {
                     async move {
                         let mut #asked = #private::Asked::new(req);
                         #run

@@ -1,11 +1,12 @@
 //! Routes, which can be put together from parts.
 
 use crate::{
-    Handler, Middleware, Request, Response,
+    Handler, Middleware, Next, Request, Response,
     chain::{Answering, Layer},
     handler::{Endpoint, Known},
     shared::Needs,
 };
+use ax1s_core::IntoSize;
 use http::Method;
 use std::{marker::PhantomData, sync::Arc};
 
@@ -37,7 +38,8 @@ pub struct Routes {
 }
 
 pub(crate) struct Route {
-    pub method: Method,
+    /// `None` is any.
+    pub method: Option<Method>,
     pub path: String,
     pub end: Arc<dyn Endpoint>,
     pub needs: Needs,
@@ -80,6 +82,18 @@ impl Routes {
         self.layers.push(Arc::new(middleware));
         self
     }
+
+    /// Lets these routes take bodies of this size, whatever `max_body` of the app says.
+    ///
+    /// ```
+    /// use ax1s_http::{post, routes};
+    ///
+    /// let files = routes![post("/files", async |file: String| file)].max_body("50mb");
+    /// ```
+    pub fn max_body(self, size: impl IntoSize) -> Self {
+        let size = size.into_size();
+        self.wrap(move |req: Request, next: Next| next.run(req.map(|body| body.limit(size))))
+    }
 }
 
 macro_rules! functions {
@@ -110,12 +124,26 @@ functions! {
 pub fn route<A: 'static, H: Handler<A>>(method: Method, path: &str, handler: H) -> Routes {
     let mut needs = Needs::of(&method);
     H::needs(&mut needs);
-    single(method, path, needs, Arc::new(Known(handler, PhantomData)))
+    single(Some(method), path, needs, Arc::new(Known(handler, PhantomData)))
+}
+
+/// Answers every method that has no route of its own on this path. Above a function it is
+/// `#[any("/")]`; take a `Method` to know which it was.
+///
+/// ```
+/// use ax1s_http::{Method, any, routes};
+///
+/// let routes = routes![any("/echo", async |method: Method| method.to_string())];
+/// ```
+pub fn any<A: 'static, H: Handler<A>>(path: &str, handler: H) -> Routes {
+    let mut needs = Needs::of(&Method::POST);
+    H::needs(&mut needs);
+    single(None, path, needs, Arc::new(Known(handler, PhantomData)))
 }
 
 /// What the macros make of a function.
 #[doc(hidden)]
-pub fn made<F, Later>(method: Method, path: &str, needs: Needs, answer: F) -> Routes
+pub fn made<F, Later>(method: Option<Method>, path: &str, needs: Needs, answer: F) -> Routes
 where
     F: Fn(Request) -> Later + Send + Sync + 'static,
     Later: Future<Output = Response> + Send + 'static,
@@ -135,7 +163,7 @@ where
     }
 }
 
-fn single(method: Method, path: &str, needs: Needs, end: Arc<dyn Endpoint>) -> Routes {
+fn single(method: Option<Method>, path: &str, needs: Needs, end: Arc<dyn Endpoint>) -> Routes {
     let route = Route { method, path: joined("", path), end, needs, layers: Vec::new() };
     Routes { list: vec![route], layers: Vec::new() }
 }

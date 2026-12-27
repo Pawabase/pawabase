@@ -139,8 +139,37 @@ impl IntoResponse for Error {
             tracing::error!("{self:?}");
         }
         let status = StatusCode::from_u16(self.status());
-        (status.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), Json(self.body())).into_response()
+        let status = status.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let mut answer = (status, Json(self.body())).into_response();
+        answer.extensions_mut().insert(Failed {
+            code: self.code_str().to_owned(),
+            message: self.message().to_owned(),
+        });
+        answer
     }
+}
+
+/// What went wrong, left in the extensions of an answer that was made of an [`Error`]: for a log
+/// around the app, so that it does not have to read the body.
+///
+/// ```
+/// use ax1s_http::{Failed, Next, Request, Response};
+///
+/// async fn log(req: Request, next: Next) -> Response {
+///     let answer = next.run(req).await;
+///     if let Some(failed) = answer.extensions().get::<Failed>() {
+///         eprintln!("{}: {}", failed.code, failed.message);
+///     }
+///     answer
+/// }
+/// ```
+#[derive(Debug, Clone)]
+pub struct Failed {
+    /// The short name, for programs.
+    pub code: String,
+    /// The message. That of an internal error is here too, though the person who asked does not
+    /// see it.
+    pub message: String,
 }
 
 /// A page.

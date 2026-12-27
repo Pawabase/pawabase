@@ -78,6 +78,7 @@ struct Inner {
     message: Cow<'static, str>,
     details: Option<Value>,
     source: Option<Box<dyn StdError + Send + Sync>>,
+    status: Option<u16>,
 }
 
 macro_rules! kinds {
@@ -98,6 +99,7 @@ impl Error {
             message: message.into(),
             details: None,
             source: None,
+            status: None,
         }))
     }
 
@@ -136,6 +138,12 @@ impl Error {
         self
     }
 
+    /// Another HTTP status than its kind has, such as 422.
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.0.status = Some(status);
+        self
+    }
+
     /// What caused it. It goes to logs, never to the person who asked.
     pub fn because(mut self, source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
         self.0.source = Some(source.into());
@@ -149,7 +157,7 @@ impl Error {
 
     /// Its HTTP status.
     pub fn status(&self) -> u16 {
-        self.0.kind.status()
+        self.0.status.unwrap_or(self.0.kind.status())
     }
 
     /// Its short name.
@@ -313,6 +321,8 @@ mod tests {
             error.body(),
             json!({ "error": "taken", "message": "Taken.", "details": { "name": "ada" } })
         );
+        assert_eq!(error.status(), 409);
+        assert_eq!(error.with_status(422).status(), 422);
         assert_eq!(size_of::<Error>(), size_of::<usize>());
     }
 }
