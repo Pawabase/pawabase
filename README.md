@@ -1,16 +1,16 @@
-<p align="center"><img src="badges/banner.png" alt="Pawabase: your whole backend, in one place" width="100%"></p>
+<p align="center"><img src="badges/banner.png" alt="Pawabase: your entire application stack, ready to ship" width="100%"></p>
 
 <p align="center"><a href="https://nobus.io"><img src="badges/host-on-nobus.png" alt="Host Pawabase on Nobus" height="44"></a></p>
 
 # Pawabase
 
-**Your whole backend, in one place. You build the app, we've done the rest.**
+**Your entire application stack, ready to ship.**
 
 Every new app starts with the same two months: sign-in, a database, an API, file uploads, live updates, and the job that has to run at midnight. Nobody ever downloaded an app for any of that.
 
 Pawabase gives you all of it on day one. It's an open-source backend as a service that you can run anywhere, with a dashboard your whole team can use.
 
-**Skip the plumbing. Ship the app.**
+**Skip the plumbing. Build the part people came for.**
 
 ## What you get
 
