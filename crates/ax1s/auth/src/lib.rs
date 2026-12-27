@@ -54,13 +54,16 @@ pub use codes::{Codes, Links};
 pub use grants::{Grants, Roles};
 #[cfg(feature = "oauth")]
 pub use jwt::RemoteKeys;
-pub use jwt::{Claims, Pair, Refresh, SigningKey, Tokens};
+pub use jwt::{Claims, Pair, PublicKey, Refresh, SignedToken, SigningKey, Tokens};
 pub use key::Key;
 pub use keys::{ApiKey, ApiKeys};
 #[cfg(feature = "oauth")]
 pub use oauth::{Away, Back, Breaches, Came, OAuth, Profile, Provider, ProviderTokens};
 pub use pairing::{NewDevice, Pairing};
-pub use passkey::{NewPasskey, PASSKEY_JS, Passkey, PasskeyAnswer, Passkeys, UsedPasskey};
+pub use passkey::{
+    CheckedPasskey, NewPasskey, PASSKEY_JS, Passkey, PasskeyAnswer, PasskeySite, Passkeys,
+    ReadPasskey, UsedPasskey,
+};
 #[cfg(feature = "password")]
 pub use password::{Passwords, Right, Rules};
 pub use proof::Proof;
@@ -70,7 +73,7 @@ pub use sessions::{Session, Sessions};
 pub use signature::Signature;
 pub use store::{Answer, Backend, FOREVER, Record, Store};
 pub use throttle::Throttle;
-pub use totp::{Setup, Totp, hotp_code, totp_code};
+pub use totp::{Setup, Totp, base32, hotp_code, totp_code};
 #[cfg(feature = "http")]
 pub use web::{Auth, By, Guard, Halfway, Settings, SignIn, SignedIn, SignedOut, Visit, Who};
 

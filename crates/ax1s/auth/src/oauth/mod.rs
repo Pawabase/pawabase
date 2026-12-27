@@ -283,7 +283,7 @@ impl OAuth {
                 let now = now() / 1000;
                 let claims = json!({ "iss": team, "iat": now, "exp": now + 300,
                     "aud": "https://appleid.apple.com", "sub": provider.id });
-                Some(key.token_as(key_id, &claims)?.into_string())
+                Some(key.token(key_id, &claims)?.into_string())
             }
         };
         let mut form = form.to_vec();

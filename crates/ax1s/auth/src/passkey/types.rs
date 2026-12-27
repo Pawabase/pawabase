@@ -77,6 +77,20 @@ pub(super) struct Signed {
     pub user_handle: Option<String>,
 }
 
+impl PasskeyAnswer {
+    /// The name of the passkey, in base64.
+    pub fn id(&self) -> &str {
+        self.id.trim_end_matches('=')
+    }
+
+    /// Whom the passkey says it was made for, when it says so.
+    pub fn user(&self) -> Option<Vec<u8>> {
+        let handle = self.response.user_handle.as_deref().filter(|handle| !handle.is_empty());
+        // One that cannot be read is nobody's.
+        handle.map(|handle| crate::secret::decode(handle).unwrap_or_default())
+    }
+}
+
 /// A question that was asked, under its challenge.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Asked {

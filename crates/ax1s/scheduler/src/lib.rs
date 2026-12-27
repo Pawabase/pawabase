@@ -32,6 +32,7 @@
 //! - With [`once_across`](Scheduler::once_across), only one of many servers runs each time.
 
 pub mod claims;
+mod cron;
 mod engine;
 mod handle;
 mod job;
@@ -41,6 +42,7 @@ mod task;
 
 pub use chrono_tz::Tz;
 pub use claims::{Claims, IntoClaims, Memory};
+pub use cron::CronTimes;
 pub use handle::Handle;
 pub use job::JobState;
 pub use schedule::Interval;

@@ -2,7 +2,7 @@
 
 use super::cbor::Cbor;
 use crate::{
-    jwt::PublicKey,
+    jwt::{Kind, PublicKey},
     secret::{decode, encode},
 };
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
@@ -29,6 +29,8 @@ pub(super) struct Said<'a> {
     pub verified: bool,
     /// It can move to another device of the same person.
     pub can_move: bool,
+    /// And has done so.
+    pub moved: bool,
     pub count: u32,
     pub new: Option<New<'a>>,
 }
@@ -58,6 +60,7 @@ impl<'a> Said<'a> {
             present: flag(0),
             verified: flag(2),
             can_move: flag(3),
+            moved: flag(4),
             count: u32::from_be_bytes(*count),
             new,
         })
@@ -76,19 +79,21 @@ pub(super) enum Cose {
 }
 
 impl Cose {
+    fn rsa(n: Vec<u8>, e: Vec<u8>) -> Self {
+        Self::Plain(PublicKey::rsa(n, e, Some("RS256")))
+    }
+
     fn read(bytes: &[u8]) -> Option<Self> {
         let (map, _) = Cbor::read(bytes)?;
         let get = |name: i64| map.get(&Cbor::Int(name));
         let bytes = |name: i64| get(name)?.bytes();
         match (get(1)?.int()?, get(3)?.int()?) {
-            (2, -7) if get(-1)?.int()? == 1 => match PublicKey::p256(bytes(-2)?, bytes(-3)?)? {
-                PublicKey::P256(point) => Some(Self::P256(point)),
-                _ => None,
-            },
-            (1, -8) if get(-1)?.int()? == 6 && bytes(-2)?.len() == 32 => {
-                Some(Self::Plain(PublicKey::Ed25519(bytes(-2)?.into())))
+            (2, -7) if get(-1)?.int()? == 1 => {
+                let (x, y) = (bytes(-2)?, bytes(-3)?);
+                (x.len() == 32 && y.len() == 32).then(|| Self::P256([&[4], x, y].concat()))
             }
-            (3, -257) => Some(Self::Plain(PublicKey::rsa(bytes(-1)?.into(), bytes(-2)?.into()))),
+            (1, -8) if get(-1)?.int()? == 6 => PublicKey::from_ed25519(bytes(-2)?).map(Self::Plain),
+            (3, -257) => Some(Self::rsa(bytes(-1)?.into(), bytes(-2)?.into())),
             _ => None,
         }
     }
@@ -107,8 +112,10 @@ impl Cose {
     pub fn to_text(&self) -> String {
         match self {
             Self::P256(point) => format!("p256.{}", encode(point)),
-            Self::Plain(PublicKey::Ed25519(key)) => format!("ed25519.{}", encode(key)),
-            Self::Plain(PublicKey::Rsa { n, e }) => format!("rsa.{}.{}", encode(n), encode(e)),
+            Self::Plain(PublicKey(Kind::Ed25519(key))) => format!("ed25519.{}", encode(key)),
+            Self::Plain(PublicKey(Kind::Rsa { n, e, .. })) => {
+                format!("rsa.{}.{}", encode(n), encode(e))
+            }
             Self::Plain(_) => unreachable!("only these are read"),
         }
     }
@@ -119,8 +126,8 @@ impl Cose {
         let mut next = || decode(parts.next()?);
         match kind {
             "p256" => Some(Self::P256(next()?)),
-            "ed25519" => Some(Self::Plain(PublicKey::Ed25519(next()?))),
-            "rsa" => Some(Self::Plain(PublicKey::rsa(next()?, next()?))),
+            "ed25519" => PublicKey::from_ed25519(&next()?).map(Self::Plain),
+            "rsa" => Some(Self::rsa(next()?, next()?)),
             _ => None,
         }
     }

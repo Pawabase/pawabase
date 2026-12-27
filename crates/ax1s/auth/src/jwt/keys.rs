@@ -1,8 +1,6 @@
 //! Keys that sign, and keys that check.
 
-#[cfg(feature = "oauth")]
-use crate::secret::decode;
-use crate::secret::{Secret, encode, sha256};
+use crate::secret::{Secret, decode, encode, sha256};
 use ax1s_core::{Error, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::{
@@ -35,72 +33,140 @@ enum Pair {
     Rsa(Box<RsaKeyPair>),
 }
 
-/// A key that only checks.
+/// A key that only checks: your own, or one that someone else published.
+///
+/// ```
+/// use ax1s_auth::{PublicKey, SignedToken, SigningKey};
+/// use serde_json::json;
+///
+/// let mine = SigningKey::ed25519();
+/// let token = mine.token("monday", &json!({ "sub": "42" }))?;
+///
+/// let token = SignedToken::read(token.show())?;
+/// assert_eq!(token.key(), Some("monday"));
+/// assert!(token.by(mine.public()));
+/// assert_eq!(token.claims::<serde_json::Value>()?["sub"], "42");
+/// # ax1s_core::Result::<()>::Ok(())
+/// ```
 #[derive(Clone)]
-pub(crate) enum PublicKey {
+pub struct PublicKey(pub(crate) Kind);
+
+#[derive(Clone)]
+pub(crate) enum Kind {
     Shared(hmac::Key),
     Ed25519(Vec<u8>),
     /// `4`, then x and y.
     P256(Vec<u8>),
+    P384(Vec<u8>),
     Rsa {
         n: Vec<u8>,
         e: Vec<u8>,
+        /// The only way it signs, when its owner said so.
+        alg: Option<&'static str>,
     },
 }
 
+/// The ways to sign with RSA.
+const RSA: [(&str, &signature::RsaParameters); 6] = [
+    ("RS256", &signature::RSA_PKCS1_2048_8192_SHA256),
+    ("RS384", &signature::RSA_PKCS1_2048_8192_SHA384),
+    ("RS512", &signature::RSA_PKCS1_2048_8192_SHA512),
+    ("PS256", &signature::RSA_PSS_2048_8192_SHA256),
+    ("PS384", &signature::RSA_PSS_2048_8192_SHA384),
+    ("PS512", &signature::RSA_PSS_2048_8192_SHA512),
+];
+
+impl fmt::Debug for PublicKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PublicKey({})", self.algorithm())
+    }
+}
+
 impl PublicKey {
-    /// Its name in a token.
-    pub fn algorithm(&self) -> &'static str {
-        match self {
-            Self::Shared(_) => "HS256",
-            Self::Ed25519(_) => "EdDSA",
-            Self::P256(_) => "ES256",
-            Self::Rsa { .. } => "RS256",
-        }
+    /// An Ed25519 key of 32 bytes.
+    pub fn from_ed25519(bytes: &[u8]) -> Option<Self> {
+        (bytes.len() == 32).then(|| Self(Kind::Ed25519(bytes.into())))
     }
 
-    pub fn check(&self, message: &[u8], signed: &[u8]) -> bool {
-        match self {
-            Self::Shared(key) => hmac::verify(key, message, signed).is_ok(),
-            Self::Ed25519(key) => check(&signature::ED25519, key, message, signed),
-            Self::P256(key) => check(&ECDSA_P256_SHA256_FIXED, key, message, signed),
-            Self::Rsa { n, e } => {
-                let kind = &signature::RSA_PKCS1_2048_8192_SHA256;
-                RsaPublicKeyComponents { n, e }.verify(kind, message, signed).is_ok()
-            }
-        }
-    }
-
-    /// Reads one as others publish it.
-    #[cfg(feature = "oauth")]
+    /// Reads one as others publish it (JWK): Ed25519, P-256, P-384 or RSA. `None` for a key of
+    /// another kind, or for something else than signing.
     pub fn from_jwk(jwk: &Value) -> Option<Self> {
         let text = |name: &str| jwk.get(name)?.as_str();
         let bytes = |name: &str| decode(text(name)?);
         if text("use").is_some_and(|what| what != "sig") {
             return None;
         }
-        match (text("kty")?, text("crv")) {
-            ("OKP", Some("Ed25519")) => Some(Self::Ed25519(bytes("x")?)),
-            ("EC", Some("P-256")) => Self::p256(&bytes("x")?, &bytes("y")?),
-            // Other ways to sign with RSA are not taken for this one.
-            ("RSA", _) if text("alg").is_none_or(|alg| alg == "RS256") => {
-                Some(Self::rsa(bytes("n")?, bytes("e")?))
+        let point = |size: usize| {
+            let (x, y) = (bytes("x")?, bytes("y")?);
+            (x.len() == size && y.len() == size).then(|| [&[4], &x[..], &y[..]].concat())
+        };
+        Some(Self(match (text("kty")?, text("crv")) {
+            ("OKP", Some("Ed25519")) => return Self::from_ed25519(&bytes("x")?),
+            ("EC", Some("P-256")) => Kind::P256(point(32)?),
+            ("EC", Some("P-384")) => Kind::P384(point(48)?),
+            ("RSA", _) => {
+                let alg = match text("alg") {
+                    None => None,
+                    Some(alg) => Some(RSA.iter().find(|(name, _)| *name == alg)?.0),
+                };
+                return Some(Self::rsa(bytes("n")?, bytes("e")?, alg));
             }
-            _ => None,
+            _ => return None,
+        }))
+    }
+
+    /// The way it signs, as tokens name it.
+    pub fn algorithm(&self) -> &'static str {
+        match &self.0 {
+            Kind::Shared(_) => "HS256",
+            Kind::Ed25519(_) => "EdDSA",
+            Kind::P256(_) => "ES256",
+            Kind::P384(_) => "ES384",
+            Kind::Rsa { alg, .. } => alg.unwrap_or("RS256"),
         }
     }
 
-    pub fn p256(x: &[u8], y: &[u8]) -> Option<Self> {
-        (x.len() == 32 && y.len() == 32).then(|| Self::P256([&[4], x, y].concat()))
+    /// Whether it signed this message.
+    pub fn check(&self, message: &[u8], signed: &[u8]) -> bool {
+        self.check_as(self.algorithm(), message, signed)
+    }
+
+    /// The same for a token that names the way it was signed. An RSA key can sign in several
+    /// ways, unless its owner said which. All others have one, and no token changes that.
+    pub(crate) fn check_as(&self, alg: &str, message: &[u8], signed: &[u8]) -> bool {
+        if let Kind::Rsa { n, e, alg: only } = &self.0 {
+            let way = RSA.iter().find(|(name, _)| *name == alg);
+            return only.is_none_or(|only| only == alg)
+                && way.is_some_and(|(_, way)| {
+                    RsaPublicKeyComponents { n, e }.verify(way, message, signed).is_ok()
+                });
+        }
+        alg == self.algorithm()
+            && match &self.0 {
+                Kind::Shared(key) => hmac::verify(key, message, signed).is_ok(),
+                Kind::Ed25519(key) => check(&signature::ED25519, key, message, signed),
+                Kind::P256(key) => check(&ECDSA_P256_SHA256_FIXED, key, message, signed),
+                Kind::P384(key) => check(&signature::ECDSA_P384_SHA384_FIXED, key, message, signed),
+                Kind::Rsa { .. } => false,
+            }
+    }
+
+    /// As others read it (JWK), under this name. `None` for a shared secret.
+    pub fn to_jwk(&self, name: &str) -> Option<Value> {
+        let mut jwk = jwk(self)?;
+        jwk["kid"] = name.into();
+        jwk["alg"] = self.algorithm().into();
+        jwk["use"] = "sig".into();
+        Some(jwk)
     }
 
     /// Without the zeros that some put in front, which `ring` does not take.
-    pub fn rsa(n: Vec<u8>, e: Vec<u8>) -> Self {
+    pub(crate) fn rsa(n: Vec<u8>, e: Vec<u8>, alg: Option<&'static str>) -> Self {
         let trim = |bytes: Vec<u8>| {
             let zeros = bytes.iter().take_while(|byte| **byte == 0).count();
             bytes[zeros..].to_vec()
         };
-        Self::Rsa { n: trim(n), e: trim(e) }
+        Self(Kind::Rsa { n: trim(n), e: trim(e), alg })
     }
 }
 
@@ -125,7 +191,7 @@ impl SigningKey {
             return Err(Error::internal("A shared secret needs at least 32 letters."));
         }
         let key = || hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-        Ok(Self::new(Pair::Shared(key()), PublicKey::Shared(key()), Vec::new()))
+        Ok(Self::new(Pair::Shared(key()), PublicKey(Kind::Shared(key())), Vec::new()))
     }
 
     /// A new Ed25519 key: small and fast. Keep it with [`SigningKey::to_pem`].
@@ -135,6 +201,13 @@ impl SigningKey {
     pub fn ed25519() -> Self {
         let der = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new());
         Self::from_der(der.expect("the system gives random bytes").as_ref()).expect("just made")
+    }
+
+    /// The Ed25519 key that comes from these 32 random bytes. They are the secret.
+    pub fn from_ed25519(secret: &[u8; 32]) -> Self {
+        let pair = Ed25519KeyPair::from_seed_unchecked(secret).expect("any 32 bytes are a key");
+        let public = PublicKey(Kind::Ed25519(pair.public_key().as_ref().into()));
+        Self::new(Pair::Ed25519(Box::new(pair)), public, Vec::new())
     }
 
     /// A new P-256 key (ES256), which everyone can check.
@@ -164,16 +237,16 @@ impl SigningKey {
     fn from_der(der: &[u8]) -> Result<Self> {
         let random = SystemRandom::new();
         let (pair, public) = if let Ok(pair) = Ed25519KeyPair::from_pkcs8_maybe_unchecked(der) {
-            let public = PublicKey::Ed25519(pair.public_key().as_ref().into());
+            let public = PublicKey(Kind::Ed25519(pair.public_key().as_ref().into()));
             (Pair::Ed25519(Box::new(pair)), public)
         } else if let Ok(pair) =
             EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der, &random)
         {
-            let public = PublicKey::P256(pair.public_key().as_ref().into());
+            let public = PublicKey(Kind::P256(pair.public_key().as_ref().into()));
             (Pair::P256(Box::new(pair)), public)
         } else if let Ok(pair) = RsaKeyPair::from_pkcs8(der) {
             let parts = RsaPublicKeyComponents::<Vec<u8>>::from(pair.public_key());
-            (Pair::Rsa(Box::new(pair)), PublicKey::rsa(parts.n, parts.e))
+            (Pair::Rsa(Box::new(pair)), PublicKey::rsa(parts.n, parts.e, Some("RS256")))
         } else {
             return Err(broken("an Ed25519, P-256 or RSA key of at least 2048 bits, in PKCS#8"));
         };
@@ -184,13 +257,14 @@ impl SigningKey {
         let mut key = Inner { id: String::new(), pair, public, der };
         key.id = match &key.public {
             // A hash of a weak secret would help to guess it.
-            PublicKey::Shared(_) => "shared".into(),
+            PublicKey(Kind::Shared(_)) => "shared".into(),
             public => encode(&sha256(jwk(public).unwrap_or_default().to_string()))[..16].into(),
         };
         Self(Arc::new(key))
     }
 
-    /// The key as a text that [`SigningKey::from_pem`] reads. `None` for a shared secret.
+    /// The key as a text that [`SigningKey::from_pem`] reads. `None` for a shared secret, and for
+    /// a key that was made of bytes.
     pub fn to_pem(&self) -> Option<Secret> {
         if self.0.der.is_empty() {
             return None;
@@ -212,19 +286,17 @@ impl SigningKey {
         &self.0.id
     }
 
-    pub(crate) fn public(&self) -> &PublicKey {
+    /// The half that checks.
+    pub fn public(&self) -> &PublicKey {
         &self.0.public
     }
 
     pub(crate) fn jwk(&self) -> Option<Value> {
-        let mut jwk = jwk(&self.0.public)?;
-        jwk["kid"] = self.id().into();
-        jwk["alg"] = self.0.public.algorithm().into();
-        jwk["use"] = "sig".into();
-        Some(jwk)
+        self.0.public.to_jwk(self.id())
     }
 
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+    /// Signs these bytes.
+    pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
         let random = SystemRandom::new();
         let failed = |_| Error::internal("Signing did not work.");
         Ok(match &self.0.pair {
@@ -240,14 +312,11 @@ impl SigningKey {
         })
     }
 
-    /// Signs any claims, as they are.
-    pub(crate) fn token(&self, claims: &Value) -> Result<Secret> {
-        self.token_as(self.id(), claims)
-    }
-
-    /// The same, for those who gave the key a name of their own.
-    pub(crate) fn token_as(&self, id: &str, claims: &Value) -> Result<Secret> {
-        let head = json!({ "alg": self.0.public.algorithm(), "typ": "JWT", "kid": id });
+    /// Signs a token with these claims, as they are. `name` is what others know the key by:
+    /// [`SigningKey::id`], or one of your own. See [`Tokens`](crate::Tokens) for tokens with a
+    /// time and an issuer.
+    pub fn token(&self, name: &str, claims: &Value) -> Result<Secret> {
+        let head = json!({ "alg": self.0.public.algorithm(), "typ": "JWT", "kid": name });
         let part = |value: &Value| encode(value.to_string().as_bytes());
         let signed = format!("{}.{}", part(&head), part(claims));
         let signature = encode(&self.sign(signed.as_bytes())?);
@@ -257,14 +326,16 @@ impl SigningKey {
 
 /// With its members in the order of the alphabet, as RFC 7638 wants them for the name.
 fn jwk(key: &PublicKey) -> Option<Value> {
-    Some(match key {
-        PublicKey::Shared(_) => return None,
-        PublicKey::Ed25519(x) => json!({ "crv": "Ed25519", "kty": "OKP", "x": encode(x) }),
-        PublicKey::P256(point) => {
-            let (x, y) = point[1..].split_at(32);
-            json!({ "crv": "P-256", "kty": "EC", "x": encode(x), "y": encode(y) })
-        }
-        PublicKey::Rsa { n, e } => json!({ "e": encode(e), "kty": "RSA", "n": encode(n) }),
+    let point = |name: &str, point: &[u8]| {
+        let (x, y) = point[1..].split_at(point.len() / 2);
+        json!({ "crv": name, "kty": "EC", "x": encode(x), "y": encode(y) })
+    };
+    Some(match &key.0 {
+        Kind::Shared(_) => return None,
+        Kind::Ed25519(x) => json!({ "crv": "Ed25519", "kty": "OKP", "x": encode(x) }),
+        Kind::P256(both) => point("P-256", both),
+        Kind::P384(both) => point("P-384", both),
+        Kind::Rsa { n, e, .. } => json!({ "e": encode(e), "kty": "RSA", "n": encode(n) }),
     })
 }
 

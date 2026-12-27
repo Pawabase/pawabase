@@ -26,6 +26,7 @@ mod address;
 mod auth;
 mod compress;
 mod cors;
+mod counter;
 mod limit;
 mod log;
 mod request_id;
@@ -37,6 +38,7 @@ pub use address::client_ip;
 pub use auth::{Basic, Bearer};
 pub use compress::Compress;
 pub use cors::Cors;
+pub use counter::Counter;
 pub use limit::Limit;
 #[cfg(feature = "redis")]
 pub use limit::RedisServer;

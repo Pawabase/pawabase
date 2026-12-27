@@ -1,6 +1,6 @@
 //! Tokens that someone else signs.
 
-use super::{Claims, PublicKey, Unchecked, wrong};
+use super::{Claims, PublicKey, SignedToken, wrong};
 use crate::oauth::web::{Web, safe};
 use ax1s_core::{OrError, Result};
 use serde_json::Value;
@@ -91,7 +91,7 @@ impl RemoteKeys {
         issuer: impl Fn(&Claims) -> bool,
         audience: &str,
     ) -> Result<Claims> {
-        let token = Unchecked::read(token)?;
+        let token = SignedToken::read(token)?;
         for new in [false, true] {
             let keys = self.keys(new).await?;
             let named = |id: &Option<String>| match (id, &token.head.kid) {
@@ -101,7 +101,7 @@ impl RemoteKeys {
             let mut known = keys.iter().filter(|(id, _)| named(id)).peekable();
             if known.peek().is_some() {
                 return match known.any(|(_, key)| token.by(key)) {
-                    true => token.claims(issuer, Some(audience)),
+                    true => token.good_claims(issuer, Some(audience)),
                     false => Err(wrong()),
                 };
             }

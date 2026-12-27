@@ -84,6 +84,12 @@ impl<J> Task<J> {
         error.into()
     }
 
+    /// If this try fails, the next one comes after this long, and not when the worker's
+    /// [`backoff`](crate::Worker::backoff) says: for a service that told you when to come back.
+    pub fn again_in(&self, time: impl IntoDuration) {
+        *self.life.again.lock() = Some(time.into_duration());
+    }
+
     /// Something the worker was given with [`Worker::with`](crate::Worker::with).
     pub fn get<T: Send + Sync + 'static>(&self) -> Result<&T> {
         let found = self.shared.get(&TypeId::of::<T>()).and_then(|thing| thing.downcast_ref());
@@ -132,6 +138,7 @@ pub(crate) enum Stop {
 pub(crate) struct Life {
     deadline: Mutex<Instant>,
     hopeless: AtomicBool,
+    again: Mutex<Option<Duration>>,
     stop: AtomicU8,
     changed: Notify,
 }
@@ -141,6 +148,7 @@ impl Life {
         Self {
             deadline: Mutex::new(after(timeout)),
             hopeless: AtomicBool::new(false),
+            again: Mutex::new(None),
             stop: AtomicU8::new(0),
             changed: Notify::new(),
         }
@@ -152,6 +160,11 @@ impl Life {
 
     pub fn give_up(&self) {
         self.hopeless.store(true, Relaxed);
+    }
+
+    /// What the handler said about the next try.
+    pub fn again(&self) -> Option<Duration> {
+        *self.again.lock()
     }
 
     fn extend(&self, time: Duration) {

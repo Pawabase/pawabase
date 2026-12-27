@@ -1,12 +1,8 @@
 //! When a job runs: every so often, by a cron expression, or once.
 
-use crate::DateTime;
+use crate::{CronTimes, DateTime};
 use ax1s_core::{Error, Result, duration};
 use chrono::{TimeDelta, TimeZone, Utc};
-use croner::{
-    Cron,
-    parser::{CronParser, FixedTimeRule, Year},
-};
 use std::{fmt, time::Duration};
 
 /// A century. Longer than this is a mistake, and would not fit in a date for long.
@@ -54,10 +50,7 @@ pub(crate) enum Schedule {
         step: Duration,
         from: i64,
     },
-    Cron {
-        cron: Box<Cron>,
-        text: String,
-    },
+    Cron(CronTimes),
     /// `at` is set at the start.
     Once {
         after: Duration,
@@ -75,15 +68,7 @@ impl Schedule {
     }
 
     pub(crate) fn cron(text: &str) -> Result<Self> {
-        let cron = CronParser::builder()
-            .year(Year::Disallowed)
-            .fixed_time_rule(FixedTimeRule::NoWildcard)
-            .build()
-            .parse(text)
-            .map_err(|error| {
-                Error::invalid(format!("{text:?} is not a cron expression: {error}"))
-            })?;
-        Ok(Self::Cron { cron: Box::new(cron), text: text.trim().to_owned() })
+        Ok(Self::Cron(CronTimes::read(text)?))
     }
 
     /// `"09:00"` or `"09:00:30"`.
@@ -109,7 +94,7 @@ impl Schedule {
         match self {
             Self::Every { from, .. } => *from = if shared { 0 } else { now.timestamp_millis() },
             Self::Once { after, at } => *at = now.timestamp_millis() + millis(*after),
-            Self::Cron { .. } => {}
+            Self::Cron(_) => {}
         }
     }
 
@@ -127,7 +112,7 @@ impl Schedule {
                 from + ((now - from).div_euclid(step) + 1) * step
             }
             Self::Once { at, .. } => Some(*at).filter(|at| *at > now)?,
-            Self::Cron { cron, .. } => return cron.find_next_occurrence(&after, false).ok(),
+            Self::Cron(cron) => return cron.after(after),
         };
         Utc.timestamp_millis_opt(next).single().map(|time| time.with_timezone(&after.timezone()))
     }
@@ -142,7 +127,7 @@ impl fmt::Display for Schedule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Every { step, .. } => write!(f, "every {step:?}"),
-            Self::Cron { text, .. } => f.write_str(text),
+            Self::Cron(cron) => cron.fmt(f),
             Self::Once { after, .. } => write!(f, "once, {after:?} after the start"),
         }
     }

@@ -5,8 +5,8 @@ mod refresh;
 #[cfg(feature = "oauth")]
 mod remote;
 
-pub(crate) use keys::PublicKey;
-pub use keys::SigningKey;
+pub(crate) use keys::Kind;
+pub use keys::{PublicKey, SigningKey};
 pub use refresh::{Pair, Refresh};
 #[cfg(feature = "oauth")]
 pub use remote::RemoteKeys;
@@ -18,7 +18,7 @@ use crate::{
 use ax1s_core::{Error, IntoDuration, OrError, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 /// Makes and checks signed tokens, without asking a store.
 ///
@@ -117,9 +117,11 @@ pub(crate) struct Head {
     crit: Option<Value>,
 }
 
-/// A token taken apart, with nothing checked yet.
-pub(crate) struct Unchecked<'a> {
-    pub head: Head,
+/// A signed token taken apart, with nothing checked yet: for tokens that [`Tokens`] and
+/// `RemoteKeys` do not fit. Ask [`SignedToken::by`] before you believe a word of it, and look at
+/// its time and whom it is for yourself.
+pub struct SignedToken<'a> {
+    pub(crate) head: Head,
     signed: &'a str,
     body: &'a str,
     signature: Vec<u8>,
@@ -132,7 +134,14 @@ fn wrong() -> Error {
     Error::unauthorized("This token is wrong, or over.").code("wrong_token")
 }
 
-impl<'a> Unchecked<'a> {
+impl fmt::Debug for SignedToken<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SignedToken({}, {:?})", self.head.alg, self.head.kid)
+    }
+}
+
+impl<'a> SignedToken<'a> {
+    /// Takes it apart. A token has at most 16 KB.
     pub fn read(token: &'a str) -> Result<Self> {
         if token.len() > 16 * 1024 {
             return Err(wrong());
@@ -152,11 +161,22 @@ impl<'a> Unchecked<'a> {
 
     /// Whether this key signed it. The key says how, and not the token.
     pub fn by(&self, key: &PublicKey) -> bool {
-        self.head.alg == key.algorithm() && key.check(self.signed.as_bytes(), &self.signature)
+        key.check_as(&self.head.alg, self.signed.as_bytes(), &self.signature)
+    }
+
+    /// The name of the key it says it was signed with.
+    pub fn key(&self) -> Option<&str> {
+        self.head.kid.as_deref()
+    }
+
+    /// What it says, with nothing of it checked. Only for one whose signature is right.
+    pub fn claims<T: DeserializeOwned>(&self) -> Result<T> {
+        let read = |bytes: Vec<u8>| serde_json::from_slice(&bytes).ok();
+        decode(self.body).and_then(read).ok_or_else(wrong)
     }
 
     /// What it says. Only for one whose signature is right.
-    pub fn claims(
+    pub(crate) fn good_claims(
         &self,
         issuer: impl Fn(&Claims) -> bool,
         audience: Option<&str>,
@@ -213,17 +233,17 @@ impl Tokens {
         if claims.jti.is_empty() {
             claims.jti = encode(&random::<12>());
         }
-        key.token(&serde_json::to_value(claims)?)
+        key.token(key.id(), &serde_json::to_value(claims)?)
     }
 
     /// What a token says, when one of our keys signed it and it is not over.
     pub fn check(&self, token: &str) -> Result<Claims> {
-        let token = Unchecked::read(token)?;
+        let token = SignedToken::read(token)?;
         let fits = |key: &&SigningKey| {
             token.head.kid.as_deref().is_none_or(|id| id == key.id()) && token.by(key.public())
         };
         self.0.keys.iter().find(fits).ok_or_else(wrong)?;
-        token.claims(|claims| claims.iss == self.0.issuer, self.0.audience.as_deref())
+        token.good_claims(|claims| claims.iss == self.0.issuer, self.0.audience.as_deref())
     }
 
     /// The public keys, as others read them (JWKS). Secret keys that are shared are not in it.

@@ -58,6 +58,8 @@ async fn sweep(app: &App) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use ax1s_db::Sql;
+
     #[tokio::test]
     async fn only_what_is_over_goes() {
         let app = crate::engine::testing::app("auth_sweep", &[crate::auth::MIGRATIONS]).await;

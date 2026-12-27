@@ -186,7 +186,8 @@ pub fn hotp_code(secret: &[u8], count: u64) -> String {
     format!("{:06}", number % 1_000_000)
 }
 
-fn base32(bytes: &[u8]) -> String {
+/// Bytes in the letters that authenticator apps take a secret in, without `=` at the end.
+pub fn base32(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let mut text = String::new();
     let (mut bits, mut count) = (0u32, 0);

@@ -188,7 +188,7 @@ async fn attempt(
         tracing::error!(parent: &span, ?error, "job failed for good");
         return Some(Outcome::Failed { error: text });
     }
-    let wait = worker.backoff.wait(attempt);
+    let wait = life.again().unwrap_or_else(|| worker.backoff.wait(attempt));
     tracing::warn!(parent: &span, ?error, ?wait, "job failed, trying again later");
     Some(Outcome::Retry { wait, error: text })
 }

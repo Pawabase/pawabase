@@ -126,6 +126,23 @@ impl Worker {
         self
     }
 
+    /// Runs jobs of this name, in the queue named `default`, whatever they are: for programs that
+    /// learn only while they run which jobs there are. The handler gets the payload as it was kept.
+    pub fn on_name<F, Fut>(mut self, name: &'static str, handler: F) -> Self
+    where
+        F: Fn(Task<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        let run: Run = Box::new(move |taken, life, shared| {
+            Box::pin(handler(Task::of(taken.payload, taken.claim.id, taken.attempt, life, shared)))
+        });
+        if self.handlers.insert(name, run).is_some() {
+            self.twice = Some(name);
+        }
+        self.home.insert("default");
+        self
+    }
+
     /// Gives handlers something to use, such as a database. They reach it with [`Task::get`].
     pub fn with<T: Send + Sync + 'static>(mut self, thing: T) -> Self {
         self.shared.insert(TypeId::of::<T>(), Box::new(thing));
