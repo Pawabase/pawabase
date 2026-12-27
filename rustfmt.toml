@@ -1,4 +1,5 @@
-# The standard Rust style. `cargo fmt` before every commit.
+# Standard, with a little more on a line. `cargo fmt` before every commit.
 edition = "2024"
 style_edition = "2024"
 max_width = 100
+use_small_heuristics = "Max"

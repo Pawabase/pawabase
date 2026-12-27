@@ -1,51 +1,163 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/ax1s/*", "examples/shop"]
+exclude = ["bench"]
 
+# For the packages in crates/ax1s. Each may leave this and have a version of its own.
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
 
 [workspace.dependencies]
-kernel = { path = "crates/kernel", package = "pawabase-kernel" }
-tablo = { path = "crates/tablo", package = "pawabase-tablo" }
-auth = { path = "crates/auth", package = "pawabase-auth" }
-functions = { path = "crates/functions", package = "pawabase-functions" }
-sandbox = { path = "crates/sandbox", package = "pawabase-sandbox" }
-realtime = { path = "crates/realtime", package = "pawabase-realtime" }
-mail = { path = "crates/mail", package = "pawabase-mail" }
-files = { path = "crates/files", package = "pawabase-files" }
-studio = { path = "crates/studio", package = "pawabase-studio" }
+ax1s-core = { path = "crates/ax1s/core", version = "0.1.0" }
+ax1s-http = { path = "crates/ax1s/http", version = "0.1.0" }
+ax1s-http-macros = { path = "crates/ax1s/http-macros", version = "0.1.0" }
+ax1s-middleware = { path = "crates/ax1s/middleware", version = "0.1.0" }
+ax1s-validate = { path = "crates/ax1s/validate", version = "0.1.0" }
+ax1s-validate-macros = { path = "crates/ax1s/validate-macros", version = "0.1.0" }
+ax1s-db = { path = "crates/ax1s/db", version = "0.1.0", default-features = false }
+ax1s-db-macros = { path = "crates/ax1s/db-macros", version = "0.1.0" }
+ax1s-migrate = { path = "crates/ax1s/migrate", version = "0.1.0" }
+ax1s-migrate-macros = { path = "crates/ax1s/migrate-macros", version = "0.1.0" }
+ax1s-queue = { path = "crates/ax1s/queue", version = "0.1.0" }
+ax1s-queue-macros = { path = "crates/ax1s/queue-macros", version = "0.1.0" }
+ax1s-realtime = { path = "crates/ax1s/realtime", version = "0.1.0" }
+ax1s-auth = { path = "crates/ax1s/auth", version = "0.1.0" }
+ax1s-image = { path = "crates/ax1s/image", version = "0.1.0" }
+ax1s-storage = { path = "crates/ax1s/storage", version = "0.1.0" }
+ax1s-scheduler = { path = "crates/ax1s/scheduler", version = "0.1.0" }
+ax1s-cache = { path = "crates/ax1s/cache", version = "0.1.0" }
+ax1s-dns = { path = "crates/ax1s/dns", version = "0.1.0" }
 
+base64 = "0.22"
+brotli = "8"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+croner = "5"
+fastrand = "2"
+form_urlencoded = "1"
+flate2 = "1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await", "sink"] }
+getrandom = "0.3"
+hashbrown = "0.17"
+http = "1"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "server-graceful", "service", "http1", "http2"] }
+matchit = "0.8"
+parking_lot = "0.12"
+percent-encoding = "2"
+proc-macro2 = "1"
+quote = "1"
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams", "cluster-async"] }
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+sha1 = "0.10"
+sha2 = "0.10"
+syn = { version = "2", features = ["full"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net", "io-util", "signal"] }
+tokio-postgres = "0.7"
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+uuid = "1"
+
+[package]
+name = "pawabase"
+description = "A backend in one program beside Postgres"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+
+[lib]
+path = "src/pawabase/lib.rs"
+
+[[bin]]
+name = "pawabase"
+path = "src/pawabase/main.rs"
+doc = false
+
+[[example]]
+name = "functions"
+
+[[example]]
+name = "sandbox"
+
+[features]
+# A database for each test, and requests without a socket. Only our own tests turn it on.
+testing = []
+
+[dependencies]
+aes-gcm = "0.10"
 anyhow = "1"
+arc-swap = "1"
+argon2 = "0.5"
 async-trait = "0.1"
-axum = { version = "0.8", features = ["ws", "http2"] }
+axum = { version = "0.8", features = ["http2", "multipart", "ws"] }
+axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+croner = "3"
 deadpool-postgres = "0.14"
+ed25519-dalek = { version = "2", features = ["pkcs8", "rand_core"] }
+flate2 = "1"
 futures = "0.3"
 hex = "0.4"
+hkdf = "0.12"
 hmac = "0.12"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["full"] }
-hyper-util = { version = "0.1", features = ["full"] }
+image = { version = "0.25", default-features = false, features = ["avif", "bmp", "gif", "jpeg", "png", "webp"] }
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "ring", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots"] }
+minijinja = { version = "2", features = ["fuel", "json"] }
+minijinja-contrib = { version = "2", features = ["pycompat"] }
 rand = "0.9"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "http2", "json", "rustls-tls", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-acme = { version = "0.16", features = ["axum"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value", "preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha1 = "0.10"
 sha2 = "0.10"
+subtle = "2"
+tar = "0.4"
 tokio = { version = "1", features = ["full"] }
-tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
-tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "compression-gzip", "fs", "set-header"] }
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_json-1"] }
+tokio-postgres-rustls = "0.13"
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "cors", "fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ulid = "1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+wasmtime = "51.0.1"
+wasmtime-wasi-http = "51.0.1"
+webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation"] }
+webp = { version = "0.3", default-features = false }
+webpki-roots = "1"
 
+# The sandbox of functions
 spin-app = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
 spin-core = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
 spin-factors = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
@@ -55,6 +167,21 @@ spin-factor-wasi = { git = "https://github.com/spinframework/spin", tag = "v4.4.
 spin-factor-variables = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
 spin-factor-outbound-networking = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
 spin-factor-outbound-http = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
+
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator = "0.6"
+
+# Spin's tracing asks for the system's OpenSSL. Built in, the program needs nothing beside it.
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
+[dev-dependencies]
+pawabase = { path = ".", features = ["testing"] }
+tokio = { version = "1", features = ["test-util"] }
+tokio-tungstenite = "0.29"
+
+# The rules above are for the packages. The program is held to its own.
+[lints]
 
 [profile.release]
 lto = "thin"

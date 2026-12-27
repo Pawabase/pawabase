@@ -40,7 +40,7 @@ On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED
 
 ```sh
 docs/test-db.sh          # a Postgres for the tests
-cargo test --workspace
+cargo test
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, and what happens to a request

@@ -7,3 +7,7 @@ node_modules/
 studio/dist/
 runner/build/
 runner/dist/
+bench/Cargo.lock
+bench/target/
+*.sqlite*
+READY

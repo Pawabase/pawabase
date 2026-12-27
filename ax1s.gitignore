@@ -1,6 +1,0 @@
-target/
-.env
-*.sqlite*
-.DS_Store
-READY
-compare/Cargo.lock

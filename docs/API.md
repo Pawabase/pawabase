@@ -3,7 +3,7 @@
 `A` = `Admin` (secret key or Studio), `K` = any key, `U` = key and someone signed in, `O` = open. Lists take `page`, `per_page` and answer `{data, page, per_page, total}`.
 What apps use follows the TypeScript client exactly (`~/sillo.build/_split/js/src`); below is that in short, and all of `manage`.
 
-## Project (`pawabase`, `tablo`)
+## Project (`control`, `tables`)
 - O `GET /status` → `{status, version}`; O `GET /healthz`
 - A `GET /control/v1/overview` → `{version, database: {bytes, connections, tables}, users, functions, files: {count, bytes}, jobs: {waiting, running, failed_today}, requests: [{minute, count, errors, ms}] (last 60)}`
 - A `GET /control/v1/logs?level&service&status&method&q&since&before&limit` → `{data: [{id, at, method, path, status, ms, ip, actor, error, service}], next}`

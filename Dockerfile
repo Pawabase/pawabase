@@ -13,6 +13,8 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends clang c
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY src ./src
+COPY examples ./examples
 COPY runner/runner.wasm ./runner/runner.wasm
 ARG JOBS=6
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git --mount=type=cache,target=/src/target \
