@@ -1,16 +1,16 @@
 //! In Redis. Every call is one round trip; the connection is shared and comes back by itself.
 
-use super::not_a_number;
+use super::{
+    link::{Link, Patience},
+    not_a_number,
+};
 use crate::{
     store::{Answer, Item, Store},
     text::millis,
 };
 use ax1s_core::{Error, Result};
-use redis::{
-    AsyncCommands, RedisError, Script, ScriptInvocation,
-    aio::{ConnectionManager, ConnectionManagerConfig},
-};
-use std::{sync::Arc, time::Duration};
+use redis::{AsyncCommands, RedisError, Script, ScriptInvocation};
+use std::{borrow::Cow, sync::Arc, time::Duration};
 
 /// Keeps a value with its tags. A tag is a sorted set of keys, by when each expires, so that the
 /// keys that are gone can be cut off its front every time.
@@ -59,7 +59,7 @@ end
 redis.call('UNLINK', KEYS[1])";
 
 pub(crate) struct RedisStore {
-    connection: ConnectionManager,
+    connection: Link,
     set: Script,
     increment: Script,
     remove_if: Script,
@@ -73,14 +73,10 @@ impl RedisStore {
         #[cfg(feature = "tls")]
         #[allow(deprecated)] // `ring` builds everywhere without other tools.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = redis::Client::open(url).map_err(failed)?;
         // A cache that is slow to give up is worse than none.
-        let config = ConnectionManagerConfig::new()
-            .set_connection_timeout(Some(Duration::from_secs(1)))
-            .set_response_timeout(Some(Duration::from_secs(1)))
-            .set_number_of_retries(1);
-        let connection =
-            ConnectionManager::new_with_config(client, config).await.map_err(failed)?;
+        let second = Duration::from_secs(1);
+        let patience = Patience { connect: second, answer: second, retries: 1 };
+        let connection = Link::open(url, patience).await.map_err(failed)?;
         Ok(Self {
             connection,
             set: Script::new(SET),
@@ -90,11 +86,15 @@ impl RedisStore {
         })
     }
 
+    fn keys<'a>(&self, keys: &[&'a str]) -> Vec<Cow<'a, str>> {
+        keys.iter().map(|key| self.connection.key(key)).collect()
+    }
+
     /// The call that keeps an item with its tags, or only if it is new.
     fn tagged<'a>(&'a self, item: &'a Item<'_>, only_new: bool) -> ScriptInvocation<'a> {
-        let mut call = self.set.key(item.key);
+        let mut call = self.set.key(self.connection.key(item.key));
         for tag in item.tags {
-            call.key(tag);
+            call.key(self.connection.key(tag));
         }
         call.arg(&*item.value).arg(item.keep.map_or(0, millis)).arg(only_new as u8);
         call
@@ -102,9 +102,9 @@ impl RedisStore {
 }
 
 /// `SET` with its time, without tags.
-fn plain(item: &Item<'_>) -> redis::Cmd {
+fn plain(link: &Link, item: &Item<'_>) -> redis::Cmd {
     let mut command = redis::cmd("SET");
-    command.arg(item.key).arg(&*item.value);
+    command.arg(link.key(item.key)).arg(&*item.value);
     if let Some(keep) = item.keep {
         command.arg("PX").arg(millis(keep));
     }
@@ -126,7 +126,8 @@ fn failed(error: RedisError) -> Error {
 impl Store for RedisStore {
     fn get<'a>(&'a self, key: &'a str) -> Answer<'a, Option<Arc<str>>> {
         Box::pin(async move {
-            let text: Option<String> = self.connection.clone().get(key).await.map_err(failed)?;
+            let text: Option<String> =
+                self.connection.clone().get(self.connection.key(key)).await.map_err(failed)?;
             Ok(text.map(Into::into))
         })
     }
@@ -134,7 +135,7 @@ impl Store for RedisStore {
     fn get_many<'a>(&'a self, keys: &'a [&'a str]) -> Answer<'a, Vec<Option<Arc<str>>>> {
         Box::pin(async move {
             let texts: Vec<Option<String>> =
-                self.connection.clone().mget(keys).await.map_err(failed)?;
+                self.connection.clone().mget(self.keys(keys)).await.map_err(failed)?;
             Ok(texts.into_iter().map(|text| text.map(Into::into)).collect())
         })
     }
@@ -144,7 +145,7 @@ impl Store for RedisStore {
             let mut connection = self.connection.clone();
             if let [item] = items {
                 let kept = if item.tags.is_empty() {
-                    plain(item).query_async(&mut connection).await
+                    plain(&self.connection, item).query_async(&mut connection).await
                 } else {
                     self.tagged(item, false).invoke_async(&mut connection).await
                 };
@@ -156,7 +157,7 @@ impl Store for RedisStore {
             }
             for item in items {
                 if item.tags.is_empty() {
-                    pipeline.add_command(plain(item)).ignore();
+                    pipeline.add_command(plain(&self.connection, item)).ignore();
                 } else {
                     pipeline.invoke_script(&self.tagged(item, false)).ignore();
                 }
@@ -171,7 +172,7 @@ impl Store for RedisStore {
                 let call = self.tagged(&item, true);
                 return call.invoke_async(&mut self.connection.clone()).await.map_err(failed);
             }
-            let mut command = plain(&item);
+            let mut command = plain(&self.connection, &item);
             let done: Option<String> = command
                 .arg("NX")
                 .query_async(&mut self.connection.clone())
@@ -183,7 +184,7 @@ impl Store for RedisStore {
 
     fn increment<'a>(&'a self, key: &'a str, by: i64, keep: Option<Duration>) -> Answer<'a, i64> {
         Box::pin(async move {
-            let mut call = self.increment.key(key);
+            let mut call = self.increment.key(self.connection.key(key));
             call.arg(by).arg(keep.map_or(0, millis));
             let sum = call.invoke_async(&mut self.connection.clone()).await;
             sum.map_err(|error: RedisError| {
@@ -198,12 +199,14 @@ impl Store for RedisStore {
     }
 
     fn remove<'a>(&'a self, keys: &'a [&'a str]) -> Answer<'a, u64> {
-        Box::pin(async move { self.connection.clone().unlink(keys).await.map_err(failed) })
+        Box::pin(
+            async move { self.connection.clone().unlink(self.keys(keys)).await.map_err(failed) },
+        )
     }
 
     fn remove_if<'a>(&'a self, key: &'a str, value: &'a str) -> Answer<'a, bool> {
         Box::pin(async move {
-            let mut call = self.remove_if.key(key);
+            let mut call = self.remove_if.key(self.connection.key(key));
             call.arg(value);
             call.invoke_async(&mut self.connection.clone()).await.map_err(failed)
         })
@@ -211,7 +214,7 @@ impl Store for RedisStore {
 
     fn remove_tag<'a>(&'a self, tag: &'a str) -> Answer<'a> {
         Box::pin(async move {
-            let call = self.remove_tag.key(tag);
+            let call = self.remove_tag.key(self.connection.key(tag));
             call.invoke_async(&mut self.connection.clone()).await.map_err(failed)
         })
     }
@@ -224,18 +227,12 @@ impl Store for RedisStore {
                 ));
             }
             let mut connection = self.connection.clone();
-            let pattern = pattern(prefix);
+            let pattern = pattern(&connection.key(prefix));
             let mut cursor = 0u64;
             loop {
-                let (next, keys): (u64, Vec<Vec<u8>>) = redis::cmd("SCAN")
-                    .arg(cursor)
-                    .arg("MATCH")
-                    .arg(&pattern)
-                    .arg("COUNT")
-                    .arg(1000)
-                    .query_async(&mut connection)
-                    .await
-                    .map_err(failed)?;
+                let mut command = redis::cmd("SCAN");
+                command.arg(cursor).arg("MATCH").arg(&pattern).arg("COUNT").arg(1000);
+                let (next, keys) = connection.scan(command).await.map_err(failed)?;
                 if !keys.is_empty() {
                     let _: u64 = connection.unlink(keys).await.map_err(failed)?;
                 }

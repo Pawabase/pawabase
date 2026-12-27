@@ -122,6 +122,6 @@ cargo run --release -p ax1s-cache --all-features --example speed
 - `increment` works on whole numbers, also those written with `set`. `stale` does nothing for them.
 - `remove_tag` may also remove a key that was kept with the tag once and later without it.
 - `clear` looks at every key in the store, so it is slow in a large one.
-- One Redis server or a primary, not Redis Cluster.
+- For a Redis Cluster, write `redis-cluster://one:7000,two:7000`. All keys are on one of its servers, so that tags work.
 - In Postgres the tables are `unlogged`: quick, but empty after a crash and not on replicas.
 - A loader must not ask for its own key. It would wait for itself.

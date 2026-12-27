@@ -86,7 +86,9 @@ impl Queue {
         match url.split(':').next().unwrap_or_default() {
             "memory" => Ok(Self::memory()),
             #[cfg(feature = "redis")]
-            "redis" | "rediss" | "unix" | "redis+unix" => Self::redis(url).await,
+            "redis" | "rediss" | "redis-cluster" | "rediss-cluster" | "unix" | "redis+unix" => {
+                Self::redis(url).await
+            }
             #[cfg(feature = "db")]
             "postgres" | "postgresql" | "mysql" | "sqlite" => {
                 Self::db(&ax1s_db::Db::connect(url).await?).await

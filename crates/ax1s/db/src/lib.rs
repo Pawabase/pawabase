@@ -25,7 +25,10 @@
 //! `sqlite::memory:`. Each is a feature of the same name; `postgres` is on by default.
 
 // Without a database turned on, much of this has no one to use it.
-#![cfg_attr(not(any(feature = "postgres", feature = "mysql", feature = "sqlite")), allow(dead_code))]
+#![cfg_attr(
+    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
+    allow(dead_code, unreachable_code)
+)]
 
 // Lets the macros write `::ax1s_db` in this crate too.
 extern crate self as ax1s_db;

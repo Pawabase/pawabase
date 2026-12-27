@@ -185,9 +185,9 @@ db.transaction(async |tx| {
   same queue: give jobs with workers of their own a queue of their own.
 - Memory holds a million jobs unless you set `Memory::new().limit(n)`; a push beyond that is an error. It keeps
   the last 10,000 failed ones.
-- Redis must not evict keys (`maxmemory-policy noeviction`). `push_many` goes in steps of 1000 there, and each step is all or nothing. All
-  keys share one hash slot, so they fit on a Redis Cluster, but this package connects to one server and does not
-  follow a cluster's redirects. The feature `tls` is for `rediss://…`.
+- Redis must not evict keys (`maxmemory-policy noeviction`). `push_many` goes in steps of 1000 there, and each step is all or nothing. For a Redis Cluster, write
+  `redis-cluster://one:7000,two:7000`. All keys of a prefix are on one of its servers. The feature `tls` is for `rediss://…`.
+- When Redis or the database goes away, workers wait and go on when it is back. A job that ended meanwhile may run again.
 - The table is made when it is not there. It is not changed when a later version of this package needs another.
 
 ## Speed

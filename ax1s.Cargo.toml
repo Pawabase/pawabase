@@ -49,7 +49,7 @@ parking_lot = "0.12"
 percent-encoding = "2"
 proc-macro2 = "1"
 quote = "1"
-redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams"] }
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams", "cluster-async"] }
 regex = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }

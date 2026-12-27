@@ -1,5 +1,6 @@
 //! Jobs in Redis, shared by many servers.
 
+mod link;
 mod open;
 mod scripts;
 
@@ -13,8 +14,9 @@ use crate::{
     },
 };
 use ax1s_core::{Error, Id, OrError, Result};
+use link::Link;
 use parking_lot::Mutex;
-use redis::{Client, FromRedisValue, Script, ScriptInvocation, aio::ConnectionManager};
+use redis::{Client, FromRedisValue, Script, ScriptInvocation};
 use scripts::Scripts;
 use std::time::{Duration, SystemTime};
 use tokio::task::AbortHandle;
@@ -27,7 +29,7 @@ const STEP: u64 = 1000;
 /// Keeps jobs in Redis 6.2 or newer. Open one with [`Queue::redis`](crate::Queue::redis).
 pub struct Redis {
     client: Client,
-    connection: ConnectionManager,
+    connection: Link,
     root: String,
     keep_failed: Duration,
     scripts: Scripts,
@@ -36,12 +38,7 @@ pub struct Redis {
 }
 
 impl Redis {
-    fn new(
-        client: Client,
-        connection: ConnectionManager,
-        root: String,
-        keep_failed: Duration,
-    ) -> Self {
+    fn new(client: Client, connection: Link, root: String, keep_failed: Duration) -> Self {
         let (scripts, signal) = (Scripts::new(), Signal::new());
         Self { client, connection, root, keep_failed, scripts, signal, listener: Mutex::default() }
     }
