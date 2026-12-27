@@ -26,7 +26,7 @@ under 250 lines. `cargo fmt` before every commit.
 
 ## Rules
 
-- **Parts never use each other**, only `engine`. A part is one function: `pub async fn install(app: &Arc<App>) -> anyhow::Result<axum::Router<Arc<App>>>`, and
+- **Parts never use each other**, only `engine`. A part is one function: `pub async fn install(app: &Arc<App>) -> anyhow::Result<Options>`, and
   `pub const MIGRATIONS: engine::db::Migrations`. `install` also registers job handlers (`app.jobs.handle("kind", ..)`) and event sinks (`app.events.sink(..)`).
 - Another part's data is read through events or a job, not its tables. `engine::jobs::NewJob` with kind `mail` (target: the address, payload:
   `{"subject","text","html"}`) sends an email; `auth` handles it.

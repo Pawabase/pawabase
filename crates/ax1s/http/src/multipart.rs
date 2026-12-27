@@ -42,6 +42,7 @@ impl FromRequest for Multipart {
         let boundary = multer::parse_boundary(kind).map_err(|_| {
             Error::invalid("Send a form, with content-type: multipart/form-data.")
                 .code("not_a_form")
+                .with_status(415)
         })?;
         Ok(Self(multer::Multipart::new(Body::pieces(req.into_body()), boundary)))
     }

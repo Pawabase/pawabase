@@ -62,12 +62,14 @@ impl Compress {
     fn fits(&self, response: &Response) -> bool {
         let headers = response.headers();
         let status = response.status();
-        let size = response.body().size_hint();
+        // A stream does not know its size, but may have said it.
+        let said = headers.get(header::CONTENT_LENGTH).and_then(|size| size.to_str().ok());
+        let size = said.and_then(|size| size.parse().ok()).or(response.body().size_hint().upper());
         !status.is_informational()
             && status != Status::NO_CONTENT
             && status != Status::NOT_MODIFIED
             && status != Status::PARTIAL_CONTENT
-            && size.upper().is_none_or(|most| most >= self.min as u64)
+            && size.is_none_or(|most| most >= self.min as u64)
             && !headers.contains_key(header::CONTENT_ENCODING)
             && !headers.contains_key(header::CONTENT_RANGE)
             && !says(headers, header::CACHE_CONTROL, "no-transform")

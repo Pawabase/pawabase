@@ -60,7 +60,8 @@ impl<T: DeserializeOwned> FromRequest for Form<T> {
             return Err(Error::invalid(
                 "Send a form, with content-type: application/x-www-form-urlencoded.",
             )
-            .code("not_a_form"));
+            .code("not_a_form")
+            .with_status(415));
         }
         let body = req.into_body().bytes(usize::MAX).await?;
         serde_urlencoded::from_bytes(&body).map(Form).map_err(|error| {

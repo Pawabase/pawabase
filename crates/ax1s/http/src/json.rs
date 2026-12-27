@@ -30,7 +30,7 @@ pub(crate) async fn read<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -
     let kind = headers.get(CONTENT_TYPE).and_then(|kind| kind.to_str().ok());
     if !kind.is_some_and(is_json) {
         let error = Error::invalid("Send JSON, with content-type: application/json.");
-        return Err(error.code("not_json"));
+        return Err(error.code("not_json").with_status(415));
     }
     let body = body.bytes(usize::MAX).await?;
     serde_json::from_slice(&body).map_err(|error| {

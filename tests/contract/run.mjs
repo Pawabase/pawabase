@@ -63,7 +63,7 @@ const clean = (text) => text
   .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<uuid>")
   .replace(/\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d(:?\d\d)?)?/g, "<time>")
   .replace(/eyJ[\w-]+\.[\w-]+(\.[\w-]+)?/g, "<token>")
-  .replace(/whsec_[\w+/=]+/g, "<word>").replace(/pb_[ps]k_[\w-]{6}(?=\W)/g, "<key>")
+  .replace(/whsec_[\w+/=]+/g, "<word>").replace(/pb_[ps]k_[\w-]{6}(?=[^\w-])/g, "<key>")
   .replace(/_[0-9a-z]{10}_idx/g, "_<any>_idx").replace(/\b(ada|bob|cleo)\.[0-9a-f]{10}\b/g, "$1.<any>")
   .replace(/127\.0\.0\.1:\d+/g, "<here>").replace(/contract[_-](old|new)[\w-]*/g, "<database>")
   .replace(/[A-Za-z0-9_-]{24,}={0,2}/g, (word) => (/\d|^[A-Z2-7]{32}$/.test(word) ? "<word>" : word));
@@ -167,6 +167,40 @@ async function play(side) {
   return said;
 }
 
+// What the new program was meant to answer differently: when, and how the old answer is made like it.
+const MEANT = {
+  "expose-headers only for a browser that asks": [
+    (a) => a.headers["access-control-expose-headers"] && !a.headers["access-control-allow-origin"],
+    (a) => delete a.headers["access-control-expose-headers"],
+  ],
+  "a refusal by the HTTP library is JSON as every other": [
+    (a, b) => a.status === b.status && [400, 405, 413, 415, 422].includes(a.status)
+      && (a.headers["content-type"]?.startsWith("text/plain") ?? a.body === "")
+      && b.headers["content-type"] === "application/json" && b.body.error && b.body.message,
+    (a, b) => { a.headers["content-type"] = "application/json"; a.body = b.body; },
+  ],
+  "a question for the options of an address says no methods": [
+    (a, b) => a.headers.allow && !b.headers.allow && a.status === 200 && a.body === "",
+    (a) => delete a.headers.allow,
+  ],
+  "a preflight is a 204 and lists the methods": [
+    (a, b) => a.headers["access-control-allow-methods"] && a.status === 200 && b.status === 204,
+    (a, b) => { a.status = 204; a.headers["access-control-allow-methods"] = b.headers["access-control-allow-methods"]; },
+  ],
+};
+const meant = {};
+function likeNew(before, after) {
+  const a = structuredClone(before);
+  for (const [why, [when, change]] of Object.entries(MEANT)) {
+    if (!when(a, after)) continue;
+    change(a, after);
+    meant[why] = (meant[why] ?? 0) + 1;
+  }
+  return a;
+}
+const methods = (allow) => allow?.split(/, ?/).sort().join();
+const sorted = ({ headers, ...a }) => JSON.stringify({ ...a, headers: Object.entries({ ...headers, allow: methods(headers.allow) }).sort() });
+
 const sides = await Promise.all([start("old", process.env.OLD, 18971), start("new", process.env.NEW, 18972)]);
 let different = 0;
 try {
@@ -177,10 +211,11 @@ try {
   }
   const [old, now] = await Promise.all(sides.map(play));
   const statuses = {};
-  old.forEach(([label, before], i) => {
+  old.forEach(([label, was], i) => {
     const after = now[i][1];
-    statuses[before.status] = (statuses[before.status] ?? 0) + 1;
-    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    statuses[was.status] = (statuses[was.status] ?? 0) + 1;
+    const before = likeNew(was, after);
+    if (sorted(before) === sorted(after)) return;
     different++;
     if (different > Number(process.env.SHOW ?? 25)) return;
     console.log(`\n${label}`);
@@ -193,6 +228,7 @@ try {
       console.log(`  ${part}\n    old …${a.slice(from, at + 160)}\n    new …${b.slice(from, at + 160)}`);
     }
   });
+  for (const [why, times] of Object.entries(meant)) console.log(`meant, ${times} times: ${why}`);
   if (process.env.KEEP) writeFileSync(process.env.KEEP, JSON.stringify(old, null, 1));
   console.log(`\n${old.length} requests, ${different} answered differently. Statuses: ${JSON.stringify(statuses)}`);
 } finally {

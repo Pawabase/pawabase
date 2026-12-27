@@ -38,7 +38,8 @@ pub async fn around(app: &Arc<App>, log: &Arc<Log>, routes: Options) -> Result<O
     // the lengths and ranges in the answer wrong.
     let compress = Compress::new().min(SMALLEST_COMPRESSED).gzip(FASTEST).brotli(0);
     let compress = move |request: Request, next: Next| async move {
-        match request.uri().path().starts_with("/storage/") {
+        let path = request.uri().path();
+        match path.starts_with("/storage/") || path.starts_with("/studio/api/object/") {
             true => next.run(request).await,
             false => compress.call(request, next).await,
         }
