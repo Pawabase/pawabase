@@ -1,8 +1,8 @@
 //! People, as Studio and the project's own servers see and change them.
 
-use ax1s_http::{Query, Status, delete, get, patch, post, routes};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
+use ax1s_http::{Query, Status, delete, get, patch, post, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -69,7 +69,11 @@ pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Re
 
 /// `POST /auth/v1/manage/users`: makes one, without a mail.
 #[post("/auth/v1/manage/users")]
-pub async fn create_user(svc: Svc, ctx: Admin, Body(new): Body<UserChange>) -> Result<(Status, Json<Value>)> {
+pub async fn create_user(
+    svc: Svc,
+    ctx: Admin,
+    Body(new): Body<UserChange>,
+) -> Result<(Status, Json<Value>)> {
     new.check()?;
     let settings = svc.settings().await?;
     let email = users::email(new.email.as_deref().unwrap_or_default())?;
@@ -123,7 +127,12 @@ pub async fn read_user(svc: Svc, _: Admin, id: String) -> Result<Json<Value>> {
 
 /// `PATCH /auth/v1/manage/users/{id}`: changes one. A new password or a block ends their sessions.
 #[patch("/auth/v1/manage/users/{id}")]
-pub async fn change_user(svc: Svc, ctx: Admin, id: String, Body(change): Body<UserChange>) -> Result<Json<Value>> {
+pub async fn change_user(
+    svc: Svc,
+    ctx: Admin,
+    id: String,
+    Body(change): Body<UserChange>,
+) -> Result<Json<Value>> {
     change.check()?;
     let settings = svc.settings().await?;
     let before = User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(nobody)?;

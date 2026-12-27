@@ -1,7 +1,7 @@
 //! A bucket as it is stored in `files.buckets`, and what it accepts.
 
-use ax1s_http::{Status};
 use crate::engine::{Error, Result, policy::Cond};
+use ax1s_http::Status;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio_postgres::Row;

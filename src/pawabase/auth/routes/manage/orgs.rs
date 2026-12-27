@@ -1,8 +1,8 @@
 //! Organizations, for whoever runs the project.
 
-use ax1s_http::{Query, Status, delete, get, patch, routes};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
+use ax1s_http::{Query, Status, delete, get, patch, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -113,7 +113,12 @@ pub struct OrgChange {
 
 /// `PATCH /auth/v1/manage/orgs/{id}`: changes, suspends or limits one.
 #[patch("/auth/v1/manage/orgs/{id}")]
-pub async fn change_org(svc: Svc, ctx: Admin, id: i64, Body(change): Body<OrgChange>) -> Result<Json<Value>> {
+pub async fn change_org(
+    svc: Svc,
+    ctx: Admin,
+    id: i64,
+    Body(change): Body<OrgChange>,
+) -> Result<Json<Value>> {
     let name = change.name.as_deref().map(title).transpose()?;
     for data in [&change.metadata, &change.app_metadata].into_iter().flatten() {
         users::metadata(data)?;

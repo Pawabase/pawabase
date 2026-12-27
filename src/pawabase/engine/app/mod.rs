@@ -55,7 +55,7 @@ pub struct App {
     keys: ArcSwap<Keys>,
     catalog: ArcSwap<Catalog>,
     /// Every address, for a function that asks the project for something from inside.
-    pub router: OnceLock<Router>,
+    pub router: OnceLock<ax1s_http::App>,
     /// What one part tells itself on every server of the project ([`App::tell`]).
     ///
     /// An empty word means the connection was lost and some may have been missed: whoever listens

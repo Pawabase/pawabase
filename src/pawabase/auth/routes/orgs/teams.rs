@@ -1,8 +1,8 @@
 //! Teams, and who is in them.
 
-use ax1s_http::{Path, Status, delete, get, patch, post};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_http::{Path, Status, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -49,7 +49,12 @@ pub struct NewTeam {
 
 /// `POST /auth/v1/orgs/{slug}/teams`: makes one.
 #[post("/auth/v1/orgs/{slug}/teams")]
-pub async fn create_team(svc: Svc, ctx: Ctx, Path(org): Path<String>, Body(new): Body<NewTeam>) -> Result<(Status, Json<Value>)> {
+pub async fn create_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path(org): Path<String>,
+    Body(new): Body<NewTeam>,
+) -> Result<(Status, Json<Value>)> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     check_slug(&new.slug)?;
     let (name, description) =
@@ -92,7 +97,12 @@ pub struct TeamChange {
 
 /// `PATCH /auth/v1/orgs/{slug}/teams/{team}`: changes one.
 #[patch("/auth/v1/orgs/{slug}/teams/{team}")]
-pub async fn update_team(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, String)>, Body(change): Body<TeamChange>) -> Result<Json<Value>> {
+pub async fn update_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path((org, team)): Path<(String, String)>,
+    Body(change): Body<TeamChange>,
+) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let (name, description) = (
         change.name.as_deref().map(title).transpose()?,
@@ -138,7 +148,11 @@ pub async fn update_team(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, St
 
 /// `DELETE /auth/v1/orgs/{slug}/teams/{team}`: deletes one. Its members stay in the organization.
 #[delete("/auth/v1/orgs/{slug}/teams/{team}")]
-pub async fn delete_team(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, String)>) -> Result<Status> {
+pub async fn delete_team(
+    svc: Svc,
+    ctx: Ctx,
+    Path((org, team)): Path<(String, String)>,
+) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let tx = place.client.transaction().await?;
     if tx

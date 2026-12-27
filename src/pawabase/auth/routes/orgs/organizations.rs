@@ -1,8 +1,8 @@
 //! Organizations themselves.
 
-use ax1s_http::{Status, delete, get, patch, post};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_http::{Status, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -120,7 +120,12 @@ pub struct Change {
 
 /// `PATCH /auth/v1/orgs/{slug}`: changes its name or data.
 #[patch("/auth/v1/orgs/{slug}")]
-pub async fn update(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Change>) -> Result<Json<Value>> {
+pub async fn update(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    Body(sent): Body<Change>,
+) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:update")).await?;
     let name = sent.name.as_deref().map(title).transpose()?;
     if let Some(metadata) = &sent.metadata {
@@ -153,7 +158,7 @@ pub async fn update(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Change>) 
 
 /// `DELETE /auth/v1/orgs/{slug}`: deletes it, with everything in it.
 #[delete("/auth/v1/orgs/{slug}")]
-pub async fn delete(svc: Svc, ctx: Ctx, slug: String) -> Result<Status> {
+pub async fn remove(svc: Svc, ctx: Ctx, slug: String) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:delete")).await?;
     svc.second_step(&ctx, &place.user)?;
     let tx = place.client.transaction().await?;

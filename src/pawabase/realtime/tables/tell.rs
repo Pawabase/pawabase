@@ -117,7 +117,7 @@ mod tests {
             realtime.hub.join(&conn, channel, false, &limits).unwrap();
         }
         tell_missed(&realtime);
-        let told: serde_json::Value = serde_json::from_str(&queue.next().await.unwrap()).unwrap();
+        let told: serde_json::Value = queue.next().await.unwrap().json().unwrap();
         assert_eq!(
             (&told["channel"], &told["event"]),
             (&"resource:notes".into(), &"read_again".into())

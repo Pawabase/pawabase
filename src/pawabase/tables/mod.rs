@@ -42,5 +42,5 @@ pub const MIGRATIONS: Migrations =
 /// Gives back the addresses of the data API. It needs nothing at the start: the tables are read
 /// from the project's catalog at each request.
 pub async fn install(_: &Arc<App>) -> anyhow::Result<Options> {
-    Ok(routes::router())
+    Ok(options! { routes: [routes::router()] })
 }

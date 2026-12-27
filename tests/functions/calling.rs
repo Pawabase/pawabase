@@ -1,5 +1,6 @@
-use crate::world::{World, alive, kill, options, process_of};
-use axum::{body::Body, http::Request};
+use crate::world::{World, alive, kill, process_of, setup};
+use ax1s_http::Body;
+use http::Request;
 use pawabase::engine::testing::{PUBLISHABLE, SECRET};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -329,7 +330,7 @@ async fn failures_say_what_happened_and_harm_nobody_else() {
 async fn the_process_comes_back_and_goes_when_idle() {
     let world = World::with(
         "process",
-        pawabase::functions::Options { idle: Duration::from_millis(1500), ..options() },
+        pawabase::functions::Setup { idle: Duration::from_millis(1500), ..setup() },
     )
     .await;
     world.function("fine", SAY, json!({})).await;

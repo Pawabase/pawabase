@@ -1,7 +1,7 @@
 //! Puts an answer together out of a file, what was asked, and the bytes in the store.
 
-use ax1s_http::{Body, HeaderMap, HeaderValue, Response, Status, header};
 use crate::engine::{Error, Result};
+use ax1s_http::{Body, HeaderMap, HeaderValue, Response, Status, header};
 use chrono::SubsecRound;
 
 use crate::files::{
@@ -75,7 +75,7 @@ impl Files {
                 (first, last + 1 - first)
             }
             RequestedRange::Nowhere => {
-                let mut refused = axum::response::IntoResponse::into_response(Error::new(
+                let mut refused = ax1s_http::IntoResponse::into_response(Error::new(
                     Status::RANGE_NOT_SATISFIABLE,
                     "no_such_range",
                     format!("The file has {size} bytes."),

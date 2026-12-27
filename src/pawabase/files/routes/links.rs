@@ -4,8 +4,11 @@
 //! Making a link needs a key and the bucket's policy. Using one needs neither: the link itself
 //! is the permission, see [`crate::files::links::grant`].
 
-use ax1s_http::{Body, HeaderMap, Method, Path, Query, Request, Response, Status, get, header, post, put, routes};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{
+    Body, HeaderMap, Method, Path, Query, Request, Response, Status, get, header, post, put, routes,
+};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::engine::{Ctx, Error, Open, Result};
@@ -20,8 +23,8 @@ use crate::files::{
         COMPLETE, LONGEST_DIRECT_SECONDS, LONGEST_SECONDS, READ, WRITE, grant::Grant, no_direct,
     },
     objects::{model::file_not_found, names, sniff},
-    routes::objects::{FilePath, download_name},
-    state::FilesState,
+    routes::objects::download_name,
+    state::Files,
     store::Direct,
     uploads::rules::Arrived,
 };
@@ -52,7 +55,12 @@ fn read() -> String {
 /// The caller must be allowed to do the thing itself. A link never gives more than its maker
 /// has.
 #[post("/storage/v1/sign/{bucket}/{*key}")]
-pub async fn sign(files: Arc<Files>, ctx: Ctx, Path((bucket, name)): FilePath, Json(wish): Json<SignRequest>) -> Result<Json<Value>> {
+pub async fn sign(
+    files: Arc<Files>,
+    ctx: Ctx,
+    Path((bucket, name)): Path<(String, String)>,
+    Json(wish): Json<SignRequest>,
+) -> Result<Json<Value>> {
     names::check_file_name(&name)?;
     let lasts = wish.expires_in.unwrap_or(300);
     if !(1..=LONGEST_SECONDS).contains(&lasts) {
@@ -112,7 +120,13 @@ pub struct LinkQuery {
 
 /// `GET /storage/v1/signed/{bucket}/{key}`: reads a file with a link.
 #[get("/storage/v1/signed/{bucket}/{*key}")]
-pub async fn open(files: Arc<Files>, Path((bucket, name)): FilePath, Query(asked): Query<LinkQuery>, method: Method, headers: HeaderMap) -> Result<Response> {
+pub async fn open(
+    files: Arc<Files>,
+    Path((bucket, name)): Path<(String, String)>,
+    Query(asked): Query<LinkQuery>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Response> {
     files.granted(READ, &bucket, &name, &asked.token)?;
     let object =
         files.find(&files.app.db().await?, &bucket, &name, "").await?.ok_or_else(file_not_found)?;
@@ -131,7 +145,13 @@ pub async fn open(files: Arc<Files>, Path((bucket, name)): FilePath, Query(asked
 
 /// `PUT /storage/v1/signed/{bucket}/{key}`: sends a file with a link.
 #[put("/storage/v1/signed/{bucket}/{*key}")]
-pub async fn put(files: Arc<Files>, ctx: Open, Path((bucket, name)): FilePath, Query(asked): Query<LinkQuery>, request: Request<Body>) -> Result<(Status, Json<Value>)> {
+pub async fn send(
+    files: Arc<Files>,
+    ctx: Open,
+    Path((bucket, name)): Path<(String, String)>,
+    Query(asked): Query<LinkQuery>,
+    request: Request,
+) -> Result<(Status, Json<Value>)> {
     let grant = files.granted(WRITE, &bucket, &name, &asked.token)?;
     let bucket = files.bucket(&bucket).await?;
     let upload = files.granted_upload(&grant, &bucket, &name, &ctx);
@@ -151,7 +171,12 @@ pub async fn put(files: Arc<Files>, ctx: Open, Path((bucket, name)): FilePath, Q
 ///
 /// Nothing the sender said is believed: size and type are read from the store.
 #[post("/storage/v1/complete/{bucket}/{*key}")]
-pub async fn complete(files: Arc<Files>, ctx: Open, Path((bucket, name)): FilePath, Query(asked): Query<LinkQuery>) -> Result<(Status, Json<Value>)> {
+pub async fn complete(
+    files: Arc<Files>,
+    ctx: Open,
+    Path((bucket, name)): Path<(String, String)>,
+    Query(asked): Query<LinkQuery>,
+) -> Result<(Status, Json<Value>)> {
     let grant = files.granted(COMPLETE, &bucket, &name, &asked.token)?;
     let bucket = files.bucket(&bucket).await?;
     let (Some(sent), Some(size)) = (&grant.b, grant.m) else {

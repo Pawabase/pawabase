@@ -1,7 +1,7 @@
 //! Inviting people.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, post};
-use crate::engine::{Json};
 use std::time::Duration;
 
 use crate::engine::{Ctx, Error, Result, crypto::sha256};
@@ -34,7 +34,12 @@ pub struct Invite {
 /// `POST /auth/v1/orgs/{slug}/invitations`: sends an invitation, which works for a week. An earlier
 /// one to the same address stops working.
 #[post("/auth/v1/orgs/{slug}/invitations")]
-pub async fn invite(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Invite>) -> Result<(Status, Json<Value>)> {
+pub async fn invite(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    Body(sent): Body<Invite>,
+) -> Result<(Status, Json<Value>)> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let email = users::email(&sent.email)?;
     let redirect = place.settings.redirect(sent.redirect_to.as_deref())?;
@@ -92,7 +97,12 @@ pub async fn invite(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Invite>) 
 
 /// `GET /auth/v1/orgs/{slug}/invitations`: those nobody has accepted yet.
 #[get("/auth/v1/orgs/{slug}/invitations")]
-pub async fn invitations(svc: Svc, ctx: Ctx, slug: String, Query(paging): Query<Paging>) -> Result<Json<Value>> {
+pub async fn invitations(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    Query(paging): Query<Paging>,
+) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let (page, per_page) = paging.read();
     let rows = place

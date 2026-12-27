@@ -11,30 +11,36 @@ pub mod shares;
 pub mod transfers;
 
 use ax1s_http::{Routes, routes};
-use std::sync::Arc;
 
-use crate::engine::App;
+/// Every address under `/storage/v1`.
+pub fn router() -> Routes {
+    whole_files().and(small())
+}
 
-use crate::files::state::Files;
-
-/// Builds the router for `/storage/v1`.
+/// Files themselves, coming and going.
 ///
-/// Uploads have no body limit of their own here. Each bucket sets its largest file, and the
-/// bytes go to disk as they come, so nothing of a file is held in memory.
-pub fn router(files: Arc<Files>) -> Routes {
+/// They have no limit here. Each bucket sets its largest file, and the bytes go to disk as they
+/// come, so nothing of a file is held in memory.
+fn whole_files() -> Routes {
     routes![
         // links that carry their own permission: no key needed to use one
-        links::open, // LIMIT DefaultBodyLimit::disable()
-        links::put, // LIMIT DefaultBodyLimit::disable()
+        links::open,
+        links::send,
+        // files, for apps and the people who use them; the bucket's policies decide
+        objects::read,
+        objects::save,
+        objects::save_form,
+        objects::remove,
+    ]
+    .max_body(usize::MAX)
+}
+
+fn small() -> Routes {
+    routes![
         links::sign,
         links::complete,
         shares::open,
-        // files, for apps and the people who use them; the bucket's policies decide
         listings::visible,
-        objects::read, // LIMIT DefaultBodyLimit::disable()
-        objects::put, // LIMIT DefaultBodyLimit::disable()
-        objects::put, // LIMIT DefaultBodyLimit::disable()
-        objects::delete, // LIMIT DefaultBodyLimit::disable()
         objects::read_transformed,
         listings::list,
         transfers::rename,
@@ -44,7 +50,7 @@ pub fn router(files: Arc<Files>) -> Routes {
         manage::buckets::create,
         manage::buckets::show,
         manage::buckets::change,
-        manage::buckets::delete,
+        manage::buckets::remove,
         manage::objects::list,
         shares::list,
         shares::create,

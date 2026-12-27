@@ -1,7 +1,7 @@
 //! The project's name, and the websites that may call it from a browser.
 
+use crate::engine::Json;
 use ax1s_http::{get, patch};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result, app::audit};
@@ -49,7 +49,7 @@ pub async fn change(app: Arc<App>, ctx: Admin, Json(body): Json<Change>) -> Resu
     }
     app.tell("project").await?;
     audit(&app.db().await?, &ctx, "settings.changed", "project", saved).await?;
-    show(State(app), ctx).await
+    show(app, ctx).await
 }
 
 /// Tidies the addresses, and refuses what a browser would never send as an origin.

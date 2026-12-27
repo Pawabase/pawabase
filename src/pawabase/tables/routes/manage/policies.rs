@@ -1,7 +1,7 @@
 //! `/rest/v1/manage/policies`: policies with a name of their own.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{
@@ -32,7 +32,11 @@ pub struct PolicyRequest {
 
 /// `GET /policies`: all of them, each with where it is used.
 #[get("/policies")]
-pub async fn list(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>> {
     let q = query.get("q").map(|q| q.to_lowercase()).unwrap_or_default();
     let client = app.db().await?;
     let rows = client
@@ -70,7 +74,11 @@ pub async fn list(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, S
 
 /// `POST /policies`: makes a policy.
 #[post("/policies")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<PolicyRequest>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(body): Json<PolicyRequest>,
+) -> Result<(Status, Json<Value>)> {
     let name = body.name.ok_or_else(|| Error::invalid("A policy needs a name."))?;
     let condition = body.condition.ok_or_else(|| Error::invalid("A policy needs a condition."))?;
     let fits = !name.is_empty()
@@ -110,7 +118,12 @@ pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<PolicyRequest>) 
 /// `PATCH /policies/{name}`: changes a policy. It holds at once everywhere it is used, so every
 /// table that uses it is checked first.
 #[patch("/policies/{name}")]
-pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(body): Json<PolicyRequest>) -> Result<Json<Value>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Json(body): Json<PolicyRequest>,
+) -> Result<Json<Value>> {
     if body.name.as_ref().is_some_and(|n| *n != name) {
         return Err(Error::invalid(
             "A policy keeps its name: tables, buckets and channels know it by that.",

@@ -1,13 +1,7 @@
 //! Against something that speaks S3 and checks every signature its own way.
 use crate::common::*;
-use axum::{
-    Router,
-    body::Bytes,
-    extract::{Request, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    routing::any,
-};
+use ax1s_http::{Axis, HeaderMap, IntoResponse, Request, Response, Status, options};
+use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use pawabase::engine::{App, settings::Storage, testing};
 use serde_json::{Value, json};
@@ -59,9 +53,9 @@ fn expected(
         scope.split('/').fold(format!("AWS4{SECRET}").into_bytes(), |key, part| mac(&key, part));
     hex::encode(mac(&key, &text))
 }
-async fn s3(State(fake): State<Arc<Fake>>, request: Request) -> Response {
+async fn s3(fake: Arc<Fake>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
-    let body: Bytes = axum::body::to_bytes(body, 1 << 30).await.unwrap();
+    let body: Bytes = body.limit(1 << 30).bytes(1 << 30).await.unwrap();
     let path = parts.uri.path().to_owned();
     let query: BTreeMap<String, String> = parts
         .uri
@@ -72,8 +66,7 @@ async fn s3(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         .map(|(k, v)| (k.into(), v.into()))
         .collect();
     fake.seen.lock().unwrap().push(format!("{} {path}", parts.method));
-    let refused =
-        |why: &str| (StatusCode::FORBIDDEN, format!("<Error>{why}</Error>")).into_response();
+    let refused = |why: &str| (Status::FORBIDDEN, format!("<Error>{why}</Error>")).into_response();
     let get = |name: &str| parts.headers.get(name).map(|v| v.to_str().unwrap().to_owned());
     let good = if let Some(auth) = get("authorization") {
         let part = |name: &str| {
@@ -124,7 +117,7 @@ async fn s3(State(fake): State<Arc<Fake>>, request: Request) -> Response {
         let mut broken = fake.broken.lock().unwrap();
         if *broken > 0 {
             *broken -= 1;
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            return Status::SERVICE_UNAVAILABLE.into_response();
         }
     }
     let mut blobs = fake.blobs.lock().unwrap();
@@ -133,30 +126,30 @@ async fn s3(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             let bytes = match get("x-amz-copy-source") {
                 Some(from) => match blobs.get(&from) {
                     Some(bytes) => bytes.clone(),
-                    None => return StatusCode::NOT_FOUND.into_response(),
+                    None => return Status::NOT_FOUND.into_response(),
                 },
                 None => body.to_vec(),
             };
             blobs.insert(path, bytes);
-            StatusCode::OK.into_response()
+            Status::OK.into_response()
         }
         "DELETE" => {
             blobs.remove(&path);
-            StatusCode::NO_CONTENT.into_response()
+            Status::NO_CONTENT.into_response()
         }
         "HEAD" => blobs
             .get(&path)
-            .map_or(StatusCode::NOT_FOUND.into_response(), |b| b.clone().into_response()),
+            .map_or(Status::NOT_FOUND.into_response(), |b| b.clone().into_response()),
         _ => {
             let Some(blob) = blobs.get(&path) else {
-                return StatusCode::NOT_FOUND.into_response();
+                return Status::NOT_FOUND.into_response();
             };
             match get("range").and_then(|r| {
                 let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
                 Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
             }) {
                 Some((from, to)) => {
-                    (StatusCode::PARTIAL_CONTENT, blob[from..(to + 1).min(blob.len())].to_vec())
+                    (Status::PARTIAL_CONTENT, blob[from..(to + 1).min(blob.len())].to_vec())
                         .into_response()
                 }
                 None => blob.clone().into_response(),
@@ -168,8 +161,9 @@ async fn started(name: &str) -> (Server, Arc<Fake>) {
     let fake = Arc::new(Fake::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let routes: Router = Router::new().fallback(any(s3)).with_state(fake.clone());
-    tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    let kept = fake.clone();
+    let store = Axis::new(options! { fallback: move |request: Request| s3(kept.clone(), request) });
+    tokio::spawn(store.serve(listener));
     // made once for its database, then opened with a store
     drop(testing::app(name, &[pawabase::files::MIGRATIONS]).await);
     let storage = Storage {

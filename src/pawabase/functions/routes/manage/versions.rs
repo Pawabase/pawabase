@@ -1,7 +1,7 @@
 //! The versions a function had, and going back to one.
 
+use crate::engine::Json;
 use ax1s_http::{Query, get, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
@@ -14,7 +14,12 @@ use crate::functions::store::page::{Filters, Page};
 
 /// `GET …/versions`: the kept ones, newest first.
 #[get("/functions/v1/manage/functions/{name}/versions")]
-pub async fn versions(app: Arc<App>, _: Admin, name: String, Query(page): Query<Page>) -> Result<Json<Value>> {
+pub async fn versions(
+    app: Arc<App>,
+    _: Admin,
+    name: String,
+    Query(page): Query<Page>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("f.name = $", Some(name));
     let row = "jsonb_build_object('version', v.version, 'created_at', \

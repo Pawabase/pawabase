@@ -63,7 +63,7 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
 /// The same with limits of one's own. Tests use it to make waiting short and room small.
 pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Options> {
     let realtime = start(app, limits).await?;
-    Ok(routes::router(realtime))
+    Ok(options! { routes: [routes::router()], share: [realtime] })
 }
 
 /// Reads the rules, shares the service with the rest of the server, and starts its three jobs.

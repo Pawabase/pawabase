@@ -1,7 +1,7 @@
 //! From the request to the finished file: reading, checking, storing, and at last giving it its
 //! name.
 
-use ax1s_http::{HeaderMap, Request, Status, header};
+use ax1s_http::{FromRequest, HeaderMap, Multipart, Request, Status, header};
 use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
@@ -62,13 +62,11 @@ impl Files {
             return self.upload(upload, &kind, request.into_body().pieces()).await;
         }
         let bad = |_| Error::invalid("The form could not be read.");
-        let mut form = Multipart::from_request(request, &())
-            .await
-            .map_err(|_| Error::invalid("The form could not be read."))?;
-        while let Some(field) = form.next_field().await.map_err(bad)? {
-            if field.name() == Some("file") || field.file_name().is_some() {
-                let kind = field.content_type().unwrap_or_default().to_owned();
-                return self.upload(upload, &kind, field).await;
+        let mut form = Multipart::from_request(request).await.map_err(bad)?;
+        while let Some(part) = form.next().await.map_err(bad)? {
+            if part.name() == "file" || part.file_name().is_some() {
+                let kind = part.content_type().unwrap_or_default().to_owned();
+                return self.upload(upload, &kind, part.pieces()).await;
             }
         }
         Err(Error::invalid("The form has no file in it. Send it as the field \"file\"."))

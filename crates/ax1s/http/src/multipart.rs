@@ -3,6 +3,7 @@
 use crate::{Body, Error, FromRequest, Request, RequestExt, Result, Stopped};
 use ax1s_core::IntoSize;
 use bytes::{Bytes, BytesMut};
+use futures_util::{Stream, StreamExt};
 
 /// A form with files in it, read a part at a time and never held as a whole.
 ///
@@ -69,6 +70,11 @@ impl Part {
     /// The next piece, or nothing at the end.
     pub async fn next(&mut self) -> Result<Option<Bytes>> {
         self.0.chunk().await.map_err(wrong)
+    }
+
+    /// The rest of it as a [`Stream`], for what wants one.
+    pub fn pieces(self) -> impl Stream<Item = Result<Bytes, Stopped>> + Send + Unpin + 'static {
+        self.0.map(|piece| piece.map_err(|error| Stopped(wrong(error))))
     }
 
     /// All of it, if it is not more than this: `part.bytes("1mb").await?`.

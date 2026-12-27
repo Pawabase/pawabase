@@ -13,13 +13,12 @@ use std::sync::Arc;
 
 use crate::engine::App;
 
-/// Builds the router.
+/// Every address: `manage` first, then the tables.
 ///
-/// The two halves are nested apart, so that a table can never answer for an address under
-/// `manage`. That is also why no table may be called `manage` or `batch`.
+/// An address under `manage` is found before a table of that name would be. That is why no table
+/// may be called `manage` or `batch`.
 pub fn router() -> Routes {
-    routes![
-    ]
+    Routes::new().at("/rest/v1/manage", manage::routes()).at("/rest/v1", data())
 }
 
 /// The rows of tables, for apps and the people who use them. Each table's policies decide.
@@ -28,11 +27,11 @@ fn data() -> Routes {
         // several changes at once
         batch::run,
         // the rows of one table
-        rows::list,
-        rows::create,
+        rows::list_rows,
+        rows::create_rows,
         similar::similar,
         // one row
-        rows::one,
+        rows::read_row,
         rows::change,
         rows::replace,
         rows::remove,

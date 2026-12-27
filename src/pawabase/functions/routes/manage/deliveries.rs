@@ -1,7 +1,7 @@
 //! `/webhooks/v1/manage/deliveries`: every message that was sent, and how it went.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, get, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
@@ -27,7 +27,12 @@ pub struct Which {
 }
 /// `GET …/deliveries`: a page of them, newest first.
 #[get("/webhooks/v1/manage/deliveries")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(which): Query<Which>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.also("j.kind = 'webhook'");
     filters.add("j.target = $", which.endpoint);

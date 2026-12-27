@@ -5,13 +5,15 @@
 //! its visits are counted. Only a hash of its secret is kept, so a copy of the database opens no
 //! file.
 
-use ax1s_http::{HeaderMap, Method, Query, Response, Status, delete, get, header, post, routes};
-use crate::engine::{Json};
+use std::sync::Arc;
+
+use crate::engine::Json;
 use crate::engine::{
     Admin, Error, Result,
     app::audit,
     crypto::{sha256, word},
 };
+use ax1s_http::{HeaderMap, Method, Query, Response, Status, delete, get, header, post, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,7 +23,7 @@ use crate::files::{
     delivery::headers::{CachePolicy, Delivery},
     objects::{model::file_not_found, names},
     routes::objects::{DownloadQuery, download_name},
-    state::FilesState,
+    state::Files,
 };
 
 /// What [`describe`] reads, in this order.
@@ -69,7 +71,12 @@ pub struct ShareRequest {
 
 /// `POST …/shares`: makes a share link. Its secret is in this answer and never shown again.
 #[post("/storage/v1/manage/buckets/{bucket}/shares")]
-pub async fn create(files: Arc<Files>, admin: Admin, bucket: String, Json(wish): Json<ShareRequest>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    files: Arc<Files>,
+    admin: Admin,
+    bucket: String,
+    Json(wish): Json<ShareRequest>,
+) -> Result<(Status, Json<Value>)> {
     names::check_file_name(&wish.key)?;
     let (lasts, permissions) =
         (wish.expires_in.unwrap_or(3600), wish.permissions.unwrap_or_else(|| "both".into()));
@@ -133,7 +140,12 @@ pub struct ShareListQuery {
 
 /// `GET …/shares`: the newest first, ended ones included.
 #[get("/storage/v1/manage/buckets/{bucket}/shares")]
-pub async fn list(files: Arc<Files>, _: Admin, bucket: String, Query(query): Query<ShareListQuery>) -> Result<Json<Value>> {
+pub async fn list(
+    files: Arc<Files>,
+    _: Admin,
+    bucket: String,
+    Query(query): Query<ShareListQuery>,
+) -> Result<Json<Value>> {
     files.bucket(&bucket).await?;
     let (page, per_page) =
         (query.page.unwrap_or(1).clamp(1, 1_000_000), query.per_page.unwrap_or(50).clamp(1, 200));
@@ -184,7 +196,13 @@ pub async fn revoke(files: Arc<Files>, admin: Admin, bucket: String, id: String)
 /// `GET /storage/v1/share/{token}`: gives the file to whoever has the link, and counts the
 /// visit.
 #[get("/storage/v1/share/{token}")]
-pub async fn open(files: Arc<Files>, token: String, Query(asked): Query<DownloadQuery>, method: Method, headers: HeaderMap) -> Result<Response> {
+pub async fn open(
+    files: Arc<Files>,
+    token: String,
+    Query(asked): Query<DownloadQuery>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Response> {
     let client = files.app.db().await?;
     let row = client
         .query_opt(
@@ -195,11 +213,7 @@ pub async fn open(files: Arc<Files>, token: String, Query(asked): Query<Download
         .ok_or_else(|| Error::not_found("There is no such link."))?;
     let share = describe(&row);
     if share["status"] != "active" {
-        return Err(Error::new(
-            Status::GONE,
-            "link_ended",
-            "This link does not work any more.",
-        ));
+        return Err(Error::new(Status::GONE, "link_ended", "This link does not work any more."));
     }
     let mut save = download_name(asked.download);
     match share["permissions"].as_str() {

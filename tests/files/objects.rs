@@ -1,6 +1,6 @@
 //! Files come in whole or not at all, go out in parts, and are only for those a policy lets.
 use crate::common::*;
-use axum::body::Body;
+use ax1s_http::Body;
 use bytes::Bytes;
 use futures::StreamExt;
 use pawabase::engine::testing::SECRET;
@@ -102,7 +102,7 @@ async fn there_and_back() {
     let endless =
         futures::stream::repeat_with(|| Ok::<_, std::io::Error>(Bytes::from_static(&[b'x'; 400])));
     assert_eq!(
-        put(&s.http, "/storage/v1/object/media/big", "text/plain", Body::from_stream(endless))
+        put(&s.http, "/storage/v1/object/media/big", "text/plain", Body::stream(endless))
             .await
             .json()["error"],
         "file_too_large"
@@ -150,13 +150,13 @@ async fn only_whole_files() {
     let broken =
         futures::stream::iter([Ok(Bytes::from("sec")), Err(std::io::Error::other("gone"))]);
     assert_eq!(
-        put(&s.http, path, "text/plain", Body::from_stream(broken)).await.json()["error"],
+        put(&s.http, path, "text/plain", Body::stream(broken)).await.json()["error"],
         "upload_stopped"
     );
     let silent = futures::stream::iter([Ok::<_, std::io::Error>(Bytes::from("sec"))])
         .chain(futures::stream::pending());
     assert_eq!(
-        put(&s.http, path, "text/plain", Body::from_stream(silent)).await.json()["error"],
+        put(&s.http, path, "text/plain", Body::stream(silent)).await.json()["error"],
         "upload_stopped"
     );
     // or who hangs up, so that nobody waits for the answer
@@ -164,7 +164,7 @@ async fn only_whole_files() {
         .chain(futures::stream::pending());
     let _ = tokio::time::timeout(
         Duration::from_millis(200),
-        put(&s.http, path, "text/plain", Body::from_stream(silent)),
+        put(&s.http, path, "text/plain", Body::stream(silent)),
     )
     .await;
     assert_eq!(s.http.get(path).await.body, b"first");
@@ -491,13 +491,9 @@ async fn large_files_stream() {
             }
         }
     });
-    let made = put(
-        &s.http,
-        "/storage/v1/object/big/film",
-        "application/octet-stream",
-        Body::from_stream(body),
-    )
-    .await;
+    let made =
+        put(&s.http, "/storage/v1/object/big/film", "application/octet-stream", Body::stream(body))
+            .await;
     assert_eq!((made.status.as_u16(), &made.json()["size"]), (201, &json!(PIECE * PIECES)));
     watch.abort();
     let grown = most.load(Ordering::Relaxed).saturating_sub(before);

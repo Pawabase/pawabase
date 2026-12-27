@@ -1,7 +1,7 @@
 //! `/rest/v1/manage/sql/saved`: the queries people keep in the SQL editor.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, post};
-use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{Admin, App, Error, Result};
@@ -11,7 +11,11 @@ use serde_json::{Value, json};
 
 /// `GET /sql/saved`: the last 200, by their name.
 #[get("/sql/saved")]
-pub async fn saved(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>> {
+pub async fn saved(
+    app: Arc<App>,
+    _: Admin,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>> {
     let rows = app
         .db()
         .await?
@@ -42,7 +46,11 @@ pub struct SavedQueryRequest {
 
 /// `POST /sql/saved`: keeps a query.
 #[post("/sql/saved")]
-pub async fn save(app: Arc<App>, ctx: Admin, Json(body): Json<SavedQueryRequest>) -> Result<Json<Value>> {
+pub async fn save(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(body): Json<SavedQueryRequest>,
+) -> Result<Json<Value>> {
     if body.name.trim().is_empty() || body.name.len() > 200 || body.sql.len() > 200_000 {
         return Err(Error::invalid("A saved query needs a name of up to 200 letters."));
     }

@@ -1,7 +1,7 @@
 //! What functions find in `env`. Only names come back.
 
+use crate::engine::Json;
 use ax1s_http::{Path, Query, Status, delete, get, put};
-use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -32,7 +32,12 @@ pub struct Named {
 }
 /// `GET …/values`: their names and when each was set.
 #[get("/functions/v1/manage/values")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(asked): Query<Asked>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(e.name)) > 0", asked.q);
     Ok(Json(
@@ -49,7 +54,11 @@ pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked
 
 /// `{"STRIPE_KEY": "sk_…"}`: these are set, the others stay.
 #[put("/functions/v1/manage/values")]
-pub async fn set(app: Arc<App>, ctx: Admin, Json(values): Json<BTreeMap<String, String>>) -> Result<Status> {
+pub async fn set(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(values): Json<BTreeMap<String, String>>,
+) -> Result<Status> {
     if values.is_empty() {
         return Err(Error::invalid("Send the values to set: {\"NAME\": \"value\"}."));
     }
@@ -97,8 +106,12 @@ pub async fn set(app: Arc<App>, ctx: Admin, Json(values): Json<BTreeMap<String, 
 
 /// `DELETE …/values?name=…`: the same as with the name in the path.
 #[delete("/functions/v1/manage/values")]
-pub async fn remove_asked(state: Arc<App>, ctx: Admin, Query(Named { name }): Query<Named>) -> Result<Status> {
-    remove(state, ctx, Path(name)).await
+pub async fn remove_asked(
+    state: Arc<App>,
+    ctx: Admin,
+    Query(Named { name }): Query<Named>,
+) -> Result<Status> {
+    remove(state, ctx, name).await
 }
 /// `DELETE …/values/{name}`.
 #[delete("/functions/v1/manage/values/{name}")]

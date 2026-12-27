@@ -1,8 +1,10 @@
 //! `/storage/v1/manage/buckets/{bucket}/objects`: the file browser in Studio.
 
-use ax1s_http::{Path, Query, get, routes};
-use crate::engine::{Json};
+use std::sync::Arc;
+
+use crate::engine::Json;
 use crate::engine::{Admin, Result, policy::Params};
+use ax1s_http::{Path, Query, get, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -12,7 +14,7 @@ use crate::files::{
         model::{self, Object},
     },
     routes::manage::page_bounds,
-    state::FilesState,
+    state::Files,
 };
 
 /// What to show in Studio's file browser. `deep` lists what is in folders too, as does looking
@@ -32,7 +34,12 @@ pub struct ObjectListQuery {
 /// `GET …/buckets/{bucket}/objects`: one folder of a bucket, or everything that matches a
 /// search.
 #[get("/storage/v1/manage/buckets/{bucket}/objects")]
-pub async fn list(files: Arc<Files>, _: Admin, Path(name): Path<String>, Query(look): Query<ObjectListQuery>) -> Result<Json<Value>> {
+pub async fn list(
+    files: Arc<Files>,
+    _: Admin,
+    Path(name): Path<String>,
+    Query(look): Query<ObjectListQuery>,
+) -> Result<Json<Value>> {
     let bucket = files.bucket(&name).await?;
     let (page, per_page) = page_bounds(look.page, look.per_page);
     let prefix = look.prefix.trim_start_matches('/');

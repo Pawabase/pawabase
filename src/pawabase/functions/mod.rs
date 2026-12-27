@@ -56,14 +56,14 @@ pub const MIGRATIONS: Migrations = &[
 ];
 
 /// What only tests and unusual setups change.
-pub struct Options {
+pub struct Setup {
     /// The program that is `pawabase functions` when started with that word: this one.
     pub program: PathBuf,
     /// The functions process ends after this long without a call.
     pub idle: Duration,
     pub registry: String,
 }
-impl Options {
+impl Setup {
     pub fn new() -> anyhow::Result<Self> {
         Ok(Self {
             program: std::env::current_exe()?,
@@ -72,20 +72,20 @@ impl Options {
         })
     }
 }
-/// Installs the service with its usual options.
+/// Installs the service with its usual setup.
 pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
-    install_with(app, Options::new()?).await
+    install_with(app, Setup::new()?).await
 }
 /// Installs the service: shares its state, starts its background work, and returns its addresses.
-pub async fn install_with(app: &Arc<App>, options: Options) -> anyhow::Result<Options> {
+pub async fn install_with(app: &Arc<App>, setup: Setup) -> anyhow::Result<Options> {
     if !app.settings.functions.on {
-        return Ok(Router::new());
+        return Ok(Options::new());
     }
     let (recorder, told) = history::Recorder::new();
-    let runtime = runtime::Runtime::new(&app.settings, options.program, options.idle)?;
+    let runtime = runtime::Runtime::new(&app.settings, setup.program, setup.idle)?;
     let functions = Arc::new(state::Functions::new(
         Arc::new(runtime),
-        deploy::Builder::new(&app.settings, &options.registry)?,
+        deploy::Builder::new(&app.settings, &setup.registry)?,
         recorder,
     ));
     app.share(functions.clone());
@@ -98,5 +98,5 @@ pub async fn install_with(app: &Arc<App>, options: Options) -> anyhow::Result<Op
     tokio::spawn(history::write(app.clone(), told));
     tokio::spawn(triggers::clock::run(app.clone()));
     tokio::spawn(jobs::sweep::run(app.clone()));
-    Ok(routes::router())
+    Ok(options! { routes: [routes::router()] })
 }

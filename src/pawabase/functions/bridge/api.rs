@@ -1,10 +1,9 @@
 //! `pawabase` and `admin`: the project's own API, from inside a function.
 
-use ax1s_http::{Body, HeaderMap, Request, Response, Status};
+use ax1s_http::{Body, HeaderMap, Parts, Request, Response, Status};
 use std::sync::Arc;
 
 use crate::engine::{App, Credential, Ctx, Error, Result};
-use tower::ServiceExt;
 
 use crate::functions::bridge::turned_off;
 use crate::functions::state::Call;
@@ -72,8 +71,11 @@ pub async fn forward(
         Some(query) => format!("{path}?{query}"),
         None => path.clone(),
     };
-    let mut request =
-        Request::builder().method(&parts.method).uri(uri).body(body).map_err(Error::internal)?;
+    let mut request = ::http::Request::builder()
+        .method(&parts.method)
+        .uri(uri)
+        .body(body)
+        .map_err(Error::internal)?;
     *request.headers_mut() = PASSED
         .iter()
         .filter_map(|name| Some((name.parse().ok()?, parts.headers.get(*name)?.clone())))
@@ -93,8 +95,7 @@ pub async fn forward(
         depth: call.depth + 1,
         values: app.keys().values.clone(),
     });
-    let (mut answer, body) =
-        router.oneshot(request).await.unwrap_or_else(|never| match never {}).into_parts();
+    let (mut answer, body) = router.send(request).await.into_parts();
     for name in ["connection", "transfer-encoding", "content-length", "date", "server"] {
         answer.headers.remove(name);
     }

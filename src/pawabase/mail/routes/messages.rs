@@ -3,8 +3,8 @@
 //! `POST /mail/v1/send` is for the project's own servers: it queues and answers at once. The
 //! addresses under `manage` are for Studio, where a person waits to see how it went.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, get, post, routes};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result, app::audit};
@@ -15,25 +15,48 @@ use crate::mail::{
     messages::{Body, Message, ROW, at_once, compose, gone, queue},
     provider::Parcel,
     routes::query::Asked,
-    state::SharedMail,
+    state::Mail,
 };
 
 /// `POST /mail/v1/send`: queues a message, and answers 201 with its id and status before it is
 /// sent.
 #[post("/mail/v1/send")]
-pub async fn send(app: Arc<App>, _: Admin, Json(body): Json<Body>) -> Result<(Status, Json<Value>)> {
+pub async fn send(
+    app: Arc<App>,
+    _: Admin,
+    Json(body): Json<Body>,
+) -> Result<(Status, Json<Value>)> {
     let (at, source) = (body.scheduled_at, body.source.clone().unwrap_or_else(|| "api".into()));
     let message = compose(&app, body, &source).await?;
     let status = queue(&app, &message, at).await?;
     Ok((Status::CREATED, Json(json!({"id": message.parcel.id, "status": status}))))
 }
 
-/// `POST /mail/v1/manage/mail/send` and `/test`: sends while the caller waits.
-///
-/// A test without any content gets a short one of ours, so a provider can be tried with nothing but
-/// an address.
+/// Sends while the caller waits.
+#[post("/mail/v1/manage/mail/send")]
+pub async fn now(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    _: Admin,
+    Json(body): Json<Body>,
+) -> Result<Json<Value>> {
+    send_now(&app, &mail, body, "composer").await
+}
+
+/// The same to try a provider.
 #[post("/mail/v1/manage/mail/test")]
-pub async fn now(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, Json(mut body): Json<Body>) -> Result<Json<Value>> {
+pub async fn test(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    _: Admin,
+    Json(body): Json<Body>,
+) -> Result<Json<Value>> {
+    send_now(&app, &mail, body, "studio").await
+}
+
+/// Without any content a message gets a short one of ours, so a provider can be tried with nothing
+/// but an address.
+async fn send_now(app: &App, mail: &Mail, mut body: Body, source: &str) -> Result<Json<Value>> {
     let at = body.scheduled_at;
     if body.subject.is_none()
         && body.template.is_none()
@@ -43,11 +66,9 @@ pub async fn now(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, Json(mut body): Jso
         body.subject = Some("A test from Pawabase".into());
         body.text = Some("Email works. This was sent from Studio.".into());
     }
-    let message =
-        compose(&app, body, if ctx.path.ends_with("/test") { "studio" } else { "composer" })
-            .await?;
+    let message = compose(app, body, source).await?;
     if let Some(at) = at.filter(|at| *at > Utc::now()) {
-        queue(&app, &message, Some(at)).await?;
+        queue(app, &message, Some(at)).await?;
         return Ok(Json(json!({
             "id": message.parcel.id,
             "scheduled": true,
@@ -55,7 +76,7 @@ pub async fn now(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, Json(mut body): Jso
             "to": message.parcel.to,
         })));
     }
-    Ok(Json(at_once(&app, &mail, &message).await?))
+    Ok(Json(at_once(app, mail, &message).await?))
 }
 
 /// `GET /mail/v1/manage/mail/log`: newest first, filtered by status, template, source, age and

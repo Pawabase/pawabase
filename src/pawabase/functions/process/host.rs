@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::functions::sandbox::Host;
-use axum::http::{HeaderValue, StatusCode};
+use ax1s_http::{HeaderValue, Status};
 use bytes::Bytes;
 
 use crate::functions::process::Process;
@@ -41,7 +41,7 @@ impl Host for Core {
             let mut answer = http::Response::new(Bytes::from_static(
                 br#"{"error":"unreachable","message":"The project could not be reached."}"#,
             ));
-            *answer.status_mut() = StatusCode::BAD_GATEWAY;
+            *answer.status_mut() = Status::BAD_GATEWAY;
             answer
                 .headers_mut()
                 .insert("content-type", HeaderValue::from_static("application/json"));

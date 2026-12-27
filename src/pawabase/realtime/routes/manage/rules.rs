@@ -1,8 +1,10 @@
 //! `/realtime/v1/manage/channels`: the rules of channels, by the pattern of their names.
 
-use ax1s_http::{Query, Status, delete, get, put};
-use crate::engine::{Json};
+use std::sync::Arc;
+
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_http::{Query, Status, delete, get, put};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -12,7 +14,7 @@ use crate::realtime::{
         policy_uses::forget_uses,
         rule::{DEFAULT_KEEP, DEFAULT_KEEP_SECONDS, MOST_KEPT, Rule},
     },
-    state::RealtimeState,
+    state::Realtime,
 };
 
 /// Which rules or channels to list: those with `q` in their name.
@@ -40,7 +42,11 @@ const RULE_AS_JSON: &str = "jsonb_build_object('pattern', pattern, 'subscribe', 
 
 /// `GET …/channels`: the rules, by their pattern.
 #[get("/realtime/v1/manage/channels")]
-pub async fn list(realtime: Arc<Realtime>, _: Admin, Query(query): Query<RuleListQuery>) -> Result<Json<Value>> {
+pub async fn list(
+    realtime: Arc<Realtime>,
+    _: Admin,
+    Query(query): Query<RuleListQuery>,
+) -> Result<Json<Value>> {
     let (page, per_page) = query.at();
     let client = realtime.app.db().await?;
     let sql = format!(
@@ -83,7 +89,12 @@ pub struct RuleRequest {
 
 /// `PUT …/channels/{pattern}`: saves a rule. It holds at once, for who is connected already too.
 #[put("/realtime/v1/manage/channels/{pattern}")]
-pub async fn save(realtime: Arc<Realtime>, admin: Admin, pattern: String, Json(given): Json<RuleRequest>) -> Result<Json<Value>> {
+pub async fn save(
+    realtime: Arc<Realtime>,
+    admin: Admin,
+    pattern: String,
+    Json(given): Json<RuleRequest>,
+) -> Result<Json<Value>> {
     check_pattern(&pattern)?;
     let (keep, keep_seconds) =
         (given.keep.unwrap_or(DEFAULT_KEEP), given.keep_seconds.unwrap_or(DEFAULT_KEEP_SECONDS));
@@ -160,7 +171,7 @@ pub async fn save(realtime: Arc<Realtime>, admin: Admin, pattern: String, Json(g
 
 /// `DELETE …/channels/{pattern}`: the project's settings hold for these channels again.
 #[delete("/realtime/v1/manage/channels/{pattern}")]
-pub async fn delete(realtime: Arc<Realtime>, admin: Admin, pattern: String) -> Result<Status> {
+pub async fn remove(realtime: Arc<Realtime>, admin: Admin, pattern: String) -> Result<Status> {
     let mut client = realtime.app.db().await?;
     let tx = client.transaction().await?;
     if tx.execute("DELETE FROM realtime.channels WHERE pattern = $1", &[&pattern]).await? == 0 {

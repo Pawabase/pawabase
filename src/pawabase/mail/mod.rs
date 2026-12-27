@@ -21,7 +21,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 
-use ax1s_http::{Options, options, routes};
+use ax1s_http::{Options, options};
 use std::sync::Arc;
 
 use crate::engine::{App, post::Post};
@@ -49,5 +49,5 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     app.share(Arc::new(Post(mail.clone())));
     app.jobs.handle("mail", jobs::Queued(mail.clone()));
     tokio::spawn(jobs::look_after(mail.clone(), app.news.subscribe()));
-    Ok(routes::router().layer(DefaultBodyLimit::max(MOST_BODY)).layer(Extension(mail)))
+    Ok(options! { routes: [routes::router().max_body(MOST_BODY)], share: [mail] })
 }

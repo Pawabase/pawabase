@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use crate::engine::{App, Error, Result};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 
 use crate::realtime::live::{group::QueryGroup, registry::Live};
 
@@ -53,11 +52,12 @@ impl Live {
             .get()
             .ok_or_else(|| Error::unavailable("The data API is not ready yet."))?
             .clone();
-        let mut request = Request::get(path).body(Body::empty()).map_err(Error::internal)?;
+        let mut request =
+            ::http::Request::get(path).body(Body::empty()).map_err(Error::internal)?;
         request.extensions_mut().insert(group.ctx.clone());
-        let Ok(response) = router.oneshot(request).await;
+        let response = router.send(request).await;
         let status = response.status();
-        let body = to_bytes(response.into_body(), LARGEST_ANSWER_BYTES).await.map_err(|_| {
+        let body = response.into_body().bytes(LARGEST_ANSWER_BYTES).await.map_err(|_| {
             Error::invalid(
                 "The answer is too large for a live query. Ask for fewer rows or fields.",
             )

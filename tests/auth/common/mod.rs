@@ -1,10 +1,7 @@
 //! What the tests share: a project with sign-in, a mail server that keeps what it gets, and someone else's sign-in.
 #![allow(dead_code)]
 
-use axum::{
-    Form, Json, Router,
-    routing::{get, post},
-};
+use ax1s_http::{Axis, Form, Json, get, options, post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pawabase::engine::{
     App,
@@ -52,7 +49,7 @@ async fn project(app: Arc<App>, mail: Inbox) -> Project {
     let router = pawabase::auth::install(&app)
         .await
         .unwrap()
-        .merge(pawabase::mail::install(&app).await.unwrap());
+        .with(pawabase::mail::install(&app).await.unwrap());
     app.work();
     let client = Client::new(&app, router, PUBLISHABLE);
     let admin = client.with(SECRET, None);
@@ -245,11 +242,12 @@ impl Idp {
             ..Default::default()
         };
         let (at, me) = (idp.address.clone(), idp.clone());
-        let router = Router::new()
-            .route("/.well-known/openid-configuration", get(move || async move { Json(json!({"issuer": at, "authorization_endpoint": format!("{at}/authorize"), "token_endpoint": format!("{at}/token"), "jwks_uri": format!("{at}/keys"), "token_endpoint_auth_methods_supported": ["client_secret_post"]})) }))
-            .route("/keys", get(|| async { Json(json!({"keys": [{"kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": "one", "x": KEY_X, "y": KEY_Y}]})) }))
-            .route("/token", post(move |Form(form): Form<HashMap<String, String>>| async move { me.asked.lock().unwrap().push(form); Json(json!({"access_token": "x", "id_token": signed(&me.says.lock().unwrap(), "one")})) }));
-        tokio::spawn(async move { axum::serve(door, router).await.unwrap() });
+        let app = Axis::new(options! { routes: [
+            get("/.well-known/openid-configuration", move || { let at = at.clone(); async move { Json(json!({"issuer": at, "authorization_endpoint": format!("{at}/authorize"), "token_endpoint": format!("{at}/token"), "jwks_uri": format!("{at}/keys"), "token_endpoint_auth_methods_supported": ["client_secret_post"]})) } }),
+            get("/keys", async || { Json(json!({"keys": [{"kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": "one", "x": KEY_X, "y": KEY_Y}]})) }),
+            post("/token", move |Form(form): Form<HashMap<String, String>>| { let me = me.clone(); async move { me.asked.lock().unwrap().push(form); Json(json!({"access_token": "x", "id_token": signed(&me.says.lock().unwrap(), "one")})) } }),
+        ] });
+        tokio::spawn(async move { app.serve(door).await.unwrap() });
         idp
     }
     /// What it will say about someone, answering a request with this nonce.

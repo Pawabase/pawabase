@@ -1,8 +1,8 @@
 //! Reading what a request brings.
 
-use ax1s_http::{Request, Status};
-use bytes::{Bytes};
-use crate::engine::{Error, Result};
+use ax1s_http::{FromRequest, Request, Status};
+
+use crate::engine::Error;
 use serde::de::DeserializeOwned;
 
 /// A 422: the request was understood, but a value in it cannot be used.
@@ -15,15 +15,16 @@ pub fn unprocessable(message: impl Into<String>) -> Error {
 /// What could not be read is not repeated in the error, because it may be a password.
 pub struct Body<T>(pub T);
 
-impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
-    type Rejection = Error;
-    async fn from_request(request: Request, state: &S) -> Result<Self> {
-        let bytes = Bytes::from_request(request, state).await.map_err(|_| {
+impl<T: DeserializeOwned> FromRequest for Body<T> {
+    async fn from_request(request: Request) -> ax1s_http::Result<Self> {
+        // The route's limit is on the body already.
+        let bytes = request.into_body().bytes(usize::MAX).await.map_err(|_| {
             Error::new(
                 Status::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
                 "That is more than this address takes.",
             )
+            .into_http()
         })?;
         let read = if bytes.is_empty() {
             serde_json::from_slice(b"{}")
@@ -44,7 +45,7 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
             } else {
                 "not what this address expects".into()
             };
-            unprocessable(format!("The body could not be read: {safe}."))
+            unprocessable(format!("The body could not be read: {safe}.")).into_http()
         })
     }
 }

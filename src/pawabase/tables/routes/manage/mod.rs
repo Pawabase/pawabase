@@ -43,7 +43,7 @@ pub fn routes() -> Routes {
         saved_queries::save,
         saved_queries::forget,
         // what the API looks like, for tools
-        docs::openapi,
+        docs::describe,
         docs::types,
     ]
 }

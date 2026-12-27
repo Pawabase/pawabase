@@ -1,7 +1,7 @@
 //! `/webhooks/v1/manage/incoming`: the addresses other services send to.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
@@ -50,7 +50,12 @@ pub struct Asked {
 }
 /// `GET …/incoming`: a page of them.
 #[get("/webhooks/v1/manage/incoming")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(asked): Query<Asked>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN s.name) > 0", asked.q);
     Ok(Json(
@@ -66,7 +71,11 @@ pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked
 
 /// `POST …/incoming`: adds an address.
 #[post("/webhooks/v1/manage/incoming")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(new): Json<New>,
+) -> Result<(Status, Json<Value>)> {
     names::name(&new.name)?;
     let secret = new.secret.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let function = new.function.filter(|f| !f.is_empty());
@@ -106,12 +115,17 @@ pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(
 
 /// `GET …/incoming/{name}`.
 #[get("/webhooks/v1/manage/incoming/{name}")]
-pub async fn get(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
+pub async fn show(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
     Ok(Json(find_source(&app, &name).await?))
 }
 /// `PATCH …/incoming/{name}`: a secret that is not sent stays the one it was.
 #[patch("/webhooks/v1/manage/incoming/{name}")]
-pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(new): Json<Change>) -> Result<Json<Value>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Json(new): Json<Change>,
+) -> Result<Json<Value>> {
     let before = find_source(&app, &name).await?;
     let kind = match new.kind {
         Some(kind) => kind,

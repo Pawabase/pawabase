@@ -1,13 +1,15 @@
 //! `/storage/v1/manage/stats`: how much each bucket holds.
 
-use ax1s_http::{get};
-use crate::engine::{Json};
+use std::sync::Arc;
+
+use crate::engine::Json;
+use ax1s_http::get;
 use std::sync::atomic::Ordering;
 
 use crate::engine::{Admin, Result};
 use serde_json::{Value, json};
 
-use crate::files::state::FilesState;
+use crate::files::state::Files;
 
 /// `GET /storage/v1/manage/stats`: totals, and the 200 largest buckets.
 #[get("/storage/v1/manage/stats")]

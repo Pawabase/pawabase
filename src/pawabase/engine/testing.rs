@@ -3,12 +3,11 @@
 //! Only there with the feature `testing`. The tests need a Postgres at `TEST_POSTGRES`; how to
 //! start one is in `docs/BUILDING.md`.
 
-use ax1s_http::{Body, HeaderMap, Request, Status};
+use ax1s_http::{Axis, Body, HeaderMap, Options, Request, Status, options};
 use std::{env, net::Ipv4Addr, sync::Arc, time::Duration};
 
 use serde_json::Value;
 use tokio_postgres::NoTls;
-use tower::ServiceExt;
 
 use crate::engine::{
     App,
@@ -82,10 +81,15 @@ pub async fn app(name: &str, parts: &[Migrations]) -> Arc<App> {
     App::open(settings, parts).await.unwrap()
 }
 
+/// A part's addresses with what the whole program puts around them.
+pub fn around(app: &Arc<App>, part: Options) -> Options {
+    options! { with: [part], share: [app.clone()], wrap: [identify] }
+}
+
 /// Asks a part's addresses without a network, as the whole program would.
 #[derive(Clone)]
 pub struct Client {
-    router: Router,
+    router: ax1s_http::App,
     /// Sent as `apikey`. Empty: none.
     pub key: String,
     /// Sent as a bearer token.
@@ -109,9 +113,8 @@ impl Answer {
 }
 
 impl Client {
-    pub fn new(app: &Arc<App>, router: Router<Arc<App>>, key: &str) -> Self {
-        let router =
-            router.layer(from_fn_with_state(app.clone(), identify)).with_state(app.clone());
+    pub fn new(app: &Arc<App>, part: Options, key: &str) -> Self {
+        let router = Axis::new(around(app, part)).ready().unwrap();
         Self { router, key: key.into(), token: None, ip: "203.0.113.7".into() }
     }
 
@@ -120,7 +123,7 @@ impl Client {
         Self { key: key.into(), token: token.map(Into::into), ..self.clone() }
     }
 
-    pub async fn send(&self, mut request: Request<Body>) -> Answer {
+    pub async fn send(&self, mut request: Request) -> Answer {
         let headers = request.headers_mut();
         if !self.key.is_empty() {
             headers.insert("apikey", self.key.parse().unwrap());
@@ -129,17 +132,17 @@ impl Client {
             headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
         }
         headers.insert("x-forwarded-for", self.ip.parse().unwrap());
-        let response = self.router.clone().oneshot(request).await.unwrap();
+        let response = self.router.send(request).await;
         Answer {
             status: response.status(),
             headers: response.headers().clone(),
-            body: to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec(),
+            body: response.into_body().bytes(usize::MAX).await.unwrap().to_vec(),
         }
     }
 
     /// Sends JSON, or no body when `body` is null.
     pub async fn ask(&self, method: &str, path: &str, body: Value) -> Answer {
-        let request = Request::builder().method(method).uri(path);
+        let request = ::http::Request::builder().method(method).uri(path);
         let request = if body.is_null() {
             request.body(Body::empty())
         } else {

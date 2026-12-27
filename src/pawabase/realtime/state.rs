@@ -1,9 +1,9 @@
 //! What every part of the realtime service shares: the one long-lived `Realtime` value.
 //!
-//! It is built once when the server starts. Handlers get it as axum state, connections hold a
+//! It is built once when the server starts. The app shares it with handlers, connections hold a
 //! copy of the `Arc`, and the jobs hold a weak one, so that they end when the project does.
 
-use ax1s_http::{Status};
+use ax1s_http::Status;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -20,9 +20,6 @@ use crate::realtime::{
     limits::Limits,
     live::registry::Live,
 };
-
-/// How handlers receive the service.
-pub type RealtimeState = State<Arc<Realtime>>;
 
 /// The realtime service of one project.
 pub struct Realtime {

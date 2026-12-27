@@ -1,6 +1,6 @@
 //! Other libraries' errors as ours.
 
-use ax1s_http::{Status};
+use ax1s_http::Status;
 use deadpool_postgres::PoolError;
 use serde_json::json;
 use tokio_postgres::error::DbError;
@@ -59,9 +59,7 @@ impl From<tokio_postgres::Error> for Error {
                 with_field(not_valid(refused.message()), refused)
             }
             // query_canceled: statement_timeout
-            "57014" => {
-                Self::new(Status::GATEWAY_TIMEOUT, "too_slow", "The query took too long.")
-            }
+            "57014" => Self::new(Status::GATEWAY_TIMEOUT, "too_slow", "The query took too long."),
             // serialization_failure, deadlock_detected
             "40001" | "40P01" => Self::conflict("Two changes met. Try again.").code("try_again"),
             // insufficient_privilege: someone's own SQL that wants more than it may
@@ -73,6 +71,21 @@ impl From<tokio_postgres::Error> for Error {
             // raised by our own SQL: pb.deny()
             "PB403" => Self::forbidden("You may not do that."),
             _ => Self::internal(error),
+        }
+    }
+}
+
+impl From<ax1s_http::Error> for Error {
+    /// What a body could not be read for: that it is too large, or ended early.
+    fn from(error: ax1s_http::Error) -> Self {
+        match Status::from_u16(error.status()) {
+            Ok(Status::PAYLOAD_TOO_LARGE) => {
+                Self::new(Status::PAYLOAD_TOO_LARGE, "payload_too_large", error.message())
+            }
+            Ok(status) if status.is_client_error() => {
+                Self::new(status, "invalid_request", error.message())
+            }
+            _ => Self::internal(format!("{error:?}")),
         }
     }
 }

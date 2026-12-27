@@ -2,7 +2,7 @@
 
 use std::{ops::Deref, sync::Arc};
 
-use crate::engine::{App, Error, Result, settings::Settings};
+use crate::engine::{App, settings::Settings};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -42,20 +42,6 @@ impl Deref for Svc {
     type Target = Auth;
     fn deref(&self) -> &Auth {
         &self.auth
-    }
-}
-
-impl FromRequestParts<Arc<App>> for Svc {
-    type Rejection = Error;
-    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self> {
-        Ok(Self {
-            app: app.clone(),
-            auth: parts
-                .extensions
-                .get::<Arc<Auth>>()
-                .cloned()
-                .ok_or_else(|| Error::internal("auth is not installed"))?,
-        })
     }
 }
 

@@ -2,9 +2,9 @@
 //!
 //! The address is open to the internet, so an event counts only when its signature is right.
 
+use crate::engine::Json;
 use ax1s_http::{HeaderMap, post};
-use bytes::{Bytes};
-use crate::engine::{Json};
+use bytes::Bytes;
 use std::sync::Arc;
 
 use crate::engine::{App, Error, Result};
@@ -12,7 +12,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
-use crate::mail::state::SharedMail;
+use crate::mail::state::Mail;
 
 /// Whether an event was signed with our secret.
 ///
@@ -50,7 +50,27 @@ fn signed(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
 /// does not undo a "bounced". An event about a message we do not know is accepted, or Sendly would
 /// send it again for days.
 #[post("/mail/v1/hooks/sendly")]
-pub async fn hook(app: Arc<App>, mail: Arc<Mail>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>> {
+pub async fn hook(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>> {
+    take(&app, &mail, &headers, &body).await
+}
+
+/// The same for a project's own account at Sendly.
+#[post("/mail/v1/hooks/sendly/own")]
+pub async fn own_hook(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>> {
+    take(&app, &mail, &headers, &body).await
+}
+
+async fn take(app: &App, mail: &Mail, headers: &HeaderMap, body: &[u8]) -> Result<Json<Value>> {
     let secret = mail
         .provider
         .load()

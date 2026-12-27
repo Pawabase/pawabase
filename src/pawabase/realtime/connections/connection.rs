@@ -3,6 +3,7 @@
 //! What it is sent waits in a queue with an end. Whoever reads too slowly is dropped, and holds
 //! up nobody.
 
+use ax1s_realtime::Frame;
 use std::{
     collections::HashMap,
     sync::{
@@ -33,7 +34,7 @@ pub struct Connection {
     /// Frames it was sent.
     pub sent: AtomicU64,
     pub(crate) who: RwLock<Arc<Identity>>,
-    pub(crate) out: mpsc::Sender<Utf8Bytes>,
+    pub(crate) out: mpsc::Sender<Frame>,
     waiting: AtomicUsize,
     most_waiting: usize,
     pub(crate) why: OnceLock<CloseReason>,
@@ -81,12 +82,12 @@ impl Connection {
     /// is then closed.
     ///
     /// One frame larger than the whole queue still goes to a reader that has nothing waiting.
-    pub fn send(&self, frame: &Utf8Bytes) -> bool {
+    pub fn send(&self, frame: &Frame) -> bool {
         if self.closed.is_cancelled() {
             return false;
         }
-        let before = self.waiting.fetch_add(frame.len(), Ordering::AcqRel);
-        if before > 0 && before + frame.len() > self.most_waiting
+        let before = self.waiting.fetch_add(frame.bytes().len(), Ordering::AcqRel);
+        if before > 0 && before + frame.bytes().len() > self.most_waiting
             || self.out.try_send(frame.clone()).is_err()
         {
             self.close(close_codes::TOO_SLOW, "messages were read too slowly");
@@ -126,18 +127,18 @@ impl Connection {
 /// The reading end of a connection's queue.
 pub struct OutgoingQueue {
     pub conn: Arc<Connection>,
-    rx: mpsc::Receiver<Utf8Bytes>,
+    rx: mpsc::Receiver<Frame>,
 }
 
 impl OutgoingQueue {
     /// The next frame, or nothing once the connection is closed.
-    pub async fn next(&mut self) -> Option<Utf8Bytes> {
+    pub async fn next(&mut self) -> Option<Frame> {
         let frame = tokio::select! {
             biased;
             _ = self.conn.closed.cancelled() => return None,
             frame = self.rx.recv() => frame?,
         };
-        self.conn.waiting.fetch_sub(frame.len(), Ordering::AcqRel);
+        self.conn.waiting.fetch_sub(frame.bytes().len(), Ordering::AcqRel);
         Some(frame)
     }
 }

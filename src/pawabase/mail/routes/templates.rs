@@ -1,7 +1,8 @@
 //! Templates: writing, publishing and renaming them.
 
+use crate::engine::Json;
+use crate::engine::Maybe;
 use ax1s_http::{Path, Status, delete, get, post, put};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
@@ -41,7 +42,11 @@ pub async fn one(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
 
 /// `POST /mail/v1/manage/mail-templates`: 409 when the name is taken.
 #[post("/mail/v1/manage/mail-templates")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<Body>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(body): Json<Body>,
+) -> Result<(Status, Json<Value>)> {
     body.check()?;
     let client = app.db().await?;
     let made = client
@@ -83,7 +88,12 @@ pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<Body>) -> Result
 /// `PUT /mail/v1/manage/mail-templates/{name}`: the whole template at once. The name stays:
 /// renaming has its own address, since code that sends uses it.
 #[put("/mail/v1/manage/mail-templates/{name}")]
-pub async fn replace(app: Arc<App>, ctx: Admin, name: String, Json(body): Json<Body>) -> Result<Json<Value>> {
+pub async fn replace(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Json(body): Json<Body>,
+) -> Result<Json<Value>> {
     body.check()?;
     let client = app.db().await?;
     if body.name != name {
@@ -137,9 +147,13 @@ pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
 ///
 /// Both happen in one transaction, so the newest version is always what is being sent.
 #[post("/mail/v1/manage/mail-templates/{name}/publish")]
-pub async fn publish(app: Arc<App>, ctx: Admin, name: String, body: Option<Json<Publish>>) -> Result<Json<Value>> {
-    let words: String =
-        body.map(|body| body.0.note).unwrap_or_default().chars().take(255).collect();
+pub async fn publish(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Maybe(body): Maybe<Publish>,
+) -> Result<Json<Value>> {
+    let words: String = body.map(|body| body.note).unwrap_or_default().chars().take(255).collect();
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     let mut made: Value = tx
@@ -180,7 +194,12 @@ pub async fn publish(app: Arc<App>, ctx: Admin, name: String, body: Option<Json<
 
 /// `POST /mail/v1/manage/mail-templates/{name}/rename`.
 #[post("/mail/v1/manage/mail-templates/{name}/rename")]
-pub async fn rename(app: Arc<App>, ctx: Admin, Path(old): Path<String>, Json(body): Json<Rename>) -> Result<Json<Value>> {
+pub async fn rename(
+    app: Arc<App>,
+    ctx: Admin,
+    Path(old): Path<String>,
+    Json(body): Json<Rename>,
+) -> Result<Json<Value>> {
     name(&body.to)?;
     let client = app.db().await?;
     if body.to == old {

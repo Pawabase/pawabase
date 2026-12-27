@@ -55,7 +55,7 @@ pub fn router() -> Routes {
         // webhooks we send, and every delivery of them
         outgoing::list,
         outgoing::create,
-        outgoing::get,
+        outgoing::show,
         outgoing::change,
         outgoing::remove,
         outgoing::test,
@@ -66,7 +66,7 @@ pub fn router() -> Routes {
         // webhooks we take, and every message that came
         incoming::list,
         incoming::create,
-        incoming::get,
+        incoming::show,
         incoming::change,
         incoming::remove,
         received::list,

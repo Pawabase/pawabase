@@ -1,7 +1,7 @@
 //! The provider: showing, saving, testing and describing it. A password or key is never sent back.
 
+use crate::engine::Json;
 use ax1s_http::{Status, delete, get, post, put};
-use crate::engine::{Json};
 use std::{sync::Arc, time::Instant};
 
 use crate::engine::{Admin, App, Error, Result, app::audit};
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::mail::{
     provider::{Block, MASK, Sendly, Source, Try, Way, server, why, word},
-    state::SharedMail,
+    state::Mail,
 };
 
 /// `GET /mail/v1/manage/mail/provider`: what is saved, with secrets masked.
@@ -26,7 +26,12 @@ pub async fn show(mail: Arc<Mail>, _: Admin) -> Json<Value> {
 /// someone who may change settings, but does not know the password, could point the host at a
 /// server of their own and be sent it.
 #[put("/mail/v1/manage/mail/provider")]
-pub async fn save(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, Json(block): Json<Block>) -> Result<Json<Value>> {
+pub async fn save(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    ctx: Admin,
+    Json(block): Json<Block>,
+) -> Result<Json<Value>> {
     for address in
         [&block.from, &block.reply_to].into_iter().flatten().filter(|a| !a.trim().is_empty())
     {
@@ -160,7 +165,12 @@ pub async fn config(app: Arc<App>, mail: Arc<Mail>, _: Admin) -> Json<Value> {
 ///
 /// A saved password goes only to the server it was saved for, for the same reason as in [`save`].
 #[post("/mail/v1/manage/mail/connection")]
-pub async fn connection(app: Arc<App>, mail: Arc<Mail>, _: Admin, Json(trial): Json<Try>) -> Result<Json<Value>> {
+pub async fn connection(
+    app: Arc<App>,
+    mail: Arc<Mail>,
+    _: Admin,
+    Json(trial): Json<Try>,
+) -> Result<Json<Value>> {
     let saved = mail.provider.load().saved.clone();
     let real = async |value: Option<String>,
                       name: Option<String>,

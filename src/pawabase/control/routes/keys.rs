@@ -2,8 +2,8 @@
 //!
 //! A key is shown whole once, when it is made. Only its hash is kept, so it cannot be shown again.
 
+use crate::engine::Json;
 use ax1s_http::{Status, delete, get, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -33,7 +33,11 @@ pub async fn list(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
 
 /// `POST /control/v1/keys`: makes a key. This answer is the only one with the whole key in it.
 #[post("/control/v1/keys")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<NewKey>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(body): Json<NewKey>,
+) -> Result<(Status, Json<Value>)> {
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(Error::invalid("A key needs a name of up to 100 letters."));

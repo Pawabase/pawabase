@@ -1,8 +1,8 @@
 //! Who may use Studio.
 
-use ax1s_http::{Path, Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_http::{Query, Status, delete, get, patch, post};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -136,7 +136,7 @@ pub struct Named {
 /// `DELETE /auth/v1/manage/admins`: as [`remove`], with the id in the query.
 #[delete("/auth/v1/manage/admins")]
 pub async fn remove_named(svc: Svc, ctx: Admin, Query(sent): Query<Named>) -> Result<Status> {
-    remove(svc, ctx, Path(sent.id.ok_or_else(|| unprocessable("Say which admin: id."))?)).await
+    remove(svc, ctx, sent.id.ok_or_else(|| unprocessable("Say which admin: id."))?).await
 }
 
 /// `DELETE /auth/v1/manage/admins/{id}`: removes one. The last one stays.

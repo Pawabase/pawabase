@@ -1,9 +1,9 @@
 //! Signing in with someone else's account: Google, GitHub, Microsoft, Discord, Apple, or anyone who
 //! speaks OpenID Connect.
 
-use ax1s_http::{Form, HeaderMap, Query, Response, Status, delete, get, post};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Open, Result, crypto::same, events::Events};
+use ax1s_http::{Form, HeaderMap, Query, Response, Status, delete, get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -60,7 +60,13 @@ async fn ask_link(svc: &Svc, provider: &str, token: &str, to: Option<&str>) -> R
 /// `POST /auth/v1/authorize/{provider}`: the page's button: adds a provider to an account. Only a
 /// press on our own page counts, not a form on someone else's.
 #[post("/auth/v1/authorize/{provider}")]
-pub async fn start_link(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Form(sent): Form<Start>) -> Response {
+pub async fn start_link(
+    svc: Svc,
+    ctx: Open,
+    headers: HeaderMap,
+    provider: String,
+    Form(sent): Form<Start>,
+) -> Response {
     let ours = Url::parse(&svc.app.settings.public_url)
         .map(|u| u.origin().ascii_serialization())
         .unwrap_or_default();
@@ -97,13 +103,25 @@ pub async fn start_link(svc: Svc, ctx: Open, headers: HeaderMap, provider: Strin
 
 /// `GET /auth/v1/callback/{provider}`: where a provider sends the browser back to.
 #[get("/auth/v1/callback/{provider}")]
-pub async fn back(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Query(sent): Query<Back>) -> Response {
+pub async fn back(
+    svc: Svc,
+    ctx: Open,
+    headers: HeaderMap,
+    provider: String,
+    Query(sent): Query<Back>,
+) -> Response {
     arrive(&svc, &ctx, &headers, &provider, sent).await
 }
 
 /// `POST /auth/v1/callback/{provider}`: the same for Apple, which sends a form.
 #[post("/auth/v1/callback/{provider}")]
-pub async fn back_form(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Form(sent): Form<Back>) -> Response {
+pub async fn back_form(
+    svc: Svc,
+    ctx: Open,
+    headers: HeaderMap,
+    provider: String,
+    Form(sent): Form<Back>,
+) -> Response {
     arrive(&svc, &ctx, &headers, &provider, sent).await
 }
 

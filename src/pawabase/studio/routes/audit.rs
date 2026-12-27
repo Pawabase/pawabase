@@ -1,6 +1,6 @@
 //! The audit log as a sheet, to keep or to hand to someone.
 
-use ax1s_http::{Response, get, header};
+use ax1s_http::{IntoResponse, Response, get, header};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};

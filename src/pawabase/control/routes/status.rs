@@ -1,7 +1,7 @@
 //! Whether the server is up.
 
-use ax1s_http::{get};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::get;
 use std::sync::Arc;
 
 use crate::engine::{App, Result};

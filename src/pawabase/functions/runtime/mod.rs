@@ -4,7 +4,7 @@
 mod live;
 pub mod start;
 
-use ax1s_http::{HeaderMap};
+use ax1s_http::HeaderMap;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};

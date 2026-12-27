@@ -1,6 +1,6 @@
 //! A link does the one thing it was made for, until it ends.
 use crate::common::*;
-use axum::body::Body;
+use ax1s_http::Body;
 use serde_json::{Value, json};
 
 #[tokio::test(flavor = "multi_thread")]

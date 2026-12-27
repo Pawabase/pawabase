@@ -1,7 +1,7 @@
 //! `/rest/v1/manage/tables/{table}/columns`: the fields of a table.
 
+use crate::engine::Json;
 use ax1s_http::{Status, delete, patch, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -42,7 +42,12 @@ async fn record_change(
 
 /// `POST /tables/{table}/columns`: adds a field.
 #[post("/tables/{table}/columns")]
-pub async fn add(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<NewColumn>) -> Result<(Status, Json<Table>)> {
+pub async fn add(
+    app: Arc<App>,
+    ctx: Admin,
+    table: String,
+    Json(body): Json<NewColumn>,
+) -> Result<(Status, Json<Table>)> {
     let before = current_table(&app, &table)?;
     if body.primary {
         return Err(Error::invalid("A table has one primary key, chosen when it is made."));
@@ -94,7 +99,13 @@ fn present<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Value>
 /// The statements are gathered first and run together, so a field is changed as asked or not at
 /// all.
 #[patch("/tables/{table}/columns/{column}")]
-pub async fn change(app: Arc<App>, ctx: Admin, table: String, column: String, Json(body): Json<ColumnChange>) -> Result<Json<Table>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    table: String,
+    column: String,
+    Json(body): Json<ColumnChange>,
+) -> Result<Json<Table>> {
     let before = current_table(&app, &table)?;
     let was = before
         .column(&column)

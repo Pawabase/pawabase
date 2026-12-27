@@ -1,7 +1,8 @@
 //! An admin's sessions and tokens. They are for Studio only: apps refuse them.
 
-use ax1s_http::{HeaderMap};
 use crate::engine::{Ctx, Error, Result, app::audit, keys::STUDIO};
+use ax1s_http::HeaderMap;
+use ax1s_http::header::AUTHORIZATION;
 use chrono::Utc;
 use deadpool_postgres::GenericClient;
 use serde::Deserialize;

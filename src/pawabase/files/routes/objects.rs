@@ -4,9 +4,12 @@
 //! `?width=200`, `object` always gives the bytes as they were stored. Who may do what is decided
 //! by the bucket's policies, never here.
 
-use ax1s_http::{Body, HeaderMap, Method, Path, Query, Request, Response, Status, delete, get, header, put};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{
+    Body, HeaderMap, Method, Path, Query, Request, Response, Status, delete, get, header, post, put,
+};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::engine::{Ctx, Open, Result};
 use serde::Deserialize;
@@ -20,15 +23,12 @@ use crate::files::{
         names,
     },
     pictures::transform::Transform,
-    state::{Files, FilesState},
+    state::Files,
     uploads::{
         receive::{header_text, metadata_header},
         rules::Upload,
     },
 };
-
-/// `{bucket}/{key}` as every address of a file has it. The key may contain slashes.
-pub type FilePath = Path<(String, String)>;
 
 /// `?download`: whether the browser saves the file, and as what.
 #[derive(Deserialize)]
@@ -47,14 +47,28 @@ pub fn download_name(asked: Option<String>) -> Option<String> {
 /// `GET /storage/v1/object/{bucket}/{key}`: the file as it was stored. Works without a key when
 /// the bucket is public.
 #[get("/storage/v1/object/{bucket}/{*key}")]
-pub async fn read(files: Arc<Files>, ctx: Open, Path((bucket, key)): FilePath, Query(asked): Query<DownloadQuery>, method: Method, headers: HeaderMap) -> Result<Response> {
+pub async fn read(
+    files: Arc<Files>,
+    ctx: Open,
+    Path((bucket, key)): Path<(String, String)>,
+    Query(asked): Query<DownloadQuery>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Response> {
     files.send(&ctx, &bucket, &key, asked, None, method, &headers).await
 }
 
 /// `GET /storage/v1/files/{bucket}/{key}`: the same, and pictures in another size:
 /// `?width=200&format=auto`.
 #[get("/storage/v1/files/{bucket}/{*key}")]
-pub async fn read_transformed(files: Arc<Files>, ctx: Open, Path((bucket, key)): FilePath, Query(mut query): Query<HashMap<String, String>>, method: Method, headers: HeaderMap) -> Result<Response> {
+pub async fn read_transformed(
+    files: Arc<Files>,
+    ctx: Open,
+    Path((bucket, key)): Path<(String, String)>,
+    Query(mut query): Query<HashMap<String, String>>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Response> {
     let wish = Transform::read(&query)?;
     files
         .send(
@@ -107,7 +121,32 @@ impl Files {
 /// they are here, and again inside the transaction that gives the file its name, because the
 /// file in that place may have changed meanwhile.
 #[put("/storage/v1/object/{bucket}/{*key}")]
-pub async fn put(files: Arc<Files>, ctx: Ctx, Path((bucket, key)): FilePath, request: Request<Body>) -> Result<(Status, Json<Value>)> {
+pub async fn save(
+    files: Arc<Files>,
+    ctx: Ctx,
+    path: Path<(String, String)>,
+    request: Request,
+) -> Result<(Status, Json<Value>)> {
+    take(files, ctx, path, request).await
+}
+
+/// The same with `POST`, as a form sends it.
+#[post("/storage/v1/object/{bucket}/{*key}")]
+pub async fn save_form(
+    files: Arc<Files>,
+    ctx: Ctx,
+    path: Path<(String, String)>,
+    request: Request,
+) -> Result<(Status, Json<Value>)> {
+    take(files, ctx, path, request).await
+}
+
+async fn take(
+    files: Arc<Files>,
+    ctx: Ctx,
+    Path((bucket, key)): Path<(String, String)>,
+    request: Request,
+) -> Result<(Status, Json<Value>)> {
     names::check_file_name(&key)?;
     let bucket = files.bucket(&bucket).await?;
     let judge = AccessCheck::new(&files.app, &ctx);
@@ -136,7 +175,11 @@ pub async fn put(files: Arc<Files>, ctx: Ctx, Path((bucket, key)): FilePath, req
 /// `DELETE /storage/v1/object/{bucket}/{key}`: the row goes now, its bytes a little later, for
 /// those still reading them.
 #[delete("/storage/v1/object/{bucket}/{*key}")]
-pub async fn delete(files: Arc<Files>, ctx: Ctx, Path((bucket, key)): FilePath) -> Result<Status> {
+pub async fn remove(
+    files: Arc<Files>,
+    ctx: Ctx,
+    Path((bucket, key)): Path<(String, String)>,
+) -> Result<Status> {
     names::check_file_name(&key)?;
     let bucket = files.bucket(&bucket).await?;
     let judge = AccessCheck::new(&files.app, &ctx);

@@ -3,8 +3,8 @@
 //! After every change the catalog is read again, here and on every other server, before the
 //! answer is given: the next request already knows the new shape.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{
@@ -25,7 +25,11 @@ use crate::tables::schema::{
 
 /// `GET /tables`: the tables by their name, also those that are not in the API.
 #[get("/tables")]
-pub async fn list(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Json<Value> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(query): Query<HashMap<String, String>>,
+) -> Json<Value> {
     let catalog = app.catalog();
     let q = query.get("q").map(|q| q.to_lowercase());
     let mut all: Vec<&Table> = catalog
@@ -65,7 +69,11 @@ pub struct NewTable {
 /// Without a primary key it gets a field `id`. When the settings do not fit, the table is
 /// removed again.
 #[post("/tables")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(mut body): Json<NewTable>) -> Result<(Status, Json<Table>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(mut body): Json<NewTable>,
+) -> Result<(Status, Json<Table>)> {
     let table = check_name(&body.name)?.to_owned();
     let catalog = app.catalog();
     if catalog.tables.contains_key(&table) {
@@ -119,7 +127,12 @@ pub struct TableChange {
 
 /// `PATCH /tables/{table}`: changes the settings, the name, or whether it is in the API.
 #[patch("/tables/{table}")]
-pub async fn change(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<TableChange>) -> Result<Json<Table>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    table: String,
+    Json(body): Json<TableChange>,
+) -> Result<Json<Table>> {
     let before = find_table(&app.catalog(), &table)?.clone();
     if let Some(given) = &body.settings {
         // only what is sent changes

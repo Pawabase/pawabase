@@ -6,11 +6,13 @@
 
 mod convert;
 
-use ax1s_http::{HeaderValue, IntoResponse, Response, Status};
-use crate::engine::{Json};
+use ax1s_core::Kind;
+use ax1s_http::{Failed, HeaderValue, IntoResponse, Response, Status, header::RETRY_AFTER};
 use std::fmt;
 
 use serde_json::{Value, json};
+
+use crate::engine::Json;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -64,11 +66,7 @@ impl Error {
     /// Something of ours broke: it is logged, and the caller is told nothing about it.
     pub fn internal(cause: impl fmt::Display) -> Self {
         tracing::error!(error = %cause, "request failed");
-        Self::new(
-            Status::INTERNAL_SERVER_ERROR,
-            "internal",
-            "Something went wrong on our side.",
-        )
+        Self::new(Status::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on our side.")
     }
 
     /// The same with a code that says more than its status does.
@@ -81,6 +79,23 @@ impl Error {
         self.details = Some(details);
         self
     }
+
+    /// The same for an argument of a handler: those fail with the error of `ax1s_http`.
+    ///
+    /// Never use `?` for that. It takes any error for one of ours that broke.
+    pub fn into_http(self) -> ax1s_http::Error {
+        let kind = match self.status.as_u16() {
+            500.. => Kind::Internal,
+            _ => Kind::Invalid,
+        };
+        let error = ax1s_http::Error::new(kind, self.message)
+            .code(self.code)
+            .with_status(self.status.as_u16());
+        match self.details {
+            Some(details) => error.details(details),
+            None => error,
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -91,16 +106,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What an error said, left on the answer for the request log.
-#[derive(Clone, Debug)]
-pub struct Said {
-    pub code: &'static str,
-    pub message: String,
-}
-
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        let said = Said { code: self.code, message: self.message.clone() };
+        // The request log reads this from the answer.
+        let said = Failed { code: self.code.into(), message: self.message.clone() };
         let mut body = json!({"error": self.code, "message": self.message});
         if let Some(details) = self.details {
             body["details"] = details;

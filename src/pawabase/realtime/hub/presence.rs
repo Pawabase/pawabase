@@ -1,6 +1,7 @@
 //! Who shows themselves on a channel, and telling the others when that changes.
 
 use crate::engine::{Error, Result};
+use ax1s_realtime::Frame;
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -23,7 +24,7 @@ pub struct Member {
 }
 
 /// The frame that says who came and who went.
-pub(crate) fn presence_diff(name: &str, joins: &[&Member], leaves: &[&Member]) -> Utf8Bytes {
+pub(crate) fn presence_diff(name: &str, joins: &[&Member], leaves: &[&Member]) -> Frame {
     json!({"type": "presence_diff", "channel": name, "joins": joins, "leaves": leaves})
         .to_string()
         .into()
@@ -31,7 +32,7 @@ pub(crate) fn presence_diff(name: &str, joins: &[&Member], leaves: &[&Member]) -
 
 impl ChannelState {
     /// Tells it to those who may see presence.
-    pub(crate) fn tell_presence(&self, frame: &Utf8Bytes) {
+    pub(crate) fn tell_presence(&self, frame: &Frame) {
         for on in self.on.values().filter(|on| on.sees_presence) {
             on.conn.send(frame);
         }

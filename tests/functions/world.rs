@@ -1,21 +1,13 @@
 //! A project with only this part in it, and stand-ins for the parts functions call.
 
-use axum::{
-    Json, Router,
-    extract::{Path as At, Request},
-    http::StatusCode,
-    middleware::from_fn_with_state,
-    response::{IntoResponse, Response},
-    routing::{any, get},
-};
+use ax1s_http::{Axis, HeaderMap, IntoResponse, Request, Response, Status, any, get, options};
 use pawabase::engine::{
-    App, Caller, Ctx,
-    access::identify,
+    App, Caller, Ctx, Json,
     db::Migrations,
     keys::issue,
-    testing::{self, Client, PUBLISHABLE, SECRET},
+    testing::{self, Client, PUBLISHABLE, SECRET, around},
 };
-use pawabase::functions::{MIGRATIONS, Options, install_with};
+use pawabase::functions::{MIGRATIONS, Setup, install_with};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -31,17 +23,19 @@ pub struct World {
 }
 
 /// Answers with who it was asked as.
+#[any("/rest/v1/{*path}")]
 async fn echo(ctx: Ctx, request: Request) -> Json<Value> {
     let headers: Vec<String> = request.headers().keys().map(ToString::to_string).collect();
     Json(
         json!({"data": [{"path": request.uri().to_string(), "credential": format!("{:?}", ctx.credential), "caller": ctx.caller.map(|c| c.id), "depth": ctx.depth, "headers": headers}], "page": 1, "per_page": 50, "total": 1}),
     )
 }
-async fn user(_: pawabase::engine::Admin, At(id): At<String>) -> Response {
+#[get("/auth/v1/manage/users/{id}")]
+async fn user(_: pawabase::engine::Admin, id: String) -> Response {
     if id == "u1" {
         Json(json!({"id": "u1", "email": "ada@example.com", "roles": ["editor"]})).into_response()
     } else {
-        StatusCode::NOT_FOUND.into_response()
+        Status::NOT_FOUND.into_response()
     }
 }
 
@@ -63,20 +57,20 @@ async fn runner(app: &App) {
     std::os::unix::fs::symlink(shared.join("packages"), app.settings.data.join("packages"))
         .unwrap();
 }
-pub fn options() -> Options {
-    Options { program: env!("CARGO_BIN_EXE_pawabase").into(), ..Options::new().unwrap() }
+pub fn setup() -> Setup {
+    Setup { program: env!("CARGO_BIN_EXE_pawabase").into(), ..Setup::new().unwrap() }
 }
 
 impl World {
     pub async fn new(name: &str) -> Self {
-        Self::with(name, options()).await
+        Self::with(name, setup()).await
     }
-    pub async fn with(name: &str, options: Options) -> Self {
+    pub async fn with(name: &str, setup: Setup) -> Self {
         let _ = tracing_subscriber::fmt()
             .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "off".into()))
             .try_init();
         let parts: &[Migrations] = &[MIGRATIONS];
-        Self::over(testing::app(&format!("fn_{name}"), parts).await, options).await
+        Self::over(testing::app(&format!("fn_{name}"), parts).await, setup).await
     }
     /// Another server of the same project.
     pub async fn beside(&self) -> Self {
@@ -84,18 +78,14 @@ impl World {
             data: std::env::temp_dir().join(format!("pawabase-beside-{}", pawabase::engine::id())),
             ..self.app.settings.clone()
         };
-        Self::over(App::open(settings, &[MIGRATIONS]).await.unwrap(), options()).await
+        Self::over(App::open(settings, &[MIGRATIONS]).await.unwrap(), setup()).await
     }
-    async fn over(app: Arc<App>, options: Options) -> Self {
+    async fn over(app: Arc<App>, setup: Setup) -> Self {
         runner(&app).await;
-        let router: Router<Arc<App>> = install_with(&app, options)
-            .await
-            .unwrap()
-            .route("/rest/v1/{*path}", any(echo))
-            .route("/auth/v1/manage/users/{id}", get(user));
-        let _ = app.router.set(
-            router.clone().layer(from_fn_with_state(app.clone(), identify)).with_state(app.clone()),
-        );
+        let part = install_with(&app, setup).await.unwrap();
+        let router = options! { with: [part], routes: [echo, user] };
+        let inside = Axis::new(around(&app, router.clone())).ready().unwrap();
+        let _ = app.router.set(inside);
         app.work();
         Self {
             admin: Client::new(&app, router.clone(), SECRET),
@@ -153,23 +143,23 @@ impl World {
 /// A server that writes down what it is sent and answers what `answer` says.
 pub struct Receiver {
     pub url: String,
-    pub got: Arc<std::sync::Mutex<Vec<(axum::http::HeaderMap, String)>>>,
+    pub got: Arc<std::sync::Mutex<Vec<(HeaderMap, String)>>>,
 }
 impl Receiver {
     pub async fn new(answer: impl Fn(usize) -> u16 + Clone + Send + Sync + 'static) -> Self {
         let got: Arc<std::sync::Mutex<Vec<_>>> = Arc::default();
         let kept = got.clone();
-        let router = Router::new().fallback(move |headers: axum::http::HeaderMap, body: String| {
+        let fallback = move |headers: HeaderMap, body: String| {
             let (kept, answer) = (kept.clone(), answer.clone());
             async move {
                 let mut kept = kept.lock().unwrap();
                 kept.push((headers, body));
-                StatusCode::from_u16(answer(kept.len())).unwrap()
+                Status::from_u16(answer(kept.len())).unwrap()
             }
-        });
+        };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/hook", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        tokio::spawn(Axis::new(options! { fallback: fallback }).serve(listener));
         Self { url, got }
     }
 }

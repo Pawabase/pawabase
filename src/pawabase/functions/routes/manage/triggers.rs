@@ -1,7 +1,7 @@
 //! What starts functions by itself: events and schedules.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
@@ -36,7 +36,12 @@ pub struct Asked {
 }
 /// `GET …/functions/{name}/triggers`: a function's triggers.
 #[get("/functions/v1/manage/functions/{name}/triggers")]
-pub async fn list(app: Arc<App>, _: Admin, name: String, Query(asked): Query<Page>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    name: String,
+    Query(asked): Query<Page>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("t.function = $", Some(name));
     Ok(Json(readable_page(
@@ -53,7 +58,12 @@ pub async fn list(app: Arc<App>, _: Admin, name: String, Query(asked): Query<Pag
 
 /// `GET …/schedules`: every schedule of the project, the next to run first.
 #[get("/functions/v1/manage/schedules")]
-pub async fn schedules(app: Arc<App>, _: Admin, Query(asked): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
+pub async fn schedules(
+    app: Arc<App>,
+    _: Admin,
+    Query(asked): Query<Page>,
+    Query(which): Query<Which>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.also("t.kind = 'schedule'");
     filters.add("t.function = $", which.function);
@@ -75,7 +85,12 @@ pub async fn schedules(app: Arc<App>, _: Admin, Query(asked): Query<Page>, Query
 
 /// `POST …/functions/{name}/triggers`: adds an event or a schedule.
 #[post("/functions/v1/manage/functions/{name}/triggers")]
-pub async fn create(app: Arc<App>, ctx: Admin, name: String, Json(asked): Json<Asked>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Json(asked): Json<Asked>,
+) -> Result<(Status, Json<Value>)> {
     let functions = of(&app)?;
     functions.find(&app, &name).await?;
     let every = asked.every.as_ref().map(Every::seconds).transpose()?;
@@ -127,7 +142,13 @@ pub async fn create(app: Arc<App>, ctx: Admin, name: String, Json(asked): Json<A
 
 /// `PATCH …/triggers/{id}`: changes one. A schedule's next time is worked out anew.
 #[patch("/functions/v1/manage/functions/{name}/triggers/{id}")]
-pub async fn change(app: Arc<App>, ctx: Admin, name: String, id: String, Json(asked): Json<Asked>) -> Result<Json<Value>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    id: String,
+    Json(asked): Json<Asked>,
+) -> Result<Json<Value>> {
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     let row = tx
@@ -200,7 +221,12 @@ pub async fn remove(app: Arc<App>, ctx: Admin, name: String, id: String) -> Resu
 
 /// `POST …/triggers/{id}/run`: runs a schedule now, beside its own times.
 #[post("/functions/v1/manage/functions/{name}/triggers/{id}/run")]
-pub async fn run(app: Arc<App>, ctx: Admin, name: String, id: String) -> Result<(Status, Json<Value>)> {
+pub async fn run(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    id: String,
+) -> Result<(Status, Json<Value>)> {
     let client = app.db().await?;
     let row = client
         .query_opt(

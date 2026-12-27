@@ -1,7 +1,7 @@
 //! `/storage/v1/buckets` and `/storage/v1/list`: what is there, as far as the caller may see.
 
+use crate::engine::Json;
 use ax1s_http::{Query, get};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -45,7 +45,12 @@ pub struct ListQuery {
 /// A page is found by the name after which it starts, so the last page of a million files is as
 /// quick as the first.
 #[get("/storage/v1/list/{bucket}")]
-pub async fn list(files: Arc<Files>, ctx: Ctx, bucket: String, Query(asked): Query<ListQuery>) -> Result<Json<Value>> {
+pub async fn list(
+    files: Arc<Files>,
+    ctx: Ctx,
+    bucket: String,
+    Query(asked): Query<ListQuery>,
+) -> Result<Json<Value>> {
     let bucket = files.bucket(&bucket).await?;
     let limit = asked.limit.unwrap_or(100).clamp(1, 1000);
     if asked.prefix.len() > 1024

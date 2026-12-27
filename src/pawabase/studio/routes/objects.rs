@@ -1,7 +1,7 @@
 //! Files as bytes: showing one, putting one in a bucket, and people's pictures. They stream through and are never held whole in memory.
 
-use ax1s_http::{Body, HeaderMap, Method, Path, Response, get, header, put};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{Body, HeaderMap, IntoResponse, Method, Path, Response, Uri, get, header, put};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
@@ -13,8 +13,16 @@ use crate::studio::request::encode;
 
 /// A file as Studio, for a preview or a download; pictures in another size with the same query as the project's own address.
 #[get("/studio/api/object/{bucket}/{*key}")]
-pub async fn show(app: Arc<App>, ctx: Admin, method: Method, Path((name, at)): Path<(String, String)>, RawQuery(query): RawQuery, headers: HeaderMap) -> Result<Response> {
-    let query: String = query
+pub async fn show(
+    app: Arc<App>,
+    ctx: Admin,
+    method: Method,
+    Path((name, at)): Path<(String, String)>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let query: String = uri
+        .query()
         .unwrap_or_default()
         .split('&')
         .filter(|p| {
@@ -44,7 +52,13 @@ pub async fn show(app: Arc<App>, ctx: Admin, method: Method, Path((name, at)): P
 
 /// Puts a file in a bucket, as the storage part takes it: its limits and policies are the ones that count.
 #[put("/studio/api/object/{bucket}/{*key}")]
-pub async fn put(app: Arc<App>, ctx: Admin, Path((name, at)): Path<(String, String)>, headers: HeaderMap, body: Body) -> Result<Response> {
+pub async fn save(
+    app: Arc<App>,
+    ctx: Admin,
+    Path((name, at)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response> {
     Studio { app, ctx: ctx.0 }
         .send(
             Method::PUT,
@@ -66,7 +80,13 @@ fn only(headers: HeaderMap) -> HeaderMap {
 }
 /// A person's picture: kept in a public bucket of its own, and written down with the person.
 #[put("/studio/api/avatar/{user}")]
-pub async fn avatar(app: Arc<App>, ctx: Admin, user: String, headers: HeaderMap, body: Body) -> Result<Response> {
+pub async fn avatar(
+    app: Arc<App>,
+    ctx: Admin,
+    user: String,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response> {
     const BUCKET: &str = "avatars";
     let studio = Studio { app, ctx: ctx.0 };
     let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();

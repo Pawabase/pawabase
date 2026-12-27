@@ -1,8 +1,8 @@
 //! The pages our emails open. A mail scanner opens links too, so opening one changes nothing: the
 //! button does.
 
-use ax1s_http::{Form, Query, Response, Status, get, post};
 use crate::engine::{Error, Open, Result};
+use ax1s_http::{Form, Query, Response, Status, get, post};
 use serde::Deserialize;
 
 use crate::auth::{
@@ -120,8 +120,6 @@ async fn pressed(svc: &Svc, ctx: &Open, kind: &str, sent: Pressed) -> Result<Res
     };
     Ok(match to {
         Some(to) => hand_over(&to, &answer),
-        None => {
-            page(Status::OK, "All done", "You can close this page and go back to the app.", "")
-        }
+        None => page(Status::OK, "All done", "You can close this page and go back to the app.", ""),
     })
 }

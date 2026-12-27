@@ -81,7 +81,7 @@ pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Opti
     });
 
     tokio::spawn(sweep_forever(Arc::downgrade(&files), files.limits.sweep));
-    Ok(routes::router(files))
+    Ok(options! { routes: [routes::router()], share: [files] })
 }
 
 /// How many files there are and how many bytes they hold together, for the overview in Studio.

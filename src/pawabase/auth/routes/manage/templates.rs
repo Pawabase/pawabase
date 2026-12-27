@@ -1,8 +1,8 @@
 //! The emails: reading, changing and trying them.
 
-use ax1s_http::{Status, delete, get, post, put, routes};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_http::{Status, delete, get, post, put, routes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -33,7 +33,12 @@ pub async fn read_template(svc: Svc, _: Admin, name: String) -> Result<Json<Valu
 
 /// `PUT /auth/v1/manage/templates/{name}`: keeps one's own version.
 #[put("/auth/v1/manage/templates/{name}")]
-pub async fn save_template(svc: Svc, ctx: Admin, name: String, Body(template): Body<Template>) -> Result<Json<Value>> {
+pub async fn save_template(
+    svc: Svc,
+    ctx: Admin,
+    name: String,
+    Body(template): Body<Template>,
+) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     templates::save(&client, &name, &template).await?;
     audit(&client, &ctx, "email_template.saved", &name, json!({"subject": template.subject}))

@@ -1,6 +1,6 @@
 //! Reading a message while its signature is checked.
 
-use ax1s_http::{HeaderMap};
+use ax1s_http::HeaderMap;
 use hmac::Hmac;
 use serde_json::Value;
 use sha2::Sha256;

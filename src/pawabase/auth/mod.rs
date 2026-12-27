@@ -63,5 +63,5 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     let svc = service::Svc { app: app.clone(), auth: auth.clone() };
     admins::first(&svc).await?;
     jobs::sweep_hourly(app);
-    Ok(routes::router().layer(DefaultBodyLimit::max(MOST_BODY)).layer(Extension(auth)))
+    Ok(options! { routes: [routes::router().max_body(MOST_BODY)], share: [svc] })
 }

@@ -1,9 +1,9 @@
 //! What must hold for mail as a whole: escaping, limits, holding back, and whose password goes
 //! where.
 
-use ax1s_http::{Status};
 use crate::engine::testing::{self, Client, SECRET};
 use crate::mail::templates::fill;
+use ax1s_http::Status;
 use serde_json::{Value, json};
 
 #[test]

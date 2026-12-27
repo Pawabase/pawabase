@@ -3,11 +3,11 @@
 //! A request is over in a moment, a connection may last for days. So the key and the token are
 //! kept, and asked about again whenever the project's keys change.
 
-use ax1s_http::{HeaderMap, Uri};
 use crate::engine::{
     App, Credential, Ctx, Error, Result,
     keys::{AUDIENCE, STUDIO},
 };
+use ax1s_http::{HeaderMap, Uri, header::AUTHORIZATION};
 use serde::Deserialize;
 use serde_json::Value;
 

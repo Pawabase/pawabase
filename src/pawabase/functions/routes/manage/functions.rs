@@ -1,7 +1,7 @@
 //! The functions themselves: writing one, deploying a change to it, and deleting it.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -75,7 +75,12 @@ impl Change {
 
 /// `GET …/functions`: a page of them, with how often each ran today.
 #[get("/functions/v1/manage/functions")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(asked): Query<Asked>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(f.name || ' ' || f.description)) > 0", asked.q);
     Ok(Json(
@@ -100,7 +105,11 @@ pub async fn one(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
 }
 /// `POST …/functions`: builds the code and deploys it as version 1.
 #[post("/functions/v1/manage/functions")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(New { name, rest }): Json<New>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(New { name, rest }): Json<New>,
+) -> Result<(Status, Json<Value>)> {
     names::name(&name)?;
     if name == "check" {
         return Err(Error::invalid("That name is ours.").code("invalid_name"));
@@ -153,7 +162,12 @@ pub async fn create(app: Arc<App>, ctx: Admin, Json(New { name, rest }): Json<Ne
 
 /// `PATCH …/functions/{name}`: deploys when there is new code or other package versions.
 #[patch("/functions/v1/manage/functions/{name}")]
-pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(new): Json<Change>) -> Result<Json<Value>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    name: String,
+    Json(new): Json<Change>,
+) -> Result<Json<Value>> {
     new.check(&app)?;
     let functions = of(&app)?;
     let mut built = None;

@@ -1,15 +1,17 @@
 //! `/realtime/v1/manage/live` and `/activity`: the channels in use, who is on them and what was
 //! told last.
 
-use ax1s_http::{HeaderMap, Path, Query, Status, Uri, delete, get, routes};
-use crate::engine::{Json};
+use std::sync::Arc;
+
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result};
+use ax1s_http::{HeaderMap, Path, Query, Status, Uri, delete, get, routes};
 use serde_json::{Value, json};
 
 use crate::realtime::{
     connections::{connection::Connection, identity::Identity},
     routes::{channels::HistoryQuery, manage::connections::describe_connection},
-    state::{Realtime, RealtimeState},
+    state::Realtime,
     tables::visible,
 };
 
@@ -54,7 +56,14 @@ pub async fn channels(realtime: Arc<Realtime>, _: Admin) -> Json<Value> {
 /// `GET …/live/{channel}`: one channel with its listeners, its last messages, and the rule that
 /// holds for it.
 #[get("/realtime/v1/manage/live/{channel}")]
-pub async fn channel(realtime: Arc<Realtime>, admin: Admin, headers: HeaderMap, uri: Uri, Path(name): Path<String>, Query(asked): Query<HistoryQuery>) -> Result<Json<Value>> {
+pub async fn channel(
+    realtime: Arc<Realtime>,
+    admin: Admin,
+    headers: HeaderMap,
+    uri: Uri,
+    Path(name): Path<String>,
+    Query(asked): Query<HistoryQuery>,
+) -> Result<Json<Value>> {
     let who = Identity::new(&realtime.app, admin.0.clone(), &headers, &uri);
     let rules = realtime.rules.load();
     let (rule, configured) = (rules.of(&name), rules.configured(&name).is_some());
@@ -90,7 +99,11 @@ pub async fn channel(realtime: Arc<Realtime>, admin: Admin, headers: HeaderMap, 
 
 /// `DELETE …/live/{channel}/subscribers/{id}`: takes one connection off a channel.
 #[delete("/realtime/v1/manage/live/{channel}/subscribers/{id}")]
-pub async fn remove(realtime: Arc<Realtime>, _: Admin, Path((name, id)): Path<(String, String)>) -> Result<Status> {
+pub async fn remove(
+    realtime: Arc<Realtime>,
+    _: Admin,
+    Path((name, id)): Path<(String, String)>,
+) -> Result<Status> {
     let conn = realtime
         .hub
         .listeners(&name)

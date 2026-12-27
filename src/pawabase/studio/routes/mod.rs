@@ -3,10 +3,6 @@
 //! All but `/config.json`, `/session` and Studio's own sign-in ask for an admin (`crate::engine::Admin`) in the handler's arguments, before any of its code runs.
 
 use ax1s_http::{Routes, routes};
-use std::sync::Arc;
-
-use crate::engine::App;
-
 mod api;
 mod audit;
 mod batch;
@@ -16,15 +12,14 @@ mod session;
 
 /// The whole address table of this part.
 pub fn routes() -> Routes {
+    // Files go straight through: what a bucket takes is checked by the storage part, not by a limit here.
+    let files = routes![objects::show, objects::save].max_body(usize::MAX);
     routes![
         // before and around signing in
         session::config,
         session::sign_in,
         session::session_route,
         session::ticket,
-        // files go straight through: what a bucket takes is checked by the storage part, not by a limit here
-        objects::show, // LIMIT DefaultBodyLimit::disable()
-        objects::put, // LIMIT DefaultBodyLimit::disable()
         objects::avatar,
         // answers that are not JSON
         audit::audit_sheet,
@@ -35,4 +30,5 @@ pub fn routes() -> Routes {
         logs::log,
         logs::log_change,
     ]
+    .and(files)
 }

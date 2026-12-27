@@ -1,7 +1,7 @@
 //! The project at a glance: how much there is of everything, and the last hour of requests.
 
-use ax1s_http::{get};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::get;
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};

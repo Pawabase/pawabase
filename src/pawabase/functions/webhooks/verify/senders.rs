@@ -1,7 +1,7 @@
 //! How each service signs what it sends.
 
-use ax1s_http::{HeaderMap};
 use crate::engine::crypto::same;
+use ax1s_http::HeaderMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use hmac::Hmac;

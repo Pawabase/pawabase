@@ -1,7 +1,7 @@
 //! What every part of the storage service shares: its limits, and the one long-lived `Files`
 //! value.
 //!
-//! `Files` is built once by [`crate::files::install_with`] and handed to every handler as axum state.
+//! `Files` is built once by [`crate::files::install_with`] and shared with every handler.
 //! The other modules add their own methods to it in `impl Files` blocks next to the code they
 //! belong to, so this file only says what is held, not what is done with it.
 
@@ -16,9 +16,6 @@ use arc_swap::ArcSwap;
 use tokio::sync::{Notify, Semaphore};
 
 use crate::files::{buckets::cache::Buckets, store::Store};
-
-/// How handlers receive the service.
-pub type FilesState = State<Arc<Files>>;
 
 /// How much this server takes on at once, and how patient it is. Not a project setting: the
 /// defaults fit every project so far.

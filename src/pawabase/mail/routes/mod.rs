@@ -23,7 +23,7 @@ pub fn router() -> Routes {
         // for the project's own servers, and for Sendly
         messages::send,
         hooks::hook,
-        hooks::hook,
+        hooks::own_hook,
         // the provider
         provider::config,
         provider::connection,
@@ -32,7 +32,7 @@ pub fn router() -> Routes {
         provider::remove,
         // sending from Studio, the log, and what became of it
         messages::now,
-        messages::now,
+        messages::test,
         messages::list,
         messages::one,
         messages::again,

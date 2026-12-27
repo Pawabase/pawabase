@@ -7,8 +7,8 @@
 mod api;
 mod asks;
 
-use ax1s_http::{IntoResponse, Request, Response};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{Axis, IntoResponse, Request, Response, options};
 use std::sync::Arc;
 
 use crate::engine::{App, Error, Result};
@@ -23,12 +23,16 @@ use crate::functions::wire;
 /// Answers the functions process, on a socket only this user of the machine can open.
 pub fn serve(app: Arc<App>, functions: &Functions) -> anyhow::Result<()> {
     let listener = tokio::net::UnixListener::bind(functions.runtime.core())?;
-    let router = Router::new().fallback(move |request: Request| {
-        let app = app.clone();
-        async move { answer(&app, request).await.unwrap_or_else(IntoResponse::into_response) }
+    let answers = Axis::new(options! {
+        fallback: move |request: Request| {
+            let app = app.clone();
+            async move { answer(&app, request).await }
+        },
+        // Each question is read up to a limit of its own.
+        max_body: usize::MAX,
     });
     tokio::spawn(async move {
-        if let Err(error) = axum::serve(listener, router).await {
+        if let Err(error) = answers.serve(listener).await {
             tracing::error!(%error, "functions cannot reach the project any more");
         }
     });
@@ -52,8 +56,7 @@ async fn answer(app: &Arc<App>, request: Request) -> Result<Response> {
     if let Some(to) = path.strip_prefix("/admin/") {
         return forward(app, &call, &parts, body, to, true).await;
     }
-    let body =
-        body.bytes(wire::LARGEST).await.map_err(|_| Error::invalid("That is too large."))?;
+    let body = body.bytes(wire::LARGEST).await.map_err(|_| Error::invalid("That is too large."))?;
     Ok(Json(match path.as_str() {
         "/can" => is_allowed(app, &call, read(&body)?)?,
         "/sql" => run_sql(app, &call, read(&body)?).await?,

@@ -159,7 +159,7 @@ async fn press(client: &Client, path: &str, form: &str) -> pawabase::engine::tes
     client
         .with("", None)
         .send(
-            axum::http::Request::post(path)
+            http::Request::post(path)
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(form.to_owned().into())
                 .unwrap(),

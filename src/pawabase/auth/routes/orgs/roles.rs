@@ -1,8 +1,8 @@
 //! Roles, and what they can allow.
 
-use ax1s_http::{Status, delete, get, put};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_http::{Status, delete, get, put};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -69,7 +69,13 @@ pub struct Role {
 ///
 /// Nobody can put more in a role than they may do themselves, or change one that allows more.
 #[put("/auth/v1/orgs/{slug}/roles/{key}")]
-pub async fn save_role(svc: Svc, ctx: Ctx, slug: String, key: String, Body(sent): Body<Role>) -> Result<Json<Value>> {
+pub async fn save_role(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    key: String,
+    Body(sent): Body<Role>,
+) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:roles.manage")).await?;
     let orgs = &place.settings.orgs;
     if !orgs.custom_roles {

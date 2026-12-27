@@ -1,8 +1,8 @@
 //! The project's roles: what people may do in the app.
 
-use ax1s_http::{Status, delete, get, patch, post, routes};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Admin, Error, Result, app::audit};
+use ax1s_http::{Status, delete, get, patch, post, routes};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -78,7 +78,11 @@ pub struct NewRole {
 
 /// `POST /auth/v1/manage/roles`: makes one.
 #[post("/auth/v1/manage/roles")]
-pub async fn create_role(svc: Svc, ctx: Admin, Body(new): Body<NewRole>) -> Result<(Status, Json<Value>)> {
+pub async fn create_role(
+    svc: Svc,
+    ctx: Admin,
+    Body(new): Body<NewRole>,
+) -> Result<(Status, Json<Value>)> {
     check_role(&new.key, &new.permissions)?;
     let name = title(new.name.as_deref().unwrap_or(&new.key))?;
     let mut client = svc.app.db().await?;
@@ -106,7 +110,12 @@ pub struct RoleChange {
 
 /// `PATCH /auth/v1/manage/roles/{key}`: changes one.
 #[patch("/auth/v1/manage/roles/{key}")]
-pub async fn change_role(svc: Svc, ctx: Admin, key: String, Body(change): Body<RoleChange>) -> Result<Json<Value>> {
+pub async fn change_role(
+    svc: Svc,
+    ctx: Admin,
+    key: String,
+    Body(change): Body<RoleChange>,
+) -> Result<Json<Value>> {
     if let Some(permissions) = &change.permissions {
         check_role(&key, permissions)?;
     }

@@ -3,8 +3,8 @@
 //! They hold tokens or are reached with one, so they are never cached, tell nobody where the
 //! browser came from, load nothing and cannot be framed.
 
-use ax1s_http::{Html, Redirect, Response, Status};
 use crate::engine::Error;
+use ax1s_http::{Html, IntoResponse, Redirect, Response, Status};
 use serde_json::Value;
 
 use crate::auth::templates::escape;

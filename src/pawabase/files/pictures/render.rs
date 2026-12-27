@@ -1,7 +1,7 @@
 //! Opens a picture, changes it and writes it again. Slow and hungry, so it runs on a thread for
 //! blocking work.
 
-use ax1s_http::{Status};
+use ax1s_http::Status;
 use std::io::Cursor;
 
 use crate::engine::{Error, Result};
@@ -18,11 +18,7 @@ use crate::files::pictures::{
 
 /// The answer for a file that says it is a picture and cannot be opened.
 pub(crate) fn unreadable() -> Error {
-    Error::new(
-        Status::UNPROCESSABLE_ENTITY,
-        "unreadable_picture",
-        "The picture could not be read.",
-    )
+    Error::new(Status::UNPROCESSABLE_ENTITY, "unreadable_picture", "The picture could not be read.")
 }
 
 /// The answer for a picture above the limits.

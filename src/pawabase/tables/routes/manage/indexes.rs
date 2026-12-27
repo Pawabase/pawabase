@@ -1,7 +1,7 @@
 //! `/rest/v1/manage/tables/{table}/indexes`: the indexes of a table.
 
+use crate::engine::Json;
 use ax1s_http::{Status, delete, get, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -62,7 +62,12 @@ pub struct NewIndex {
 
 /// `POST …/indexes`: makes an index while the table goes on being used.
 #[post("/tables/{table}/indexes")]
-pub async fn add(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<NewIndex>) -> Result<(Status, Json<Value>)> {
+pub async fn add(
+    app: Arc<App>,
+    ctx: Admin,
+    table: String,
+    Json(body): Json<NewIndex>,
+) -> Result<(Status, Json<Value>)> {
     let before = find_table(&app.catalog(), &table)?.clone();
     if body.columns.is_empty() || body.columns.len() > 8 {
         return Err(Error::invalid("An index is on 1 to 8 fields."));

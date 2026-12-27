@@ -1,17 +1,11 @@
 #![allow(dead_code)]
-use axum::{
-    Json, Router,
-    extract::{Path, RawQuery, State},
-    middleware::from_fn_with_state,
-    routing::get,
-};
+use ax1s_http::{Axis, Uri, get, options};
 use futures::{SinkExt, StreamExt};
 use pawabase::engine::{
-    App, Caller, Ctx,
-    access::identify,
+    App, Caller, Ctx, Json,
     app::Changed,
     keys::issue,
-    testing::{self, Client, PUBLISHABLE, SECRET},
+    testing::{self, Client, PUBLISHABLE, SECRET, around},
 };
 use pawabase::realtime::{Limits, MIGRATIONS, install_with};
 use serde_json::{Value, json};
@@ -25,11 +19,12 @@ pub struct Server {
     pub http: Client,
 }
 /// Stands in for the data API: the rows whose owner is asking, and what was asked.
+#[get("/rest/v1/{table}")]
 async fn rest(
-    State(app): State<Arc<App>>,
+    app: Arc<App>,
     ctx: Ctx,
-    Path(table): Path<String>,
-    RawQuery(query): RawQuery,
+    table: String,
+    uri: Uri,
 ) -> pawabase::engine::Result<Json<Value>> {
     let owner = ctx.caller.as_ref().map(|c| c.id.clone());
     if owner.as_deref() == Some("barred") {
@@ -37,24 +32,19 @@ async fn rest(
     }
     let rows = app.db().await?.query(&format!("SELECT to_jsonb(t) - 'secret' FROM \"{table}\" t WHERE $1::text IS NULL OR owner_id = $1 ORDER BY id"), &[&owner]).await?;
     Ok(Json(
-        json!({"data": rows.iter().map(|r| r.get::<_, Value>(0)).collect::<Vec<_>>(), "total": rows.len(), "asked": query}),
+        json!({"data": rows.iter().map(|r| r.get::<_, Value>(0)).collect::<Vec<_>>(), "total": rows.len(), "asked": uri.query()}),
     ))
 }
 pub async fn server(name: &str, limits: Limits) -> Server {
     let app = testing::app(name, &[MIGRATIONS]).await;
-    let routes = install_with(&app, limits).await.unwrap().route("/rest/v1/{table}", get(rest));
+    let routes = options! { with: [install_with(&app, limits).await.unwrap()], routes: [rest] };
     let http = Client::new(&app, routes.clone(), SECRET);
-    let router: Router =
-        routes.layer(from_fn_with_state(app.clone(), identify)).with_state(app.clone());
-    let _ = app.router.set(router.clone());
+    let routes = around(&app, routes);
+    let _ = app.router.set(Axis::new(routes.clone()).ready().unwrap());
     app.work();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-            .await
-            .unwrap()
-    });
+    tokio::spawn(Axis::new(routes).serve(listener));
     Server { app, at, http }
 }
 pub fn quick() -> Limits {

@@ -1,7 +1,7 @@
 //! The whole program as a request sees it: every part installed, on a database of its own.
 
-use ax1s_http::{Html, Method};
 use crate::engine::testing::{Client, PUBLISHABLE, SECRET, app};
+use ax1s_http::{Axis, Body, Html, Method, get, options};
 use serde_json::{Value, json};
 
 macro_rules! ok {
@@ -16,7 +16,7 @@ macro_rules! ok {
 async fn keys_settings_and_the_log() {
     let app = app("control", crate::parts::MIGRATIONS).await;
     let log = crate::control::request_log::Log::start(&app);
-    let router = crate::parts::parts(&app).await.unwrap().fallback(crate::server::http::nothing);
+    let router = crate::parts::parts(&app).await.unwrap();
     let admin = Client::new(&app, router, SECRET);
     let app_key = admin.with(PUBLISHABLE, None);
     ok!(admin.with("", None).get("/healthz").await, 200);
@@ -129,26 +129,18 @@ async fn keys_settings_and_the_log() {
 /// Pages people's files and functions make are kept apart from Studio; sign-in's own pages must still be able to send their form.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_other_peoples_pages_are_kept_apart() {
-    use axum::{Router, response::Html, routing::get};
-    use tower::ServiceExt;
     let app = app("edge", crate::parts::MIGRATIONS).await;
     let log = crate::control::request_log::Log::start(&app);
-    let page = || async { Html("<p>hi") };
-    let router = crate::server::http::around(
-        &app,
-        &log,
-        Router::new()
-            .route("/auth/v1/authorize/google", get(page))
-            .route("/functions/v1/page", get(page)),
-    )
-    .await
-    .unwrap();
+    let pages = options! {
+        routes: [
+            get("/auth/v1/authorize/google", async || Html("<p>hi")),
+            get("/functions/v1/page", async || Html("<p>hi")),
+        ],
+    };
+    let around = crate::server::http::around(&app, &log, pages).await.unwrap();
+    let router = Axis::new(around).ready().unwrap();
     for (path, apart) in [("/auth/v1/authorize/google", false), ("/functions/v1/page", true)] {
-        let answer = router
-            .clone()
-            .oneshot(ax1s_http::Request::get(path).body(axum::body::Body::empty()).unwrap())
-            .await
-            .unwrap();
+        let answer = router.send(::http::Request::get(path).body(Body::empty()).unwrap()).await;
         let rules: Vec<_> = answer
             .headers()
             .get_all("content-security-policy")
@@ -161,23 +153,18 @@ async fn only_other_peoples_pages_are_kept_apart() {
 
 #[tokio::test]
 async fn studio_opens_at_every_address_of_its_own() {
-    use tower::ServiceExt;
     let built = std::env::temp_dir().join(format!("studio-{}", crate::engine::id()));
     std::fs::create_dir_all(built.join("assets")).unwrap();
     std::fs::write(built.join("_shell.html"), "<!doctype html>studio").unwrap();
     std::fs::write(built.join("assets/a.js"), "1").unwrap();
-    let router = crate::server::http::pages::around(axum::Router::new(), &built);
+    let pages = crate::server::http::pages::Pages::open(&built);
     for (path, cache) in [
         ("/", "no-cache"),
         ("/auth", "no-cache"),
         ("/tables/notes", "no-cache"),
         ("/assets/a.js", "public, max-age=31536000, immutable"),
     ] {
-        let answer = router
-            .clone()
-            .oneshot(ax1s_http::Request::get(path).body(axum::body::Body::empty()).unwrap())
-            .await
-            .unwrap();
+        let answer = pages.answer(::http::Request::get(path).body(Body::empty()).unwrap()).await;
         assert_eq!(
             (answer.status().as_u16(), answer.headers()["cache-control"].to_str().unwrap()),
             (200, cache),
@@ -186,12 +173,8 @@ async fn studio_opens_at_every_address_of_its_own() {
         assert!(answer.headers().contains_key("content-security-policy"), "{path}");
     }
     // a wrong address of the API is not a page
-    let wrong = router
-        .oneshot(
-            ax1s_http::Request::get("/rest/v1/nothing").body(axum::body::Body::empty()).unwrap(),
-        )
-        .await
-        .unwrap();
+    let wrong = ::http::Request::get("/rest/v1/nothing").body(Body::empty()).unwrap();
+    let wrong = pages.answer(wrong).await;
     assert_eq!(wrong.status(), 404);
     std::fs::remove_dir_all(built).unwrap();
 }

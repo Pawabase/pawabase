@@ -1,5 +1,6 @@
 //! One message, as clients receive it.
 
+use ax1s_realtime::Frame;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
@@ -36,7 +37,7 @@ impl Message {
     }
 
     /// The message as the text that goes over the wire. Made once for all listeners.
-    pub fn frame(&self) -> Utf8Bytes {
+    pub fn frame(&self) -> Frame {
         serde_json::to_string(self).unwrap_or_default().into()
     }
 }

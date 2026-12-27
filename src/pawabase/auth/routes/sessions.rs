@@ -1,8 +1,8 @@
 //! Where someone is signed in, and what happened to their account.
 
-use ax1s_http::{Status, delete, get};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_http::{Status, delete, get};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 

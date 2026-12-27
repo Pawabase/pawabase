@@ -1,13 +1,15 @@
 //! `/realtime/v1/manage/connections`: who is connected right now, and sending one of them away.
 
+use std::sync::Arc;
+
+use crate::engine::Json;
 use ax1s_http::{Status, delete, get};
-use crate::engine::{Json};
 use std::sync::atomic::Ordering;
 
 use crate::engine::{Admin, Error, Result};
 use serde_json::{Value, json};
 
-use crate::realtime::{connections::connection::Connection, locks::held, state::RealtimeState};
+use crate::realtime::{connections::connection::Connection, locks::held, state::Realtime};
 
 /// A connection as Studio shows it.
 pub(crate) fn describe_connection(conn: &Connection) -> Value {

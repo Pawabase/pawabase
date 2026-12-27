@@ -1,9 +1,9 @@
 //! The second step: an authenticator app, codes by email, and recovery codes for when both are
 //! gone.
 
-use ax1s_http::{get, post};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_http::{get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -196,7 +196,11 @@ pub async fn disable(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json
 
 /// `POST /auth/v1/mfa/recovery-codes`: a new set. A recovery code cannot make new ones.
 #[post("/auth/v1/mfa/recovery-codes")]
-pub async fn new_recovery_codes(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
+pub async fn new_recovery_codes(
+    svc: Svc,
+    ctx: Ctx,
+    Body(sent): Body<Given>,
+) -> Result<Json<Value>> {
     let mut client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
     if sent.code.trim().replace(' ', "").len() != 6 {

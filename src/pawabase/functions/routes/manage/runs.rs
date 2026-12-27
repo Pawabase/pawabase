@@ -1,7 +1,8 @@
 //! What ran: the calls someone waited for and what ran on its own, together.
 
+use crate::engine::Json;
+use crate::engine::Maybe;
 use ax1s_http::{Query, Status, get, post};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
@@ -42,7 +43,12 @@ pub struct Failed {
 }
 /// `GET …/runs`: a page of them, newest first.
 #[get("/functions/v1/manage/runs")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(which): Query<Which>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("r.target = $", which.function);
     filters.add("r.state = $", which.state);
@@ -108,8 +114,12 @@ pub async fn cancel(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>
 
 /// Every run that failed since then (a day ago) and was not run again this way yet.
 #[post("/functions/v1/manage/runs/replay-failed")]
-pub async fn replay_failed(app: Arc<App>, ctx: Admin, asked: Option<Json<Failed>>) -> Result<(Status, Json<Value>)> {
-    let asked = asked.map(|a| a.0).unwrap_or_default();
+pub async fn replay_failed(
+    app: Arc<App>,
+    ctx: Admin,
+    Maybe(asked): Maybe<Failed>,
+) -> Result<(Status, Json<Value>)> {
+    let asked = asked.unwrap_or_default();
     let since = asked.since.unwrap_or_else(|| Utc::now() - TimeDelta::days(1));
     let mut client = app.db().await?;
     let tx = client.transaction().await?;

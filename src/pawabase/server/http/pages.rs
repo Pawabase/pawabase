@@ -3,16 +3,12 @@
 //! Studio is a single page that decides by the address what to show. So any address that is not
 //! the API's and not a file gets the same page, `_shell.html`.
 
-use std::{convert::Infallible, path::Path};
+use std::path::Path;
 
-use axum::{
-    Router,
-    extract::Request,
-    http::{HeaderName, HeaderValue, Method, StatusCode, header},
-    middleware::{Next, from_fn},
-    response::{IntoResponse, Response},
+use ax1s_http::{
+    Folder, HeaderName, HeaderValue, Html, IntoResponse, Method, Request, Response, header,
 };
-use tower_http::services::ServeDir;
+use bytes::Bytes;
 
 /// What Studio's pages may load and run.
 ///
@@ -70,52 +66,52 @@ pub fn own(path: &str) -> bool {
         || matches!(path, "/session" | "/config.json")
 }
 
-/// Adds Studio's pages to `api`, from the folder they were built into.
-///
-/// Without that folder the API works as before; a warning says where Studio was looked for.
-pub fn around(api: Router, built: &Path) -> Router {
-    let page = built.join("_shell.html");
-    if !page.is_file() {
-        tracing::warn!(looked_in = %built.display(), "there is no Studio here");
-        return api.fallback(super::nothing);
+/// Studio's pages, from the folder they were built into.
+pub struct Pages(Option<Built>);
+
+struct Built {
+    files: Folder,
+    /// Read once and kept, so it is never copied for a request.
+    shell: Bytes,
+}
+
+impl Pages {
+    /// Without that folder the API works as before; a warning says where Studio was looked for.
+    pub fn open(built: &Path) -> Self {
+        let Ok(shell) = std::fs::read(built.join("_shell.html")) else {
+            tracing::warn!(looked_in = %built.display(), "there is no Studio here");
+            return Self(None);
+        };
+        Self(Some(Built { files: Folder::new(built), shell: shell.into() }))
     }
-    // Read once and kept until the program ends, so it is never copied for a request.
-    let html: &'static str =
-        Box::leak(std::fs::read_to_string(&page).unwrap_or_default().into_boxed_str());
-    let shell = tower::service_fn(move |request: Request| async move {
-        let path = request.uri().path();
+
+    /// Answers a request that no part answers.
+    pub async fn answer(&self, request: Request) -> Response {
+        let (method, path) = (request.method(), request.uri().path());
+        let Some(built) = &self.0 else { return super::nothing().await.into_response() };
+        if let Some(file) = built.files.find(method, path, request.headers()).await {
+            return dress(file, path);
+        }
         // A file that is missing in `assets` is an old one. Sending the page in its place would
         // make the browser run HTML as a script.
-        let wants_page = matches!(*request.method(), Method::GET | Method::HEAD)
+        let wants_page = matches!(*method, Method::GET | Method::HEAD)
             && is_page(path)
             && !path.starts_with("/assets/");
-        Ok::<Response, Infallible>(if wants_page {
-            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
-        } else {
-            super::nothing().await.into_response()
-        })
-    });
-    let files = Router::new()
-        .fallback_service(
-            ServeDir::new(built)
-                .append_index_html_on_directories(false)
-                .precompressed_gzip()
-                .fallback(shell),
-        )
-        .layer(from_fn(dress));
-    api.fallback_service(files)
+        match wants_page {
+            true => dress(Html(built.shell.clone()).into_response(), path),
+            false => super::nothing().await.into_response(),
+        }
+    }
 }
 
 /// Gives Studio's files their headers, and marks them as Studio's.
-async fn dress(request: Request, next: Next) -> Response {
+fn dress(mut response: Response, path: &str) -> Response {
     // Names in `assets` change with what is in them, so a browser may keep those for good. The page
     // itself is always asked for again, or an update would not be seen.
-    let kept = request.uri().path().starts_with("/assets/");
-    let mut response = next.run(request).await;
-    if !response.status().is_success() && response.status() != StatusCode::NOT_MODIFIED {
-        return response;
-    }
-    let cache = if kept { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let cache = match path.starts_with("/assets/") {
+        true => "public, max-age=31536000, immutable",
+        false => "no-cache",
+    };
     let headers: [(HeaderName, &'static str); 4] = [
         (header::CACHE_CONTROL, cache),
         (header::CONTENT_SECURITY_POLICY, RULES),

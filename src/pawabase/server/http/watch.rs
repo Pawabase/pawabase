@@ -5,14 +5,10 @@
 
 use std::{sync::Arc, time::Instant};
 
-use crate::engine::{Credential, Ctx, error::Said, trace::Here};
-use axum::{
-    body::HttpBody,
-    extract::{Request, State},
-    http::{HeaderMap, HeaderName, HeaderValue, header},
-    middleware::Next,
-    response::Response,
-};
+use ax1s_http::{Failed, HeaderMap, HeaderName, HeaderValue, Next, Request, Response, header};
+use hyper::body::Body as _;
+
+use crate::engine::{Credential, Ctx, trace::Here};
 
 use super::pages;
 use crate::control::request_log::{Line, Log};
@@ -57,7 +53,7 @@ impl Asker {
 ///
 /// Not everything is written down. Studio's own files and questions, and the health check, are no
 /// traffic of the project's: counting them would make a quiet project look busy.
-pub async fn watch(State(log): State<Arc<Log>>, request: Request, next: Next) -> Response {
+pub async fn watch(log: Arc<Log>, request: Request, next: Next) -> Response {
     let began = Instant::now();
     let id = crate::engine::id();
     let method = request.method().to_string();
@@ -107,7 +103,7 @@ pub async fn watch(State(log): State<Arc<Log>>, request: Request, next: Next) ->
         agent: asker.agent,
         error: response
             .extensions()
-            .get::<Said>()
+            .get::<Failed>()
             .map(|said| format!("{}: {}", said.code, said.message)),
         key: ctx.and_then(|ctx| match &ctx.credential {
             Credential::Publishable { id } | Credential::Secret { id } => Some(id.clone()),
@@ -145,7 +141,7 @@ fn size_of(response: &Response) -> i64 {
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse().ok())
-        .or_else(|| HttpBody::size_hint(response.body()).exact().map(|size| size as i64))
+        .or_else(|| response.body().size_hint().exact().map(|size| size as i64))
         .unwrap_or(0)
 }
 

@@ -1,7 +1,7 @@
 //! `/functions/v1/{name}`: calling a function.
 
-use ax1s_http::{Path, Request, Response, Status, any};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{IntoResponse, Path, Query, Request, Response, Status, any};
 use std::sync::Arc;
 
 use crate::engine::crypto::sha256;
@@ -36,27 +36,26 @@ struct Later {
 }
 /// Calls a function at its own address.
 #[any("/functions/v1/{name}")]
-pub async fn bare(state: Arc<App>, ctx: Open, name: String, request: Request) -> Result<Response> {
-    call(state, ctx, name, request).await
+pub async fn bare(app: Arc<App>, ctx: Open, name: String, request: Request) -> Result<Response> {
+    call(app, ctx, name, request).await
 }
 /// Calls a function at an address under its own: the rest is the function's to read.
 #[any("/functions/v1/{name}/{*rest}")]
-pub async fn deeper(state: Arc<App>, ctx: Open, Path((name, _)): Path<(String, String)>, request: Request) -> Result<Response> {
-    call(state, ctx, name, request).await
-}
-/// Runs a function and answers with what it answered, or puts the run in the queue.
-async fn call(
-    State(app): State<Arc<App>>,
-    Open(ctx): Open,
-    name: String,
+pub async fn deeper(
+    app: Arc<App>,
+    ctx: Open,
+    Path((name, _)): Path<(String, String)>,
     request: Request,
 ) -> Result<Response> {
+    call(app, ctx, name, request).await
+}
+/// Runs a function and answers with what it answered, or puts the run in the queue.
+async fn call(app: Arc<App>, Open(ctx): Open, name: String, request: Request) -> Result<Response> {
     let functions = of(&app)?;
     let function = functions.find(&app, &name).await?;
     allow(&ctx, &function)?;
     let (parts, body) = request.into_parts();
-    let later: Later =
-        axum::extract::Query::try_from_uri(&parts.uri).map(|q| q.0).unwrap_or_default();
+    let later: Later = Query::read(&parts.uri).map(|query| query.0).unwrap_or_default();
     let queued = parts.method == "POST"
         && (parts.headers.get("x-pawabase-queue").is_some_and(|v| v == "1")
             || later.queue.as_deref() == Some("1"));

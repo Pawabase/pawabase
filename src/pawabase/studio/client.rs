@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::engine::{App, Ctx, Error, Result};
 use serde_json::Value;
-use tower::ServiceExt;
 
 /// The largest answer of the project's API that is held in memory for Studio.
 const LARGEST: usize = 32 << 20;
@@ -63,15 +62,18 @@ impl Studio {
             .get()
             .cloned()
             .ok_or_else(|| Error::unavailable("The project is still starting."))?;
-        let mut request =
-            Request::builder().method(&method).uri(path).body(body).map_err(Error::internal)?;
+        let mut request = ::http::Request::builder()
+            .method(&method)
+            .uri(path)
+            .body(body)
+            .map_err(Error::internal)?;
         *request.headers_mut() = headers;
         request.extensions_mut().insert(Ctx {
             method: method.to_string(),
             path: path.split('?').next().unwrap_or(path).to_owned(),
             ..self.ctx.clone()
         });
-        Ok(router.oneshot(request).await.unwrap_or_else(|never| match never {}))
+        Ok(router.send(request).await)
     }
     /// The same with JSON, and an error when it is refused. The error is the one that part gave, with its words and its details.
     pub async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
@@ -81,7 +83,7 @@ impl Studio {
         let answer =
             self.send(method.parse().map_err(Error::internal)?, path, headers, body).await?;
         let status = answer.status();
-        let bytes = to_bytes(answer.into_body(), LARGEST).await.map_err(Error::internal)?;
+        let bytes = answer.into_body().bytes(LARGEST).await?;
         let value: Value = if bytes.is_empty() {
             Value::Null
         } else {

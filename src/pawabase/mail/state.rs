@@ -1,7 +1,7 @@
 //! What the mail part holds while the server runs: the provider in use, read once and swapped whole
 //! when it changes.
 //!
-//! Handlers receive it as [`SharedMail`]. The application is held weakly, because the application
+//! It is shared with every handler. The application is held weakly, because the application
 //! also holds this through the shared `Post`: two strong references to each other would never be
 //! freed.
 
@@ -18,9 +18,6 @@ pub struct Mail {
     pub app: Weak<App>,
     pub provider: ArcSwap<Provider>,
 }
-
-/// The mail part as a handler asks for it.
-pub type SharedMail = Extension<Arc<Mail>>;
 
 impl Mail {
     /// Reads the saved provider again. Called after a change here, and when another server says

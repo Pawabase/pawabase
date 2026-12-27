@@ -1,7 +1,7 @@
 //! `/webhooks/v1/manage/outgoing`: the addresses that are told what happens here.
 
+use crate::engine::Json;
 use ax1s_http::{Query, Status, delete, get, patch, post};
-use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -53,7 +53,12 @@ pub struct Asked {
 }
 /// `GET …/outgoing`: a page of them.
 #[get("/webhooks/v1/manage/outgoing")]
-pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
+pub async fn list(
+    app: Arc<App>,
+    _: Admin,
+    Query(page): Query<Page>,
+    Query(asked): Query<Asked>,
+) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(e.url || ' ' || e.description)) > 0", asked.q);
     Ok(Json(
@@ -69,7 +74,11 @@ pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked
 
 /// `POST …/outgoing`: adds an address. Its secret is in this answer and never shown again.
 #[post("/webhooks/v1/manage/outgoing")]
-pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(Status, Json<Value>)> {
+pub async fn create(
+    app: Arc<App>,
+    ctx: Admin,
+    Json(new): Json<New>,
+) -> Result<(Status, Json<Value>)> {
     check_endpoint(&app, Some(&new.url), Some(&new.events), Some(&new.description))?;
     let (id, secret) = (crate::engine::id(), new_secret());
     // one without a name goes by its id, which no one had to think up and so is not checked
@@ -110,12 +119,17 @@ pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(
 
 /// `GET …/outgoing/{id}`: one, by its id or its name.
 #[get("/webhooks/v1/manage/outgoing/{id}")]
-pub async fn get(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
+pub async fn show(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     Ok(Json(find_endpoint(&app, &id).await?))
 }
 /// `PATCH …/outgoing/{id}`.
 #[patch("/webhooks/v1/manage/outgoing/{id}")]
-pub async fn change(app: Arc<App>, ctx: Admin, id: String, Json(new): Json<Change>) -> Result<Json<Value>> {
+pub async fn change(
+    app: Arc<App>,
+    ctx: Admin,
+    id: String,
+    Json(new): Json<Change>,
+) -> Result<Json<Value>> {
     check_endpoint(&app, new.url.as_deref(), new.events.as_deref(), new.description.as_deref())?;
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
     let client = app.db().await?;

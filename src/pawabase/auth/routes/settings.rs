@@ -1,7 +1,7 @@
 //! What an app needs to know before anyone has signed in.
 
-use ax1s_http::{Response, get};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{IntoResponse, Response, get};
 use std::sync::Arc;
 
 use crate::engine::{App, Ctx, Open, Result};

@@ -10,25 +10,24 @@ pub mod program_log;
 mod signals;
 mod tls;
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::sync::Arc;
 
-use crate::engine::{App, access::identify, settings::Settings};
 use anyhow::{Context, Result};
-use axum::{
-    Router,
-    extract::{Request, State},
-    middleware::from_fn_with_state,
-    response::{IntoResponse, Redirect, Response},
-    routing::get,
-};
-use axum_server::Handle;
+use ax1s_http::{Axis, Options, Redirect, Request, get, options};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
-use crate::{control::request_log::Log, parts, server::http::pages};
+use crate::{
+    control::request_log::Log,
+    engine::{App, access::identify, settings::Settings},
+    parts,
+    server::http::pages::Pages,
+};
 
 pub use health::health;
 
 /// What is under way gets this long to finish when we are told to stop.
-const LAST_WORDS: Duration = Duration::from_secs(10);
+const LAST_WORDS: &str = "10s";
 
 /// Runs Core until it is told to stop.
 ///
@@ -41,62 +40,76 @@ pub async fn run(settings: Settings) -> Result<()> {
     let log = Log::start(&app);
 
     // `identify` finds out who is asking before any part sees the request.
-    let parts = parts::parts(&app).await?.layer(from_fn_with_state(app.clone(), identify));
-    // Parts ask each other through this router. It has no log and no pages: what the project asks
+    let parts = options! {
+        with: [parts::parts(&app).await?],
+        share: [app.clone()],
+        wrap: [identify],
+        max_body: app.settings.max_body,
+    };
+    // Parts ask each other through this one. It has no log and no pages: what the project asks
     // itself is no traffic.
-    let _ = app.router.set(parts.clone().fallback(http::nothing).with_state(app.clone()));
-    let with_pages = pages::around(parts.with_state(app.clone()), &app.settings.studio);
-    let router = http::around(&app, &log, with_pages).await?;
+    let inside = Options::new().with(parts.clone()).fallback(http::nothing);
+    let _ = app.router.set(Axis::new(inside).ready().map_err(failed)?);
+    let pages = Arc::new(Pages::open(&app.settings.studio));
+    let outside = http::around(&app, &log, parts).await?.fallback(move |request: Request| {
+        let pages = pages.clone();
+        async move { pages.answer(request).await }
+    });
     app.work();
 
-    listen(&app, router).await?;
+    listen(&app, outside.drain(LAST_WORDS)).await?;
     // The last second of the log is still in memory.
     log.finish(&app).await;
     Ok(())
 }
 
 /// Answers requests until a signal to stop comes and what was under way is done.
-async fn listen(app: &Arc<App>, router: Router) -> Result<()> {
-    let handle: Handle<SocketAddr> = Handle::new();
+async fn listen(app: &Arc<App>, outside: Options) -> Result<()> {
+    let settings = &app.settings;
+    let stop = CancellationToken::new();
     tokio::spawn({
-        let handle = handle.clone();
+        let stop = stop.clone();
         async move {
             signals::told_to_stop().await;
             tracing::info!("stopping");
-            handle.graceful_shutdown(Some(LAST_WORDS));
+            stop.cancel();
         }
     });
 
-    let settings = &app.settings;
-    let plain_router = if settings.tls_listen.is_some() {
-        Router::new()
-            .route("/healthz", get(|| async { "ok" }))
-            .fallback(to_https)
-            .with_state(app.clone())
-    } else {
-        router.clone()
+    let port = |address| async move {
+        TcpListener::bind(address).await.with_context(|| format!("cannot listen on {address}"))
     };
-    let plain = axum_server::bind(settings.listen)
-        .handle(handle.clone())
-        .serve(plain_router.into_make_service_with_connect_info::<SocketAddr>());
+    let plain = port(settings.listen).await?;
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         listening = %settings.listen,
         address = settings.public_url,
         "Pawabase is ready"
     );
-    match settings.tls_listen {
-        None => plain.await?,
-        Some(address) => {
-            let secure = tls::serve(settings, address, handle, router);
-            tokio::try_join!(async { plain.await.map_err(anyhow::Error::from) }, secure)?;
-        }
-    }
+    let Some(address) = settings.tls_listen else {
+        return Axis::new(outside).serve_until(plain, stop.cancelled()).await.map_err(failed);
+    };
+    let secure = port(address).await?;
+    let outside = outside.tls(tls::certificate(settings)?);
+    let public = settings.public_url.clone();
+    let to_https = options! {
+        routes: [get("/healthz", async || "ok")],
+        fallback: move |request: Request| {
+            let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
+            let to = format!("{public}{path}");
+            async move { Redirect::permanent(to) }
+        },
+        drain: LAST_WORDS,
+    };
+    tokio::try_join!(
+        Axis::new(to_https).serve_until(plain, stop.cancelled()),
+        Axis::new(outside).serve_until(secure, stop.cancelled()),
+    )
+    .map_err(failed)?;
     Ok(())
 }
 
-/// Sends a request that came over plain HTTP to the same address over HTTPS.
-async fn to_https(State(app): State<Arc<App>>, request: Request) -> Response {
-    let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
-    Redirect::permanent(&format!("{}{path}", app.settings.public_url)).into_response()
+/// An error of the server, for `main` to print.
+fn failed(error: ax1s_http::Error) -> anyhow::Error {
+    anyhow::anyhow!("{error:?}")
 }

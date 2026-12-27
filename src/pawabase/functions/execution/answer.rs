@@ -1,6 +1,6 @@
 //! What came back from a function.
 
-use ax1s_http::{Status};
+use ax1s_http::Status;
 use std::time::Duration;
 
 use crate::engine::App;

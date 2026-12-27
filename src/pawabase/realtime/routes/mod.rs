@@ -9,21 +9,16 @@ pub mod socket;
 pub mod stream;
 
 use ax1s_http::{Routes, routes};
-use std::sync::Arc;
 
-use crate::engine::App;
-
-use crate::realtime::state::Realtime;
-
-/// Builds the router: every address, and the handler that answers it.
+/// Every address, and the handler that answers it.
 ///
 /// The addresses under `manage` ask for [`crate::engine::Admin`] in their handlers, so a publishable key
 /// or a signed-in person is refused there before anything is read.
-pub fn router(realtime: Arc<Realtime>) -> Routes {
+pub fn router() -> Routes {
     routes![
         // the socket: one connection for everything. Studio's page has its own address for it
         socket::open,
-        socket::open,
+        socket::open_in_studio,
         // the same over plain HTTP, for servers and for browsers that only listen
         stream::listen,
         channels::publish,
@@ -41,7 +36,7 @@ pub fn router(realtime: Arc<Realtime>) -> Routes {
         // the rules of channels
         manage::rules::list,
         manage::rules::save,
-        manage::rules::delete,
+        manage::rules::remove,
         // numbers
         manage::stats::active,
         manage::stats::stats,

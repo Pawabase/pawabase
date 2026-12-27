@@ -86,7 +86,7 @@ pub fn router() -> Routes {
         orgs::organizations::create,
         orgs::organizations::read,
         orgs::organizations::update,
-        orgs::organizations::delete,
+        orgs::organizations::remove,
         // their members
         orgs::members::members,
         orgs::members::set_role,

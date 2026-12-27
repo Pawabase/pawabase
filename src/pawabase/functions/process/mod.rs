@@ -11,12 +11,9 @@ use std::time::Duration;
 use crate::functions::sandbox::Failure;
 use crate::functions::sandbox::Sandbox;
 use anyhow::Result;
-use axum::Router;
-use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use ax1s_http::{
+    Axis, Body, HeaderMap, HeaderValue, IntoResponse, Response, Status, options, post,
+};
 use bytes::Bytes;
 
 use crate::functions::process::host::Core;
@@ -44,25 +41,27 @@ pub async fn main(settings: Settings) -> Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let listener = tokio::net::UnixListener::bind(&settings.socket)?;
-    let router = Router::new()
-        .route("/run", post(run))
-        .layer(DefaultBodyLimit::max(wire::LARGEST))
-        .with_state(Arc::new(Process { sandbox, core, word: settings.word }));
+    let process = Arc::new(Process { sandbox, core, word: settings.word });
     // our input ends when Core does, however it ends
     std::thread::spawn(|| {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0)
     });
     println!("ready");
-    axum::serve(listener, router).await?;
-    Ok(())
+    let app = Axis::new(options! {
+        routes: [run],
+        share: [process],
+        max_body: wire::LARGEST,
+    });
+    app.serve(listener).await.map_err(|error| anyhow::anyhow!("{error:?}"))
 }
 
 /// Runs one packed call in a sandbox of its own.
-async fn run(State(process): State<Arc<Process>>, headers: HeaderMap, body: Bytes) -> Response {
+#[post("/run")]
+async fn run(process: Arc<Process>, headers: HeaderMap, body: Bytes) -> Response {
     let said = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     if !said(wire::WORD).is_some_and(|word| crate::engine::crypto::same(word, &process.word)) {
-        return StatusCode::FORBIDDEN.into_response();
+        return Status::FORBIDDEN.into_response();
     }
     let time = said(wire::TIME).and_then(|v| v.parse().ok()).map(Duration::from_millis);
     let (why, text) = match process.sandbox.call(body, time, Arc::new(Core(process.clone()))).await

@@ -1,14 +1,14 @@
 //! JSON in and out, without taking it apart in between.
 
-use ax1s_http::{Body, Response, Status, header};
 use crate::engine::{Error, Result};
+use ax1s_http::{Body, Response, Status, header};
 use serde_json::Value;
 
 /// An answer whose body is JSON already.
 pub fn json_response(status: Status, body: String) -> Response {
-    Response::builder()
+    ::http::Response::builder()
         .status(status)
-        .header(CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body))
         .unwrap_or_default()
 }

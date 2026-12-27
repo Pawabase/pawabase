@@ -1,8 +1,8 @@
 //! Who is in an organization.
 
-use ax1s_http::{Path, Query, Status, delete, get, post, put};
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
+use ax1s_http::{Path, Query, Status, delete, get, post, put};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,7 +15,12 @@ use crate::auth::{
 
 /// `GET /auth/v1/orgs/{slug}/members`: a page of members, with their teams.
 #[get("/auth/v1/orgs/{slug}/members")]
-pub async fn members(svc: Svc, ctx: Ctx, slug: String, Query(find): Query<Find>) -> Result<Json<Value>> {
+pub async fn members(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    Query(find): Query<Find>,
+) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     members_of(&place.client, place.id(), None, &find).await.map(Json)
 }
@@ -28,7 +33,12 @@ pub struct Given {
 
 /// `PUT /auth/v1/orgs/{slug}/members/{user}`: gives a member another role.
 #[put("/auth/v1/orgs/{slug}/members/{user}")]
-pub async fn set_role(svc: Svc, ctx: Ctx, Path((slug, member)): Path<(String, String)>, Body(sent): Body<Given>) -> Result<Json<Value>> {
+pub async fn set_role(
+    svc: Svc,
+    ctx: Ctx,
+    Path((slug, member)): Path<(String, String)>,
+    Body(sent): Body<Given>,
+) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.manage")).await?;
     let roles = place.roles().await?;
     let tx = place.client.transaction().await?;
@@ -61,7 +71,11 @@ pub async fn set_role(svc: Svc, ctx: Ctx, Path((slug, member)): Path<(String, St
 /// `DELETE /auth/v1/orgs/{slug}/members/{user}`: removes a member. Anyone may leave, whatever they
 /// may do there; the last owner may not.
 #[delete("/auth/v1/orgs/{slug}/members/{user}")]
-pub async fn remove_member(svc: Svc, ctx: Ctx, Path((slug, member)): Path<(String, String)>) -> Result<Status> {
+pub async fn remove_member(
+    svc: Svc,
+    ctx: Ctx,
+    Path((slug, member)): Path<(String, String)>,
+) -> Result<Status> {
     // anyone may leave, whatever they may do here
     let leaving = ctx.user()?.id == member;
     let mut place = if leaving {
@@ -112,7 +126,12 @@ pub struct Transfer {
 
 /// `POST /auth/v1/orgs/{slug}/transfer`: hands the organization to another member.
 #[post("/auth/v1/orgs/{slug}/transfer")]
-pub async fn transfer(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Transfer>) -> Result<Json<Value>> {
+pub async fn transfer(
+    svc: Svc,
+    ctx: Ctx,
+    slug: String,
+    Body(sent): Body<Transfer>,
+) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, None).await?;
     svc.second_step(&ctx, &place.user)?;
     if !place.access.is_owner() {

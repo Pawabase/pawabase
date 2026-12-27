@@ -1,7 +1,7 @@
 //! `/rest/v1/{table}/similar`: the rows whose vector is closest to one given.
 
+use crate::engine::Json;
 use ax1s_http::{Path, Query, Response, Status, post, routes};
-use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -40,7 +40,13 @@ pub struct SimilarRequest {
 /// It lists rows, so the policy for listing holds. The vectors themselves are not sent back:
 /// they are large, and nobody reads them.
 #[post("/{table}/similar")]
-pub async fn similar(app: Arc<App>, ctx: Ctx, Path(name): Path<String>, Query(query): Pairs, Json(body): Json<SimilarRequest>) -> Result<Response> {
+pub async fn similar(
+    app: Arc<App>,
+    ctx: Ctx,
+    Path(name): Path<String>,
+    Query(query): Pairs,
+    Json(body): Json<SimilarRequest>,
+) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let table = catalog.table(&name)?;
     let vectors = |t: &Table| {

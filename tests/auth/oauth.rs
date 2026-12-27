@@ -1,6 +1,7 @@
 //! Signing in with someone else's account, against a provider that says what the test wants.
 use crate::common::*;
-use axum::{body::Body, http::Request};
+use ax1s_http::Body;
+use http::Request;
 use pawabase::engine::testing::{Answer, Client};
 use serde_json::{Value, json};
 

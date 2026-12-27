@@ -1,6 +1,6 @@
 //! Moving and copying: the row gets another name or a twin, and the bytes stay where they are.
 
-use crate::engine::{Json};
+use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result};
 use serde::Deserialize;
 use serde_json::Value;

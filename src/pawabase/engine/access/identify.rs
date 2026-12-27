@@ -1,13 +1,15 @@
 //! The first thing that happens to every request: finding out who it is from.
 
-use ax1s_http::{HeaderMap, Next, Request, Response, header};
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use ax1s_http::{
+    HeaderMap, IntoResponse, Next, Request, RequestExt, Response, header::AUTHORIZATION,
+};
+use std::{sync::Arc, time::Duration};
 
 use serde::Deserialize;
 
 use super::{Ctx, address};
 use crate::engine::{
-    App, Credential, Result,
+    App, Credential, Error, Result,
     keys::{Keys, STUDIO},
 };
 
@@ -47,7 +49,10 @@ struct StudioToken {
 ///
 /// A wrong key or token is refused here. A missing one is not: whether one is needed depends on
 /// the address, which the handler says by what it asks for.
-pub async fn identify(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
+pub async fn identify(mut request: Request, next: Next) -> Response {
+    let Some(app) = request.shared::<Arc<App>>().cloned() else {
+        return Error::internal("the app is not shared").into_response();
+    };
     // One from inside has a context already: whoever called was worked out before.
     if request.extensions().get::<Ctx>().is_none() {
         match read(&app, &request) {
@@ -105,8 +110,7 @@ fn studio(keys: &Keys, token: &str) -> Option<Credential> {
 
 fn read(app: &App, request: &Request) -> Result<Ctx> {
     let headers = request.headers();
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
-    let ip = address(headers, peer, app.settings.trusted_proxies);
+    let ip = address(headers, request.ip(), app.settings.trusted_proxies);
     if app.settings.rate_per_minute > 0 {
         app.limits.hit(
             format!("ip:{ip}"),

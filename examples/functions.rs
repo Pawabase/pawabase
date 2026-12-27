@@ -6,7 +6,7 @@ use pawabase::engine::{
     settings::Settings,
     testing::{self, Client, SECRET},
 };
-use pawabase::functions::{MIGRATIONS, Options, install_with, process};
+use pawabase::functions::{MIGRATIONS, Setup, install_with, process};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -49,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         started.elapsed().as_secs_f64()
     );
     let app = App::open(settings, &[MIGRATIONS]).await?;
-    let router = install_with(&app, Options::new()?).await?;
+    let router = install_with(&app, Setup::new()?).await?;
     app.work();
     let client = Client::new(&app, router, SECRET);
     for (name, source) in [

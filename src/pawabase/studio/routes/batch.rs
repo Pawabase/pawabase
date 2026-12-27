@@ -1,7 +1,7 @@
 //! Many questions in one request. A page opens with a dozen of them; one request is one check of who asks, and one round trip.
 
-use ax1s_http::{Body, Query, Response, Status, header, post};
-use crate::engine::{Json};
+use crate::engine::Json;
+use ax1s_http::{Body, IntoResponse, Query, Response, Status, header, post};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
@@ -40,9 +40,7 @@ pub async fn batch(app: Arc<App>, ctx: Admin, Json(sent): Json<Batch>) -> Result
                             Err(e) => (e.status, json!({"error": e.code, "message": e.message})),
                         }
                     }
-                    None => {
-                        (Status::BAD_REQUEST, json!({"message": "That is not an address."}))
-                    }
+                    None => (Status::BAD_REQUEST, json!({"message": "That is not an address."})),
                 };
                 Ok::<_, std::convert::Infallible>(format!(
                     "{}\n",
@@ -61,6 +59,6 @@ pub async fn batch(app: Arc<App>, ctx: Admin, Json(sent): Json<Batch>) -> Result
 /// An address as its path and its query. `None` when it is not one.
 fn split_address(address: &str) -> Option<(String, Asked)> {
     let uri: http::Uri = address.parse().ok()?;
-    let query = Query::<Asked>::try_from_uri(&uri).map(|query| query.0).unwrap_or_default();
+    let query = Query::<Asked>::read(&uri).map(|query| query.0).unwrap_or_default();
     Some((uri.path().to_owned(), query))
 }
