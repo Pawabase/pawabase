@@ -1,0 +1,209 @@
+//! `#[get("/users/{id}")]` above a function.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{format_ident, quote, quote_spanned};
+use syn::{
+    Error, FnArg, Ident, ItemFn, LitInt, LitStr, Pat, Result, Token, Type,
+    ext::IdentExt,
+    parse::{Parse, ParseStream, Parser},
+    parse2,
+    spanned::Spanned,
+};
+
+/// What stands in the attribute.
+pub struct Written {
+    method: Ident,
+    path: LitStr,
+    status: Option<LitInt>,
+}
+
+/// `#[route(GET, "/")]`
+impl Parse for Written {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let method: Ident = input.parse()?;
+        input.parse::<Token![,]>()?;
+        rest(method, input)
+    }
+}
+
+/// `#[get("/")]`
+pub fn with_method(method: &str, arguments: TokenStream) -> Result<Written> {
+    let method = Ident::new(method, Span::call_site());
+    (|input: ParseStream| rest(method.clone(), input)).parse2(arguments)
+}
+
+fn rest(method: Ident, input: ParseStream) -> Result<Written> {
+    if !input.peek(LitStr) {
+        return Err(input.error("Say which path: `\"/users/{id}\"`."));
+    }
+    let path: LitStr = input.parse()?;
+    if !path.value().starts_with('/') {
+        return Err(Error::new(path.span(), "A path starts with `/`."));
+    }
+    let mut status = None;
+    while !input.is_empty() {
+        input.parse::<Token![,]>()?;
+        if input.is_empty() {
+            break;
+        }
+        let name: Ident = input.parse()?;
+        if name != "status" {
+            return Err(Error::new(name.span(), "Only `status = 201` can stand here."));
+        }
+        input.parse::<Token![=]>()?;
+        let code: LitInt = input.parse()?;
+        if !(200..300).contains(&code.base10_parse::<u16>()?) {
+            let text = "This is the status when it goes well, so it is between 200 and 299.";
+            return Err(Error::new(code.span(), text));
+        }
+        status = Some(code);
+    }
+    Ok(Written { method, path, status })
+}
+
+/// One argument, as the caller of the function sees it.
+struct Argument<'a> {
+    name: String,
+    ty: &'a Type,
+}
+
+pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
+    let function: ItemFn = parse2(function)?;
+    let Written { method, path, status } = written;
+    let arguments = arguments(&function)?;
+    let names = names(&path.value());
+    all_are_taken(&names, &arguments, &path)?;
+
+    let ItemFn { vis, sig, .. } = &function;
+    let ident = &sig.ident;
+    let cfg: Vec<_> = function.attrs.iter().filter(|a| a.path().is_ident("cfg")).collect();
+
+    let private = quote!(::ax1s_http::__private);
+    let [asked, needs, value, answer] =
+        ["asked", "needs", "value", "answer"].map(|name| Ident::new(name, Span::mixed_site()));
+    let locals: Vec<Ident> = (0..arguments.len())
+        .map(|i| format_ident!("argument_{}", i, span = Span::mixed_site()))
+        .collect();
+
+    let last = arguments.len().saturating_sub(1);
+    let (mut reads, mut asks) = (TokenStream::new(), TokenStream::new());
+    for (i, (Argument { name, ty }, local)) in arguments.iter().zip(&locals).enumerate() {
+        let span = ty.span();
+        let is_last = i == last;
+        let pick = match names.contains(name) {
+            true => quote_spanned!(span=> (&&#private::InPath::<#ty>::new())),
+            false => quote_spanned!(span=> (&&&&&#private::Pick::<#ty>::new())),
+        };
+        asks.extend(quote_spanned!(span=> #pick.needs(&mut #needs, #name);));
+        reads.extend(quote_spanned! {span=>
+            let #local: #ty = match #pick.read(&mut #asked, #name, #is_last).await {
+                ::core::result::Result::Ok(value) => value,
+                ::core::result::Result::Err(error) => {
+                    return ::ax1s_http::IntoResponse::into_response(error);
+                }
+            };
+        });
+    }
+
+    let wait = sig.asyncness.map(|_| quote!(.await));
+    let output = match &sig.output {
+        syn::ReturnType::Type(_, ty) => ty.span(),
+        syn::ReturnType::Default => ident.span(),
+    };
+    let shape = quote_spanned!(output=> (&&&&&&&#private::Shape::of(&#value)).answer(#value));
+    let status = status.map(|code| quote!(let #answer = #private::with_status(#answer, #code);));
+
+    Ok(quote! {
+        #function
+
+        #(#cfg)*
+        #[doc(hidden)]
+        #[allow(non_camel_case_types, dead_code)]
+        #vis struct #ident {}
+
+        #(#cfg)*
+        impl ::ax1s_http::Routed for #ident {
+            #[allow(unused_imports, unused_mut, unused_variables, clippy::all)]
+            fn routes() -> ::ax1s_http::Routes {
+                use #private::{
+                    AnyInPath as _, ByInput as _, ByParts as _, ByRequest as _, ByShare as _,
+                    ByText as _, Empty as _, Maybe as _, MaybeReady as _, Ready as _,
+                    TextInPath as _, Tried as _, Values as _, WithStatus as _,
+                };
+                let mut #needs = ::ax1s_http::Needs::of(&::ax1s_http::Method::#method);
+                #asks
+                #private::made(::ax1s_http::Method::#method, #path, #needs, |req: ::ax1s_http::Request| {
+                    async move {
+                        let mut #asked = #private::Asked::new(req);
+                        #reads
+                        let #value = #ident(#(#locals),*)#wait;
+                        let #answer = #shape;
+                        #status
+                        #answer
+                    }
+                })
+            }
+        }
+    })
+}
+
+fn arguments(function: &ItemFn) -> Result<Vec<Argument<'_>>> {
+    let generics = &function.sig.generics;
+    if !generics.params.is_empty() {
+        return Err(Error::new_spanned(generics, "A route cannot be generic."));
+    }
+    function.sig.inputs.iter().map(read).collect()
+}
+
+fn read(argument: &FnArg) -> Result<Argument<'_>> {
+    match argument {
+        FnArg::Receiver(this) => {
+            Err(Error::new_spanned(this, "A route is a function of its own, without `self`."))
+        }
+        FnArg::Typed(argument) => {
+            if let Type::Reference(ty) = &*argument.ty {
+                let inner = &ty.elem;
+                let text = match quote!(#inner).to_string().as_str() {
+                    "str" => "Take it as `String`.".into(),
+                    inner => format!("Take it by value: `{inner}`."),
+                };
+                return Err(Error::new_spanned(ty, text));
+            }
+            let name = match &*argument.pat {
+                Pat::Ident(name) => name.ident.unraw().to_string(),
+                _ => String::new(),
+            };
+            // `_id` is `{id}`, which is there and not needed.
+            let name = name.trim_start_matches('_').to_owned();
+            Ok(Argument { name, ty: &argument.ty })
+        }
+    }
+}
+
+/// `["user", "path"]` of `/files/{user}/{*path}`.
+fn names(path: &str) -> Vec<String> {
+    let plain = path.replace("{{", "").replace("}}", "");
+    let parts = plain.split('{').skip(1);
+    parts
+        .filter_map(|part| Some(part.split_once('}')?.0.trim_start_matches('*').to_owned()))
+        .collect()
+}
+
+/// A name in the path without an argument is nearly always a slip of the pen.
+fn all_are_taken(names: &[String], arguments: &[Argument], path: &LitStr) -> Result<()> {
+    let reads_all =
+        arguments.iter().any(|argument| match argument.ty {
+            Type::Path(ty) => ty.path.segments.last().is_some_and(|last| {
+                ["Path", "Request", "Uri"].iter().any(|name| last.ident == name)
+            }),
+            _ => false,
+        });
+    let missing = names.iter().find(|name| !arguments.iter().any(|a| a.name == **name));
+    match missing {
+        Some(name) if !reads_all => Err(Error::new(
+            path.span(),
+            format!("`{{{name}}}` is in the path, and no argument is called `{name}`."),
+        )),
+        _ => Ok(()),
+    }
+}

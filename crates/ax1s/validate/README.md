@@ -69,7 +69,7 @@ The error is an `ax1s_core::Error` of kind `Invalid` (HTTP 400). Its body:
 }
 ```
 
-In an [`ax1s-http`](../http) route, `Valid<NewUser>` reads the JSON and checks it.
+In [`ax1s-http`](../http), `#[derive(Input)]` does the same for what comes with a request, and checks it before your code runs.
 
 ## Checks
 

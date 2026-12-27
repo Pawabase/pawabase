@@ -8,18 +8,21 @@ cargo add ax1s-middleware
 ```
 
 ```rust
-use ax1s_http::App;
+use ax1s_http::{Axis, get, options};
 use ax1s_middleware::{Compress, Cors, Limit, Log, RequestId, Secure, Timeout};
 
-let app = App::new()
-    .wrap(RequestId::new())
-    .wrap(Log::new())
-    .wrap(Cors::new().origin("https://example.com").credentials())
-    .wrap(Compress::new())
-    .wrap(Secure::new())
-    .wrap(Timeout::new("10s"))
-    .wrap(Limit::per_minute(100))
-    .get("/", async || "hello");
+let app = Axis::new(options! {
+    routes: [get("/", async || "hello")],
+    wrap: [
+        RequestId::new(),
+        Log::new(),
+        Cors::new().origin("https://example.com").credentials(),
+        Compress::new(),
+        Secure::new(),
+        Timeout::new("10s"),
+        Limit::per_minute(100),
+    ],
+});
 ```
 
 The first one is the outermost: it sees the request first and the answer last.
@@ -100,15 +103,23 @@ hold a secret and repeat what the caller sent: their size can give the secret aw
 ## The others
 
 ```rust
-use ax1s_http::App;
+use ax1s_http::{Axis, get, options};
 use ax1s_middleware::{Basic, Bearer, Log, ReqId, RequestId, Secure, Timeout};
 
-App::new()
-    .wrap(RequestId::new())                     // X-Request-Id: kept if sane, else made
-    .wrap(Log::new().skip("/health"))           // method, path, route, status, ms, id
-    .wrap(Timeout::new("10s"))                  // 504, and the work is dropped
-    .wrap(Secure::new().csp("default-src 'self'").hsts("365d"))
-    .get("/", async |id: ReqId| format!("This is request {id}."));
+#[get("/")]
+async fn home(id: ReqId) -> String {
+    format!("This is request {id}.")
+}
+
+let app = Axis::new(options! {
+    routes: [home],
+    wrap: [
+        RequestId::new(),                       // X-Request-Id: kept if sane, else made
+        Log::new().skip("/health"),             // method, path, route, status, ms, id
+        Timeout::new("10s"),                    // 504, and the work is dropped
+        Secure::new().csp("default-src 'self'").hsts("365d"),
+    ],
+});
 
 Basic::new("admin", "a long password");         // one password for a page of your team
 Bearer::new("a-long-random-token");             // one token for another server

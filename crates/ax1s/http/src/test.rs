@@ -7,13 +7,13 @@ use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{fmt, net::SocketAddr, pin::Pin, sync::Arc};
 
-/// The app without a port. Made by [`App::test`](crate::App::test).
+/// The app without a port. Made by [`Axis::test`](crate::Axis::test).
 ///
 /// ```
 /// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
-/// use ax1s_http::App;
+/// use ax1s_http::{Axis, get, options};
 ///
-/// let app = App::new().get("/", async || "Hello").test();
+/// let app = Axis::new(options! { routes: [get("/", async || "Hello")] }).test();
 /// let reply = app.get("/").await;
 /// assert_eq!(reply.status(), 200);
 /// assert_eq!(reply.text(), "Hello");

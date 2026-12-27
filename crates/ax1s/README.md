@@ -3,15 +3,16 @@
 Small, fast Rust packages for building servers. Install the one you need, or all of them.
 
 ```rust
-use ax1s_http::{App, Path, Result};
+use ax1s_http::{Axis, Result, get, options};
+
+#[get("/hello/{name}")]
+async fn hello(name: String) -> String {
+    format!("Hello, {name}")
+}
 
 #[tokio::main]
 async fn main() -> Result {
-    App::new()
-        .get("/", async || "Hello")
-        .get("/hello/{name}", async |Path(name): Path<String>| format!("Hello, {name}"))
-        .listen("127.0.0.1:3000")
-        .await
+    Axis::new(options! { routes: [hello] }).listen("127.0.0.1:3000").await
 }
 ```
 
@@ -84,106 +85,92 @@ cargo add ax1s-http
 
 ### Routes
 
-```rust
-App::new()
-    .get("/users", list_users)
-    .post("/users", create_user)
-    .get("/users/{id}", show_user)
-    .delete("/users/{id}", delete_user)
-    .get("/files/{*path}", read_file)     // everything after /files/
-```
-
-Keep each part of an app in its own file, and put them together:
+A route is a function. Say what you need as arguments, and return what you have:
 
 ```rust
-// users.rs
-pub fn routes() -> Routes {
-    Routes::new()
-        .get("/", list)
-        .post("/", create)
-        .get("/{id}", show)
+#[get("/users/{id}")]
+async fn show(id: i64, db: Db) -> Result<User> {
+    db.one(sql!("select * from users where id = {id}")).await
 }
 
-// main.rs
-App::new()
-    .at("/users", users::routes())
-    .at("/admin", admin::routes().wrap(admins_only))
+#[get("/users")]                                    // /users?page=2
+async fn list(page: Option<i64>, db: Db) -> Result<Vec<User>> { … }
+
+#[post("/users", status = 201)]
+async fn create(new: NewUser, db: Db) -> Result<User> { … }
+
+#[delete("/users/{id}")]
+async fn remove(id: i64, db: Db) -> Result { … }    // 204
 ```
 
-### Reading a request
+What an argument is decides where it comes from:
 
-Say what you need as arguments. It is read and checked before your code runs.
-
-```rust
-async fn show(Path(id): Path<u64>) -> Result<Json<User>> { … }
-
-async fn post(Path((user, post)): Path<(u64, String)>) -> Result<Json<Post>> { … }
-
-async fn search(Query(find): Query<Find>) -> Result<Json<Vec<User>>> { … }
-
-async fn create(Json(new): Json<NewUser>) -> Result<Json<User>> { … }
-
-async fn sign_in(Form(login): Form<Login>) -> Result<Redirect> { … }
-
-async fn upload(body: Body) -> Result<String> { … }             // a stream
-```
-
-### Sharing a database, or anything else
+| | |
+| --- | --- |
+| its name is in the path | from there |
+| a number, text, `Id`, … | after the `?` |
+| a struct with `#[derive(Input)]` | the body, as JSON, and checked |
+| `Body`, `Form<T>`, `HeaderMap`, … | what it says |
+| anything else, such as a `Db` | what the app shares |
 
 ```rust
-App::new()
-    .with(db)
-    .with(mailer)
-    .get("/users", list)
+#[derive(Input)]
+struct NewUser {
+    #[check(len(2..=50))]
+    name: String,
 
-async fn list(Use(db): Use<Db>) -> Result<Json<Vec<User>>> {
-    Ok(Json(db.all(sql!("select * from users")).await?))
+    #[check(email)]
+    email: String,
 }
 ```
 
-Forget a `.with(…)`, and the app says so when it starts, not when someone calls it:
-
-```text
-GET /users needs a Db, and the app was not given one. Add .with(…) with it.
-```
-
-### Answering
-
-Return what you have:
-
-```rust
-async || "text"
-async || Json(user)
-async || Html("<h1>Hello</h1>")
-async || (Status::CREATED, Json(user))
-async || Redirect::to("/login")
-async || Status::NO_CONTENT
-```
-
-An error answers with its status and a clear body:
+And what you return becomes the answer: text is text, a struct or a list is JSON, nothing is a 204, and `None` is a 404. An error answers with its status and a clear body:
 
 ```json
 { "error": "too_little_money", "message": "There is not enough money." }
 ```
 
-### Live updates
+### The app
 
 ```rust
-async fn prices(Use(feed): Use<Feed>) -> Sse {
-    Sse::new(feed.stream().map(|price| Event::json(&price)))
-        .keep_alive("15s")
+Axis::new(options! {
+    routes: [home, get("/health", async || "fine")],
+    groups: {
+        "/users": users::routes(),
+        "/admin": admin::routes().wrap(admins_only),
+    },
+    share: [db, mailer],
+    wrap: [Log::new(), Limit::per_minute(100)],
+    max_body: "5mb",
+    drain: "30s",                                   // time to finish open requests when it stops
+})
+.listen("0.0.0.0:3000")
+.await
+```
+
+Keep each part of an app in its own file:
+
+```rust
+// users.rs
+pub fn routes() -> Routes {
+    routes![list, create, show, remove]
 }
 ```
 
-### Settings
+A misspelled option does not compile, and neither does `{id}` without an argument `id`. Forget to share something, and the app says so when it starts, not when someone calls it:
+
+```text
+GET /users needs a Db, and the app does not have one. Add it to `share`.
+```
+
+### Live updates
 
 ```rust
-App::new()
-    .max_body("5mb")
-    .drain("30s")                        // time to finish open requests when it stops
-    .fallback(async || (Status::NOT_FOUND, "Nothing here"))
-    .listen("0.0.0.0:3000")
-    .await
+#[get("/prices")]
+async fn prices(feed: Feed) -> Sse {
+    Sse::new(feed.stream().map(|price| Event::json(&price)))
+        .keep_alive("15s")
+}
 ```
 
 ### Testing
@@ -211,14 +198,18 @@ cargo add ax1s-middleware
 ```
 
 ```rust
-App::new()
-    .wrap(RequestId::new())
-    .wrap(Log::new())
-    .wrap(Cors::new().origin("https://example.com").credentials())
-    .wrap(Compress::new())
-    .wrap(Secure::new())
-    .wrap(Timeout::new("10s"))
-    .wrap(Limit::per_minute(100))
+Axis::new(options! {
+    routes: [home],
+    wrap: [
+        RequestId::new(),
+        Log::new(),
+        Cors::new().origin("https://example.com").credentials(),
+        Compress::new(),
+        Secure::new(),
+        Timeout::new("10s"),
+        Limit::per_minute(100),
+    ],
+})
 ```
 
 The first one is the outermost: it sees the request first and the answer last.
@@ -284,10 +275,11 @@ Anywhere:
 user.validate()?;
 ```
 
-In a route, `Valid` reads the JSON and checks it:
+In a route of `ax1s-http`, `#[derive(Input)]` does all of this before your code runs, and needs no other package:
 
 ```rust
-async fn create(Valid(user): Valid<NewUser>) -> Result<Json<User>> { … }
+#[post("/users")]
+async fn create(new: NewUser) -> Result<User> { … }
 ```
 
 Everything that is wrong comes back at once:
@@ -664,12 +656,11 @@ async fn main() -> Result {
     let worker = Worker::new(queue.clone()).with(db.clone()).on(welcome);
     let clock = Scheduler::new().once_across(&db).every("1h", "clean up", clean_up);
 
-    let app = App::new()
-        .wrap(Log::new())
-        .wrap(Limit::per_minute(100))
-        .with(db)
-        .with(queue)
-        .at("/users", users::routes());
+    let app = Axis::new(options! {
+        groups: { "/users": users::routes() },
+        share: [db, queue],
+        wrap: [Log::new(), Limit::per_minute(100)],
+    });
 
     tokio::try_join!(app.listen("0.0.0.0:3000"), worker.run(), clock.run())?;
     Ok(())

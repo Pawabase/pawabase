@@ -1,14 +1,14 @@
 //! What a browser hears about other sites.
 
-use ax1s_http::{App, Method, Status};
+use ax1s_http::{Axis, Method, Status, get, options};
 use ax1s_middleware::{Cors, Limit};
 
 fn app(cors: Cors) -> ax1s_http::TestApp {
-    App::new()
-        .wrap(cors)
-        .wrap(Limit::per_hour(2))
-        .get("/", async || ([("vary", "accept")], "hello"))
-        .test()
+    Axis::new(options! {
+        routes: [get("/", async || ([("vary", "accept")], "hello"))],
+        wrap: [cors, Limit::per_hour(2)],
+    })
+    .test()
 }
 
 #[tokio::test]

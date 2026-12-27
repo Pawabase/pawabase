@@ -25,15 +25,18 @@ async fn ask(stream: &mut TcpStream, text: &str) -> String {
 
 #[tokio::test]
 async fn answers_and_stops_politely() {
-    let app = App::new()
-        .get("/", async |Peer(peer): Peer| format!("Hello {}.", peer.ip()))
-        .get("/panic", async || -> () { panic!("on purpose") })
-        .post("/count", async |body: String| format!("{} bytes.", body.len()))
-        .get("/slow", async || {
-            sleep(Duration::from_millis(400)).await;
-            "Finished."
-        })
-        .max_body("10b");
+    let app = Axis::new(options! {
+        routes: [
+            get("/", async |Peer(peer): Peer| format!("Hello {}.", peer.ip())),
+            get("/panic", async || -> () { panic!("on purpose") }),
+            post("/count", async |body: String| format!("{} bytes.", body.len())),
+            get("/slow", async || {
+                sleep(Duration::from_millis(400)).await;
+                "Finished."
+            }),
+        ],
+        max_body: "10b",
+    });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();

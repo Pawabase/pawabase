@@ -8,15 +8,16 @@ cargo add tokio --features macros,rt-multi-thread
 ```
 
 ```rust,no_run
-use ax1s_http::{App, Path, Result};
+use ax1s_http::{Axis, Result, get, options};
+
+#[get("/hello/{name}")]
+async fn hello(name: String) -> String {
+    format!("Hello, {name}")
+}
 
 #[tokio::main]
 async fn main() -> Result {
-    App::new()
-        .get("/", async || "Hello")
-        .get("/hello/{name}", async |Path(name): Path<String>| format!("Hello, {name}"))
-        .listen("127.0.0.1:3000")
-        .await
+    Axis::new(options! { routes: [hello] }).listen("127.0.0.1:3000").await
 }
 ```
 
@@ -24,50 +25,117 @@ It runs on [hyper](https://hyper.rs) and speaks HTTP/1.1 and HTTP/2. `Request` a
 
 ## Arguments
 
-| Argument | Reads |
+What an argument is decides where it comes from:
+
+| Argument | Comes from |
 | --- | --- |
-| `Path<T>` | the parts of the path in braces: one value, a tuple, or a struct |
-| `Query<T>` | what stands after the `?` |
-| `Json<T>`, `Valid<T>`, `Form<T>` | the body; `Valid` also checks it with `ax1s-validate` |
-| `Body`, `Bytes`, `String` | the body as a stream, bytes or text |
-| `Use<T>` | what the app was given with `.with(…)` |
+| its name is in the path: `id` for `/users/{id}` | that part of the path |
+| a number, text, `bool`, `Id`, an IP address | after the `?`; `Option` may be missing, `Vec` may be there more than once |
+| a struct with `#[derive(Input)]` | the body as JSON, or after the `?` for `GET`, `HEAD` and `DELETE` |
+| `HeaderMap`, `Method`, `Uri`, `Peer`, `Request` | the request |
+| `Body`, `Bytes`, `Json<T>`, `Form<T>` | the body: a stream, bytes, any JSON, a form |
 | `Given<T>` | what a middleware gave with `req.give(…)` |
-| `Peer`, `Method`, `Uri`, `HeaderMap`, `Request` | the rest |
-| `Option<T>` | any of them, except the body, when it is there |
-
-What reads the body comes last. For arguments of your own, implement `FromParts` or `FromRequest`.
-
-## Answers
-
-Text, bytes, `Json`, `Html`, `Status`, `Redirect`, `Sse`, `Body::stream(…)`, a `Result` of these, or any of them with a status or headers in front:
+| anything else, such as a database | what the app shares |
 
 ```rust
-use ax1s_http::{IntoResponse, Json, Status};
+use ax1s_http::{Input, get, post};
 
-async fn create() -> impl IntoResponse {
-    (Status::CREATED, [("cache-control", "no-store")], Json([1, 2, 3]))
+#[derive(Input)]
+struct NewUser {
+    #[check(len(2..=50))]
+    name: String,
+    #[check(email)]
+    email: String,
+}
+
+#[post("/users", status = 201)]
+async fn create(new: NewUser) -> String {
+    format!("{} <{}>", new.name, new.email)
+}
+
+#[get("/users")] // /users?page=2
+async fn list(page: Option<u32>) -> String {
+    format!("page {}", page.unwrap_or(1))
 }
 ```
 
-An error answers with the status of its kind. What caused an internal error goes to the log and never to the person who asked.
+`Input` reads and checks: everything that is wrong is answered at once, before your code runs. The checks are those of `ax1s-validate`, and `#[serde(…)]` works as always. On `struct UserId(i64)`, or on an enum of names, it makes one value that can stand in an address.
 
-## Settings
+For arguments of your own, implement `FromParts` or `FromRequest`.
+
+## Answers
+
+Return what you have:
+
+| | Answer |
+| --- | --- |
+| text | text |
+| a struct, a list, or anything else with `Serialize` | JSON |
+| nothing | 204 |
+| `None` | 404 |
+| `Err(error)` | the status of its kind |
+| `(Status::ACCEPTED, user)` | with that status |
+| `Html`, `Redirect`, `Sse`, `Status`, `Body::stream(…)`, `Response` | what they say |
+
+What caused an internal error goes to the log and never to the person who asked.
+
+## Options
+
+```rust
+use ax1s_http::{Axis, Request, RequestExt, Response, Next, Status, get, options, routes};
+
+#[derive(Clone)]
+struct Greeting(&'static str);
+
+#[get("/")]
+async fn home(greeting: Greeting) -> &'static str {
+    greeting.0
+}
+
+#[get("/secret")]
+async fn secret() -> &'static str {
+    "Only for admins."
+}
+
+async fn admins_only(req: Request, next: Next) -> Result<Response, Status> {
+    match req.header("x-key") {
+        Some("open") => Ok(next.run(req).await),
+        _ => Err(Status::FORBIDDEN),
+    }
+}
+
+let app = Axis::new(options! {
+    routes: [home, get("/health", async || "fine")],
+    groups: { "/admin": routes![secret].wrap(admins_only) },
+    share: [Greeting("Hello")],
+    fallback: async || (Status::NOT_FOUND, "Nothing here"),
+    max_body: "5mb",
+    drain: "30s",
+});
+```
 
 | | | Without it |
 | --- | --- | --- |
-| `.max_body("5mb")` | the largest body it takes | 2 MB |
-| `.drain("30s")` | how long open requests may take when it stops | 30 s |
-| `.max_connections(n)` | more have to wait | 50,000 |
-| `.fallback(handler)` | answers what no route does | 404 |
+| `routes` | functions with `#[get(…)]` above them, or `get("/path", …)` for a short one | |
+| `groups` | routes under a path | |
+| `share` | what routes can have as an argument, one of each type | |
+| `wrap` | what goes around everything, the outermost first | |
+| `fallback` | answers what no route does | 404 |
+| `max_body` | the largest body it takes | 2 MB |
+| `max_connections` | more have to wait | 50,000 |
+| `drain` | how long open requests may take when it stops | 30 s |
 
-`listen` stops on Ctrl-C and SIGTERM. `serve(listener)` takes a port that is open already, and `serve_until(listener, future)` stops when you say so.
+`listen` stops on Ctrl-C and SIGTERM. `serve(listener)` takes a port that is open already, and `serve_until(listener, future)` stops when you say so. `test()` gives the app without a port, for tests.
 
 ## Good to know
 
-- A missing `.with(…)`, or two routes that cannot be told apart, is an error when the app starts.
-- A panic in a handler is a 500 for that request. The connection and the others go on.
+- While compiling: a misspelled option, or `{id}` in a path without an argument `id`, is an error.
+- When the app starts: something that is not shared, two routes that cannot be told apart, or two arguments that read the body, is an error.
+- A panic in a route is a 500 for that request. The connection and the others go on.
 - `/users` and `/users/` are different paths.
-- `Json` wants the header `content-type: application/json`, so that another site cannot send it with a form.
+- JSON has to come with the header `content-type: application/json`, so that another site cannot send it with a form.
+- A route is still a function: call it in your tests, or from another one.
+- `#[get]` also makes a type with the name of the function, so a module next to it needs another name.
 - `Peer` and `req.ip()` give the proxy when there is one in front.
 
 Not here yet: WebSockets, files from a folder, uploads in parts (`multipart`), and TLS. Put a proxy in front for TLS.

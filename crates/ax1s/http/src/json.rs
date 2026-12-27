@@ -1,7 +1,7 @@
 //! JSON, in both directions.
 
-use crate::{Body, Error, FromRequest, IntoResponse, Request, RequestExt, Response, Result};
-use http::{HeaderValue, header::CONTENT_TYPE};
+use crate::{Body, Error, FromRequest, IntoResponse, Request, Response, Result};
+use http::{HeaderMap, HeaderValue, header::CONTENT_TYPE};
 use serde::{Serialize, de::DeserializeOwned};
 
 /// JSON. As an argument it reads the body, and as an answer it writes one.
@@ -20,17 +20,22 @@ pub struct Json<T>(pub T);
 
 impl<T: DeserializeOwned> FromRequest for Json<T> {
     async fn from_request(req: Request) -> Result<Self> {
-        // A page of another site can send a form or text without asking. JSON it cannot.
-        if !req.header("content-type").is_some_and(is_json) {
-            return Err(
-                Error::invalid("Send JSON, with content-type: application/json.").code("not_json")
-            );
-        }
-        let body = req.into_body().bytes(usize::MAX).await?;
-        serde_json::from_slice(&body).map(Json).map_err(|error| {
-            Error::invalid(format!("The JSON is not right: {error}.")).code("invalid_json")
-        })
+        let (parts, body) = req.into_parts();
+        read(&parts.headers, body).await.map(Json)
     }
+}
+
+pub(crate) async fn read<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -> Result<T> {
+    // A page of another site can send a form or text without asking. JSON it cannot.
+    let kind = headers.get(CONTENT_TYPE).and_then(|kind| kind.to_str().ok());
+    if !kind.is_some_and(is_json) {
+        let error = Error::invalid("Send JSON, with content-type: application/json.");
+        return Err(error.code("not_json"));
+    }
+    let body = body.bytes(usize::MAX).await?;
+    serde_json::from_slice(&body).map_err(|error| {
+        Error::invalid(format!("The JSON is not right: {error}.")).code("invalid_json")
+    })
 }
 
 fn is_json(kind: &str) -> bool {

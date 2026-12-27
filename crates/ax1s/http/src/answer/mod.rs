@@ -1,5 +1,7 @@
 //! What a handler can return.
 
+#[allow(missing_docs)]
+pub mod shape;
 mod sse;
 
 pub use sse::{Event, IntoEvent, Sse};

@@ -21,11 +21,15 @@ pub struct Query<T>(pub T);
 
 impl<T: DeserializeOwned> FromParts for Query<T> {
     async fn from_parts(parts: &mut Parts) -> Result<Self> {
-        let query = parts.uri.query().unwrap_or_default();
-        serde_urlencoded::from_str(query).map(Query).map_err(|error| {
-            Error::invalid(format!("The address is not right: {error}.")).code("invalid_query")
-        })
+        query(parts).map(Query)
     }
+}
+
+pub(crate) fn query<T: DeserializeOwned>(parts: &Parts) -> Result<T> {
+    let text = parts.uri.query().unwrap_or_default();
+    serde_urlencoded::from_str(text).map_err(|error| {
+        Error::invalid(format!("The address is not right: {error}.")).code("invalid_query")
+    })
 }
 
 /// A form as a web page sends it, in a struct of yours.

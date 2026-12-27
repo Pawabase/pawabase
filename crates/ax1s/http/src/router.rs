@@ -32,6 +32,12 @@ impl Router {
         shared: Shared,
         fallback: Option<Arc<dyn Endpoint>>,
     ) -> Result<Self> {
+        if let Some(name) = shared.twice {
+            let name = short(name);
+            return Err(Error::internal(format!(
+                "`share` has two of type {name}. Wrap one in a struct of its own."
+            )));
+        }
         let around = |inner: Vec<Arc<dyn Layer>>, end| {
             let layers = routes.layers.iter().cloned().chain(inner).collect();
             Arc::new(Chain { layers, end })
@@ -39,10 +45,19 @@ impl Router {
         let mut trees: Vec<(Method, matchit::Router<Target>)> = Vec::new();
         for route in routes.list {
             let name = format!("{} {}", route.method, route.path);
-            if let Some((_, need)) = route.needs.0.iter().find(|(id, _)| !shared.has(*id)) {
-                let need = short(need);
+            if let Some(need) = route.needs.list.iter().find(|need| !shared.has(need.id)) {
+                let hint = match need.guessed {
+                    true => " Or derive `Input` for it, if it comes with the request.",
+                    false => "",
+                };
                 return Err(Error::internal(format!(
-                    "{name} needs a {need}, and the app was not given one. Add .with(…) with it."
+                    "{name} needs a {}, and the app does not have one. Add it to `share`.{hint}",
+                    short(need.name)
+                )));
+            }
+            if route.needs.bodies > 1 {
+                return Err(Error::internal(format!(
+                    "Two arguments of {name} read the body, and it can be read once."
                 )));
             }
             let names = names(&route.path);

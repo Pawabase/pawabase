@@ -10,8 +10,8 @@ use std::time::Duration;
 /// begins: a long download or an event stream is not cut off.
 ///
 /// ```
-/// # use ax1s_http::App; use ax1s_middleware::Timeout;
-/// let app = App::new().wrap(Timeout::new("10s"));
+/// # use ax1s_http::options; use ax1s_middleware::Timeout;
+/// let options = options! { wrap: [Timeout::new("10s")] };
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Timeout(Duration);

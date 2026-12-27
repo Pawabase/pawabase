@@ -172,8 +172,10 @@ name = "ax1s-http"
 version = "0.1.0"
 dependencies = [
  "ax1s-core",
+ "ax1s-http-macros",
  "ax1s-validate",
  "bytes",
+ "form_urlencoded",
  "futures-core",
  "futures-util",
  "http",
@@ -189,6 +191,15 @@ dependencies = [
  "smallvec",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "ax1s-http-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1952,7 +1963,6 @@ dependencies = [
  "ax1s-migrate",
  "ax1s-queue",
  "ax1s-scheduler",
- "ax1s-validate",
  "serde",
  "tokio",
  "tracing",

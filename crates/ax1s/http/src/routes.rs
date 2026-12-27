@@ -1,26 +1,33 @@
 //! Routes, which can be put together from parts.
 
 use crate::{
-    Handler, Middleware,
-    chain::Layer,
+    Handler, Middleware, Request, Response,
+    chain::{Answering, Layer},
     handler::{Endpoint, Known},
     shared::Needs,
 };
 use http::Method;
 use std::{marker::PhantomData, sync::Arc};
 
-/// A part of an app, for a file of its own. Put it in the app with [`App::at`](crate::App::at).
+/// Some routes, for a file of their own. [`routes!`](crate::routes) makes them.
 ///
 /// ```
-/// use ax1s_http::{App, Routes};
-/// # async fn list() {} async fn show() {}
+/// use ax1s_http::{Axis, Routes, get, options, routes};
 /// # async fn admins_only(req: ax1s_http::Request, next: ax1s_http::Next) -> ax1s_http::Response { next.run(req).await }
 ///
-/// fn users() -> Routes {
-///     Routes::new().get("/", list).get("/{id}", show).wrap(admins_only)
+/// #[get("/")]
+/// async fn list() -> &'static str { "all users" }
+///
+/// #[get("/{id}")]
+/// async fn show(id: u64) -> String { format!("user {id}") }
+///
+/// pub fn users() -> Routes {
+///     routes![list, show].wrap(admins_only)
 /// }
 ///
-/// let app = App::new().at("/users", users());
+/// let app = Axis::new(options! {
+///     groups: { "/users": users() },
+/// });
 /// ```
 #[derive(Default)]
 #[must_use]
@@ -37,15 +44,15 @@ pub(crate) struct Route {
     pub layers: Vec<Arc<dyn Layer>>,
 }
 
-macro_rules! methods {
-    ($($name:ident $method:ident;)*) => {$(
-        #[doc = concat!("Answers `", stringify!($method), "`.")]
-        pub fn $name<A: 'static>(self, path: &str, handler: impl Handler<A>) -> Self {
-            self.route(http::Method::$method, path, handler)
-        }
-    )*};
+/// A function with `#[get(…)]`, or one of its sisters, above it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a route",
+    note = "write `#[get(\"/path\")]` above the function, or give `get(\"/path\", function)`"
+)]
+pub trait Routed {
+    /// The route.
+    fn routes() -> Routes;
 }
-pub(crate) use methods;
 
 impl Routes {
     /// No routes yet.
@@ -53,36 +60,12 @@ impl Routes {
         Self::default()
     }
 
-    methods! {
-        get GET;
-        post POST;
-        put PUT;
-        patch PATCH;
-        delete DELETE;
-        head HEAD;
-        options OPTIONS;
+    /// Adds other routes. What wraps them goes along, and wraps only them.
+    pub fn and(self, routes: Routes) -> Self {
+        self.at("", routes)
     }
 
-    /// Answers any method you name.
-    pub fn route<A: 'static, H: Handler<A>>(
-        mut self,
-        method: Method,
-        path: &str,
-        handler: H,
-    ) -> Self {
-        let mut needs = Needs::default();
-        H::needs(&mut needs);
-        self.list.push(Route {
-            method,
-            path: joined("", path),
-            end: Arc::new(Known(handler, PhantomData)),
-            needs,
-            layers: Vec::new(),
-        });
-        self
-    }
-
-    /// Puts other routes under a path.
+    /// Adds other routes under a path.
     pub fn at(mut self, path: &str, routes: Routes) -> Self {
         for mut route in routes.list {
             route.path = joined(path, &route.path);
@@ -97,6 +80,64 @@ impl Routes {
         self.layers.push(Arc::new(middleware));
         self
     }
+}
+
+macro_rules! functions {
+    ($($name:ident $method:ident;)*) => {$(
+        #[doc = concat!("Answers `", stringify!($method), "`. Above a function as `#[", stringify!($name), "(…)]`, or for a short one:")]
+        ///
+        /// ```
+        #[doc = concat!("use ax1s_http::{", stringify!($name), ", routes};")]
+        ///
+        #[doc = concat!("let routes = routes![", stringify!($name), "(\"/health\", async || \"fine\")];")]
+        /// ```
+        pub fn $name<A: 'static>(path: &str, handler: impl Handler<A>) -> Routes {
+            route(Method::$method, path, handler)
+        }
+    )*};
+}
+
+functions! {
+    get GET;
+    post POST;
+    put PUT;
+    patch PATCH;
+    delete DELETE;
+    head HEAD;
+}
+
+/// Answers any method you name. Above a function it is `#[route(OPTIONS, "/")]`.
+pub fn route<A: 'static, H: Handler<A>>(method: Method, path: &str, handler: H) -> Routes {
+    let mut needs = Needs::of(&method);
+    H::needs(&mut needs);
+    single(method, path, needs, Arc::new(Known(handler, PhantomData)))
+}
+
+/// What the macros make of a function.
+#[doc(hidden)]
+pub fn made<F, Later>(method: Method, path: &str, needs: Needs, answer: F) -> Routes
+where
+    F: Fn(Request) -> Later + Send + Sync + 'static,
+    Later: Future<Output = Response> + Send + 'static,
+{
+    single(method, path, needs, Arc::new(Made(answer)))
+}
+
+struct Made<F>(F);
+
+impl<F, Later> Endpoint for Made<F>
+where
+    F: Fn(Request) -> Later + Send + Sync,
+    Later: Future<Output = Response> + Send + 'static,
+{
+    fn call(&self, req: Request) -> Answering<'_> {
+        Box::pin(self.0(req))
+    }
+}
+
+fn single(method: Method, path: &str, needs: Needs, end: Arc<dyn Endpoint>) -> Routes {
+    let route = Route { method, path: joined("", path), end, needs, layers: Vec::new() };
+    Routes { list: vec![route], layers: Vec::new() }
 }
 
 /// `/users` and `/` make `/users`.

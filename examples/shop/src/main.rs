@@ -12,16 +12,15 @@
 
 use ax1s_cache::Cache;
 use ax1s_db::{Db, Row, sql};
-use ax1s_http::{App, Json, Path, Result, Routes, Status, Use, Valid};
+use ax1s_http::{Axis, Input, Result, Routes, get, options, post, routes};
 use ax1s_middleware::{Compress, Cors, Limit, Log, RequestId, Secure, Timeout};
 use ax1s_migrate::migrations;
 use ax1s_queue::{Job, Queue, Task, Worker};
 use ax1s_scheduler::Scheduler;
-use ax1s_validate::Validate;
 use serde::{Deserialize, Serialize};
 use std::env;
 
-#[derive(Deserialize, Validate)]
+#[derive(Input)]
 struct NewUser {
     #[check(len(2..=50))]
     name: String,
@@ -43,25 +42,22 @@ struct Welcome {
 }
 
 fn users() -> Routes {
-    Routes::new().get("/", count).post("/", create).get("/{id}", show)
+    routes![count, create, show]
 }
 
-async fn show(Path(id): Path<i64>, Use(db): Use<Db>) -> Result<Json<User>> {
-    Ok(Json(db.one(sql!("select * from users where id = {id}")).await?))
+#[get("/{id}")]
+async fn show(id: i64, db: Db) -> Result<User> {
+    db.one(sql!("select * from users where id = {id}")).await
 }
 
-async fn count(Use(db): Use<Db>, Use(cache): Use<Cache>) -> Result<Json<i64>> {
-    let load = async || db.value::<i64>(sql!("select count(*) from users")).await;
-    Ok(Json(cache.get_or("users", load).await?))
+#[get("/")]
+async fn count(db: Db, cache: Cache) -> Result<i64> {
+    cache.get_or("users", async || db.value(sql!("select count(*) from users")).await).await
 }
 
 /// The user and the job are saved together, or not at all.
-async fn create(
-    Use(db): Use<Db>,
-    Use(queue): Use<Queue>,
-    Use(cache): Use<Cache>,
-    Valid(new): Valid<NewUser>,
-) -> Result<(Status, Json<User>)> {
+#[post("/", status = 201)]
+async fn create(new: NewUser, db: Db, queue: Queue, cache: Cache) -> Result<User> {
     let NewUser { name, email } = new;
     let id = db
         .transaction(async |tx| {
@@ -72,7 +68,7 @@ async fn create(
         })
         .await?;
     cache.remove("users").await?;
-    Ok((Status::CREATED, Json(User { id, name, email })))
+    Ok(User { id, name, email })
 }
 
 async fn welcome(job: Task<Welcome>) -> Result {
@@ -106,18 +102,19 @@ async fn main() -> Result {
         }
     });
 
-    let app = App::new()
-        .wrap(RequestId::new())
-        .wrap(Log::new())
-        .wrap(Cors::new().origin("https://example.com"))
-        .wrap(Compress::new())
-        .wrap(Secure::new())
-        .wrap(Timeout::new("10s"))
-        .wrap(Limit::per_minute(600))
-        .with(db)
-        .with(queue)
-        .with(cache)
-        .at("/users", users());
+    let app = Axis::new(options! {
+        groups: { "/users": users() },
+        share: [db, queue, cache],
+        wrap: [
+            RequestId::new(),
+            Log::new(),
+            Cors::new().origin("https://example.com"),
+            Compress::new(),
+            Secure::new(),
+            Timeout::new("10s"),
+            Limit::per_minute(600),
+        ],
+    });
 
     let port = env::var("PORT").unwrap_or_else(|_| "3000".into());
     tokio::try_join!(app.listen(format!("0.0.0.0:{port}")), worker.run(), clock.run())?;

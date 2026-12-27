@@ -14,8 +14,8 @@ use tracing::{Instrument, debug, error, field::Empty, info, info_span, warn};
 /// Whatever your handlers log is inside a span named `request`, which has the id too.
 ///
 /// ```
-/// # use ax1s_http::App; use ax1s_middleware::{Log, RequestId};
-/// let app = App::new().wrap(RequestId::new()).wrap(Log::new().skip("/health"));
+/// # use ax1s_http::options; use ax1s_middleware::{Log, RequestId};
+/// let options = options! { wrap: [RequestId::new(), Log::new().skip("/health")] };
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct Log {

@@ -1,10 +1,10 @@
 //! Who is stopped, and who is not.
 
-use ax1s_http::{App, RequestExt};
+use ax1s_http::{Axis, RequestExt, get, options};
 use ax1s_middleware::Limit;
 
 fn app(limit: Limit) -> ax1s_http::TestApp {
-    App::new().wrap(limit).get("/", async || "hello").test()
+    Axis::new(options! { routes: [get("/", async || "hello")], wrap: [limit] }).test()
 }
 
 #[tokio::test]
@@ -54,11 +54,11 @@ async fn keys_and_addresses_are_counted_apart() {
 
 #[tokio::test]
 async fn the_strictest_of_two_limits_is_told() {
-    let app = App::new()
-        .wrap(Limit::per_hour(100))
-        .wrap(Limit::per_minute(3).by_owned(|_| Some(7)))
-        .get("/", async || "hello")
-        .test();
+    let app = Axis::new(options! {
+        routes: [get("/", async || "hello")],
+        wrap: [Limit::per_hour(100), Limit::per_minute(3).by_owned(|_| Some(7))],
+    })
+    .test();
     assert_eq!(app.get("/").await.header("ratelimit-remaining"), Some("2"));
 }
 

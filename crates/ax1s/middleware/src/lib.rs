@@ -2,18 +2,21 @@
 //! security headers and logging, for `ax1s-http`.
 //!
 //! ```
-//! use ax1s_http::App;
+//! use ax1s_http::{Axis, get, options};
 //! use ax1s_middleware::{Compress, Cors, Limit, Log, RequestId, Secure, Timeout};
 //!
-//! let app = App::new()
-//!     .wrap(RequestId::new())
-//!     .wrap(Log::new())
-//!     .wrap(Cors::new().origin("https://example.com").credentials())
-//!     .wrap(Compress::new())
-//!     .wrap(Secure::new())
-//!     .wrap(Timeout::new("10s"))
-//!     .wrap(Limit::per_minute(100))
-//!     .get("/", async || "hello");
+//! let app = Axis::new(options! {
+//!     routes: [get("/", async || "hello")],
+//!     wrap: [
+//!         RequestId::new(),
+//!         Log::new(),
+//!         Cors::new().origin("https://example.com").credentials(),
+//!         Compress::new(),
+//!         Secure::new(),
+//!         Timeout::new("10s"),
+//!         Limit::per_minute(100),
+//!     ],
+//! });
 //! ```
 //!
 //! The first one is the outermost: it sees the request first and the answer last. This order is a

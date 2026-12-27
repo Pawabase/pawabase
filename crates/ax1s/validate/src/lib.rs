@@ -87,6 +87,11 @@ pub use validate::Validate;
 #[cfg(feature = "derive")]
 pub use ax1s_validate_macros::Validate;
 
+/// For ax1s-http only.
+#[doc(hidden)]
+#[cfg(feature = "derive")]
+pub use ax1s_validate_macros::__validate_in_http;
+
 /// The code in the README must work too.
 #[cfg(all(doctest, feature = "derive", feature = "regex"))]
 #[doc = include_str!("../README.md")]

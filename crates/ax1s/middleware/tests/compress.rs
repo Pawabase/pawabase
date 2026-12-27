@@ -1,6 +1,6 @@
 //! Answers get smaller, and stay the same.
 
-use ax1s_http::{App, Body, Middleware, Next, Request, Response, TestApp};
+use ax1s_http::{Axis, Body, Middleware, Next, Request, Response, TestApp, get, options};
 use ax1s_middleware::Compress;
 use bytes::Bytes;
 use futures_util::{StreamExt, stream};
@@ -17,15 +17,18 @@ fn text() -> String {
 }
 
 fn app() -> TestApp {
-    App::new()
-        .wrap(Compress::new())
-        .get("/text", async || ([("etag", "\"one\""), ("content-type", "text/plain")], text()))
-        .get("/small", async || "small")
-        .get("/events", async || ([("content-type", "text/event-stream")], text()))
-        .get("/picture", async || ([("content-type", "image/png")], text()))
-        .get("/secret", async || ([("cache-control", "private, no-transform")], text()))
-        .get("/done", async || ([("content-encoding", "zstd")], text()))
-        .test()
+    Axis::new(options! {
+        routes: [
+            get("/text", async || ([("etag", "\"one\""), ("content-type", "text/plain")], text())),
+            get("/small", async || "small"),
+            get("/events", async || ([("content-type", "text/event-stream")], text())),
+            get("/picture", async || ([("content-type", "image/png")], text())),
+            get("/secret", async || ([("cache-control", "private, no-transform")], text())),
+            get("/done", async || ([("content-encoding", "zstd")], text())),
+        ],
+        wrap: [Compress::new()],
+    })
+    .test()
 }
 
 fn unzip(bytes: &[u8]) -> String {
@@ -103,14 +106,16 @@ async fn a_slow_stream_is_not_held_back() {
                 Ok::<_, Infallible>(Bytes::from(format!("{{\"n\":{i}}}\n")))
             })
         };
-        let app = App::new()
-            .wrap(Pieces(Arc::clone(&pieces)))
-            .wrap(Compress::new())
-            .get("/", move || {
-                let body = Body::stream(parts());
-                async move { ([("content-type", "application/x-ndjson")], body) }
-            })
-            .test();
+        let app = Axis::new(options! {
+            routes: [
+                get("/", move || {
+                    let body = Body::stream(parts());
+                    async move { ([("content-type", "application/x-ndjson")], body) }
+                }),
+            ],
+            wrap: [Pieces(Arc::clone(&pieces)), Compress::new()],
+        })
+        .test();
         let reply = app.get("/").header("accept-encoding", accept).await;
         let plain = if accept == "br" { unbrotli(reply.bytes()) } else { unzip(reply.bytes()) };
         assert_eq!(plain, "{\"n\":0}\n{\"n\":1}\n{\"n\":2}\n");

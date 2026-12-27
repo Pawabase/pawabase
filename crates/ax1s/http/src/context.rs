@@ -35,7 +35,7 @@ pub trait RequestExt {
     /// The route that was found, as it was written: `/users/{id}`.
     fn route(&self) -> Option<&str>;
 
-    /// Something given to the app with [`App::with`](crate::App::with).
+    /// Something the app shares.
     fn shared<T: Send + Sync + 'static>(&self) -> Option<&T>;
 
     /// Gives something to what comes next. Handlers take it with [`Given`](crate::Given).

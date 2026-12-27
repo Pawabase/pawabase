@@ -1,4 +1,4 @@
-use ax1s_http::{App, Json, Path, Result};
+use ax1s_http::{Axis, Json, Result, get, options, post};
 
 #[derive(serde::Serialize)]
 struct User {
@@ -6,12 +6,22 @@ struct User {
     name: &'static str,
 }
 
+#[get("/")]
+async fn home() -> &'static str {
+    "Hello"
+}
+
+#[get("/users/{id}")]
+async fn show(id: u64) -> User {
+    User { id, name: "Ada" }
+}
+
+#[post("/count")]
+async fn count(list: Json<Vec<u64>>) -> String {
+    list.0.len().to_string()
+}
+
 #[tokio::main]
 async fn main() -> Result {
-    App::new()
-        .get("/", async || "Hello")
-        .get("/users/{id}", async |Path(id): Path<u64>| Json(User { id, name: "Ada" }))
-        .post("/count", async |Json(list): Json<Vec<u64>>| list.len().to_string())
-        .listen("127.0.0.1:18801")
-        .await
+    Axis::new(options! { routes: [home, show, count] }).listen("127.0.0.1:18801").await
 }

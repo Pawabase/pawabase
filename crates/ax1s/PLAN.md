@@ -74,6 +74,7 @@ Each step ends with something that compiles, has an example that runs, and tests
 - `Handler` for functions of up to 8 arguments, by macro. All arguments are `FromParts`; the last may be `FromRequest` (takes the body). Use a marker type parameter to keep the two apart, as Axum
   does. Add `#[diagnostic::on_unimplemented]` so a wrong handler gives a readable compile error.
 - `Use<T>`: values by type. Extractors list what they need (`fn needs`), and `listen` and `test` check every route against `.with(..)` first. This is the "says so when it starts" promise.
+- Routes are functions with `#[get("/users/{id}")]` above them and plain arguments; the type of an argument says where it comes from (`pick.rs`), and the type of what is returned says what the answer is (`answer/shape.rs`). An app is `Axis::new(options! { … })`, without a chain of methods.
 - `.wrap(..)`: a `Middleware` trait, plus a blanket implementation for `async fn(Request, Next) -> impl IntoResponse`. Each route's chain is put together once, at start. App-wide layers also wrap 404
   and 405, or CORS would break. First added is outermost, wherever `.wrap` stands among the routes.
 - Safe by default: 2 MB body limit, time limit for reading headers, `TCP_NODELAY`, a panic in a handler is a 500 and not a dropped connection, accept errors wait and go on, SIGTERM and

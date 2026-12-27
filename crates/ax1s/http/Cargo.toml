@@ -7,13 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["validate"]
-validate = ["dep:ax1s-validate"]
+# `#[check(pattern("…"))]`
+regex = ["ax1s-validate/regex"]
 
 [dependencies]
 ax1s-core.workspace = true
-ax1s-validate = { workspace = true, optional = true }
+ax1s-http-macros.workspace = true
+ax1s-validate.workspace = true
 bytes.workspace = true
+form_urlencoded.workspace = true
 futures-core.workspace = true
 futures-util.workspace = true
 http.workspace = true

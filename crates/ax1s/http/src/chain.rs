@@ -9,7 +9,7 @@ pub(crate) type Answering<'a> = Pin<Box<dyn Future<Output = Response> + Send + '
 /// Something around a handler. Every `async fn(Request, Next) -> impl IntoResponse` is one:
 ///
 /// ```
-/// use ax1s_http::{App, Error, Next, Request, RequestExt, Response, Result};
+/// use ax1s_http::{Axis, Error, Next, Request, RequestExt, Response, Result, get, options};
 ///
 /// async fn with_key(req: Request, next: Next) -> Result<Response> {
 ///     if req.header("x-key") != Some("open") {
@@ -18,7 +18,10 @@ pub(crate) type Answering<'a> = Pin<Box<dyn Future<Output = Response> + Send + '
 ///     Ok(next.run(req).await)
 /// }
 ///
-/// let app = App::new().get("/", async || "Hello").wrap(with_key);
+/// let app = Axis::new(options! {
+///     routes: [get("/", async || "Hello")],
+///     wrap: [with_key],
+/// });
 /// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot wrap an app",

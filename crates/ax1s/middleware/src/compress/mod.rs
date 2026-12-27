@@ -21,8 +21,8 @@ use stream::Compressed;
 /// everything that is not text of some kind: pictures, films, archives.
 ///
 /// ```
-/// # use ax1s_http::App; use ax1s_middleware::Compress;
-/// let app = App::new().wrap(Compress::new().min("4kb"));
+/// # use ax1s_http::options; use ax1s_middleware::Compress;
+/// let options = options! { wrap: [Compress::new().min("4kb")] };
 /// ```
 ///
 /// An answer that holds a secret *and* repeats what the caller sent can leak the secret through its

@@ -11,12 +11,15 @@ use std::{fmt, ops::Deref, sync::Arc};
 /// writes it down.
 ///
 /// ```
-/// use ax1s_http::App;
+/// use ax1s_http::{get, options};
 /// use ax1s_middleware::{ReqId, RequestId};
 ///
-/// let app = App::new()
-///     .wrap(RequestId::new())
-///     .get("/", async |id: ReqId| format!("This is request {id}."));
+/// #[get("/")]
+/// async fn home(id: ReqId) -> String {
+///     format!("This is request {id}.")
+/// }
+///
+/// let options = options! { routes: [home], wrap: [RequestId::new()] };
 /// ```
 #[derive(Debug, Clone)]
 pub struct RequestId {

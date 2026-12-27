@@ -4,19 +4,24 @@ mod given;
 mod path;
 mod query;
 mod shared;
-#[cfg(feature = "validate")]
+mod text;
 mod valid;
 
 pub use given::{Given, Peer};
 pub use path::Path;
+pub(crate) use path::named;
+pub(crate) use query::query;
 pub use query::{Form, Query};
 pub use shared::Use;
-#[cfg(feature = "validate")]
+pub use text::Simple;
+pub(crate) use text::Texts;
 pub use valid::Valid;
 
 use crate::{Body, Request, Result, shared::Needs};
+use ax1s_validate::Validate;
 use bytes::Bytes;
 use http::{HeaderMap, Method, Uri, request::Parts};
+use serde::de::DeserializeOwned;
 
 /// Reads something from a request without its body. Implement it for arguments of your own:
 ///
@@ -40,7 +45,7 @@ pub trait FromParts: Sized {
     /// Reads it. The error is the answer.
     fn from_parts(parts: &mut Parts) -> impl Future<Output = Result<Self>> + Send;
 
-    /// What it needs from the app, so that a missing `.with(…)` is found when the app starts.
+    /// What it needs from the app, so that a missing `share` is found when the app starts.
     fn needs(_: &mut Needs) {}
 }
 
@@ -62,6 +67,38 @@ pub trait FromRequest<Via = ViaRequest>: Sized {
     /// What it needs from the app.
     fn needs(_: &mut Needs) {}
 }
+
+/// A struct that comes with the request: as JSON in the body, or after the `?` for `GET`, `HEAD`
+/// and `DELETE`. Derive it, and say with `#[check(…)]` what is right. Everything that is wrong is
+/// answered at once, before your code runs.
+///
+/// ```
+/// use ax1s_http::{Input, get, post};
+///
+/// #[derive(Input)]
+/// struct NewUser {
+///     #[check(len(2..=50))]
+///     name: String,
+///     #[check(email)]
+///     email: String,
+/// }
+///
+/// #[post("/users")]
+/// async fn create(new: NewUser) -> String {
+///     format!("{} <{}>", new.name, new.email)
+/// }
+///
+/// #[derive(Input)]
+/// struct Find { text: String, page: Option<u32> }
+///
+/// #[get("/users")] // /users?text=ada&page=2
+/// async fn find(find: Find) -> String {
+///     format!("{} on page {}", find.text, find.page.unwrap_or(1))
+/// }
+/// ```
+///
+/// The checks are those of `ax1s-validate`. `#[serde(…)]` works as always.
+pub trait Input: DeserializeOwned + Validate {}
 
 impl<T: FromParts> FromRequest<ViaParts> for T {
     async fn from_request(req: Request) -> Result<Self> {

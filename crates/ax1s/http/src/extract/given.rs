@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 /// What a middleware gave with [`RequestExt::give`](crate::RequestExt::give).
 ///
 /// ```
-/// use ax1s_http::{App, Given, Next, Request, RequestExt, Response};
+/// use ax1s_http::{Given, Next, Request, RequestExt, Response, get, routes};
 ///
 /// #[derive(Clone)]
 /// struct User(String);
@@ -18,11 +18,12 @@ use std::net::SocketAddr;
 ///     next.run(req).await
 /// }
 ///
+/// #[get("/me")]
 /// async fn me(Given(user): Given<User>) -> String {
 ///     user.0
 /// }
 ///
-/// let app = App::new().get("/me", me).wrap(sign_in);
+/// let mine = routes![me].wrap(sign_in);
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Given<T>(pub T);

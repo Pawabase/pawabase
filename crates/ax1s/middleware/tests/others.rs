@@ -1,7 +1,7 @@
 //! Ids, headers, time and passwords.
 
 use ax1s_core::Id;
-use ax1s_http::App;
+use ax1s_http::{Axis, get, options};
 use ax1s_middleware::{Basic, Bearer, Log, ReqId, RequestId, Secure, Timeout};
 use std::{
     io::Write,
@@ -11,7 +11,11 @@ use std::{
 
 #[tokio::test]
 async fn an_id_is_kept_or_made() {
-    let app = App::new().wrap(RequestId::new()).get("/", async |id: ReqId| id.to_string()).test();
+    let app = Axis::new(options! {
+        routes: [get("/", async |id: ReqId| id.to_string())],
+        wrap: [RequestId::new()],
+    })
+    .test();
     let reply = app.get("/").header("x-request-id", "abc-1").await;
     assert_eq!((reply.header("x-request-id"), reply.text().as_str()), (Some("abc-1"), "abc-1"));
 
@@ -25,10 +29,11 @@ async fn an_id_is_kept_or_made() {
 
 #[tokio::test]
 async fn what_the_handler_says_wins() {
-    let app = App::new()
-        .wrap(Secure::new().hsts("1d").without("Referrer-Policy"))
-        .get("/", async || ([("x-frame-options", "SAMEORIGIN")], "hello"))
-        .test();
+    let app = Axis::new(options! {
+        routes: [get("/", async || ([("x-frame-options", "SAMEORIGIN")], "hello"))],
+        wrap: [Secure::new().hsts("1d").without("Referrer-Policy")],
+    })
+    .test();
     let reply = app.get("/").await;
     assert_eq!(reply.header("x-content-type-options"), Some("nosniff"));
     assert_eq!(reply.header("x-frame-options"), Some("SAMEORIGIN"));
@@ -47,24 +52,31 @@ async fn slow_work_is_dropped() {
     }
     let dropped = Arc::new(Mutex::new(false));
     let seen = dropped.clone();
-    let app = App::new()
-        .wrap(Timeout::new("20ms"))
-        .get("/", move || {
-            let guard = Dropped(seen.clone());
-            async move {
-                let _guard = guard;
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                "late"
-            }
-        })
-        .test();
+    let app = Axis::new(options! {
+        routes: [
+            get("/", move || {
+                let guard = Dropped(seen.clone());
+                async move {
+                    let _guard = guard;
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    "late"
+                }
+            }),
+        ],
+        wrap: [Timeout::new("20ms")],
+    })
+    .test();
     assert_eq!(app.get("/").await.status(), 504);
     assert!(*dropped.lock().unwrap());
 }
 
 #[tokio::test]
 async fn only_the_right_password() {
-    let app = App::new().wrap(Basic::new("ada", "open:sesame")).get("/", async || "in").test();
+    let app = Axis::new(options! {
+        routes: [get("/", async || "in")],
+        wrap: [Basic::new("ada", "open:sesame")],
+    })
+    .test();
     // ada:open:sesame
     let right = "Basic YWRhOm9wZW46c2VzYW1l";
     assert_eq!(app.get("/").header("authorization", right).await.status(), 200);
@@ -73,7 +85,11 @@ async fn only_the_right_password() {
         assert_eq!(reply.status(), 401, "{wrong}");
         assert!(reply.header("www-authenticate").unwrap().starts_with("Basic realm"));
     }
-    let app = App::new().wrap(Bearer::new("token")).get("/", async || "in").test();
+    let app = Axis::new(options! {
+        routes: [get("/", async || "in")],
+        wrap: [Bearer::new("token")],
+    })
+    .test();
     assert_eq!(app.get("/").header("authorization", "bearer token").await.status(), 200);
     assert_eq!(app.get("/").header("authorization", "Bearer toke").await.status(), 401);
     assert_eq!(app.get("/").await.status(), 401);
@@ -102,16 +118,18 @@ async fn every_request_is_a_line() {
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
 
-    let app = App::new()
-        .wrap(RequestId::new())
-        .wrap(Log::new().skip("/health"))
-        .get("/users/{id}", async || {
-            tracing::info!("inside");
-            "hello"
-        })
-        .get("/health", async || "fine")
-        .get("/broken", async || if true { panic!("on purpose") } else { "" })
-        .test();
+    let app = Axis::new(options! {
+        routes: [
+            get("/users/{id}", async || {
+                tracing::info!("inside");
+                "hello"
+            }),
+            get("/health", async || "fine"),
+            get("/broken", async || if true { panic!("on purpose") } else { "" }),
+        ],
+        wrap: [RequestId::new(), Log::new().skip("/health")],
+    })
+    .test();
     app.get("/users/7?token=secret").header("x-request-id", "abc").await;
     app.get("/nowhere").await;
     app.get("/health").await;

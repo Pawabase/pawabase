@@ -9,8 +9,8 @@ use std::hint::black_box;
 /// Good for a page that only your team opens. Use it with HTTPS: the password is sent as it is.
 ///
 /// ```
-/// # use ax1s_http::App; use ax1s_middleware::Basic;
-/// let admin = App::new().wrap(Basic::new("admin", "correct horse battery staple"));
+/// # use ax1s_http::{get, routes}; let secret = || get("/", async || "secret"); use ax1s_middleware::Basic;
+/// let admin = routes![secret()].wrap(Basic::new("admin", "correct horse battery staple"));
 /// ```
 #[derive(Clone)]
 pub struct Basic(String);
@@ -18,8 +18,8 @@ pub struct Basic(String);
 /// Lets in who sends `Authorization: Bearer <token>`. For one server that calls another.
 ///
 /// ```
-/// # use ax1s_http::App; use ax1s_middleware::Bearer;
-/// let internal = App::new().wrap(Bearer::new("a-long-random-token"));
+/// # use ax1s_http::{get, routes}; let secret = || get("/", async || "secret"); use ax1s_middleware::Bearer;
+/// let internal = routes![secret()].wrap(Bearer::new("a-long-random-token"));
 /// ```
 #[derive(Clone)]
 pub struct Bearer(String);

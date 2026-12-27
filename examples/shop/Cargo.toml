@@ -15,7 +15,6 @@ ax1s-middleware = { workspace = true }
 ax1s-migrate = { workspace = true }
 ax1s-queue = { workspace = true, features = ["db"] }
 ax1s-scheduler = { workspace = true, features = ["db"] }
-ax1s-validate = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 tracing = { workspace = true }

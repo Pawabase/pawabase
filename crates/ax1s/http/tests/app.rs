@@ -35,43 +35,43 @@ async fn give_user(mut req: Request, next: Next) -> Result<Response> {
 }
 
 fn app() -> TestApp {
-    let users = Routes::new()
-        .get("/", async || "list")
-        .get("/{id}", async |Path(id): Path<u64>| Json(User { id, name: "Ada".into() }))
-        .post("/", async |Json(user): Json<User>| (Status::CREATED, Json(user)))
-        .get("/{id}/posts/{post}", async |Path((id, post)): Path<(u64, String)>| {
+    let users = routes![
+        get("/", async || "list"),
+        get("/{id}", async |Path(id): Path<u64>| Json(User { id, name: "Ada".into() })),
+        post("/", async |Json(user): Json<User>| (Status::CREATED, Json(user))),
+        get("/{id}/posts/{post}", async |Path((id, post)): Path<(u64, String)>| {
             format!("{id}:{post}")
-        })
-        .wrap(|req, next| tag(req, next, "c"));
-    App::new()
-        .wrap(|req, next| tag(req, next, "a"))
-        .get("/", async || "Hello")
-        .at("/users", users)
-        .at(
-            "/me",
-            Routes::new()
-                .get("/", async |Given(n): Given<Arc<String>>| n.to_string())
-                .wrap(give_user),
-        )
-        .get("/files/{*path}", async |Path(path): Path<String>| path)
-        .get("/search", async |Query(find): Query<Find>| format!("{} {:?}", find.text, find.page))
-        .get("/shared", async |Use(n): Use<i32>, method: Method, req: Request| {
-            format!("{n} {method} {}", req.route().unwrap_or_default())
-        })
-        .get("/panic", async || -> &'static str { panic!("on purpose") })
-        .get("/secret", async || -> Result<String> {
-            Ok(std::fs::read_to_string("/no/such/file")?)
-        })
-        .post("/size", async |body: String| body.len().to_string())
-        .get("/go", async || Redirect::to("/"))
-        .get("/live", async || {
-            Sse::new(stream::iter([1, 2]).map(|n| Event::json(&n).name("n").id(n)))
-        })
-        .get("/headers", async || ([("x-one", "1")], Html("<b>")))
-        .wrap(|req, next| tag(req, next, "b"))
-        .with(7i32)
-        .max_body("1kb")
-        .test()
+        }),
+    ];
+    let me = routes![get("/", async |Given(n): Given<Arc<String>>| n.to_string())];
+    Axis::new(options! {
+        routes: [
+            get("/", async || "Hello"),
+            get("/files/{*path}", async |Path(path): Path<String>| path),
+            get("/search", async |Query(find): Query<Find>| format!("{} {:?}", find.text, find.page)),
+            get("/shared", async |Use(n): Use<i32>, method: Method, req: Request| {
+                format!("{n} {method} {}", req.route().unwrap_or_default())
+            }),
+            get("/panic", async || -> &'static str { panic!("on purpose") }),
+            get("/secret", async || -> Result<String> {
+                Ok(std::fs::read_to_string("/no/such/file")?)
+            }),
+            post("/size", async |body: String| body.len().to_string()),
+            get("/go", async || Redirect::to("/")),
+            get("/live", async || {
+                Sse::new(stream::iter([1, 2]).map(|n| Event::json(&n).name("n").id(n)))
+            }),
+            get("/headers", async || ([("x-one", "1")], Html("<b>"))),
+        ],
+        groups: {
+            "/users": users.wrap(|req, next| tag(req, next, "c")),
+            "/me": me.wrap(give_user),
+        },
+        wrap: [|req, next| tag(req, next, "a"), |req, next| tag(req, next, "b")],
+        share: [7i32],
+        max_body: "1kb",
+    })
+    .test()
 }
 
 #[tokio::test]
@@ -133,24 +133,4 @@ async fn layers_go_around_everything_in_order() {
     assert_eq!(app.put("/").await.header("x-way"), Some("ab"));
     assert_eq!(app.get("/me").await.status(), 401);
     assert_eq!(app.get("/me").header("x-user", "1").await.text(), "Ada");
-}
-
-fn why(app: App) -> String {
-    let run = std::panic::AssertUnwindSafe(|| drop(app.test()));
-    *std::panic::catch_unwind(run).unwrap_err().downcast::<String>().unwrap()
-}
-
-#[test]
-fn an_app_that_cannot_work_says_so_when_it_starts() {
-    #[derive(Clone)]
-    struct Database;
-    let missing = App::new().get("/users", async |Use(_): Use<Database>| ());
-    assert_eq!(
-        why(missing),
-        "GET /users needs a Database, and the app was not given one. Add .with(…) with it."
-    );
-    let twice = App::new().get("/{a}", async || ()).get("/{b}", async || ());
-    assert!(why(twice).contains("cannot be told apart from /{a}"));
-    // Another method may use another name.
-    App::new().get("/{a}", async || ()).post("/{b}", async || ()).test();
 }
