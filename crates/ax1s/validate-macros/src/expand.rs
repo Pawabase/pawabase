@@ -61,22 +61,14 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
             quote!(match self { #(#arms)* _ => {} })
         }
         Data::Union(data) => {
-            return Err(Error::new(
-                data.union_token.span,
-                "A union cannot be checked.",
-            ));
+            return Err(Error::new(data.union_token.span, "A union cannot be checked."));
         }
     };
 
     let whole = Checks::read(&input.attrs)?.write(&quote!(#c.value(self)), &|_| None)?;
     let mut generics = input.generics.clone();
-    let params: Vec<Ident> = generics
-        .type_params()
-        .map(|param| param.ident.clone())
-        .collect();
-    let used = params
-        .iter()
-        .filter(|param| nested.iter().any(|ty| mentions(ty, param)));
+    let params: Vec<Ident> = generics.type_params().map(|param| param.ident.clone()).collect();
+    let used = params.iter().filter(|param| nested.iter().any(|ty| mentions(ty, param)));
     let bounds = used.map(|param| parse_quote!(#param: ::ax1s_validate::Validate));
     let bounds: Vec<syn::WherePredicate> = bounds.collect();
     generics.make_where_clause().predicates.extend(bounds);
@@ -117,13 +109,7 @@ fn fields<'a>(
             None => Some(index.to_string()),
         };
         let checks = Checks::read(&field.attrs)?;
-        Ok(Field {
-            place: place(&member),
-            member,
-            name,
-            checks,
-            ty: &field.ty,
-        })
+        Ok(Field { place: place(&member), member, name, checks, ty: &field.ty })
     };
     fields.iter().enumerate().map(read).collect()
 }
@@ -135,13 +121,7 @@ fn write_fields(fields: &[Field], c: &Ident) -> Result<TokenStream> {
         Some((name, other.place.clone()))
     };
     let mut all = TokenStream::new();
-    for Field {
-        name,
-        place,
-        checks,
-        ..
-    } in fields
-    {
+    for Field { name, place, checks, .. } in fields {
         let start = match name {
             Some(name) => quote!(#c.field(#name, #place)),
             None => quote!(#c.value(#place)),
@@ -160,13 +140,7 @@ fn variant_name(container: &Serde, own: Serde, ident: &Ident) -> Option<String> 
         return None;
     }
     let name = ident.unraw().to_string();
-    own.rename.or_else(|| {
-        Some(
-            container
-                .rename_all
-                .map_or(name.clone(), |c| c.variant(&name)),
-        )
-    })
+    own.rename.or_else(|| Some(container.rename_all.map_or(name.clone(), |c| c.variant(&name))))
 }
 
 /// Whether the type parameter is somewhere in this type.

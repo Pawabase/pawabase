@@ -59,10 +59,7 @@ impl Cors {
         if origin == "*" {
             return self.any();
         }
-        let host = origin
-            .split_once("://")
-            .map(|(_, host)| host)
-            .unwrap_or_default();
+        let host = origin.split_once("://").map(|(_, host)| host).unwrap_or_default();
         if host.is_empty() || host.contains(['/', '?', '#', '@', '*', ' ']) {
             panic!("{origin:?} is not an origin. Write it as \"https://example.com\".");
         }
@@ -163,11 +160,7 @@ impl Cors {
         let Some(origin) = origin.filter(|origin| self.allows(origin)) else {
             return false;
         };
-        let origin = if self.any {
-            HeaderValue::from_static("*")
-        } else {
-            origin.clone()
-        };
+        let origin = if self.any { HeaderValue::from_static("*") } else { origin.clone() };
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
         if self.credentials {
             let yes = HeaderValue::from_static("true");
@@ -200,9 +193,7 @@ impl Cors {
 impl Middleware for Cors {
     async fn call(&self, req: Request, next: Next) -> Response {
         let origin = req.headers().get(header::ORIGIN).cloned();
-        let asks = req
-            .headers()
-            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
+        let asks = req.headers().contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
         if req.method() == Method::OPTIONS && origin.is_some() && asks {
             return self.preflight(&req, origin.as_ref());
         }
@@ -235,10 +226,7 @@ impl fmt::Debug for Cors {
 
 #[track_caller]
 fn header_name(name: &str) -> &str {
-    assert!(
-        name.parse::<HeaderName>().is_ok(),
-        "{name:?} is not a header name."
-    );
+    assert!(name.parse::<HeaderName>().is_ok(), "{name:?} is not a header name.");
     name
 }
 

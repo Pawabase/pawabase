@@ -42,7 +42,9 @@ async fn answers_and_stops_politely() {
     let mut one = TcpStream::connect(address).await.unwrap();
     let hello = "GET / HTTP/1.1\r\nhost: x\r\n\r\n";
     assert!(ask(&mut one, hello).await.ends_with("Hello 127.0.0.1."));
-    assert!(ask(&mut one, "GET /panic HTTP/1.1\r\nhost: x\r\n\r\n").await.starts_with("HTTP/1.1 500"));
+    assert!(
+        ask(&mut one, "GET /panic HTTP/1.1\r\nhost: x\r\n\r\n").await.starts_with("HTTP/1.1 500")
+    );
     // The same connection still works.
     assert!(ask(&mut one, hello).await.ends_with("Hello 127.0.0.1."));
     let sent = "POST /count HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n";
@@ -51,7 +53,8 @@ async fn answers_and_stops_politely() {
     assert!(ask(&mut one, long).await.starts_with("HTTP/1.1 413"));
 
     let mut two = TcpStream::connect(address).await.unwrap();
-    let slow = tokio::spawn(async move { ask(&mut two, "GET /slow HTTP/1.1\r\nhost: x\r\n\r\n").await });
+    let slow =
+        tokio::spawn(async move { ask(&mut two, "GET /slow HTTP/1.1\r\nhost: x\r\n\r\n").await });
     sleep(Duration::from_millis(100)).await;
     stop.send(()).unwrap();
     assert!(slow.await.unwrap().ends_with("Finished."));

@@ -44,10 +44,7 @@ enum Form {
 impl Checks {
     pub fn read(attributes: &[Attribute]) -> Result<Self> {
         let checks = attributes.iter().filter(|a| a.path().is_ident("check"));
-        checks
-            .map(|a| a.parse_args())
-            .collect::<Result<_>>()
-            .map(Self)
+        checks.map(|a| a.parse_args()).collect::<Result<_>>().map(Self)
     }
 
     /// Whether anything inside is checked by its own `Validate`.
@@ -57,11 +54,7 @@ impl Checks {
 
     /// One statement for each `#[check(...)]`, all beginning with `field`.
     pub fn write(&self, field: &TokenStream, siblings: Siblings) -> Result<TokenStream> {
-        let calls = self
-            .0
-            .iter()
-            .map(|list| list.write(siblings))
-            .collect::<Result<Vec<_>>>()?;
+        let calls = self.0.iter().map(|list| list.write(siblings)).collect::<Result<Vec<_>>>()?;
         Ok(quote!(#(#field #calls;)*))
     }
 }
@@ -76,11 +69,7 @@ impl List {
 
     fn write(&self, siblings: Siblings) -> Result<TokenStream> {
         let message = self.message.iter().map(|text| quote!(.message(#text)));
-        let checks = self
-            .checks
-            .iter()
-            .map(|c| c.write(siblings))
-            .collect::<Result<Vec<_>>>()?;
+        let checks = self.checks.iter().map(|c| c.write(siblings)).collect::<Result<Vec<_>>>()?;
         Ok(quote!(#(#message)* #(#checks)*))
     }
 }
@@ -120,10 +109,7 @@ impl Check {
 
 impl Parse for List {
     fn parse(input: ParseStream) -> Result<Self> {
-        let mut list = Self {
-            checks: Vec::new(),
-            message: None,
-        };
+        let mut list = Self { checks: Vec::new(), message: None };
         if input.is_empty() {
             let text = "Say what to check, for example `#[check(email)]`.";
             return Err(Error::new(input.span(), text));
@@ -142,10 +128,7 @@ impl Parse for List {
             } else if name == "message" {
                 return Err(Error::new(name.span(), "Write it as `message = \"...\"`."));
             } else {
-                list.checks.push(Check {
-                    form: form(&name, input)?,
-                    name,
-                });
+                list.checks.push(Check { form: form(&name, input)?, name });
             }
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;

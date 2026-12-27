@@ -64,10 +64,7 @@ pub async fn send(server: SocketAddr, bytes: &[u8]) -> Option<Vec<u8>> {
     socket.send(bytes).await.unwrap();
     let mut buffer = vec![0; 65_535];
     let wait = std::time::Duration::from_millis(300);
-    let length = tokio::time::timeout(wait, socket.recv(&mut buffer))
-        .await
-        .ok()?
-        .unwrap();
+    let length = tokio::time::timeout(wait, socket.recv(&mut buffer)).await.ok()?.unwrap();
     buffer.truncate(length);
     Some(buffer)
 }

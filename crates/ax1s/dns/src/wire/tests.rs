@@ -14,38 +14,18 @@ fn every_kind() -> Vec<Record> {
         Data::txt(long),
         Data::Ns("ns1.example.com".into()),
         Data::Soa(Soa::new("ns1.example.com", "a.b@example.com")),
-        Data::Caa(Caa {
-            critical: true,
-            tag: "issue".into(),
-            value: "letsencrypt.org".into(),
-        }),
-        Data::Srv(Srv {
-            priority: 1,
-            weight: 2,
-            port: 443,
-            target: "www.example.com".into(),
-        }),
+        Data::Caa(Caa { critical: true, tag: "issue".into(), value: "letsencrypt.org".into() }),
+        Data::Srv(Srv { priority: 1, weight: 2, port: 443, target: "www.example.com".into() }),
         Data::Ptr("example.com".into()),
-        Data::Other {
-            kind: 65,
-            bytes: vec![0, 1, 2, 255],
-        },
+        Data::Other { kind: 65, bytes: vec![0, 1, 2, 255] },
     ];
-    data.into_iter()
-        .map(|data| Record::new("a.example.com", "5m", data))
-        .collect()
+    data.into_iter().map(|data| Record::new("a.example.com", "5m", data)).collect()
 }
 
 fn write(records: &[Record], limit: usize) -> (Vec<u8>, usize) {
     let mut writer = Writer::new(limit);
-    let count = records
-        .iter()
-        .take_while(|record| writer.record(record).unwrap_or(false))
-        .count();
-    (
-        writer.finish(7, flags::ANSWER, [0, count as u16, 0, 0]),
-        count,
-    )
+    let count = records.iter().take_while(|record| writer.record(record).unwrap_or(false)).count();
+    (writer.finish(7, flags::ANSWER, [0, count as u16, 0, 0]), count)
 }
 
 #[test]
@@ -71,11 +51,7 @@ fn a_record_that_does_not_fit_leaves_nothing_behind() {
     let large = Record::new("big.example.com", "5m", Data::txt("x".repeat(200)));
     let small = Record::new("big.example.com", "5m", Data::A([1, 2, 3, 4].into()));
     assert!(!writer.record(&large).unwrap());
-    assert!(
-        writer
-            .record(&Record::new("a b", "5m", Data::txt("")))
-            .is_err()
-    );
+    assert!(writer.record(&Record::new("a b", "5m", Data::txt(""))).is_err());
     assert!(writer.record(&small).unwrap());
     let bytes = writer.finish(1, 0, [0, 1, 0, 0]);
     assert_eq!(Message::read(&bytes).unwrap().answers, [small]);
@@ -116,10 +92,7 @@ fn pointers_cannot_go_round_or_forward() {
 fn a_time_with_the_highest_bit_is_none() {
     let (mut bytes, _) = write(&[Record::new(".", "5m", Data::txt("x"))], 512);
     bytes[HEADER + 5] = 0x80;
-    assert_eq!(
-        Message::read(&bytes).unwrap().answers[0].ttl,
-        Duration::ZERO
-    );
+    assert_eq!(Message::read(&bytes).unwrap().answers[0].ttl, Duration::ZERO);
 }
 
 /// Pure noise, and real messages with some bytes changed or cut off.
@@ -127,11 +100,7 @@ fn a_time_with_the_highest_bit_is_none() {
 fn any_bytes_can_be_read() {
     let mut random = fastrand::Rng::with_seed(53);
     let query = Message::query(1, "www.example.com", Kind::A, true).unwrap();
-    let good = [
-        write(&every_kind(), 65_535).0,
-        write(&every_kind()[..5], 512).0,
-        query,
-    ];
+    let good = [write(&every_kind(), 65_535).0, write(&every_kind()[..5], 512).0, query];
     let mut understood = 0;
     for round in 0..200_000 {
         let bytes = if round % 3 == 0 {
@@ -160,10 +129,7 @@ fn any_bytes_can_be_read() {
             }
             // Whatever was read can be written again, and then reads the same.
             let (again, count) = write(&message.answers, 65_535);
-            assert_eq!(
-                Message::read(&again).unwrap().answers,
-                message.answers[..count]
-            );
+            assert_eq!(Message::read(&again).unwrap().answers, message.answers[..count]);
         }
     }
     assert!(understood > 10_000, "{understood}");

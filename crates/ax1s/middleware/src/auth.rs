@@ -30,10 +30,7 @@ impl Basic {
     #[track_caller]
     pub fn new(name: &str, password: &str) -> Self {
         assert!(!password.is_empty(), "Basic::new needs a password.");
-        assert!(
-            !name.contains(':'),
-            "The name for Basic::new cannot have a colon in it."
-        );
+        assert!(!name.contains(':'), "The name for Basic::new cannot have a colon in it.");
         Self(base64(format!("{name}:{password}").as_bytes()))
     }
 }
@@ -69,9 +66,7 @@ impl Middleware for Bearer {
 
 fn refuse(how: &'static str) -> Response {
     let mut response = Error::unauthorized("Sign in first.").into_response();
-    response
-        .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static(how));
+    response.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static(how));
     response
 }
 
@@ -79,17 +74,12 @@ fn refuse(how: &'static str) -> Response {
 fn sent<'a>(req: &'a Request, scheme: &str) -> Option<&'a [u8]> {
     let value = req.headers().get(header::AUTHORIZATION)?.as_bytes();
     let space = value.iter().position(|byte| *byte == b' ')?;
-    value[..space]
-        .eq_ignore_ascii_case(scheme.as_bytes())
-        .then(|| value[space..].trim_ascii())
+    value[..space].eq_ignore_ascii_case(scheme.as_bytes()).then(|| value[space..].trim_ascii())
 }
 
 /// Takes the same time wherever the first difference is, so that nobody can guess letter by letter.
 fn same(sent: &[u8], wanted: &[u8]) -> bool {
-    let differences = sent
-        .iter()
-        .zip(wanted)
-        .fold(0, |all, (a, b)| black_box(all | (a ^ b)));
+    let differences = sent.iter().zip(wanted).fold(0, |all, (a, b)| black_box(all | (a ^ b)));
     sent.len() == wanted.len() && differences == 0
 }
 
@@ -113,12 +103,8 @@ mod tests {
 
     #[test]
     fn base64_is_the_usual_one() {
-        for (text, wanted) in [
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foo", "Zm9v"),
-            ("é>?", "w6k+Pw=="),
-        ] {
+        for (text, wanted) in [("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("é>?", "w6k+Pw==")]
+        {
             assert_eq!(base64(text.as_bytes()), wanted);
         }
     }

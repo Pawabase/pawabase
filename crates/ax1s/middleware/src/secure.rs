@@ -29,13 +29,11 @@ impl Secure {
     /// The headers above. `Strict-Transport-Security` is only sent when you ask for it with
     /// [`hsts`](Secure::hsts), and `Content-Security-Policy` with [`csp`](Secure::csp).
     pub fn new() -> Self {
-        Self {
-            headers: Vec::new(),
-        }
-        .set("x-content-type-options", "nosniff")
-        .set("x-frame-options", "DENY")
-        .set("referrer-policy", "strict-origin-when-cross-origin")
-        .set("cross-origin-opener-policy", "same-origin")
+        Self { headers: Vec::new() }
+            .set("x-content-type-options", "nosniff")
+            .set("x-frame-options", "DENY")
+            .set("referrer-policy", "strict-origin-when-cross-origin")
+            .set("cross-origin-opener-policy", "same-origin")
     }
 
     /// Browsers use only HTTPS for this host from now on, for this long.
@@ -51,10 +49,7 @@ impl Secure {
     #[track_caller]
     pub fn hsts_with_subdomains(self, time: impl IntoDuration) -> Self {
         let seconds = time.into_duration().as_secs();
-        self.set(
-            "strict-transport-security",
-            &format!("max-age={seconds}; includeSubDomains"),
-        )
+        self.set("strict-transport-security", &format!("max-age={seconds}; includeSubDomains"))
     }
 
     /// Where a page may load things from: `Content-Security-Policy`.
@@ -100,8 +95,7 @@ impl Secure {
 
     /// Leaves a header out.
     pub fn without(mut self, name: &str) -> Self {
-        self.headers
-            .retain(|(header, _)| !header.as_str().eq_ignore_ascii_case(name));
+        self.headers.retain(|(header, _)| !header.as_str().eq_ignore_ascii_case(name));
         self
     }
 }

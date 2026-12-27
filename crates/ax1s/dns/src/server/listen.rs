@@ -46,10 +46,7 @@ impl Stop {
 impl Bound {
     pub(super) async fn new(addr: impl ToSocketAddrs, shared: Shared) -> Result<Self> {
         let mut failure = None;
-        for addr in lookup_host(addr)
-            .await
-            .or_invalid("This is not an address to listen on.")?
-        {
+        for addr in lookup_host(addr).await.or_invalid("This is not an address to listen on.")? {
             match both(addr).await {
                 Ok((udp, tcp)) => {
                     return Ok(Self {

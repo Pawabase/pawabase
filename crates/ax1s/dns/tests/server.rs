@@ -24,13 +24,7 @@ fn zone() -> Zone {
         .caa("@", "issue", "letsencrypt.org")
         .ns("@", "ns1.example.com")
         .srv("_sip._tcp", 10, 5, 5060, "sip.example.com")
-        .record(
-            "@",
-            Data::Other {
-                kind: 65,
-                bytes: vec![0, 1, 0],
-            },
-        )
+        .record("@", Data::Other { kind: 65, bytes: vec![0, 1, 0] })
         .txt("long", "x".repeat(3000))
         .txt("host.deep", "x")
         .ns("sub", "ns.sub.example.com")
@@ -47,59 +41,27 @@ async fn every_lookup_works() {
     let ips = dns.ip("example.com").await.unwrap();
     assert_eq!(
         ips,
-        [
-            "203.0.113.10".parse::<std::net::IpAddr>().unwrap(),
-            "2001:db8::1".parse().unwrap()
-        ]
+        ["203.0.113.10".parse::<std::net::IpAddr>().unwrap(), "2001:db8::1".parse().unwrap()]
     );
-    assert_eq!(
-        dns.ipv4("WWW.example.com.").await.unwrap(),
-        dns.ipv4("example.com").await.unwrap()
-    );
-    assert_eq!(
-        dns.ipv4("any.thing.example.com").await.unwrap()[0].octets(),
-        [203, 0, 113, 11]
-    );
-    let mail: Vec<String> = dns
-        .mx("example.com")
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|mx| mx.host)
-        .collect();
+    assert_eq!(dns.ipv4("WWW.example.com.").await.unwrap(), dns.ipv4("example.com").await.unwrap());
+    assert_eq!(dns.ipv4("any.thing.example.com").await.unwrap()[0].octets(), [203, 0, 113, 11]);
+    let mail: Vec<String> =
+        dns.mx("example.com").await.unwrap().into_iter().map(|mx| mx.host).collect();
     assert_eq!(mail, ["mail.example.com", "backup.example.com"]);
     assert_eq!(dns.txt("example.com").await.unwrap(), ["v=spf1 -all"]);
-    assert_eq!(
-        dns.cname("www.example.com").await.unwrap().unwrap(),
-        "example.com"
-    );
+    assert_eq!(dns.cname("www.example.com").await.unwrap().unwrap(), "example.com");
     assert_eq!(dns.cname("example.com").await.unwrap(), None);
     assert_eq!(dns.ns("example.com").await.unwrap(), ["ns1.example.com"]);
-    assert_eq!(
-        dns.caa("example.com").await.unwrap()[0].value,
-        "letsencrypt.org"
-    );
-    assert_eq!(
-        dns.srv("_sip._tcp.example.com").await.unwrap()[0].port,
-        5060
-    );
+    assert_eq!(dns.caa("example.com").await.unwrap()[0].value, "letsencrypt.org");
+    assert_eq!(dns.srv("_sip._tcp.example.com").await.unwrap()[0].port, 5060);
     let soa = dns.soa("example.com").await.unwrap().unwrap();
     assert_eq!(
         (soa.server.as_str(), soa.mailbox.as_str()),
         ("ns1.example.com", "hostmaster.example.com")
     );
-    assert_eq!(
-        dns.ptr([203, 0, 113, 10].into()).await.unwrap(),
-        ["example.com"]
-    );
+    assert_eq!(dns.ptr([203, 0, 113, 10].into()).await.unwrap(), ["example.com"]);
     let raw = dns.lookup("example.com", Kind::Other(65)).await.unwrap();
-    assert_eq!(
-        raw[0].data,
-        Data::Other {
-            kind: 65,
-            bytes: vec![0, 1, 0]
-        }
-    );
+    assert_eq!(raw[0].data, Data::Other { kind: 65, bytes: vec![0, 1, 0] });
     assert_eq!(raw[0].ttl, Duration::from_secs(300));
 
     assert!(dns.has_txt("_verify.example.com", "token-1").await.unwrap());
@@ -142,10 +104,7 @@ async fn headers_say_what_is_what() {
 
     // Capitals come back as they were sent, or clients that check them would not believe us.
     let found = ask("eXample.com", 1).await;
-    assert_eq!(
-        (&found[..2], &found[13..20]),
-        (&[0, 9][..], &b"eXample"[..])
-    );
+    assert_eq!((&found[..2], &found[13..20]), (&[0, 9][..], &b"eXample"[..]));
     // An answer, with authority, and we do not look things up for others.
     assert_eq!((found[2] & 0x84, found[3] & 0x80), (0x84, 0));
 
@@ -204,10 +163,7 @@ async fn find(ask: Question) -> Result<Option<Vec<Record>>> {
 
 #[tokio::test]
 async fn a_function_answers_what_no_zone_has() {
-    let server = Server::new()
-        .zone(zone())
-        .answer(find)
-        .answer_within("100ms");
+    let server = Server::new().zone(zone()).answer(find).answer_within("100ms");
     let (addr, _) = run(server).await;
     let dns = Dns::new([addr]).retries(0);
     assert_eq!(dns.txt("Ada.people.test").await.unwrap(), ["hello"]);
@@ -220,10 +176,7 @@ async fn a_function_answers_what_no_zone_has() {
     }
 
     let (addr, _) = run(Server::new().answer(async |_: Question| Answer::refused())).await;
-    assert_eq!(
-        rcode(&send(addr, &question(1, "a.test", 1)).await.unwrap()),
-        5
-    );
+    assert_eq!(rcode(&send(addr, &question(1, "a.test", 1)).await.unwrap()), 5);
 }
 
 #[tokio::test]
@@ -248,11 +201,7 @@ async fn tcp_takes_many_questions_and_lets_go_of_idle_ones() {
 
 #[tokio::test]
 async fn it_stops_and_tells_mistakes_at_the_start() {
-    let bound = Server::new()
-        .zone(zone())
-        .bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let bound = Server::new().zone(zone()).bind("127.0.0.1:0").await.unwrap();
     let (addr, stop) = (bound.addr(), bound.stopper());
     let running = tokio::spawn(bound.run());
     let taken = Server::new().bind(addr).await.err().unwrap();
@@ -261,15 +210,8 @@ async fn it_stops_and_tells_mistakes_at_the_start() {
     running.await.unwrap().unwrap();
     assert!(Server::new().bind(addr).await.is_ok());
 
-    let twice = Server::new()
-        .zone(zone())
-        .zone(zone())
-        .bind("127.0.0.1:0")
-        .await;
+    let twice = Server::new().zone(zone()).zone(zone()).bind("127.0.0.1:0").await;
     assert_eq!(twice.err().unwrap().kind(), ErrorKind::Invalid);
-    let wrong = Server::new()
-        .zone(Zone::new("a b"))
-        .bind("127.0.0.1:0")
-        .await;
+    let wrong = Server::new().zone(Zone::new("a b")).bind("127.0.0.1:0").await;
     assert_eq!(wrong.err().unwrap().kind(), ErrorKind::Invalid);
 }

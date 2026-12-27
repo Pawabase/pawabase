@@ -20,17 +20,13 @@ pub(super) fn refuse(decision: &Decision) -> Response {
     let s = if wait == 1 { "" } else { "s" };
     let message = format!("Too many requests. Try again in {wait} second{s}.");
     let mut response = Error::too_many(message).into_response();
-    response
-        .headers_mut()
-        .insert(header::RETRY_AFTER, wait.into());
+    response.headers_mut().insert(header::RETRY_AFTER, wait.into());
     response
 }
 
 /// With several limits around one route, the one that has the least left is told.
 pub(super) fn write(headers: &mut HeaderMap, rate: Rate, decision: &Decision) {
-    let other = headers
-        .get(REMAINING)
-        .and_then(|left| left.to_str().ok()?.parse::<u64>().ok());
+    let other = headers.get(REMAINING).and_then(|left| left.to_str().ok()?.parse::<u64>().ok());
     if other.is_some_and(|left| left <= decision.remaining) {
         return;
     }

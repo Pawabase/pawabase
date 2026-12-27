@@ -70,13 +70,7 @@ impl Middleware for Log {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        let Self {
-            method,
-            path,
-            route,
-            status,
-            ..
-        } = self;
+        let Self { method, path, route, status, .. } = self;
         let ms = self.start.elapsed().as_micros() as f64 / 1000.0;
         let (id, route) = (self.id.as_deref(), route.as_deref());
         match *status {

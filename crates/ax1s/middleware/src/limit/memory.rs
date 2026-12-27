@@ -48,9 +48,7 @@ impl Memory {
         let [low, high] = [0, 1].map(|i| self.hashers[i].hash_one(key));
         let id = u128::from(high) << 64 | u128::from(low);
         let shard = &self.shards[low as usize % SHARDS];
-        let mut shard = shard
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut shard = shard.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
 
         let free = shard.keys.get(&id).copied();
         let (allowed, owed) = rate.ask(free.unwrap_or(0).saturating_sub(now));
@@ -65,10 +63,7 @@ impl Memory {
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.shards
-            .iter()
-            .map(|shard| shard.lock().unwrap().keys.len())
-            .sum()
+        self.shards.iter().map(|shard| shard.lock().unwrap().keys.len()).sum()
     }
 }
 

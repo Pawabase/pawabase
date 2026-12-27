@@ -74,7 +74,12 @@ fn columns(input: &DeriveInput) -> Result<Vec<(&Ident, Column)>> {
             "The fields need names, because they are matched with columns. Tuples are rows already.",
         ));
     };
-    fields.named.iter().filter_map(|field| Some((field.ident.as_ref()?, column(field)))).map(|(name, column)| Ok((name, column?))).collect()
+    fields
+        .named
+        .iter()
+        .filter_map(|field| Some((field.ident.as_ref()?, column(field))))
+        .map(|(name, column)| Ok((name, column?)))
+        .collect()
 }
 
 fn column(field: &Field) -> Result<Column> {

@@ -20,11 +20,7 @@ impl Writer {
     pub fn new(limit: usize) -> Self {
         let mut out = Vec::with_capacity(limit.min(1024));
         out.resize(HEADER, 0);
-        Self {
-            out,
-            limit,
-            names: HashMap::new(),
-        }
+        Self { out, limit, names: HashMap::new() }
     }
 
     pub fn bytes(&mut self, bytes: &[u8]) {

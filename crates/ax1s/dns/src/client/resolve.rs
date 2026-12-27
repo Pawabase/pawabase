@@ -36,10 +36,7 @@ impl Dns {
             let answer = self.ask(&name, kind).await?;
             match follow(answer, &name, kind)? {
                 Lead::Found(found) => {
-                    return Ok(Found {
-                        keep: found.keep.min(most),
-                        ..found
-                    });
+                    return Ok(Found { keep: found.keep.min(most), ..found });
                 }
                 Lead::To { name: next, keep } => {
                     most = most.min(keep);
@@ -70,11 +67,9 @@ impl Dns {
 
     async fn ask_one(&self, server: SocketAddr, name: &str, kind: Kind) -> Result<Message> {
         let ask = async |edns| {
-            tokio::time::timeout(self.timeout, exchange(server, name, kind, edns))
-                .await
-                .map_err(|_| {
-                    Error::timeout(format!("The DNS server {server} did not answer in time."))
-                })?
+            tokio::time::timeout(self.timeout, exchange(server, name, kind, edns)).await.map_err(
+                |_| Error::timeout(format!("The DNS server {server} did not answer in time.")),
+            )?
         };
         let mut answer = ask(true).await?;
         if matches!(answer.rcode(), rcode::BAD_FORMAT | rcode::NOT_IMPLEMENTED) {
@@ -89,9 +84,7 @@ impl Dns {
             rcode::REFUSED => "REFUSED",
             _ => "it gave an unknown error",
         };
-        Err(Error::unavailable(format!(
-            "{server} could not look up {name}: {why}."
-        )))
+        Err(Error::unavailable(format!("{server} could not look up {name}: {why}.")))
     }
 }
 
@@ -100,10 +93,7 @@ fn is_referral(answer: &Message) -> bool {
     !answer.header.has(flags::RECURSES)
         && !answer.header.has(flags::AUTHORITY)
         && answer.answers.is_empty()
-        && answer
-            .authority
-            .iter()
-            .any(|record| record.kind() == Kind::Ns)
+        && answer.authority.iter().any(|record| record.kind() == Kind::Ns)
 }
 
 /// Goes from the name, over its aliases, to the records. Records of other names do not count.
@@ -115,15 +105,8 @@ fn follow(mut answer: Message, asked: &str, kind: Kind) -> Result<Lead> {
             |record: &Record| record.name == name && (record.kind() == kind || kind == Kind::ANY);
         if answer.answers.iter().any(wanted) {
             answer.answers.retain(wanted);
-            let keep = answer
-                .answers
-                .iter()
-                .map(|record| record.ttl)
-                .fold(keep, Duration::min);
-            return Ok(Lead::Found(Found {
-                records: answer.answers,
-                keep,
-            }));
+            let keep = answer.answers.iter().map(|record| record.ttl).fold(keep, Duration::min);
+            return Ok(Lead::Found(Found { records: answer.answers, keep }));
         }
         let alias = answer.answers.iter().find_map(|record| match &record.data {
             Data::Cname(target) if record.name == name => Some((target.clone(), record.ttl)),
@@ -140,13 +123,10 @@ fn follow(mut answer: Message, asked: &str, kind: Kind) -> Result<Lead> {
 
 /// There are no records at the end: because there are none, or because the server stopped there.
 fn nothing(answer: &Message, asked: &str, name: String, keep: Duration) -> Lead {
-    let soa = answer
-        .authority
-        .iter()
-        .find_map(|record| match &record.data {
-            Data::Soa(soa) => Some(soa.negative_ttl.min(record.ttl)),
-            _ => None,
-        });
+    let soa = answer.authority.iter().find_map(|record| match &record.data {
+        Data::Soa(soa) => Some(soa.negative_ttl.min(record.ttl)),
+        _ => None,
+    });
     let is_final = name == asked
         || soa.is_some()
         || answer.header.has(flags::RECURSES)

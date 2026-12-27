@@ -11,7 +11,7 @@ use crate::{
 };
 use mysql_async::{Opts, OptsBuilder, PoolConstraints, PoolOpts};
 use session::MySession;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 struct MyPool(mysql_async::Pool);
 
@@ -31,7 +31,13 @@ pub(crate) fn connect(options: &Options) -> Result<Arc<dyn Pool>> {
     })?;
     let most = PoolConstraints::new(0, options.connections).unwrap_or_default();
     let builder = OptsBuilder::from_opts(opts)
-        .pool_opts(PoolOpts::new().with_constraints(most).with_reset_connection(false))
+        .pool_opts(
+            PoolOpts::new()
+                .with_constraints(most)
+                .with_reset_connection(false)
+                // Without this every connection is closed after one use.
+                .with_inactive_connection_ttl(Duration::from_secs(300)),
+        )
         // Count the rows that were found, as other databases do, not only those that differ now.
         .client_found_rows(true)
         .stmt_cache_size(256)

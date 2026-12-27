@@ -21,15 +21,10 @@ fn expand(folder: &str) -> Result<proc_macro2::TokenStream, String> {
     let folder = PathBuf::from(root).join(folder);
     let names = files::read(&folder)?;
     let text = |path: PathBuf| {
-        let path = path
-            .to_str()
-            .ok_or("The path of this folder is not plain text.")?;
+        let path = path.to_str().ok_or("The path of this folder is not plain text.")?;
         Ok::<_, String>(LitStr::new(path, Span::call_site()))
     };
-    let paths = names
-        .iter()
-        .map(|name| text(folder.join(name)))
-        .collect::<Result<Vec<_>, _>>()?;
+    let paths = names.iter().map(|name| text(folder.join(name))).collect::<Result<Vec<_>, _>>()?;
     let folder = text(folder)?;
     // `include_str!` also makes Cargo build again when a file changes.
     Ok(quote! {

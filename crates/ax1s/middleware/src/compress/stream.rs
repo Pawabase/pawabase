@@ -30,13 +30,7 @@ pub(super) struct Compressed {
 
 impl Compressed {
     pub(super) fn new(body: Body, encoder: Encoder) -> Self {
-        Self {
-            body,
-            encoder: Some(encoder),
-            rest: Bytes::new(),
-            waiting: false,
-            worked: 0,
-        }
+        Self { body, encoder: Some(encoder), rest: Bytes::new(), waiting: false, worked: 0 }
     }
 
     fn next(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Bytes>>> {

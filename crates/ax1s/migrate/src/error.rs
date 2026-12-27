@@ -9,19 +9,11 @@ pub(crate) fn cause(error: &Error) -> String {
     while let Some(cause) = next {
         let more = cause.to_string();
         if !text.contains(&more) {
-            text = if text.is_empty() {
-                more
-            } else {
-                format!("{text}: {more}")
-            };
+            text = if text.is_empty() { more } else { format!("{text}: {more}") };
         }
         next = cause.source();
     }
-    if text.is_empty() {
-        error.message().to_owned()
-    } else {
-        text
-    }
+    if text.is_empty() { error.message().to_owned() } else { text }
 }
 
 /// Whether we do not know if the database did it.
@@ -31,10 +23,6 @@ pub(crate) fn unsure(error: &Error) -> bool {
 
 /// An error of the database, with the place in the file and what that means.
 pub(crate) fn failed(place: &str, error: &Error, then: &str) -> Error {
-    let kind = if unsure(error) {
-        error.kind()
-    } else {
-        Kind::Internal
-    };
+    let kind = if unsure(error) { error.kind() } else { Kind::Internal };
     Error::new(kind, format!("{place}: {}{then}", cause(error))).code("migration_failed")
 }

@@ -73,10 +73,7 @@ impl Job {
     pub(crate) fn plan(&self, slot: &mut Slot, after: DateTime) {
         slot.next = self.schedule.next(after).map(|planned| {
             let wait = self.jitter.mul_f64(fastrand::f64());
-            (
-                planned,
-                planned.checked_add_signed(delta(wait)).unwrap_or(planned),
-            )
+            (planned, planned.checked_add_signed(delta(wait)).unwrap_or(planned))
         });
     }
 
@@ -90,10 +87,7 @@ impl Job {
             })?,
         };
         done.unwrap_or_else(|panic| {
-            Err(Error::internal(format!(
-                "It panicked: {}",
-                panic_message(&*panic)
-            )))
+            Err(Error::internal(format!("It panicked: {}", panic_message(&*panic))))
         })
     }
 
@@ -105,10 +99,7 @@ impl Job {
         slot.failures += u64::from(result.is_err());
         slot.last_run = Some(started);
         slot.last_took = Some(took);
-        slot.last_error = result
-            .as_ref()
-            .err()
-            .map(|error| error.message().to_owned());
+        slot.last_error = result.as_ref().err().map(|error| error.message().to_owned());
     }
 
     pub(crate) fn state(&self) -> JobState {
@@ -134,6 +125,5 @@ pub(crate) fn delta(duration: Duration) -> chrono::TimeDelta {
 
 fn panic_message(panic: &(dyn Any + Send)) -> &str {
     let text = panic.downcast_ref::<&str>().copied();
-    text.or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("no message")
+    text.or_else(|| panic.downcast_ref::<String>().map(String::as_str)).unwrap_or("no message")
 }

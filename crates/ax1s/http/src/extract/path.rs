@@ -107,7 +107,11 @@ impl<'de> Deserializer<'de> for Reader<'de> {
         visitor.visit_seq(SeqDeserializer::new(self.0.into_iter().map(|(_, value)| value)))
     }
 
-    fn deserialize_tuple<V: Visitor<'de>>(self, size: usize, visitor: V) -> Result<V::Value, Wrong> {
+    fn deserialize_tuple<V: Visitor<'de>>(
+        self,
+        size: usize,
+        visitor: V,
+    ) -> Result<V::Value, Wrong> {
         if size != self.0.len() {
             return Err(de::Error::custom(format!(
                 "{size} values were asked for, and the route has {}",

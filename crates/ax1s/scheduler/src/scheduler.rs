@@ -127,9 +127,7 @@ impl Scheduler {
 
     /// Stops a run of the job before this one after this long. It then counts as failed.
     pub fn timeout(self, most: impl Interval) -> Self {
-        self.change("timeout", length(most), |job, most| {
-            job.timeout = Some(most)
-        })
+        self.change("timeout", length(most), |job, most| job.timeout = Some(most))
     }
 
     /// Starts each run of the job before this one a little later, by chance, up to this long.
@@ -151,9 +149,7 @@ impl Scheduler {
     pub fn lease(mut self, length: impl Interval) -> Self {
         match length.read() {
             Ok(lease) if lease >= SHORTEST_LEASE => self.lease = lease,
-            Ok(_) => self
-                .problems
-                .push(Error::invalid("A lease has to be 100ms or longer.")),
+            Ok(_) => self.problems.push(Error::invalid("A lease has to be 100ms or longer.")),
             Err(error) => self.problems.push(error),
         }
         self
@@ -193,10 +189,8 @@ impl Scheduler {
 
     /// Starts in the background. Every mistake made on the way here is an error now.
     pub fn start(mut self) -> Result<Handle> {
-        let runtime = tokio::runtime::Handle::try_current().or_error(
-            ax1s_core::Kind::Internal,
-            "The scheduler needs to run inside Tokio.",
-        )?;
+        let runtime = tokio::runtime::Handle::try_current()
+            .or_error(ax1s_core::Kind::Internal, "The scheduler needs to run inside Tokio.")?;
         let now = Utc::now().with_timezone(&self.zone);
         let mut names = HashSet::new();
         for job in &mut self.jobs {
@@ -219,14 +213,8 @@ impl Scheduler {
         if let Some(problem) = all(self.problems) {
             return Err(problem);
         }
-        let shared = Shared::new(
-            self.zone,
-            self.jobs,
-            self.claims,
-            self.lease,
-            self.grace,
-            runtime,
-        );
+        let shared =
+            Shared::new(self.zone, self.jobs, self.claims, self.lease, self.grace, runtime);
         Ok(Handle::start(shared))
     }
 
@@ -240,10 +228,7 @@ impl Scheduler {
         // A job with a mistake is kept too, so that what follows it is about the right job.
         let schedule = schedule.unwrap_or_else(|error| {
             self.problems.push(about(&name, error.message()));
-            Schedule::Every {
-                step: Duration::from_secs(1),
-                from: 0,
-            }
+            Schedule::Every { step: Duration::from_secs(1), from: 0 }
         });
         self.jobs.push(Job::new(name, schedule, task));
         self
@@ -261,9 +246,9 @@ impl Scheduler {
                 let problem = about(&job.name, &format!("{option}: {error}"));
                 self.problems.push(problem);
             }
-            (None, _) => self.problems.push(Error::invalid(format!(
-                "Write `{option}` after the job that it is for."
-            ))),
+            (None, _) => self
+                .problems
+                .push(Error::invalid(format!("Write `{option}` after the job that it is for."))),
         }
         self
     }

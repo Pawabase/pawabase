@@ -63,17 +63,10 @@ impl Shared {
         for zone in zones {
             let zone = zone.check()?;
             if let Some(twice) = by_name.insert(zone.name().to_owned(), zone) {
-                return Err(Error::invalid(format!(
-                    "The zone {} is there twice.",
-                    twice.name()
-                )));
+                return Err(Error::invalid(format!("The zone {} is there twice.", twice.name())));
             }
         }
-        Ok(Self {
-            zones: by_name,
-            handler,
-            limits,
-        })
+        Ok(Self { zones: by_name, handler, limits })
     }
 
     /// Answers at once when a zone has the name.
@@ -90,11 +83,7 @@ impl Shared {
             flags: header.flags & (flags::OPCODE | flags::RECURSE),
             question: Vec::new(),
             edns: None,
-            limit: usize::from(if over == Over::Tcp {
-                u16::MAX
-            } else {
-                SMALL_UDP_SIZE
-            }),
+            limit: usize::from(if over == Over::Tcp { u16::MAX } else { SMALL_UDP_SIZE }),
         };
         if header.has(flags::OPCODE) {
             return Step::Send(head.say(rcode::NOT_IMPLEMENTED));
@@ -105,15 +94,9 @@ impl Shared {
         let Some(asked) = message.question else {
             return Step::Send(head.say(rcode::BAD_FORMAT));
         };
-        head.question = bytes
-            .get(HEADER..HEADER + length)
-            .unwrap_or_default()
-            .to_vec();
+        head.question = bytes.get(HEADER..HEADER + length).unwrap_or_default().to_vec();
         if let Some(edns) = message.edns {
-            head.edns = Some(Edns {
-                flags: edns.flags & Edns::SIGNED,
-                ..Edns::new()
-            });
+            head.edns = Some(Edns { flags: edns.flags & Edns::SIGNED, ..Edns::new() });
             if over == Over::Udp {
                 head.limit = usize::from(edns.size.clamp(SMALL_UDP_SIZE, UDP_SIZE));
             }
@@ -132,11 +115,7 @@ impl Shared {
         if self.handler.is_none() {
             return Step::Send(head.say(rcode::REFUSED));
         }
-        let question = Question {
-            name: asked.name,
-            kind: asked.kind,
-            from,
-        };
+        let question = Question { name: asked.name, kind: asked.kind, from };
         Step::Ask(Pending { question, head })
     }
 
@@ -171,11 +150,10 @@ impl Head {
     }
 
     fn answer(&self, answer: &Answer) -> Vec<u8> {
-        self.write(answer.rcode, answer.is_ours, Some(answer))
-            .unwrap_or_else(|error| {
-                tracing::error!(?error, "a DNS record cannot be sent");
-                self.say(rcode::FAILED)
-            })
+        self.write(answer.rcode, answer.is_ours, Some(answer)).unwrap_or_else(|error| {
+            tracing::error!(?error, "a DNS record cannot be sent");
+            self.say(rcode::FAILED)
+        })
     }
 
     fn write(&self, rcode: u16, is_ours: bool, answer: Option<&Answer>) -> Result<Vec<u8>> {
@@ -200,11 +178,7 @@ impl Head {
             }
         }
         if let Some(edns) = self.edns {
-            Edns {
-                rcode: (rcode >> 4) as u8,
-                ..edns
-            }
-            .write(&mut writer);
+            Edns { rcode: (rcode >> 4) as u8, ..edns }.write(&mut writer);
             counts[3] += 1;
         }
         let mut flags = self.flags | flags::ANSWER | rcode & 15;

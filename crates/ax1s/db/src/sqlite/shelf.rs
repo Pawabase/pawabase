@@ -16,11 +16,7 @@ pub struct Shelf {
 
 impl Shelf {
     pub fn new(most: usize, open: impl Fn() -> Result<Connection> + Send + Sync + 'static) -> Self {
-        Self {
-            idle: Arc::default(),
-            room: Arc::new(Semaphore::new(most)),
-            open: Arc::new(open),
-        }
+        Self { idle: Arc::default(), room: Arc::new(Semaphore::new(most)), open: Arc::new(open) }
     }
 
     pub async fn take(&self) -> Result<Taken> {

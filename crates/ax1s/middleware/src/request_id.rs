@@ -32,10 +32,7 @@ pub struct ReqId(Arc<str>);
 impl RequestId {
     /// Uses the header `X-Request-Id`.
     pub fn new() -> Self {
-        Self {
-            header: HeaderName::from_static("x-request-id"),
-            trust: true,
-        }
+        Self { header: HeaderName::from_static("x-request-id"), trust: true }
     }
 
     /// Uses another header.
@@ -44,9 +41,7 @@ impl RequestId {
     /// When this cannot be the name of a header.
     #[track_caller]
     pub fn header(mut self, name: &str) -> Self {
-        self.header = name
-            .parse()
-            .unwrap_or_else(|_| panic!("{name:?} is not a header name."));
+        self.header = name.parse().unwrap_or_else(|_| panic!("{name:?} is not a header name."));
         self
     }
 
@@ -66,10 +61,7 @@ impl Default for RequestId {
 impl Middleware for RequestId {
     async fn call(&self, mut req: Request, next: Next) -> Response {
         let sent = req.headers().get(&self.header).filter(|_| self.trust);
-        let id: Arc<str> = match sent
-            .and_then(|id| id.to_str().ok())
-            .filter(|id| is_sane(id))
-        {
+        let id: Arc<str> = match sent.and_then(|id| id.to_str().ok()).filter(|id| is_sane(id)) {
             Some(id) => id.into(),
             None => Id::new().to_string().into(),
         };
@@ -90,9 +82,7 @@ impl Middleware for RequestId {
 
 fn is_sane(id: &str) -> bool {
     (1..=128).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
 }
 
 impl FromParts for ReqId {

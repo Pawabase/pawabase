@@ -27,7 +27,11 @@ struct Target {
 }
 
 impl Router {
-    pub fn new(routes: Routes, shared: Shared, fallback: Option<Arc<dyn Endpoint>>) -> Result<Self> {
+    pub fn new(
+        routes: Routes,
+        shared: Shared,
+        fallback: Option<Arc<dyn Endpoint>>,
+    ) -> Result<Self> {
         let around = |inner: Vec<Arc<dyn Layer>>, end| {
             let layers = routes.layers.iter().cloned().chain(inner).collect();
             Arc::new(Chain { layers, end })
@@ -70,12 +74,8 @@ impl Router {
     }
 
     pub async fn answer(&self, mut req: Request, peer: Option<SocketAddr>) -> Response {
-        let mut context = Context {
-            shared: self.shared.clone(),
-            peer,
-            route: None,
-            params: SmallVec::new(),
-        };
+        let mut context =
+            Context { shared: self.shared.clone(), peer, route: None, params: SmallVec::new() };
         let chain = match self.find(&req) {
             Some(found) => {
                 context.route = Some(found.value.pattern.clone());
@@ -108,7 +108,8 @@ impl Router {
             let (_, tree) = self.trees.iter().find(|(method, _)| method == wanted)?;
             tree.at(path).ok()
         };
-        of(req.method()).or_else(|| if req.method() == Method::HEAD { of(&Method::GET) } else { None })
+        of(req.method())
+            .or_else(|| if req.method() == Method::HEAD { of(&Method::GET) } else { None })
     }
 
     /// The methods this path does have.

@@ -18,10 +18,7 @@ impl Data {
             Kind::Cname => Data::Cname(from.name()?),
             Kind::Ns => Data::Ns(from.name()?),
             Kind::Ptr => Data::Ptr(from.name()?),
-            Kind::Mx => Data::Mx(Mx {
-                priority: from.u16()?,
-                host: from.name()?,
-            }),
+            Kind::Mx => Data::Mx(Mx { priority: from.u16()?, host: from.name()? }),
             Kind::Txt => Data::Txt(read_text(&mut from)?),
             Kind::Soa => Data::Soa(Soa {
                 server: from.name()?,
@@ -43,16 +40,9 @@ impl Data {
                 port: from.u16()?,
                 target: from.name()?,
             }),
-            Kind::Other(kind) => Data::Other {
-                kind,
-                bytes: from.rest().to_vec(),
-            },
+            Kind::Other(kind) => Data::Other { kind, bytes: from.rest().to_vec() },
         };
-        if from.is_done() {
-            Ok(data)
-        } else {
-            Err(Broken)
-        }
+        if from.is_done() { Ok(data) } else { Err(Broken) }
     }
 }
 
@@ -68,11 +58,7 @@ fn read_text(from: &mut Reader<'_>) -> Result<String, Broken> {
 /// Seconds. A number with the highest bit set counts as none (RFC 2181).
 pub(super) fn read_time(from: &mut Reader<'_>) -> Result<Duration, Broken> {
     let seconds = from.u32()?;
-    let seconds = if seconds > i32::MAX as u32 {
-        0
-    } else {
-        seconds
-    };
+    let seconds = if seconds > i32::MAX as u32 { 0 } else { seconds };
     Ok(Duration::from_secs(u64::from(seconds)))
 }
 

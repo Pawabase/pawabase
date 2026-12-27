@@ -48,11 +48,7 @@ impl Default for Server {
             idle: Duration::from_secs(10),
             answer_within: Duration::from_secs(4),
         };
-        Self {
-            zones: Vec::new(),
-            handler: None,
-            limits,
-        }
+        Self { zones: Vec::new(), handler: None, limits }
     }
 }
 

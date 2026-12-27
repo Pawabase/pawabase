@@ -22,8 +22,9 @@ impl<T: DeserializeOwned> FromRequest for Json<T> {
     async fn from_request(req: Request) -> Result<Self> {
         // A page of another site can send a form or text without asking. JSON it cannot.
         if !req.header("content-type").is_some_and(is_json) {
-            return Err(Error::invalid("Send JSON, with content-type: application/json.")
-                .code("not_json"));
+            return Err(
+                Error::invalid("Send JSON, with content-type: application/json.").code("not_json")
+            );
         }
         let body = req.into_body().bytes(usize::MAX).await?;
         serde_json::from_slice(&body).map(Json).map_err(|error| {

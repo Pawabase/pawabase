@@ -61,10 +61,7 @@ impl Kind {
     pub fn number(self) -> u16 {
         match self {
             Kind::Other(number) => number,
-            named => NAMED
-                .iter()
-                .find(|(kind, ..)| *kind == named)
-                .map_or(0, |(_, n, _)| *n),
+            named => NAMED.iter().find(|(kind, ..)| *kind == named).map_or(0, |(_, n, _)| *n),
         }
     }
 
@@ -76,10 +73,7 @@ impl Kind {
 
 impl From<u16> for Kind {
     fn from(number: u16) -> Self {
-        NAMED
-            .iter()
-            .find(|(_, n, _)| *n == number)
-            .map_or(Kind::Other(number), |(kind, ..)| *kind)
+        NAMED.iter().find(|(_, n, _)| *n == number).map_or(Kind::Other(number), |(kind, ..)| *kind)
     }
 }
 
@@ -97,10 +91,7 @@ impl FromStr for Kind {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        if let Some((kind, ..)) = NAMED
-            .iter()
-            .find(|(.., name)| name.eq_ignore_ascii_case(text))
-        {
+        if let Some((kind, ..)) = NAMED.iter().find(|(.., name)| name.eq_ignore_ascii_case(text)) {
             return Ok(*kind);
         }
         let upper = text.to_ascii_uppercase();

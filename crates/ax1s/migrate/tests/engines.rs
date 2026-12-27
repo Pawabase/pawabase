@@ -16,26 +16,18 @@ async fn on_server(server: usize, test: impl AsyncFnOnce(Db)) {
     let url = std::env::var(key).unwrap_or(default.into());
     let admin = Db::connect(url.as_str()).await.unwrap();
     let name = format!("migrate_{}", Id::new()).to_lowercase();
-    admin
-        .script(&format!("create database {name}"))
-        .await
-        .unwrap();
+    admin.script(&format!("create database {name}")).await.unwrap();
     let own = format!("{}/{name}", url.rsplit_once('/').unwrap().0);
     let db = Db::options(own).connections(12).connect().await.unwrap();
     let test = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(test(db))).await;
     let force = if server == 0 { " with (force)" } else { "" };
-    admin
-        .script(&format!("drop database {name}{force}"))
-        .await
-        .unwrap();
+    admin.script(&format!("drop database {name}{force}")).await.unwrap();
     test.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
 }
 
 async fn on_file(test: impl AsyncFnOnce(Db)) {
     let folder = temporary();
-    let db = Db::connect(format!("sqlite:{}", folder.join("test.db").display()))
-        .await
-        .unwrap();
+    let db = Db::connect(format!("sqlite:{}", folder.join("test.db").display())).await.unwrap();
     test(db).await;
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -60,19 +52,11 @@ macro_rules! everywhere {
 everywhere! { up_down_and_to ten_at_once refusals failures by_hand }
 
 async fn count(db: &Db, what: &str) -> i64 {
-    db.value(Sql::raw(format!("select count(*) from {what}")))
-        .await
-        .unwrap()
+    db.value(Sql::raw(format!("select count(*) from {what}"))).await.unwrap()
 }
 
 async fn states(migrations: &Migrations, db: &Db) -> Vec<State> {
-    migrations
-        .status(db)
-        .await
-        .unwrap()
-        .iter()
-        .map(|status| status.state)
-        .collect()
+    migrations.status(db).await.unwrap().iter().map(|status| status.state).collect()
 }
 
 fn code<T: std::fmt::Debug>(result: Result<T>) -> String {
@@ -85,24 +69,12 @@ async fn up_down_and_to(db: Db) {
     assert_eq!(states(&migrations, &db).await, [Waiting; 3]);
 
     let ran = migrations.up(&db).await.unwrap();
-    assert_eq!(
-        ran.iter().map(|change| change.number).collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
+    assert_eq!(ran.iter().map(|change| change.number).collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(ran[2].name.contains("mysql"), db.engine() == Engine::MySql);
-    assert_eq!(
-        (
-            count(&db, "notes").await,
-            migrations.up(&db).await.unwrap().len()
-        ),
-        (2, 0)
-    );
+    assert_eq!((count(&db, "notes").await, migrations.up(&db).await.unwrap().len()), (2, 0));
 
     let undone = migrations.down(&db, 2).await.unwrap();
-    let undone: Vec<_> = undone
-        .iter()
-        .map(|change| (change.number, change.direction))
-        .collect();
+    let undone: Vec<_> = undone.iter().map(|change| (change.number, change.direction)).collect();
     assert_eq!(undone, [(3, Direction::Down), (2, Direction::Down)]);
     assert_eq!(count(&db, "notes").await, 0);
     assert_eq!(states(&migrations, &db).await, [Done, Waiting, Waiting]);
@@ -131,10 +103,7 @@ async fn ten_at_once(db: Db) {
     assert_eq!((ran, count(&db, "notes").await), (3, 2));
 }
 
-const ONE: (&str, &str) = (
-    "1_one.sql",
-    "create table one (x int);\n-- down\ndrop table one",
-);
+const ONE: (&str, &str) = ("1_one.sql", "create table one (x int);\n-- down\ndrop table one");
 const TWO: (&str, &str) = ("2_two.sql", "create table two (x int);");
 const THREE: (&str, &str) = ("3_three.sql", "create table three (x int);");
 
@@ -148,12 +117,7 @@ async fn refusals(db: Db) {
     let changed = Migrations::new([(ONE.0, "create table one (y int);"), THREE]);
     let error = changed.up(&db).await.unwrap_err();
     assert_eq!(error.code_str(), "migration_changed");
-    assert!(
-        error
-            .message()
-            .starts_with("1_one.sql: changed after it ran"),
-        "{error}"
-    );
+    assert!(error.message().starts_with("1_one.sql: changed after it ran"), "{error}");
     assert_eq!(states(&changed, &db).await, [State::Changed, State::Done]);
 
     // One that is gone, unless it came from a newer program.
@@ -169,16 +133,8 @@ async fn refusals(db: Db) {
     assert_eq!(late.any_order().up(&db).await.unwrap().len(), 1);
 
     // No way back: nothing at all is undone.
-    let error = Migrations::new([ONE, TWO, THREE])
-        .down(&db, 3)
-        .await
-        .unwrap_err();
-    assert!(
-        error
-            .message()
-            .contains("3_three.sql has no `-- down` part"),
-        "{error}"
-    );
+    let error = Migrations::new([ONE, TWO, THREE]).down(&db, 3).await.unwrap_err();
+    assert!(error.message().contains("3_three.sql has no `-- down` part"), "{error}");
     assert_eq!(count(&db, "one").await + count(&db, "three").await, 0);
 
     for files in [
@@ -187,15 +143,9 @@ async fn refusals(db: Db) {
         [("2_a.sql", "select 1"), TWO],
         [("a.sql", "select 1"), TWO],
     ] {
-        assert_eq!(
-            code(Migrations::new(files).table("other").up(&db).await),
-            "invalid"
-        );
+        assert_eq!(code(Migrations::new(files).table("other").up(&db).await), "invalid");
     }
-    assert_eq!(
-        code(Migrations::new([ONE]).table("a; b").up(&db).await),
-        "invalid"
-    );
+    assert_eq!(code(Migrations::new([ONE]).table("a; b").up(&db).await), "invalid");
 }
 
 async fn failures(db: Db) {
@@ -204,10 +154,7 @@ async fn failures(db: Db) {
         "create table two (x int);\ninsert into two values (1);\ninsert into nowhere values (1);",
     );
     let error = half.up(&db).await.unwrap_err();
-    assert!(
-        error.message().starts_with("2_two.sql, line 3: "),
-        "{error}"
-    );
+    assert!(error.message().starts_with("2_two.sql, line 3: "), "{error}");
     assert!(error.message().contains("nowhere"), "{error}");
     assert_eq!(count(&db, "one").await, 0);
     let good = bad("create table two (x int);");
@@ -263,10 +210,7 @@ async fn by_hand(db: Db) {
         assert_eq!(count(&db, "one where x = 5").await, 1);
     }
     if db.engine() == Engine::Sqlite {
-        assert_eq!(
-            count(&db, "pragma_foreign_keys where foreign_keys = 1").await,
-            1
-        );
+        assert_eq!(count(&db, "pragma_foreign_keys where foreign_keys = 1").await, 1);
     }
     special.down(&db, 1).await.unwrap();
 }
@@ -279,11 +223,6 @@ fn a_folder_is_read_while_the_program_runs() {
     std::fs::write(folder.join("notes.txt"), "x").unwrap();
     assert!(Migrations::folder(&folder).is_ok());
     std::fs::write(folder.join("b.sql"), "select 1").unwrap();
-    assert!(
-        Migrations::folder(&folder)
-            .unwrap_err()
-            .message()
-            .contains("b.sql")
-    );
+    assert!(Migrations::folder(&folder).unwrap_err().message().contains("b.sql"));
     std::fs::remove_dir_all(folder).unwrap();
 }

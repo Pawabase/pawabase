@@ -39,23 +39,34 @@ fn app() -> TestApp {
         .get("/", async || "list")
         .get("/{id}", async |Path(id): Path<u64>| Json(User { id, name: "Ada".into() }))
         .post("/", async |Json(user): Json<User>| (Status::CREATED, Json(user)))
-        .get("/{id}/posts/{post}", async |Path((id, post)): Path<(u64, String)>| format!("{id}:{post}"))
+        .get("/{id}/posts/{post}", async |Path((id, post)): Path<(u64, String)>| {
+            format!("{id}:{post}")
+        })
         .wrap(|req, next| tag(req, next, "c"));
     App::new()
         .wrap(|req, next| tag(req, next, "a"))
         .get("/", async || "Hello")
         .at("/users", users)
-        .at("/me", Routes::new().get("/", async |Given(n): Given<Arc<String>>| n.to_string()).wrap(give_user))
+        .at(
+            "/me",
+            Routes::new()
+                .get("/", async |Given(n): Given<Arc<String>>| n.to_string())
+                .wrap(give_user),
+        )
         .get("/files/{*path}", async |Path(path): Path<String>| path)
         .get("/search", async |Query(find): Query<Find>| format!("{} {:?}", find.text, find.page))
         .get("/shared", async |Use(n): Use<i32>, method: Method, req: Request| {
             format!("{n} {method} {}", req.route().unwrap_or_default())
         })
         .get("/panic", async || -> &'static str { panic!("on purpose") })
-        .get("/secret", async || -> Result<String> { Ok(std::fs::read_to_string("/no/such/file")?) })
+        .get("/secret", async || -> Result<String> {
+            Ok(std::fs::read_to_string("/no/such/file")?)
+        })
         .post("/size", async |body: String| body.len().to_string())
         .get("/go", async || Redirect::to("/"))
-        .get("/live", async || Sse::new(stream::iter([1, 2]).map(|n| Event::json(&n).name("n").id(n))))
+        .get("/live", async || {
+            Sse::new(stream::iter([1, 2]).map(|n| Event::json(&n).name("n").id(n)))
+        })
         .get("/headers", async || ([("x-one", "1")], Html("<b>")))
         .wrap(|req, next| tag(req, next, "b"))
         .with(7i32)
@@ -87,11 +98,17 @@ async fn mistakes_are_answered_clearly() {
     let app = app();
     let reply = app.get("/users/x").await;
     assert_eq!(reply.status(), 400);
-    assert!(reply.json::<Value>()["message"].as_str().unwrap().contains("\"x\" is not"), "{reply:?}");
+    assert!(
+        reply.json::<Value>()["message"].as_str().unwrap().contains("\"x\" is not"),
+        "{reply:?}"
+    );
     assert_eq!(app.get("/users/%ff").await.status(), 400);
     assert_eq!(app.get("/search").await.json::<Value>()["error"], "invalid_query");
     assert_eq!(app.post("/users").body("{}").await.json::<Value>()["error"], "not_json");
-    assert_eq!(app.post("/users").json(&json!({"id": 1})).await.json::<Value>()["error"], "invalid_json");
+    assert_eq!(
+        app.post("/users").json(&json!({"id": 1})).await.json::<Value>()["error"],
+        "invalid_json"
+    );
     assert_eq!(app.post("/size").body("x".repeat(1024)).await.text(), "1024");
     assert_eq!(app.post("/size").body("x".repeat(1025)).await.status(), 413);
 

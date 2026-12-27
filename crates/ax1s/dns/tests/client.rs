@@ -56,16 +56,7 @@ async fn answers_that_do_not_belong_to_the_question_are_passed_over() {
             bytes[5] = 0;
             bytes
         };
-        vec![
-            id,
-            other_name,
-            other_kind,
-            no_question,
-            vec![],
-            vec![0; 5],
-            query.to_vec(),
-            good,
-        ]
+        vec![id, other_name, other_kind, no_question, vec![], vec![0; 5], query.to_vec(), good]
     })
     .await;
     assert_eq!(
@@ -86,10 +77,7 @@ async fn answers_from_another_address_are_passed_over() {
         let evil = answer(&buffer[..length], RESOLVER, &[EVIL]);
         let _ = liar.send_to(&evil, from).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        socket
-            .send_to(&answer(&buffer[..length], RESOLVER, &[GOOD]), from)
-            .await
-            .unwrap();
+        socket.send_to(&answer(&buffer[..length], RESOLVER, &[GOOD]), from).await.unwrap();
     });
     let found = Dns::new([server]).ipv4("bank.test").await.unwrap();
     assert_eq!(found, [std::net::Ipv4Addr::from(GOOD)]);
@@ -126,19 +114,11 @@ async fn the_next_server_is_asked_when_one_fails() {
     assert_eq!(error.kind(), ErrorKind::Unavailable);
     assert!(error.message().contains("SERVFAIL"), "{error}");
 
-    let error = Dns::new([silent])
-        .timeout("20ms")
-        .retries(2)
-        .ipv4("a.test")
-        .await
-        .unwrap_err();
+    let error = Dns::new([silent]).timeout("20ms").retries(2).ipv4("a.test").await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Timeout);
     assert_eq!(silent_count.load(Ordering::SeqCst), 1 + 3);
 
-    let nobody = Dns::new([] as [SocketAddr; 0])
-        .ipv4("a.test")
-        .await
-        .unwrap_err();
+    let nobody = Dns::new([] as [SocketAddr; 0]).ipv4("a.test").await.unwrap_err();
     assert_eq!(nobody.kind(), ErrorKind::Unavailable);
     let wrong = Dns::new([good]).txt("not a name").await.unwrap_err();
     assert_eq!(wrong.kind(), ErrorKind::Invalid);
@@ -180,16 +160,8 @@ async fn answers_are_kept_unless_told_not_to() {
 #[tokio::test]
 async fn an_alias_into_another_zone_is_followed() {
     let (server, _) = run(Server::new()
-        .zone(
-            Zone::new("one.test")
-                .cname("www", "app.two.test")
-                .cname("round", "round.two.test"),
-        )
-        .zone(
-            Zone::new("two.test")
-                .a("app", GOOD)
-                .cname("round", "round.one.test"),
-        ))
+        .zone(Zone::new("one.test").cname("www", "app.two.test").cname("round", "round.two.test"))
+        .zone(Zone::new("two.test").a("app", GOOD).cname("round", "round.one.test")))
     .await;
     let dns = Dns::new([server]);
     let records = dns.lookup("www.one.test", Kind::A).await.unwrap();

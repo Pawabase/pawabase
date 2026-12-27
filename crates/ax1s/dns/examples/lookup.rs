@@ -14,15 +14,7 @@ async fn main() -> Result {
         }
         return Ok(());
     }
-    for kind in [
-        Kind::A,
-        Kind::Aaaa,
-        Kind::Mx,
-        Kind::Txt,
-        Kind::Ns,
-        Kind::Soa,
-        Kind::Caa,
-    ] {
+    for kind in [Kind::A, Kind::Aaaa, Kind::Mx, Kind::Txt, Kind::Ns, Kind::Soa, Kind::Caa] {
         for record in dns.lookup(&name, kind).await? {
             println!("{record}");
         }

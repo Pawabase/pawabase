@@ -152,8 +152,10 @@ impl Db {
     async fn session(&self, purpose: Use) -> Result<Box<dyn Session>> {
         match tokio::time::timeout(self.timeout, self.pool.session(purpose)).await {
             Ok(session) => session,
-            Err(_) => Err(Error::unavailable("No connection to the database came free in time.")
-                .code("busy")),
+            Err(_) => {
+                Err(Error::unavailable("No connection to the database came free in time.")
+                    .code("busy"))
+            }
         }
     }
 

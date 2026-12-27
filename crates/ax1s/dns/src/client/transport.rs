@@ -31,27 +31,21 @@ pub(super) async fn exchange(
     let id = random_id()?;
     let query = Message::query(id, name, kind, edns)?;
     let expected = Expected { id, name, kind };
-    let mut answer = udp(server, &query, &expected)
-        .await
-        .or_unavailable(unreachable())?;
+    let mut answer = udp(server, &query, &expected).await.or_unavailable(unreachable())?;
     let cut = Header::read(&mut Reader::new(&answer)).is_ok_and(|header| header.has(flags::CUT));
     if cut {
         answer = tcp(server, &query).await.or_unavailable(unreachable())?;
     }
     if !expected.fits(&answer) {
-        return Err(Error::unavailable(format!(
-            "{server} answered another question."
-        )));
+        return Err(Error::unavailable(format!("{server} answered another question.")));
     }
     Message::read(&answer).or_unavailable(format!("{server} sent an answer that is broken."))
 }
 
 fn random_id() -> Result<u16> {
     // `fastrand` would do for speed, but its next numbers can be worked out.
-    let number = getrandom::u32().or_error(
-        ax1s_core::Kind::Internal,
-        "This computer gives no random numbers.",
-    )?;
+    let number = getrandom::u32()
+        .or_error(ax1s_core::Kind::Internal, "This computer gives no random numbers.")?;
     Ok(number as u16)
 }
 
@@ -75,10 +69,7 @@ impl Expected<'_> {
         }
         if header.counts[0] == 0 {
             // Some servers leave out the question when they say no. Never when they say something.
-            return Ok(!matches!(
-                header.flags & 15,
-                rcode::OK | rcode::NO_SUCH_NAME
-            ));
+            return Ok(!matches!(header.flags & 15, rcode::OK | rcode::NO_SUCH_NAME));
         }
         let asked = Asked::read(&mut from)?;
         Ok(asked.name == self.name && asked.kind == self.kind && asked.class == IN)
@@ -102,11 +93,7 @@ async fn udp(server: SocketAddr, query: &[u8], expected: &Expected<'_>) -> io::R
 
 /// A socket on a port nobody can guess.
 async fn random_port(v4: bool) -> io::Result<UdpSocket> {
-    let ip: IpAddr = if v4 {
-        Ipv4Addr::UNSPECIFIED.into()
-    } else {
-        Ipv6Addr::UNSPECIFIED.into()
-    };
+    let ip: IpAddr = if v4 { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
     for _ in 0..4 {
         let Ok(number) = getrandom::u32() else { break };
         // From 32768 up, where systems pick ports for programs that do not care.

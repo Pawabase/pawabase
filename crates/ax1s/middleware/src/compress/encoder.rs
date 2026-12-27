@@ -15,10 +15,7 @@ const BUFFER: usize = 4096;
 
 impl Encoder {
     pub(super) fn gzip(level: u32) -> Self {
-        Self::Gzip(Box::new(GzEncoder::new(
-            Vec::new(),
-            flate2::Compression::new(level),
-        )))
+        Self::Gzip(Box::new(GzEncoder::new(Vec::new(), flate2::Compression::new(level))))
     }
 
     pub(super) fn brotli(quality: u32) -> Self {

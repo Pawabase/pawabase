@@ -8,6 +8,8 @@ license.workspace = true
 
 [features]
 redis = ["dep:redis", "dep:sha2"]
+# Encrypted connections to Redis: `rediss://…`
+tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
 
 [dependencies]
 ax1s-core.workspace = true
@@ -18,6 +20,7 @@ flate2.workspace = true
 futures-core.workspace = true
 http-body.workspace = true
 redis = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true

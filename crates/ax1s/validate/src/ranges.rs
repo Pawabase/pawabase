@@ -37,20 +37,11 @@ macro_rules! lengths {
         })*
     };
 }
-lengths!(
-    Range<usize>,
-    RangeInclusive<usize>,
-    RangeFrom<usize>,
-    RangeToInclusive<usize>
-);
+lengths!(Range<usize>, RangeInclusive<usize>, RangeFrom<usize>, RangeToInclusive<usize>);
 
 /// `Must be 2 to 50 characters.` or `Must have at least 1 item.`
 pub(crate) fn say_length((least, most): (usize, usize), characters: bool) -> Cow<'static, str> {
-    let (verb, thing) = if characters {
-        ("be", "character")
-    } else {
-        ("have", "item")
-    };
+    let (verb, thing) = if characters { ("be", "character") } else { ("have", "item") };
     let (amount, last) = match (least, most) {
         (least, most) if least == most => (format!("exactly {least}"), least),
         (least, usize::MAX) => (format!("at least {least}"), least),

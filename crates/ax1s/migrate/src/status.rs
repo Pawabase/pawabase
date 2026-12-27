@@ -77,15 +77,9 @@ pub(crate) fn of(files: &[Migration], records: &[Record]) -> Vec<Status> {
             status(file.number, &file.file, state, record)
         })
         .collect();
-    let gone = records
-        .iter()
-        .filter(|record| !files.iter().any(|f| f.number == record.number));
+    let gone = records.iter().filter(|record| !files.iter().any(|f| f.number == record.number));
     all.extend(gone.map(|record| {
-        let state = if record.took_ms.is_none() {
-            State::Unfinished
-        } else {
-            State::Missing
-        };
+        let state = if record.took_ms.is_none() { State::Unfinished } else { State::Missing };
         status(record.number, &record.name, state, Some(record))
     }));
     all.sort_by_key(|status| status.number);

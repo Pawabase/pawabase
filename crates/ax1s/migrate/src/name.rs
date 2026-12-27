@@ -37,19 +37,13 @@ fn read(file: &str) -> Option<FileName> {
     };
     let (number, name) = stem.split_once('_')?;
     let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
-    let letters = name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    let letters = name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
     if !digits || name.is_empty() || name.len() > LONGEST || !letters {
         return None;
     }
     // Zero is what `to` takes for "before the first one".
     let number = number.parse().ok().filter(|number| *number > 0)?;
-    Some(FileName {
-        number,
-        name: name.to_owned(),
-        engine,
-    })
+    Some(FileName { number, name: name.to_owned(), engine })
 }
 
 #[cfg(test)]
@@ -61,10 +55,7 @@ mod tests {
         let name = parse("0003_index.postgres.sql").unwrap();
         assert_eq!((name.number, name.name.as_str()), (3, "index"));
         assert_eq!(name.engine, Some(Engine::Postgres));
-        assert_eq!(
-            parse("20261227103000_add-a_b.sql").unwrap().number,
-            20_261_227_103_000
-        );
+        assert_eq!(parse("20261227103000_add-a_b.sql").unwrap().number, 20_261_227_103_000);
         for wrong in [
             "users.sql",
             "0001.sql",

@@ -20,11 +20,7 @@ async fn nothing() -> Result {
 }
 
 fn state(handle: &Handle, name: &str) -> JobState {
-    handle
-        .list()
-        .into_iter()
-        .find(|job| job.name == name)
-        .unwrap()
+    handle.list().into_iter().find(|job| job.name == name).unwrap()
 }
 
 /// Waits until this is so, and fails if it never is.
@@ -68,13 +64,7 @@ async fn every_mistake_is_told_at_the_start() {
     ] {
         assert!(text.contains(part), "{part:?} is not in:\n{text}");
     }
-    assert!(
-        Scheduler::new()
-            .every("0s", "a", nothing)
-            .run()
-            .await
-            .is_err()
-    );
+    assert!(Scheduler::new().every("0s", "a", nothing).run().await.is_err());
 }
 
 #[test]
@@ -97,10 +87,7 @@ async fn a_run_that_is_going_is_not_started_again() {
             }
         }
     };
-    let handle = Scheduler::new()
-        .every("20ms", "slow", work)
-        .start()
-        .unwrap();
+    let handle = Scheduler::new().every("20ms", "slow", work).start().unwrap();
     until("running", || state(&handle, "slow").running).await;
     assert!(!handle.trigger("slow"));
     sleep(ms(400)).await;
@@ -113,13 +100,9 @@ async fn a_run_that_is_going_is_not_started_again() {
 #[tokio::test]
 async fn failures_panics_and_timeouts_are_written_down_and_it_goes_on() {
     let handle = Scheduler::new()
-        .every("20ms", "fails", || async {
-            Err(Error::conflict("No paper."))
-        })
+        .every("20ms", "fails", || async { Err(Error::conflict("No paper.")) })
         .every("20ms", "panics", || async { panic!("oh {}", "no") })
-        .every("20ms", "panics early", || -> std::future::Ready<Result> {
-            panic!("early")
-        })
+        .every("20ms", "panics early", || -> std::future::Ready<Result> { panic!("early") })
         .every("20ms", "hangs", || async {
             std::future::pending::<()>().await;
             Ok(())
@@ -128,10 +111,7 @@ async fn failures_panics_and_timeouts_are_written_down_and_it_goes_on() {
         .every("20ms", "fine", nothing)
         .start()
         .unwrap();
-    until("two of each", || {
-        handle.list().iter().all(|job| job.runs >= 2)
-    })
-    .await;
+    until("two of each", || handle.list().iter().all(|job| job.runs >= 2)).await;
     for (name, error) in [
         ("fails", "No paper."),
         ("panics", "It panicked: oh no"),
@@ -193,11 +173,7 @@ async fn once_is_once_and_jitter_makes_it_later() {
         .once("30ms", "warm up", nothing)
         .every("100ms", "spread", |run: Run| async move {
             let late = chrono::Utc::now().signed_duration_since(run.planned);
-            if late.num_milliseconds() < 0 {
-                Err(Error::internal("Too early."))
-            } else {
-                Ok(())
-            }
+            if late.num_milliseconds() < 0 { Err(Error::internal("Too early.")) } else { Ok(()) }
         })
         .jitter("50ms")
         .start()
@@ -217,39 +193,17 @@ async fn stopping_lets_runs_finish_or_cuts_them_off() {
             Ok(())
         }
     };
-    let patient = Scheduler::new()
-        .every("10ms", "slow", slow(150))
-        .start()
-        .unwrap();
-    let strict = Scheduler::new()
-        .every("10ms", "slow", slow(60_000))
-        .grace("50ms");
+    let patient = Scheduler::new().every("10ms", "slow", slow(150)).start().unwrap();
+    let strict = Scheduler::new().every("10ms", "slow", slow(60_000)).grace("50ms");
     let strict = strict.start().unwrap();
-    until("running", || {
-        state(&patient, "slow").running && state(&strict, "slow").running
-    })
-    .await;
+    until("running", || state(&patient, "slow").running && state(&strict, "slow").running).await;
 
     let start = Instant::now();
     tokio::join!(patient.stop(), strict.stop());
     assert!(start.elapsed() < ms(1500));
-    assert_eq!(
-        (
-            state(&patient, "slow").runs,
-            state(&patient, "slow").failures
-        ),
-        (1, 0)
-    );
-    assert!(
-        state(&strict, "slow")
-            .last_error
-            .unwrap()
-            .contains("cut off")
-    );
+    assert_eq!((state(&patient, "slow").runs, state(&patient, "slow").failures), (1, 0));
+    assert!(state(&strict, "slow").last_error.unwrap().contains("cut off"));
 
-    let done = Scheduler::new()
-        .every("10ms", "a", nothing)
-        .run_until(sleep(ms(30)))
-        .await;
+    let done = Scheduler::new().every("10ms", "a", nothing).run_until(sleep(ms(30))).await;
     assert!(done.is_ok());
 }

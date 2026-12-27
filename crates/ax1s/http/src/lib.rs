@@ -38,7 +38,9 @@ pub use chain::{Middleware, Next};
 pub use context::RequestExt;
 #[cfg(feature = "validate")]
 pub use extract::Valid;
-pub use extract::{Form, FromParts, FromRequest, Given, Path, Peer, Query, Use, ViaParts, ViaRequest};
+pub use extract::{
+    Form, FromParts, FromRequest, Given, Path, Peer, Query, Use, ViaParts, ViaRequest,
+};
 pub use handler::Handler;
 pub use http::{
     HeaderMap, HeaderName, HeaderValue, Method, StatusCode as Status, Uri, header, request::Parts,

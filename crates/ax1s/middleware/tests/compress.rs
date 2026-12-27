@@ -19,39 +19,24 @@ fn text() -> String {
 fn app() -> TestApp {
     App::new()
         .wrap(Compress::new())
-        .get("/text", async || {
-            (
-                [("etag", "\"one\""), ("content-type", "text/plain")],
-                text(),
-            )
-        })
+        .get("/text", async || ([("etag", "\"one\""), ("content-type", "text/plain")], text()))
         .get("/small", async || "small")
-        .get("/events", async || {
-            ([("content-type", "text/event-stream")], text())
-        })
-        .get("/picture", async || {
-            ([("content-type", "image/png")], text())
-        })
-        .get("/secret", async || {
-            ([("cache-control", "private, no-transform")], text())
-        })
+        .get("/events", async || ([("content-type", "text/event-stream")], text()))
+        .get("/picture", async || ([("content-type", "image/png")], text()))
+        .get("/secret", async || ([("cache-control", "private, no-transform")], text()))
         .get("/done", async || ([("content-encoding", "zstd")], text()))
         .test()
 }
 
 fn unzip(bytes: &[u8]) -> String {
     let mut text = String::new();
-    flate2::read::GzDecoder::new(bytes)
-        .read_to_string(&mut text)
-        .unwrap();
+    flate2::read::GzDecoder::new(bytes).read_to_string(&mut text).unwrap();
     text
 }
 
 fn unbrotli(bytes: &[u8]) -> String {
     let mut text = String::new();
-    brotli::Decompressor::new(bytes, 4096)
-        .read_to_string(&mut text)
-        .unwrap();
+    brotli::Decompressor::new(bytes, 4096).read_to_string(&mut text).unwrap();
     text
 }
 
@@ -65,11 +50,7 @@ async fn both_ways_give_the_same_text() {
         assert_eq!(reply.header("vary"), Some("accept-encoding"));
         assert_eq!(reply.header("etag"), Some("W/\"one\""));
         assert!(reply.bytes().len() < text().len() / 2);
-        let plain = if name == "br" {
-            unbrotli(reply.bytes())
-        } else {
-            unzip(reply.bytes())
-        };
+        let plain = if name == "br" { unbrotli(reply.bytes()) } else { unzip(reply.bytes()) };
         assert!(plain == text());
     }
 }
@@ -131,11 +112,7 @@ async fn a_slow_stream_is_not_held_back() {
             })
             .test();
         let reply = app.get("/").header("accept-encoding", accept).await;
-        let plain = if accept == "br" {
-            unbrotli(reply.bytes())
-        } else {
-            unzip(reply.bytes())
-        };
+        let plain = if accept == "br" { unbrotli(reply.bytes()) } else { unzip(reply.bytes()) };
         assert_eq!(plain, "{\"n\":0}\n{\"n\":1}\n{\"n\":2}\n");
         assert!(pieces.lock().unwrap().len() >= 3, "{accept}");
     }

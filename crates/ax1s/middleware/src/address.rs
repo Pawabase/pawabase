@@ -22,13 +22,8 @@ pub fn client_ip(req: &Request, proxies: usize) -> Option<IpAddr> {
 
 /// `1.2.3.4`, `1.2.3.4:80`, `::1` or `[::1]:80`.
 fn read(text: &str) -> Option<IpAddr> {
-    let bare = text
-        .strip_prefix('[')
-        .and_then(|text| text.strip_suffix(']'))
-        .unwrap_or(text);
-    bare.parse()
-        .ok()
-        .or_else(|| text.parse::<SocketAddr>().ok().map(|address| address.ip()))
+    let bare = text.strip_prefix('[').and_then(|text| text.strip_suffix(']')).unwrap_or(text);
+    bare.parse().ok().or_else(|| text.parse::<SocketAddr>().ok().map(|address| address.ip()))
 }
 
 #[cfg(test)]
@@ -39,8 +34,7 @@ mod tests {
     fn ip(headers: &[&str], proxies: usize) -> Option<String> {
         let mut req = Request::new(Body::empty());
         for value in headers {
-            req.headers_mut()
-                .append("x-forwarded-for", value.parse().unwrap());
+            req.headers_mut().append("x-forwarded-for", value.parse().unwrap());
         }
         client_ip(&req, proxies).map(|ip| ip.to_string())
     }

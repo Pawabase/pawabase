@@ -37,11 +37,7 @@ pub struct Compress {
 impl Compress {
     /// Brotli with quality 4 and gzip with level 6: small enough, and quick.
     pub fn new() -> Self {
-        Self {
-            min: 1024,
-            gzip: 6,
-            brotli: 4,
-        }
+        Self { min: 1024, gzip: 6, brotli: 4 }
     }
 
     /// Leaves answers alone that are smaller than this.
@@ -113,10 +109,7 @@ impl Middleware for Compress {
 
 /// Text of some kind. Everything else is mostly small already.
 fn shrinks(content_type: &HeaderValue) -> bool {
-    let text = content_type
-        .to_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let text = content_type.to_str().unwrap_or_default().to_ascii_lowercase();
     let kind = text.split(';').next().unwrap_or_default().trim();
     let text_like = kind.starts_with("text/") && kind != "text/event-stream";
     text_like
@@ -139,20 +132,13 @@ fn shrinks(content_type: &HeaderValue) -> bool {
 }
 
 fn says(headers: &HeaderMap, name: header::HeaderName, word: &str) -> bool {
-    let values = headers
-        .get_all(name)
-        .iter()
-        .filter_map(|value| value.to_str().ok());
-    values
-        .flat_map(|value| value.split(','))
-        .any(|one| one.trim().eq_ignore_ascii_case(word))
+    let values = headers.get_all(name).iter().filter_map(|value| value.to_str().ok());
+    values.flat_map(|value| value.split(',')).any(|one| one.trim().eq_ignore_ascii_case(word))
 }
 
 /// The bytes are not the same any more, so a strong tag would be a lie.
 fn weaken_etag(headers: &mut HeaderMap) {
-    let Some(tag) = headers
-        .get(header::ETAG)
-        .filter(|tag| !tag.as_bytes().starts_with(b"W/"))
+    let Some(tag) = headers.get(header::ETAG).filter(|tag| !tag.as_bytes().starts_with(b"W/"))
     else {
         return;
     };

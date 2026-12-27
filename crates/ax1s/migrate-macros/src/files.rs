@@ -49,13 +49,8 @@ fn parse(file: &str) -> Option<Name<'_>> {
     };
     let (number, name) = stem.split_once('_')?;
     let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
-    let letters = name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
-    let number = number
-        .parse()
-        .ok()
-        .filter(|n| *n > 0 && *n <= i64::MAX as u64)?;
+    let letters = name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    let number = number.parse().ok().filter(|n| *n > 0 && *n <= i64::MAX as u64)?;
     (digits && letters && (1..=200).contains(&name.len())).then_some((number, name, engine))
 }
 
@@ -64,32 +59,15 @@ mod tests {
     use super::*;
 
     fn all(names: &[&str]) -> Result<(), String> {
-        check(
-            &names
-                .iter()
-                .map(|name| name.to_string())
-                .collect::<Vec<_>>(),
-        )
+        check(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>())
     }
 
     #[test]
     fn wrong_names_and_doubled_numbers_are_told() {
         assert!(
-            all(&[
-                "0001_a.sql",
-                "0002_b.sql",
-                "0002_b.mysql.sql",
-                "10_c-d.sqlite.sql"
-            ])
-            .is_ok()
+            all(&["0001_a.sql", "0002_b.sql", "0002_b.mysql.sql", "10_c-d.sqlite.sql"]).is_ok()
         );
-        for wrong in [
-            "users.sql",
-            "0000_a.sql",
-            "0001_.sql",
-            "0001_a.oracle.sql",
-            "1_a.SQL",
-        ] {
+        for wrong in ["users.sql", "0000_a.sql", "0001_.sql", "0001_a.oracle.sql", "1_a.SQL"] {
             assert!(all(&[wrong]).unwrap_err().contains(wrong), "{wrong}");
         }
         for (one, two) in [
@@ -97,10 +75,7 @@ mod tests {
             ("0001_a.sql", "0001_b.sql"),
             ("0001_a.mysql.sql", "0001_b.sqlite.sql"),
         ] {
-            assert!(
-                all(&[one, two]).unwrap_err().contains("same number"),
-                "{one} {two}"
-            );
+            assert!(all(&[one, two]).unwrap_err().contains("same number"), "{one} {two}");
         }
     }
 }

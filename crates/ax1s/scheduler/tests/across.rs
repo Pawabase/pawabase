@@ -28,12 +28,7 @@ fn server(claims: Arc<dyn Claims>, log: &Log, takes: u64) -> Handle {
             Ok(())
         }
     };
-    Scheduler::new()
-        .once_across(claims)
-        .lease("300ms")
-        .every("100ms", "job", work)
-        .start()
-        .unwrap()
+    Scheduler::new().once_across(claims).lease("300ms").every("100ms", "job", work).start().unwrap()
 }
 
 fn runs(handle: &Handle) -> u64 {
@@ -51,21 +46,12 @@ async fn rules(claims: &dyn Claims) {
     let claim = |time| Claim::new("rules", time, ms(900));
     let first = claim(Some(1000));
     assert_eq!(claims.claim(&first).await.unwrap(), Answer::Yours);
-    assert_eq!(
-        claims.claim(&claim(Some(1000))).await.unwrap(),
-        Answer::Taken
-    );
-    assert_eq!(
-        claims.claim(&claim(Some(2000))).await.unwrap(),
-        Answer::Busy
-    );
+    assert_eq!(claims.claim(&claim(Some(1000))).await.unwrap(), Answer::Taken);
+    assert_eq!(claims.claim(&claim(Some(2000))).await.unwrap(), Answer::Busy);
     assert_eq!(claims.claim(&claim(None)).await.unwrap(), Answer::Busy);
 
     claims.release(&first).await.unwrap();
-    assert_eq!(
-        claims.claim(&claim(Some(1000))).await.unwrap(),
-        Answer::Taken
-    );
+    assert_eq!(claims.claim(&claim(Some(1000))).await.unwrap(), Answer::Taken);
     // Being busy did not use up the time.
     let second = claim(Some(2000));
     assert_eq!(claims.claim(&second).await.unwrap(), Answer::Yours);
@@ -74,10 +60,7 @@ async fn rules(claims: &dyn Claims) {
     sleep(ms(500)).await;
     assert!(claims.extend(&second).await.unwrap());
     sleep(ms(500)).await;
-    assert_eq!(
-        claims.claim(&claim(Some(3000))).await.unwrap(),
-        Answer::Busy
-    );
+    assert_eq!(claims.claim(&claim(Some(3000))).await.unwrap(), Answer::Busy);
     sleep(ms(500)).await;
     let third = claim(Some(3000));
     assert_eq!(claims.claim(&third).await.unwrap(), Answer::Yours);
@@ -91,14 +74,9 @@ async fn rules(claims: &dyn Claims) {
 
 /// Of twenty that ask at the same moment, one gets it.
 async fn race(claims: &dyn Claims) {
-    let all: Vec<Claim> = (0..20)
-        .map(|_| Claim::new("race", Some(7), ms(5000)))
-        .collect();
+    let all: Vec<Claim> = (0..20).map(|_| Claim::new("race", Some(7), ms(5000))).collect();
     let answers = futures_util::future::join_all(all.iter().map(|c| claims.claim(c))).await;
-    let yours = answers
-        .into_iter()
-        .filter(|a| matches!(a, Ok(Answer::Yours)))
-        .count();
+    let yours = answers.into_iter().filter(|a| matches!(a, Ok(Answer::Yours))).count();
     assert_eq!(yours, 1);
 }
 
@@ -169,37 +147,20 @@ async fn without_the_store_nothing_runs_but_the_scheduler_goes_on() {
 async fn redis() {
     let url = std::env::var("AX1S_REDIS").unwrap_or("redis://127.0.0.1:15502".into());
     let prefix = format!("test:scheduler:{}", ax1s_core::Id::new());
-    let claims = ax1s_scheduler::Redis::connect(&url)
-        .await
-        .unwrap()
-        .prefix(&prefix);
+    let claims = ax1s_scheduler::Redis::connect(&url).await.unwrap().prefix(&prefix);
     check(claims).await;
 
     // Every key ends by itself. The test only does not wait for it.
-    let mut connection = redis::Client::open(url)
-        .unwrap()
-        .get_multiplexed_async_connection()
-        .await
-        .unwrap();
+    let mut connection =
+        redis::Client::open(url).unwrap().get_multiplexed_async_connection().await.unwrap();
     let pattern = format!("{prefix}:*");
-    let keys: Vec<String> = redis::cmd("KEYS")
-        .arg(pattern)
-        .query_async(&mut connection)
-        .await
-        .unwrap();
+    let keys: Vec<String> =
+        redis::cmd("KEYS").arg(pattern).query_async(&mut connection).await.unwrap();
     assert!(!keys.is_empty());
     for key in keys {
-        let ttl: i64 = redis::cmd("PTTL")
-            .arg(&key)
-            .query_async(&mut connection)
-            .await
-            .unwrap();
+        let ttl: i64 = redis::cmd("PTTL").arg(&key).query_async(&mut connection).await.unwrap();
         assert!(ttl > 0 || ttl == -2, "{key} never ends");
-        let _: i64 = redis::cmd("DEL")
-            .arg(&key)
-            .query_async(&mut connection)
-            .await
-            .unwrap();
+        let _: i64 = redis::cmd("DEL").arg(&key).query_async(&mut connection).await.unwrap();
     }
 }
 
@@ -212,10 +173,7 @@ async fn database(url: String) {
     let claims = || ax1s_scheduler::Database::new(&db).table(&table);
     let servers: Vec<_> = (0..8).map(|_| claims()).collect();
     let answers = servers.iter().enumerate().map(|(n, claims)| async move {
-        claims
-            .claim(&Claim::new(format!("start {n}"), Some(1), ms(5000)))
-            .await
-            .unwrap()
+        claims.claim(&Claim::new(format!("start {n}"), Some(1), ms(5000))).await.unwrap()
     });
     let answers = futures_util::future::join_all(answers).await;
     assert_eq!(answers, [Answer::Yours; 8]);
@@ -225,21 +183,14 @@ async fn database(url: String) {
     old.remember = ms(1);
     servers[0].claim(&old).await.unwrap();
     sleep(ms(50)).await;
-    claims()
-        .claim(&Claim::new("new", None, ms(1)))
-        .await
-        .unwrap();
+    claims().claim(&Claim::new("new", None, ms(1))).await.unwrap();
     for table in [format!("{table}_times"), format!("{table}_leases")] {
         let left = format!("select count(*) from {table} where job = 'old'");
         assert_eq!(db.value::<i64>(Sql::raw(left)).await.unwrap(), 0);
     }
 
     check(claims()).await;
-    db.script(&format!(
-        "drop table {table}_times; drop table {table}_leases"
-    ))
-    .await
-    .unwrap();
+    db.script(&format!("drop table {table}_times; drop table {table}_leases")).await.unwrap();
 }
 
 #[cfg(feature = "postgres")]

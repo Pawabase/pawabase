@@ -51,6 +51,11 @@ pub struct Redis {
 impl Redis {
     /// Connects, and connects again by itself when the connection is lost.
     pub async fn connect(url: &str) -> Result<Self> {
+        // A program with two libraries of encryption, or none chosen, would panic. One that was
+        // chosen already stays.
+        #[cfg(feature = "tls")]
+        #[allow(deprecated)] // `ring` builds everywhere without other tools.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::open(url).or_invalid("This is not the address of a Redis.")?;
         let config = ConnectionManagerConfig::new()
             .set_number_of_retries(2)
@@ -66,11 +71,7 @@ impl Redis {
     /// Uses a connection that you have already.
     pub fn new(connection: ConnectionManager) -> Self {
         let scripts = [CLAIM, EXTEND, RELEASE].map(Script::new).into();
-        Self {
-            connection,
-            prefix: "ax1s:scheduler".into(),
-            scripts,
-        }
+        Self { connection, prefix: "ax1s:scheduler".into(), scripts }
     }
 
     /// What every key begins with, instead of `ax1s:scheduler`. Programs that share a Redis, and
@@ -88,9 +89,7 @@ impl Redis {
 
 /// Redis takes no time of zero.
 fn millis(duration: Duration) -> u64 {
-    u64::try_from(duration.as_millis())
-        .unwrap_or(u64::MAX)
-        .max(1)
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX).max(1)
 }
 
 impl Claims for Redis {
@@ -100,9 +99,7 @@ impl Claims for Redis {
             if let Some(time) = claim.time {
                 call.key(format!("{}:{{{}}}:{time}", self.prefix, claim.job));
             }
-            call.arg(&claim.owner)
-                .arg(millis(claim.lease))
-                .arg(millis(claim.remember));
+            call.arg(&claim.owner).arg(millis(claim.lease)).arg(millis(claim.remember));
             let answer: u8 = call.invoke_async(&mut self.connection.clone()).await?;
             Ok(match answer {
                 0 => Answer::Yours,
@@ -123,10 +120,7 @@ impl Claims for Redis {
     fn release<'a>(&'a self, claim: &'a Claim) -> Reply<'a, ()> {
         Box::pin(async {
             let mut call = self.scripts[2].key(self.lease_key(claim));
-            let _: u8 = call
-                .arg(&claim.owner)
-                .invoke_async(&mut self.connection.clone())
-                .await?;
+            let _: u8 = call.arg(&claim.owner).invoke_async(&mut self.connection.clone()).await?;
             Ok(())
         })
     }

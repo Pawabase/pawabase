@@ -33,11 +33,7 @@ impl Dns {
             (Err(_), Ok(v6)) if !v6.is_empty() => (Vec::new(), v6),
             (Err(error), _) | (_, Err(error)) => return Err(error),
         };
-        Ok(v4
-            .into_iter()
-            .map(IpAddr::V4)
-            .chain(v6.into_iter().map(IpAddr::V6))
-            .collect())
+        Ok(v4.into_iter().map(IpAddr::V4).chain(v6.into_iter().map(IpAddr::V6)).collect())
     }
 
     /// The IPv4 addresses.
@@ -119,10 +115,7 @@ impl Dns {
     /// The names of an address. Whoever holds the address chooses them, so look them up again with
     /// [`Dns::ip`] before you believe them.
     pub async fn ptr(&self, ip: IpAddr) -> Result<Vec<String>> {
-        Ok(only!(
-            self.lookup(&name::reverse_name(ip), Kind::Ptr).await?,
-            Ptr
-        ))
+        Ok(only!(self.lookup(&name::reverse_name(ip), Kind::Ptr).await?, Ptr))
     }
 }
 
@@ -155,12 +148,7 @@ mod tests {
 
     #[test]
     fn heavier_services_come_first_more_often() {
-        let srv = |priority, weight| Srv {
-            priority,
-            weight,
-            port: 1,
-            target: "a".into(),
-        };
+        let srv = |priority, weight| Srv { priority, weight, port: 1, target: "a".into() };
         let mut heavy_first = 0;
         for _ in 0..1000 {
             let order = by_weight(vec![srv(2, 9), srv(1, 10), srv(1, 90), srv(0, 0)]);

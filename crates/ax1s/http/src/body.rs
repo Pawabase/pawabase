@@ -8,7 +8,8 @@ use http_body::{Frame, SizeHint};
 use hyper::body::Incoming;
 use parking_lot::Mutex;
 use std::{
-    fmt, future::poll_fn,
+    fmt,
+    future::poll_fn,
     pin::Pin,
     task::{Context, Poll, ready},
 };

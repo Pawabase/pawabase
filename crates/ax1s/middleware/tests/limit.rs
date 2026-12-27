@@ -35,9 +35,7 @@ async fn it_goes_on_after_a_while() {
 
 #[tokio::test]
 async fn keys_and_addresses_are_counted_apart() {
-    let app = app(Limit::per_hour(1)
-        .by(|req| req.header("x-api-key"))
-        .behind(1));
+    let app = app(Limit::per_hour(1).by(|req| req.header("x-api-key")).behind(1));
     for key in ["one", "two", "@9.9.9.9"] {
         assert_eq!(app.get("/").header("x-api-key", key).await.status(), 200);
         assert_eq!(app.get("/").header("x-api-key", key).await.status(), 429);

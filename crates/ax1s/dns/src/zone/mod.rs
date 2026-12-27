@@ -102,11 +102,7 @@ impl Zone {
 
     /// Who may give out certificates: `.caa("@", "issue", "letsencrypt.org")`.
     pub fn caa(self, name: &str, tag: impl Into<String>, value: impl Into<String>) -> Self {
-        let caa = Caa {
-            critical: false,
-            tag: tag.into(),
-            value: value.into(),
-        };
+        let caa = Caa { critical: false, tag: tag.into(), value: value.into() };
         self.record(name, Data::Caa(caa))
     }
 
@@ -119,15 +115,7 @@ impl Zone {
         port: u16,
         target: impl Into<String>,
     ) -> Self {
-        self.record(
-            name,
-            Data::Srv(Srv {
-                priority,
-                weight,
-                port,
-                target: target.into(),
-            }),
-        )
+        self.record(name, Data::Srv(Srv { priority, weight, port, target: target.into() }))
     }
 
     /// The name of an address, in a zone such as `113.0.203.in-addr.arpa`.
@@ -139,11 +127,7 @@ impl Zone {
     /// `hostmaster` as the mailbox.
     pub fn soa(mut self, soa: Soa) -> Self {
         let (server, mailbox) = (self.clean(&soa.server), self.clean(&soa.mailbox));
-        self.soa = Some(Soa {
-            server,
-            mailbox,
-            ..soa
-        });
+        self.soa = Some(Soa { server, mailbox, ..soa });
         self
     }
 
@@ -173,11 +157,7 @@ impl Zone {
             self.wrong(format!("{name} cannot have a CNAME and anything else."));
             return self;
         }
-        records.push(Record {
-            name,
-            ttl: self.ttl,
-            data,
-        });
+        records.push(Record { name, ttl: self.ttl, data });
         self
     }
 
@@ -216,11 +196,7 @@ impl Zone {
         if name.ends_with('.') {
             self.wrong(format!("{name} is not in the zone {}.", self.name));
         }
-        if self.name == "." {
-            given
-        } else {
-            self.clean(&format!("{given}.{}", self.name))
-        }
+        if self.name == "." { given } else { self.clean(&format!("{given}.{}", self.name)) }
     }
 
     /// Checks what a record says, and cleans the names in it.
@@ -230,10 +206,7 @@ impl Zone {
             Data::Ns(server) => Data::Ns(self.clean(&server)),
             Data::Ptr(target) => Data::Ptr(self.clean(&target)),
             Data::Mx(mx) => Data::mx(mx.priority, self.clean(&mx.host)),
-            Data::Srv(srv) => Data::Srv(Srv {
-                target: self.clean(&srv.target),
-                ..srv
-            }),
+            Data::Srv(srv) => Data::Srv(Srv { target: self.clean(&srv.target), ..srv }),
             Data::Soa(soa) => {
                 self.wrong("The SOA of a zone belongs to its own name, \"@\".");
                 Data::Soa(soa)
@@ -251,10 +224,7 @@ impl Zone {
                 if !is_tag(&caa.tag) || caa.value.len() > LONGEST_TEXT {
                     self.wrong(format!("{:?} is not a CAA tag. Use \"issue\".", caa.tag));
                 }
-                Data::Caa(Caa {
-                    tag: caa.tag.to_ascii_lowercase(),
-                    ..caa
-                })
+                Data::Caa(Caa { tag: caa.tag.to_ascii_lowercase(), ..caa })
             }
             Data::Other { kind, bytes } => {
                 let known = !matches!(Kind::from(kind), Kind::Other(_));

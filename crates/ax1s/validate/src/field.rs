@@ -42,12 +42,7 @@ impl<'a, T: ?Sized> Field<'a, T> {
         if let Some(name) = name {
             checker.enter(name);
         }
-        Self {
-            checker,
-            value,
-            message: None,
-            named,
-        }
+        Self { checker, value, message: None, named }
     }
 
     /// The text of all checks that follow, instead of their own. Inside `nested`, checks keep theirs.
@@ -94,10 +89,7 @@ impl<'a, T: ?Sized> Field<'a, T> {
         T: Length,
     {
         let (least, most) = lengths.limits();
-        let right = self
-            .value
-            .length()
-            .is_none_or(|length| (least..=most).contains(&length));
+        let right = self.value.length().is_none_or(|length| (least..=most).contains(&length));
         self.ensure(right, || say_length((least, most), T::CHARACTERS))
     }
 
@@ -154,10 +146,7 @@ impl<T: Text + ?Sized> Field<'_, T> {
 
     /// An IPv4 or IPv6 address.
     pub fn ip(self) -> Self {
-        self.text(
-            |text| text.parse::<IpAddr>().is_ok(),
-            "This is not an IP address.",
-        )
+        self.text(|text| text.parse::<IpAddr>().is_ok(), "This is not an IP address.")
     }
 
     /// A UUID, with its four hyphens.
@@ -167,18 +156,12 @@ impl<T: Text + ?Sized> Field<'_, T> {
 
     /// Nothing but letters and digits, of any language.
     pub fn alphanumeric(self) -> Self {
-        self.text(
-            |text| text.chars().all(char::is_alphanumeric),
-            "Use only letters and digits.",
-        )
+        self.text(|text| text.chars().all(char::is_alphanumeric), "Use only letters and digits.")
     }
 
     /// No space at the start or the end.
     pub fn trimmed(self) -> Self {
-        self.text(
-            |text| text.trim().len() == text.len(),
-            "Must not start or end with a space.",
-        )
+        self.text(|text| text.trim().len() == text.len(), "Must not start or end with a space.")
     }
 
     /// More than spaces.
@@ -207,17 +190,12 @@ impl<T: Text + ?Sized> Field<'_, T> {
     /// One of these. In the attribute: `one_of("card", "cash")`.
     pub fn one_of(self, choices: &[&str]) -> Self {
         let right = self.value.text().is_none_or(|text| choices.contains(&text));
-        self.ensure(right, || {
-            format!("Must be one of: {}.", choices.join(", ")).into()
-        })
+        self.ensure(right, || format!("Must be one of: {}.", choices.join(", ")).into())
     }
 
     /// The same text as another field. In the attribute: `matches(password)`.
     pub fn matches(self, name: &str, other: &(impl Text + ?Sized)) -> Self {
-        let right = self
-            .value
-            .text()
-            .is_none_or(|text| other.text() == Some(text));
+        let right = self.value.text().is_none_or(|text| other.text() == Some(text));
         self.ensure(right, || format!("Must be the same as {name}.").into())
     }
 

@@ -28,12 +28,7 @@ pub struct Options {
 
 impl Options {
     pub(crate) fn new(url: impl Into<String>) -> Self {
-        Self {
-            url: url.into(),
-            connections: 10,
-            timeout: Duration::from_secs(30),
-            slow: None,
-        }
+        Self { url: url.into(), connections: 10, timeout: Duration::from_secs(30), slow: None }
     }
 
     /// The most connections at once. 10, unless you say otherwise.

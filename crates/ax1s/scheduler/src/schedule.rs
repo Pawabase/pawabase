@@ -42,9 +42,7 @@ impl Interval for String {
 pub(crate) fn length(interval: impl Interval) -> Result<Duration> {
     let length = interval.read()?;
     if length < Duration::from_millis(1) || length > LONGEST {
-        return Err(Error::invalid(
-            "The time has to be between a millisecond and a century.",
-        ));
+        return Err(Error::invalid("The time has to be between a millisecond and a century."));
     }
     Ok(length)
 }
@@ -69,17 +67,11 @@ pub(crate) enum Schedule {
 
 impl Schedule {
     pub(crate) fn every(step: impl Interval) -> Result<Self> {
-        Ok(Self::Every {
-            step: length(step)?,
-            from: 0,
-        })
+        Ok(Self::Every { step: length(step)?, from: 0 })
     }
 
     pub(crate) fn once(after: impl Interval) -> Result<Self> {
-        Ok(Self::Once {
-            after: length(after)?,
-            at: 0,
-        })
+        Ok(Self::Once { after: length(after)?, at: 0 })
     }
 
     pub(crate) fn cron(text: &str) -> Result<Self> {
@@ -91,19 +83,13 @@ impl Schedule {
             .map_err(|error| {
                 Error::invalid(format!("{text:?} is not a cron expression: {error}"))
             })?;
-        Ok(Self::Cron {
-            cron: Box::new(cron),
-            text: text.trim().to_owned(),
-        })
+        Ok(Self::Cron { cron: Box::new(cron), text: text.trim().to_owned() })
     }
 
     /// `"09:00"` or `"09:00:30"`.
     pub(crate) fn daily(time: &str) -> Result<Self> {
-        let wrong = || {
-            Error::invalid(format!(
-                "{time:?} is not a time of day. Write it as \"09:00\"."
-            ))
-        };
+        let wrong =
+            || Error::invalid(format!("{time:?} is not a time of day. Write it as \"09:00\"."));
         let mut parts = [0u8; 3];
         let texts: Vec<&str> = time.trim().split(':').collect();
         if !(2..=3).contains(&texts.len()) {
@@ -111,11 +97,7 @@ impl Schedule {
         }
         for ((part, text), most) in parts.iter_mut().zip(texts).zip([23, 59, 59]) {
             let digits = matches!(text.len(), 1..=2) && text.bytes().all(|b| b.is_ascii_digit());
-            *part = text
-                .parse()
-                .ok()
-                .filter(|n| digits && *n <= most)
-                .ok_or_else(wrong)?;
+            *part = text.parse().ok().filter(|n| digits && *n <= most).ok_or_else(wrong)?;
         }
         let [hour, minute, second] = parts;
         Self::cron(&format!("{second} {minute} {hour} * * *"))
@@ -147,9 +129,7 @@ impl Schedule {
             Self::Once { at, .. } => Some(*at).filter(|at| *at > now)?,
             Self::Cron { cron, .. } => return cron.find_next_occurrence(&after, false).ok(),
         };
-        Utc.timestamp_millis_opt(next)
-            .single()
-            .map(|time| time.with_timezone(&after.timezone()))
+        Utc.timestamp_millis_opt(next).single().map(|time| time.with_timezone(&after.timezone()))
     }
 }
 
@@ -174,18 +154,13 @@ mod tests {
     use chrono_tz::{Africa::Lagos, Europe::Berlin, Tz};
 
     fn at(zone: Tz, text: &str) -> DateTime {
-        chrono::DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .with_timezone(&zone)
+        chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&zone)
     }
 
     /// The next times, written out.
     fn times(schedule: &Schedule, from: DateTime, count: usize) -> Vec<String> {
         let next = |time: &DateTime| schedule.next(*time);
-        std::iter::successors(next(&from), next)
-            .take(count)
-            .map(|t| t.to_rfc3339())
-            .collect()
+        std::iter::successors(next(&from), next).take(count).map(|t| t.to_rfc3339()).collect()
     }
 
     #[test]
@@ -222,10 +197,7 @@ mod tests {
         let before = at(Berlin, "2026-10-24T12:00:00+02:00");
         for schedule in [Schedule::daily("02:30"), Schedule::cron("30 2,14 * * *")] {
             let times = times(&schedule.unwrap(), before, 4);
-            let night = times
-                .iter()
-                .filter(|t| t.starts_with("2026-10-25T02:30"))
-                .count();
+            let night = times.iter().filter(|t| t.starts_with("2026-10-25T02:30")).count();
             assert_eq!(night, 1, "{times:?}");
         }
         // Something that runs every half hour does go on through both.
@@ -256,26 +228,10 @@ mod tests {
 
     #[test]
     fn what_cannot_be_read_is_an_error() {
-        for text in [
-            "",
-            "9",
-            "24:00",
-            "09:60",
-            "09:00:60",
-            "9am",
-            "+9:00",
-            "09:00:00:00",
-            ":",
-        ] {
+        for text in ["", "9", "24:00", "09:60", "09:00:60", "9am", "+9:00", "09:00:00:00", ":"] {
             assert!(Schedule::daily(text).is_err(), "{text}");
         }
-        for text in [
-            "",
-            "* * * *",
-            "61 * * * *",
-            "0 9 * * someday",
-            "0 0 0 1 1 * 2020",
-        ] {
+        for text in ["", "* * * *", "61 * * * *", "0 9 * * someday", "0 0 0 1 1 * 2020"] {
             assert!(Schedule::cron(text).is_err(), "{text}");
         }
         assert!(Schedule::every("0s").is_err() && Schedule::every("99999999d").is_err());

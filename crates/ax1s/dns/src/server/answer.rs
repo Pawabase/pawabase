@@ -35,13 +35,7 @@ pub struct Answer {
 
 impl Answer {
     fn new(rcode: u16, is_ours: bool, records: Vec<Record>) -> Self {
-        Self {
-            rcode,
-            is_ours,
-            records,
-            authority: Vec::new(),
-            additional: Vec::new(),
-        }
+        Self { rcode, is_ours, records, authority: Vec::new(), additional: Vec::new() }
     }
 
     /// These records. None at all means: the name exists, but has nothing of this kind.
@@ -101,11 +95,7 @@ impl Answer {
 
     pub(crate) fn referral(servers: Vec<Record>, addresses: Vec<Record>) -> Self {
         let empty = Self::new(rcode::OK, false, Vec::new());
-        Self {
-            authority: servers,
-            additional: addresses,
-            ..empty
-        }
+        Self { authority: servers, additional: addresses, ..empty }
     }
 }
 

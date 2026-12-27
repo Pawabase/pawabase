@@ -1,11 +1,8 @@
 //! Several changes that happen together or not at all.
 
 use crate::{
-    Engine, Error, Executor, Insert, Later, Record, Result, Sql,
-    engine::Session,
-    error,
-    executor::queries,
-    insert,
+    Engine, Error, Executor, Insert, Later, Record, Result, Sql, engine::Session, error,
+    executor::queries, insert,
 };
 use parking_lot::Mutex as Quick;
 use std::{
@@ -35,7 +32,11 @@ struct Inner {
 queries!(Tx);
 
 impl Tx {
-    pub(crate) async fn begin(mut session: Box<dyn Session>, engine: Engine, timeout: Duration) -> Result<Self> {
+    pub(crate) async fn begin(
+        mut session: Box<dyn Session>,
+        engine: Engine,
+        timeout: Duration,
+    ) -> Result<Self> {
         limited(timeout, session.begin()).await?;
         Ok(Self(Arc::new(Inner {
             engine,
@@ -140,6 +141,9 @@ pub(crate) fn no_id() -> Error {
     )
 }
 
-pub(crate) async fn limited<T>(limit: Duration, work: impl Future<Output = Result<T>>) -> Result<T> {
+pub(crate) async fn limited<T>(
+    limit: Duration,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
     tokio::time::timeout(limit, work).await.unwrap_or_else(|_| Err(error::timeout()))
 }

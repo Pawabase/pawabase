@@ -31,11 +31,12 @@ pub(crate) fn connect(options: &Options) -> Result<Arc<dyn Pool>> {
         config.connect_timeout(options.timeout);
     }
     let settings = ManagerConfig { recycling_method: RecyclingMethod::Fast };
-    let pool = deadpool_postgres::Pool::builder(Manager::from_config(config, tls.clone(), settings))
-        .max_size(options.connections)
-        .wait_timeout(Some(options.timeout))
-        .runtime(Runtime::Tokio1)
-        .build()?;
+    let pool =
+        deadpool_postgres::Pool::builder(Manager::from_config(config, tls.clone(), settings))
+            .max_size(options.connections)
+            .wait_timeout(Some(options.timeout))
+            .runtime(Runtime::Tokio1)
+            .build()?;
     Ok(Arc::new(PgPool { pool, tls }))
 }
 

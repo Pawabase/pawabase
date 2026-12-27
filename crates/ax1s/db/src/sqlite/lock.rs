@@ -29,7 +29,8 @@ impl Locks {
         match self {
             Locks::Memory(names) => {
                 let free = names.lock().insert(name.to_owned());
-                Ok(free.then(|| Box::new(Name { name: name.to_owned(), names: names.clone() }) as _))
+                Ok(free
+                    .then(|| Box::new(Name { name: name.to_owned(), names: names.clone() }) as _))
             }
             Locks::File(database) => {
                 let mut hasher = DefaultHasher::new();

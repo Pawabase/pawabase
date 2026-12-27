@@ -89,9 +89,7 @@ impl Checker {
         }
         let mut details = Map::new();
         for (path, message) in self.errors {
-            let messages = details
-                .entry(path)
-                .or_insert_with(|| Value::Array(Vec::new()));
+            let messages = details.entry(path).or_insert_with(|| Value::Array(Vec::new()));
             if let Value::Array(messages) = messages {
                 messages.push(Value::String(message.into_owned()));
             }
@@ -122,10 +120,6 @@ impl Checker {
                 }
             }
         }
-        if path.is_empty() {
-            "value".into()
-        } else {
-            path
-        }
+        if path.is_empty() { "value".into() } else { path }
     }
 }

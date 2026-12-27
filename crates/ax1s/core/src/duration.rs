@@ -37,7 +37,9 @@ impl IntoDuration for &'static str {
 /// ```
 pub fn parse(text: &str) -> Result<Duration> {
     read(text.trim()).ok_or_else(|| {
-        Error::invalid(format!("{text:?} is not a duration. Write it as \"30s\", \"5m\" or \"1h30m\"."))
+        Error::invalid(format!(
+            "{text:?} is not a duration. Write it as \"30s\", \"5m\" or \"1h30m\"."
+        ))
     })
 }
 
@@ -72,7 +74,9 @@ mod tests {
 
     #[test]
     fn reads_what_people_write() {
-        for (text, ms) in [("250ms", 250), ("30s", 30_000), ("1h30m", 5_400_000), ("1d 2h", 93_600_000)] {
+        for (text, ms) in
+            [("250ms", 250), ("30s", 30_000), ("1h30m", 5_400_000), ("1d 2h", 93_600_000)]
+        {
             assert_eq!(parse(text).unwrap().as_millis(), ms);
         }
         for text in ["", "5", "m", "5 m", "-1s", "5x", "99999999999999999999s", "é", "1é"] {

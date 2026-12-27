@@ -48,10 +48,7 @@ impl Migrations {
         S: Into<Cow<'static, str>>,
     {
         Self {
-            files: files
-                .into_iter()
-                .map(|(name, text)| (name.into(), text.into()))
-                .collect(),
+            files: files.into_iter().map(|(name, text)| (name.into(), text.into())).collect(),
             built_from: None,
             table: "_migrations".into(),
             rules: Rules::default(),
@@ -67,15 +64,10 @@ impl Migrations {
                 .map(|name| std::fs::read_to_string(path.join(&name)).map(|text| (name, text)))
                 .collect()
         };
-        let files = read().or_not_found(format!(
-            "The migrations in {} cannot be read.",
-            path.display()
-        ))?;
+        let files =
+            read().or_not_found(format!("The migrations in {} cannot be read.", path.display()))?;
         let migrations = Self::new(files);
-        migrations
-            .files
-            .iter()
-            .try_for_each(|(file, _)| name::parse(file).map(drop))?;
+        migrations.files.iter().try_for_each(|(file, _)| name::parse(file).map(drop))?;
         Ok(migrations)
     }
 
@@ -140,9 +132,7 @@ impl Migrations {
             if number == 0 || files.iter().any(|file| file.number == number) {
                 return Ok(number);
             }
-            Err(Error::not_found(format!(
-                "There is no migration with the number {number}."
-            )))
+            Err(Error::not_found(format!("There is no migration with the number {number}.")))
         };
         self.move_to(db, known).await
     }
@@ -150,11 +140,7 @@ impl Migrations {
     /// Every file, and whether it ran. This changes nothing in the database.
     pub async fn status(&self, db: &Db) -> Result<Vec<Status>> {
         let table = Table::new(db, &self.table)?;
-        let records = if table.exists().await? {
-            table.records().await?
-        } else {
-            Vec::new()
-        };
+        let records = if table.exists().await? { table.records().await? } else { Vec::new() };
         Ok(status::of(&plan::read(&self.files, db.engine())?, &records))
     }
 
@@ -165,9 +151,7 @@ impl Migrations {
             let file = files.iter().find(|file| file.number == number);
             let file = file.or_not_found(format!("There is no migration {number}."))?;
             table.forget(db, number).await?;
-            table
-                .remember(db, file, Some(std::time::Duration::ZERO))
-                .await
+            table.remember(db, file, Some(std::time::Duration::ZERO)).await
         };
         self.locked(db, work).await
     }
@@ -215,20 +199,14 @@ impl Migrations {
         }
         let done = work(&table, &files).await;
         if let Err(error) = lock.release().await {
-            tracing::warn!(
-                ?error,
-                "the lock of the migrations was not given back cleanly"
-            );
+            tracing::warn!(?error, "the lock of the migrations was not given back cleanly");
         }
         done
     }
 
     /// On the machine where the program was built, the folder may have a file that is not in it.
     fn warn_of_new_files(&self) {
-        let Some(files) = self
-            .built_from
-            .as_deref()
-            .and_then(|folder| sql_files(folder).ok())
+        let Some(files) = self.built_from.as_deref().and_then(|folder| sql_files(folder).ok())
         else {
             return;
         };

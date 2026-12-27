@@ -134,10 +134,7 @@ impl Claimed {
                 None
             }
             Ok(Answer::Busy) => {
-                tracing::warn!(
-                    job,
-                    "another server is still running it, so this run is left out"
-                );
+                tracing::warn!(job, "another server is still running it, so this run is left out");
                 None
             }
             Err(error) => {
@@ -178,9 +175,5 @@ impl Claimed {
 async fn patient<T>(reply: Reply<'_, T>) -> Result<T> {
     tokio::time::timeout(PATIENCE, reply)
         .await
-        .unwrap_or_else(|_| {
-            Err(Error::unavailable(
-                "The store of the claims does not answer.",
-            ))
-        })
+        .unwrap_or_else(|_| Err(Error::unavailable("The store of the claims does not answer.")))
 }

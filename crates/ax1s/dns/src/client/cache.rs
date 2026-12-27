@@ -27,10 +27,7 @@ struct Entry {
 
 impl Cache {
     pub fn new(most: usize) -> Self {
-        Self {
-            most,
-            entries: Mutex::default(),
-        }
+        Self { most, entries: Mutex::default() }
     }
 
     fn entries(&self) -> MutexGuard<'_, HashMap<(String, Kind), Entry>> {
@@ -57,11 +54,7 @@ impl Cache {
 
     /// Keeps an answer, also an empty one.
     pub fn put(&self, name: String, kind: Kind, records: &[Record], keep: Duration) {
-        let keep = keep.min(if records.is_empty() {
-            LONGEST_NOTHING
-        } else {
-            LONGEST
-        });
+        let keep = keep.min(if records.is_empty() { LONGEST_NOTHING } else { LONGEST });
         let since = Instant::now();
         let mut entries = self.entries();
         let key = (name, kind);
@@ -72,14 +65,7 @@ impl Cache {
         if entries.len() >= self.most && !entries.contains_key(&key) {
             make_room(&mut entries, since);
         }
-        entries.insert(
-            key,
-            Entry {
-                since,
-                until: since + keep,
-                records: records.to_vec(),
-            },
-        );
+        entries.insert(key, Entry { since, until: since + keep, records: records.to_vec() });
     }
 }
 

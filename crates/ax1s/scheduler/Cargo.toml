@@ -10,6 +10,8 @@ readme = "README.md"
 [features]
 default = []
 redis = ["dep:redis"]
+# Encrypted connections to Redis: `rediss://…`
+tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
 # Any database of ax1s-db, with the engines that your own ax1s-db has.
 db = ["dep:ax1s-db"]
 postgres = ["db", "ax1s-db/postgres"]
@@ -26,6 +28,7 @@ fastrand.workspace = true
 futures-util.workspace = true
 parking_lot.workspace = true
 redis = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

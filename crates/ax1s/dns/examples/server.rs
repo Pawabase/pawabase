@@ -15,11 +15,7 @@ async fn main() -> Result {
         .txt("@", "v=spf1 -all")
         .a("*", [203, 0, 113, 11]);
 
-    let bound = Server::new()
-        .zone(zone)
-        .answer(live)
-        .bind("127.0.0.1:5300")
-        .await?;
+    let bound = Server::new().zone(zone).answer(live).bind("127.0.0.1:5300").await?;
     println!("Answering on {}", bound.addr());
     bound.run().await
 }
@@ -30,11 +26,7 @@ async fn live(ask: Question) -> Result<Answer> {
     match ask.name.as_str() {
         "time.live.test" => {
             let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-            Ok(Answer::of([Record::new(
-                ask.name,
-                "1s",
-                Data::txt(seconds.to_string()),
-            )]))
+            Ok(Answer::of([Record::new(ask.name, "1s", Data::txt(seconds.to_string()))]))
         }
         name if name.ends_with(".live.test") => Ok(Answer::missing()),
         _ => Ok(Answer::refused()),

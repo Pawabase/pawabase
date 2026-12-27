@@ -37,7 +37,7 @@ const PAUSE: u64 = 1_000;
 pub struct RedisServer(Source);
 
 enum Source {
-    Client(Client),
+    Client(Box<Client>),
     Connection(ConnectionManager),
 }
 
@@ -46,6 +46,11 @@ impl From<&str> for RedisServer {
     /// When this is not an address of Redis.
     #[track_caller]
     fn from(url: &str) -> Self {
+        // A program with two libraries of encryption, or none chosen, would panic. One that was
+        // chosen already stays.
+        #[cfg(feature = "tls")]
+        #[allow(deprecated)] // `ring` builds everywhere without other tools.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         match Client::open(url) {
             Ok(client) => client.into(),
             // The address may have a password in it, so it is not shown.
@@ -70,7 +75,7 @@ impl From<&String> for RedisServer {
 
 impl From<Client> for RedisServer {
     fn from(client: Client) -> Self {
-        Self(Source::Client(client))
+        Self(Source::Client(Box::new(client)))
     }
 }
 
@@ -116,10 +121,7 @@ impl Shared {
         // Many requests can fail together. One of them tells about it.
         let now = self.start.elapsed().as_millis() as u64;
         if self.paused.swap(now + PAUSE, Relaxed) <= now {
-            tracing::warn!(
-                problem,
-                "Redis does not answer, so requests are not limited"
-            );
+            tracing::warn!(problem, "Redis does not answer, so requests are not limited");
         }
         None
     }
@@ -142,7 +144,7 @@ impl Shared {
                     .set_number_of_retries(1)
                     .set_connection_timeout(Some(PATIENCE * 4))
                     .set_response_timeout(Some(PATIENCE * 4));
-                ConnectionManager::new_lazy_with_config(client.clone(), config)?
+                ConnectionManager::new_lazy_with_config(*client.clone(), config)?
             }
         };
         Ok(self.connection.get_or_init(|| connection).clone())

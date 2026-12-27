@@ -10,9 +10,7 @@ pub(crate) fn is_email(text: &str) -> bool {
     let good = |c: char| c.is_alphanumeric() || "!#$%&'*+/=?^_`{|}~-".contains(c);
     text.len() <= 254
         && name.len() <= 64
-        && name
-            .split('.')
-            .all(|part| !part.is_empty() && part.chars().all(good))
+        && name.split('.').all(|part| !part.is_empty() && part.chars().all(good))
         && host.contains('.')
         && is_name(host)
 }
@@ -25,10 +23,7 @@ pub(crate) fn is_url(text: &str) -> bool {
     if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
         return false;
     }
-    if text
-        .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || "\\<>\"".contains(c))
-    {
+    if text.chars().any(|c| c.is_whitespace() || c.is_control() || "\\<>\"".contains(c)) {
         return false;
     }
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -80,12 +75,8 @@ mod tests {
 
     #[test]
     fn emails() {
-        for good in [
-            "ada@example.com",
-            "a.b+c@mail.example.co",
-            "o'neil@x.io",
-            "jörg@müller.de",
-        ] {
+        for good in ["ada@example.com", "a.b+c@mail.example.co", "o'neil@x.io", "jörg@müller.de"]
+        {
             assert!(is_email(good), "{good}");
         }
         let long = format!("{}@example.com", "a".repeat(65));

@@ -28,18 +28,10 @@ impl Rate {
     #[track_caller]
     pub(crate) fn new(count: u32, window: Duration) -> Self {
         assert!(count > 0, "A limit must allow at least one request.");
-        let micros = u64::try_from(window.as_micros())
-            .unwrap_or(u64::MAX)
-            .min(YEAR);
+        let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX).min(YEAR);
         let count = u64::from(count);
-        assert!(
-            micros >= count,
-            "This limit is more than a million requests a second."
-        );
-        Self {
-            count,
-            step: micros / count,
-        }
+        assert!(micros >= count, "This limit is more than a million requests a second.");
+        Self { count, step: micros / count }
     }
 
     pub(crate) fn window(self) -> u64 {
@@ -49,21 +41,13 @@ impl Rate {
     /// Whether one more is allowed for who owes this much, and what is owed then.
     pub(crate) fn ask(self, owed: u64) -> (bool, u64) {
         let more = owed.saturating_add(self.step);
-        if more > self.window() {
-            (false, owed)
-        } else {
-            (true, more)
-        }
+        if more > self.window() { (false, owed) } else { (true, more) }
     }
 
     /// Says it in the words of the headers. `owed` is what is owed after the request.
     pub(crate) fn decision(self, allowed: bool, owed: u64) -> Decision {
         let room = self.window().saturating_sub(owed);
-        let retry = if allowed {
-            0
-        } else {
-            self.step.saturating_sub(room)
-        };
+        let retry = if allowed { 0 } else { self.step.saturating_sub(room) };
         Decision {
             allowed,
             remaining: room / self.step,
@@ -93,10 +77,7 @@ mod tests {
         }
         assert_eq!(rate.ask(owed), (false, owed));
         let decision = rate.decision(false, owed);
-        assert_eq!(
-            (decision.retry.as_secs(), decision.reset.as_secs()),
-            (20, 60)
-        );
+        assert_eq!((decision.retry.as_secs(), decision.reset.as_secs()), (20, 60));
         assert!(rate.ask(owed - 20_000_000).0);
         assert!(!rate.ask(owed - 19_999_999).0);
     }

@@ -12,10 +12,7 @@ pub(super) enum Encoding {
 pub(super) fn best(headers: &HeaderMap, brotli: bool, gzip: bool) -> Option<Encoding> {
     let (mut br, mut gz, mut plain, mut others) = (None, None, None, None);
     let values = headers.get_all(header::ACCEPT_ENCODING).iter();
-    for one in values
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-    {
+    for one in values.filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(',')) {
         let mut parts = one.split(';').map(str::trim);
         let name = parts.next().unwrap_or_default().to_ascii_lowercase();
         let quality = parts.find_map(|part| part.strip_prefix("q=").or(part.strip_prefix("Q=")));
@@ -31,11 +28,7 @@ pub(super) fn best(headers: &HeaderMap, brotli: bool, gzip: bool) -> Option<Enco
     }
     let br = br.or(others).filter(|q| brotli && *q > 0.0).unwrap_or(0.0);
     let gz = gz.or(others).filter(|q| gzip && *q > 0.0).unwrap_or(0.0);
-    let (encoding, quality) = if br >= gz {
-        (Encoding::Brotli, br)
-    } else {
-        (Encoding::Gzip, gz)
-    };
+    let (encoding, quality) = if br >= gz { (Encoding::Brotli, br) } else { (Encoding::Gzip, gz) };
     (quality > 0.0 && quality >= plain.unwrap_or(0.0)).then_some(encoding)
 }
 

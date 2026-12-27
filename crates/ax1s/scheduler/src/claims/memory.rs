@@ -33,33 +33,20 @@ impl Memory {
 impl State {
     fn claim(&mut self, claim: &Claim) -> Answer {
         let now = Instant::now();
-        if self
-            .cleaned
-            .is_none_or(|last| now - last > Duration::from_secs(10))
-        {
+        if self.cleaned.is_none_or(|last| now - last > Duration::from_secs(10)) {
             self.times.retain(|_, until| *until > now);
             self.leases.retain(|_, (_, until)| *until > now);
             self.cleaned = Some(now);
         }
         let time = claim.time.map(|time| (claim.job.clone(), time));
-        if time
-            .as_ref()
-            .and_then(|time| self.times.get(time))
-            .is_some_and(|until| *until > now)
-        {
+        if time.as_ref().and_then(|time| self.times.get(time)).is_some_and(|until| *until > now) {
             return Answer::Taken;
         }
-        if self
-            .leases
-            .get(&claim.job)
-            .is_some_and(|(_, until)| *until > now)
-        {
+        if self.leases.get(&claim.job).is_some_and(|(_, until)| *until > now) {
             return Answer::Busy;
         }
-        self.times
-            .extend(time.map(|time| (time, now + claim.remember)));
-        self.leases
-            .insert(claim.job.clone(), (claim.owner.clone(), now + claim.lease));
+        self.times.extend(time.map(|time| (time, now + claim.remember)));
+        self.leases.insert(claim.job.clone(), (claim.owner.clone(), now + claim.lease));
         Answer::Yours
     }
 
@@ -87,10 +74,7 @@ impl Claims for Memory {
     fn release<'a>(&'a self, claim: &'a Claim) -> Reply<'a, ()> {
         Box::pin(async {
             let leases = &mut self.0.lock().leases;
-            if leases
-                .get(&claim.job)
-                .is_some_and(|(owner, _)| *owner == claim.owner)
-            {
+            if leases.get(&claim.job).is_some_and(|(owner, _)| *owner == claim.owner) {
                 leases.remove(&claim.job);
             }
             Ok(())

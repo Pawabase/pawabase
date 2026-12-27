@@ -37,16 +37,9 @@ impl<'a> Table<'a> {
             letters && part.len() <= 63 && !part.starts_with(|c: char| c.is_ascii_digit())
         };
         if name.is_empty() || !fine(name) || !schema.is_none_or(|s| !s.is_empty() && fine(s)) {
-            return Err(Error::invalid(format!(
-                "{full:?} cannot be the name of a table."
-            )));
+            return Err(Error::invalid(format!("{full:?} cannot be the name of a table.")));
         }
-        Ok(Self {
-            db,
-            schema,
-            name,
-            sql: Sql::raw(full),
-        })
+        Ok(Self { db, schema, name, sql: Sql::raw(full) })
     }
 
     pub(crate) async fn exists(&self) -> Result<bool> {
@@ -118,17 +111,13 @@ impl<'a> Table<'a> {
     pub(crate) async fn set_took(&self, number: i64, took: Option<Duration>) -> Result {
         let took = took.map(millis);
         self.db
-            .run(sql!(
-                "update {self.sql} set took_ms = {took} where number = {number}"
-            ))
+            .run(sql!("update {self.sql} set took_ms = {took} where number = {number}"))
             .await
             .map(drop)
     }
 
     pub(crate) async fn forget(&self, on: &dyn Executor, number: i64) -> Result {
-        on.run(sql!("delete from {self.sql} where number = {number}"))
-            .await
-            .map(drop)
+        on.run(sql!("delete from {self.sql} where number = {number}")).await.map(drop)
     }
 }
 

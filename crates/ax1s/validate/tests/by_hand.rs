@@ -25,21 +25,16 @@ fn an_answer_does_not_grow_with_what_was_sent() {
 #[test]
 fn internal_errors_do_not_leak() {
     let mut c = Checker::new();
-    c.field("name", "x")
-        .with(|_: &str| Err(Error::internal("password=hunter2")));
+    c.field("name", "x").with(|_: &str| Err(Error::internal("password=hunter2")));
     let error = c.finish().unwrap_err();
-    assert_eq!(
-        error.details_ref().unwrap()["name"][0],
-        "This could not be checked."
-    );
+    assert_eq!(error.details_ref().unwrap()["name"][0], "This could not be checked.");
 }
 
 #[test]
 fn numbers_keep_their_own_type() {
     let mut c = Checker::new();
     // As f64 these two would be the same number.
-    c.field("big", &9_007_199_254_740_993_u64)
-        .range(..=9_007_199_254_740_992);
+    c.field("big", &9_007_199_254_740_993_u64).range(..=9_007_199_254_740_992);
     c.field("nan", &f64::NAN).range(0.0..1.0);
     c.field("none", &None::<i32>).range(5..);
     let error = c.finish().unwrap_err();

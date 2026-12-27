@@ -42,11 +42,7 @@ pub(crate) struct Header {
 impl Header {
     pub fn read(from: &mut Reader<'_>) -> Result<Self, Broken> {
         let (id, flags) = (from.u16()?, from.u16()?);
-        Ok(Self {
-            id,
-            flags,
-            counts: [from.u16()?, from.u16()?, from.u16()?, from.u16()?],
-        })
+        Ok(Self { id, flags, counts: [from.u16()?, from.u16()?, from.u16()?, from.u16()?] })
     }
 
     pub fn has(&self, flag: u16) -> bool {
@@ -73,12 +69,7 @@ impl Edns {
     pub const SIGNED: u16 = 0x8000;
 
     pub fn new() -> Self {
-        Self {
-            size: UDP_SIZE,
-            rcode: 0,
-            version: 0,
-            flags: 0,
-        }
+        Self { size: UDP_SIZE, rcode: 0, version: 0, flags: 0 }
     }
 
     pub fn write(self, to: &mut Writer) {
@@ -101,11 +92,7 @@ pub(crate) struct Asked {
 
 impl Asked {
     pub fn read(from: &mut Reader<'_>) -> Result<Self, Broken> {
-        Ok(Self {
-            name: from.name()?,
-            kind: Kind::from(from.u16()?),
-            class: from.u16()?,
-        })
+        Ok(Self { name: from.name()?, kind: Kind::from(from.u16()?), class: from.u16()? })
     }
 }
 
@@ -147,13 +134,7 @@ impl Message {
         let authority = section(header.counts[2])?;
         // Of the additional records only EDNS counts: the others are hints nobody asked for.
         section(header.counts[3])?;
-        Ok(Self {
-            header,
-            question,
-            answers,
-            authority,
-            edns,
-        })
+        Ok(Self { header, question, answers, authority, edns })
     }
 
     /// The result, with the bits EDNS adds.
@@ -189,12 +170,7 @@ fn read_record(from: &mut Reader<'_>) -> Result<Entry, Broken> {
         let (rcode, version, flags) = (from.u8()?, from.u8()?, from.u16()?);
         let length = from.u16()?;
         from.take(usize::from(length))?;
-        return Ok(Entry::Edns(Edns {
-            size: class,
-            rcode,
-            version,
-            flags,
-        }));
+        return Ok(Entry::Edns(Edns { size: class, rcode, version, flags }));
     }
     let ttl = read_time(from)?;
     let length = from.u16()?;
@@ -202,11 +178,7 @@ fn read_record(from: &mut Reader<'_>) -> Result<Entry, Broken> {
     if class != IN {
         return Ok(Entry::OtherClass);
     }
-    Ok(Entry::Record(Record {
-        name,
-        ttl,
-        data: Data::read(kind, data)?,
-    }))
+    Ok(Entry::Record(Record { name, ttl, data: Data::read(kind, data)? }))
 }
 
 /// How many bytes the question takes, right after the header.

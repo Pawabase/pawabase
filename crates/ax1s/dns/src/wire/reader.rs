@@ -64,10 +64,7 @@ impl<'a> Reader<'a> {
     pub fn part(&mut self, count: usize) -> Result<Reader<'a>, Broken> {
         let start = self.at;
         self.take(count)?;
-        Ok(Reader {
-            bytes: &self.bytes[..self.at],
-            at: start,
-        })
+        Ok(Reader { bytes: &self.bytes[..self.at], at: start })
     }
 
     /// A name, also one that goes on elsewhere in the message.

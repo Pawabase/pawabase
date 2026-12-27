@@ -31,7 +31,9 @@ fn read(value: My, column: &Column) -> Value {
             match column.column_type() {
                 // MySQL knows a day 0. It is not a date.
                 _ if date.is_none() => Value::Null,
-                ColumnType::MYSQL_TYPE_DATE => Value::Text(format!("{year:04}-{month:02}-{day:02}")),
+                ColumnType::MYSQL_TYPE_DATE => {
+                    Value::Text(format!("{year:04}-{month:02}-{day:02}"))
+                }
                 _ => date
                     .and_then(|date| {
                         date.and_hms_micro_opt(hour.into(), minute.into(), second.into(), micro)

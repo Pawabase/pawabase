@@ -74,7 +74,7 @@ Limit::per_minute(100).max_keys(1_000_000);                // else 100 000
 - A caller who can make up keys is never stopped. Put `by` behind what checks the key.
 
 Counts are in the process. To share them between servers, use Redis (5 or newer) with the feature
-`redis`:
+`redis` (or `tls`, for `rediss://…`):
 
 ```rust
 # use ax1s_middleware::Limit;

@@ -207,9 +207,6 @@ mod tests {
     fn addresses_are_turned_around() {
         let name = reverse_name("2001:db8::1".parse().unwrap());
         assert!(name.starts_with("1.0.0.0.") && name.ends_with(".8.b.d.0.1.0.0.2.ip6.arpa"));
-        assert_eq!(
-            reverse_name("::ffff:10.0.0.1".parse().unwrap()),
-            "1.0.0.10.in-addr.arpa"
-        );
+        assert_eq!(reverse_name("::ffff:10.0.0.1".parse().unwrap()), "1.0.0.10.in-addr.arpa");
     }
 }

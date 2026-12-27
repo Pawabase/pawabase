@@ -16,9 +16,7 @@ pub struct Handle(Arc<Shared>);
 
 impl Handle {
     pub(crate) fn start(shared: Arc<Shared>) -> Self {
-        shared
-            .tasks
-            .spawn_on(engine::run(shared.clone()), &shared.runtime);
+        shared.tasks.spawn_on(engine::run(shared.clone()), &shared.runtime);
         Self(shared)
     }
 
@@ -73,9 +71,7 @@ impl Handle {
         self.0.stop.cancel();
         self.0.tasks.close();
         if let Some(grace) = self.0.grace
-            && tokio::time::timeout(grace, self.0.tasks.wait())
-                .await
-                .is_err()
+            && tokio::time::timeout(grace, self.0.tasks.wait()).await.is_err()
         {
             tracing::warn!("some jobs were still running after {grace:?} and are cut off");
             self.0.cut.cancel();

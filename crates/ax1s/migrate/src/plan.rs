@@ -36,9 +36,8 @@ pub(crate) fn read(files: &[File], engine: Engine) -> Result<Vec<Migration>> {
         let name = name::parse(&file.0)?;
         let others = seen.entry(name.number).or_default();
         // One number may have a file for all and one for each engine, all with the same name.
-        if let Some((_, other)) = others
-            .iter()
-            .find(|(other, _)| other.engine == name.engine || other.name != name.name)
+        if let Some((_, other)) =
+            others.iter().find(|(other, _)| other.engine == name.engine || other.name != name.name)
         {
             return Err(Error::invalid(format!(
                 "{other:?} and {:?} have the same number.",
@@ -52,18 +51,12 @@ pub(crate) fn read(files: &[File], engine: Engine) -> Result<Vec<Migration>> {
             chosen.insert(name.number, (name, file));
         }
     }
-    chosen
-        .into_values()
-        .map(|(name, file)| migration(name.number, file, engine))
-        .collect()
+    chosen.into_values().map(|(name, file)| migration(name.number, file, engine)).collect()
 }
 
 fn migration(number: i64, (file, text): &File, engine: Engine) -> Result<Migration> {
     // Git may write other line ends on another machine.
-    let text = text
-        .strip_prefix('\u{feff}')
-        .unwrap_or(text)
-        .replace("\r\n", "\n");
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text).replace("\r\n", "\n");
     let wrong = |error: Error| Error::invalid(format!("{file}, {error}"));
     let script = split(&text, engine).map_err(wrong)?;
     if !script.no_transaction {
@@ -77,25 +70,13 @@ fn migration(number: i64, (file, text): &File, engine: Engine) -> Result<Migrati
         }
     }
     let up = &text[..script.down_at.unwrap_or(text.len())];
-    let checksum = Sha256::digest(up.trim())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(Migration {
-        number,
-        file: file.clone(),
-        checksum,
-        script,
-    })
+    let checksum = Sha256::digest(up.trim()).iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(Migration { number, file: file.clone(), checksum, script })
 }
 
 fn is_transaction(statement: &Statement) -> bool {
-    let words: Vec<String> = statement
-        .sql
-        .split_whitespace()
-        .take(3)
-        .map(str::to_ascii_lowercase)
-        .collect();
+    let words: Vec<String> =
+        statement.sql.split_whitespace().take(3).map(str::to_ascii_lowercase).collect();
     match words.first().map(String::as_str) {
         Some("begin" | "commit" | "end" | "abort") => true,
         Some("start") => words.get(1).is_some_and(|word| word == "transaction"),
@@ -138,16 +119,11 @@ pub(crate) fn check(files: &[Migration], records: &[Record], target: i64, rules:
         ));
     }
 
-    let missing = records
-        .iter()
-        .filter(|record| find(record.number).is_none());
+    let missing = records.iter().filter(|record| find(record.number).is_none());
     let (newer, missing): (Vec<_>, Vec<_>) = missing.partition(|record| record.number > newest);
     if !newer.is_empty() {
         let names: Vec<&str> = newer.iter().map(|record| record.name.as_str()).collect();
-        tracing::warn!(
-            ?names,
-            "a newer version of this program has changed the database"
-        );
+        tracing::warn!(?names, "a newer version of this program has changed the database");
     }
     if !missing.is_empty() && !rules.allow_missing {
         let names: Vec<&str> = missing.iter().map(|record| record.name.as_str()).collect();
@@ -186,15 +162,9 @@ pub(crate) fn undo<'a, 'r>(
 ) -> Result<Vec<&'a Migration>> {
     records
         .map(|record| {
-            let file = files
-                .iter()
-                .find(|file| file.number == record.number)
-                .ok_or_else(|| {
-                    Error::conflict(format!(
-                        "{} is not here, so it cannot be undone.",
-                        record.name
-                    ))
-                })?;
+            let file = files.iter().find(|file| file.number == record.number).ok_or_else(|| {
+                Error::conflict(format!("{} is not here, so it cannot be undone.", record.name))
+            })?;
             if file.script.down.is_none() {
                 return Err(Error::conflict(format!(
                     "{} has no `-- down` part, so it cannot be undone.",

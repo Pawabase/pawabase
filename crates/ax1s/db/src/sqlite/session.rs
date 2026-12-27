@@ -78,7 +78,9 @@ impl Session for LiteSession {
 
     fn script<'a>(&'a mut self, text: &'a str) -> Later<'a, ()> {
         let text = text.to_owned();
-        Box::pin(self.work(move |connection| connection.execute_batch(&text).map_err(errors::query)))
+        Box::pin(
+            self.work(move |connection| connection.execute_batch(&text).map_err(errors::query)),
+        )
     }
 
     fn stream(&mut self, sql: Sql, to: mpsc::Sender<Result<Record>>) -> Later<'_, ()> {

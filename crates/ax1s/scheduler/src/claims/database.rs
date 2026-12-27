@@ -75,13 +75,9 @@ impl Database {
 
     async fn make(&self) -> Result {
         let table = &self.table;
-        let letters = table
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'));
+        let letters = table.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'));
         if table.is_empty() || !letters {
-            return Err(Error::invalid(format!(
-                "{table:?} cannot be the name of a table."
-            )));
+            return Err(Error::invalid(format!("{table:?} cannot be the name of a table.")));
         }
         // Names of jobs are compared letter by letter, also in MySQL.
         let text = match self.db.engine() {
@@ -158,9 +154,7 @@ impl Database {
             return Ok(());
         }
         for table in [self.times(), self.leases()] {
-            self.db
-                .run(sql!("delete from {table} where expires < {self.now()}"))
-                .await?;
+            self.db.run(sql!("delete from {table} where expires < {self.now()}")).await?;
         }
         *cleaned = Some(Instant::now());
         Ok(())
@@ -169,9 +163,7 @@ impl Database {
 
 fn millis(duration: Duration) -> i64 {
     // Half of what fits, so that it can still be added to a time.
-    i64::try_from(duration.as_millis())
-        .unwrap_or(i64::MAX)
-        .min(i64::MAX / 2)
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX).min(i64::MAX / 2)
 }
 
 impl Claims for Database {

@@ -34,9 +34,7 @@ mod chosen {
                 Some(("sslmode", "verify-full" | "verify-ca")) => settings.push("sslmode=require"),
                 Some(("sslrootcert", path)) => {
                     let problem = "The file of sslrootcert cannot be read.";
-                    for certificate in
-                        CertificateDer::pem_file_iter(path).or_invalid(problem)?
-                    {
+                    for certificate in CertificateDer::pem_file_iter(path).or_invalid(problem)? {
                         roots.add(certificate.or_invalid(problem)?)?;
                     }
                 }

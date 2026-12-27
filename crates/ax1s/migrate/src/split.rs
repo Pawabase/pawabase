@@ -44,11 +44,7 @@ pub(crate) fn split(text: &str, engine: Engine) -> Result<Script> {
                 let first = script.up.is_empty() && script.down.is_none() && current.is_empty();
                 script.no_transaction |= first && text.eq_ignore_ascii_case("no transaction");
             }
-            Token::Word {
-                text,
-                start,
-                after_dot,
-            } => {
+            Token::Word { text, start, after_dot } => {
                 if current.is_empty() && lexer.takes_delimiter(text)? {
                     continue;
                 }
@@ -101,10 +97,7 @@ impl Current {
         if block.depth > 0 && !lexer.has_delimiter() {
             return Err(at(line, "this statement has a `begin` without its `end`."));
         }
-        part.push(Statement {
-            line,
-            sql: lexer.text(start, end).trim_end().to_owned(),
-        });
+        part.push(Statement { line, sql: lexer.text(start, end).trim_end().to_owned() });
         Ok(())
     }
 }
@@ -143,13 +136,7 @@ impl Block {
         let is = |other: &str| word.eq_ignore_ascii_case(other);
         let any = |others: &[&str]| others.iter().any(|other| is(other));
         match self.head {
-            Head::New => {
-                self.head = if is("create") {
-                    Head::Create
-                } else {
-                    Head::Plain
-                }
-            }
+            Head::New => self.head = if is("create") { Head::Create } else { Head::Plain },
             Head::Create if any(&["trigger", "function", "procedure", "event"]) => {
                 self.head = Head::Body;
             }
@@ -168,10 +155,7 @@ impl Block {
             Before::Begin if is("atomic") => self.depth += 1,
             // `end if` and its like close what was never counted.
             Before::End if engine == Engine::MySql => {
-                if ["if", "loop", "while", "repeat"]
-                    .iter()
-                    .any(|other| is(other))
-                {
+                if ["if", "loop", "while", "repeat"].iter().any(|other| is(other)) {
                     self.depth += 1;
                     return;
                 }

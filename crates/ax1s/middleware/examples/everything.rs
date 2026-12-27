@@ -22,9 +22,7 @@ async fn main() -> Result {
         .wrap(Secure::new())
         .wrap(Timeout::new("10s"))
         .wrap(Limit::per_minute(100))
-        .get("/", async |id: ReqId| {
-            format!("This is request {id}. ").repeat(100)
-        })
+        .get("/", async |id: ReqId| format!("This is request {id}. ").repeat(100))
         .get("/health", async || "fine")
         .at("/admin", admin);
 

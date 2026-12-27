@@ -82,12 +82,8 @@ pub(crate) async fn run(shared: Arc<Shared>) {
             }
         }
         before = (instant, now);
-        let next = (0..shared.jobs.len())
-            .filter_map(|index| tick(&shared, index, now))
-            .min();
-        let wait = next
-            .and_then(|due| (due - now).to_std().ok())
-            .unwrap_or(LONGEST_SLEEP);
+        let next = (0..shared.jobs.len()).filter_map(|index| tick(&shared, index, now)).min();
+        let wait = next.and_then(|due| (due - now).to_std().ok()).unwrap_or(LONGEST_SLEEP);
         tokio::select! {
             () = shared.stop.cancelled() => return,
             () = shared.wake.notified() => {}
@@ -139,10 +135,7 @@ async fn perform(shared: &Shared, job: &Job, planned: DateTime, triggered: bool)
     let claimed = match &shared.claims {
         Some(claims) if job.schedule.is_shared() => {
             let time = (!triggered).then(|| planned.timestamp_millis());
-            let terms = Terms {
-                lease: shared.lease,
-                jitter: job.jitter,
-            };
+            let terms = Terms { lease: shared.lease, jitter: job.jitter };
             match Claimed::take(claims.clone(), &job.name, time, terms).await {
                 Some(claimed) => Some(claimed),
                 None => {
@@ -154,11 +147,7 @@ async fn perform(shared: &Shared, job: &Job, planned: DateTime, triggered: bool)
         _ => None,
     };
     let (started, clock) = (shared.now(), Instant::now());
-    let run = Run {
-        name: job.name.clone(),
-        planned,
-        triggered,
-    };
+    let run = Run { name: job.name.clone(), planned, triggered };
     let result = tokio::select! {
         result = job.work(run) => result,
         () = shared.cut.cancelled() => {

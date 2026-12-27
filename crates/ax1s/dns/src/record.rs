@@ -29,11 +29,7 @@ pub struct Record {
 impl Record {
     /// A record for this name.
     pub fn new(name: impl Into<String>, ttl: impl IntoDuration, data: impl Into<Data>) -> Self {
-        Self {
-            name: name.into(),
-            ttl: ttl.into_duration(),
-            data: data.into(),
-        }
+        Self { name: name.into(), ttl: ttl.into_duration(), data: data.into() }
     }
 
     /// Its kind.
@@ -81,10 +77,7 @@ pub enum Data {
 impl Data {
     /// A mail server. The lowest `priority` is tried first.
     pub fn mx(priority: u16, host: impl Into<String>) -> Self {
-        Data::Mx(Mx {
-            priority,
-            host: host.into(),
-        })
+        Data::Mx(Mx { priority, host: host.into() })
     }
 
     /// A text.
@@ -219,14 +212,7 @@ pub(crate) fn seconds(time: Duration) -> u32 {
 
 impl fmt::Display for Record {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} {} {} {}",
-            self.name,
-            seconds(self.ttl),
-            self.kind(),
-            self.data
-        )
+        write!(f, "{} {} {} {}", self.name, seconds(self.ttl), self.kind(), self.data)
     }
 }
 
@@ -240,20 +226,10 @@ impl fmt::Display for Data {
             Data::Mx(mx) => write!(f, "{} {}", mx.priority, mx.host),
             Data::Txt(text) => write!(f, "{text:?}"),
             Data::Caa(caa) => {
-                write!(
-                    f,
-                    "{} {} {:?}",
-                    if caa.critical { 128 } else { 0 },
-                    caa.tag,
-                    caa.value
-                )
+                write!(f, "{} {} {:?}", if caa.critical { 128 } else { 0 }, caa.tag, caa.value)
             }
             Data::Srv(srv) => {
-                write!(
-                    f,
-                    "{} {} {} {}",
-                    srv.priority, srv.weight, srv.port, srv.target
-                )
+                write!(f, "{} {} {} {}", srv.priority, srv.weight, srv.port, srv.target)
             }
             Data::Soa(soa) => {
                 write!(f, "{} {} {}", soa.server, soa.mailbox, soa.serial)?;

@@ -6,7 +6,10 @@ use syn::{Error, Expr, LitStr, Result};
 
 pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let literal: LitStr = syn::parse2(input).map_err(|error| {
-        Error::new(error.span(), "sql! takes one text. For text made while running, use Sql::raw(…).")
+        Error::new(
+            error.span(),
+            "sql! takes one text. For text made while running, use Sql::raw(…).",
+        )
     })?;
     let text = literal.value();
     let wrong = |message: &str| Error::new(literal.span(), message);

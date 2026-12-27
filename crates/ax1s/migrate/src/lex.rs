@@ -18,9 +18,13 @@ pub(crate) enum Token<'a> {
         after_dot: bool,
     },
     /// `;`, or what `delimiter` said.
-    End { start: usize },
+    End {
+        start: usize,
+    },
     /// A quote, a number or a sign.
-    Other { start: usize },
+    Other {
+        start: usize,
+    },
 }
 
 pub(crate) struct Lexer<'a> {
@@ -36,12 +40,7 @@ fn in_word(byte: u8) -> bool {
 
 impl<'a> Lexer<'a> {
     pub(crate) fn new(text: &'a str, engine: Engine) -> Self {
-        Self {
-            text,
-            at: 0,
-            engine,
-            delimiter: None,
-        }
+        Self { text, at: 0, engine, delimiter: None }
     }
 
     pub(crate) fn text(&self, start: usize, end: usize) -> &'a str {
@@ -49,11 +48,7 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn line_of(&self, position: usize) -> usize {
-        self.text.as_bytes()[..position]
-            .iter()
-            .filter(|byte| **byte == b'\n')
-            .count()
-            + 1
+        self.text.as_bytes()[..position].iter().filter(|byte| **byte == b'\n').count() + 1
     }
 
     pub(crate) fn has_delimiter(&self) -> bool {
@@ -69,10 +64,7 @@ impl<'a> Lexer<'a> {
         let line = rest.lines().next().unwrap_or_default();
         let delimiter = line.trim();
         if delimiter.is_empty() || delimiter.contains(char::is_whitespace) {
-            return Err(at(
-                self.line_of(self.at),
-                "write a delimiter as `delimiter //`.",
-            ));
+            return Err(at(self.line_of(self.at), "write a delimiter as `delimiter //`."));
         }
         self.at += line.len();
         self.delimiter = (delimiter != ";").then_some(delimiter);
@@ -124,20 +116,13 @@ impl<'a> Lexer<'a> {
         let (start, bytes) = (self.at, self.text.as_bytes());
         while bytes.get(self.at).is_some_and(|byte| in_word(*byte)) {
             // A delimiter may be `$$`, right after the last word.
-            if self
-                .delimiter
-                .is_some_and(|d| bytes[self.at..].starts_with(d.as_bytes()))
-            {
+            if self.delimiter.is_some_and(|d| bytes[self.at..].starts_with(d.as_bytes())) {
                 break;
             }
             self.at += 1;
         }
         let after_dot = start > 0 && bytes[start - 1] == b'.';
-        Token::Word {
-            text: &self.text[start..self.at],
-            start,
-            after_dot,
-        }
+        Token::Word { text: &self.text[start..self.at], start, after_dot }
     }
 
     fn line_comment(&mut self, marks: usize) -> Token<'a> {
@@ -146,11 +131,7 @@ impl<'a> Lexer<'a> {
         self.at += line.len();
         let before = self.text[..start].rsplit('\n').next().unwrap_or_default();
         let alone = before.trim().is_empty();
-        Token::Comment {
-            text: line[marks..].trim(),
-            start,
-            alone,
-        }
+        Token::Comment { text: line[marks..].trim(), start, alone }
     }
 
     /// They nest in Postgres. In MySQL, `/*! ... */` is not a comment but something to run.
@@ -166,19 +147,11 @@ impl<'a> Lexer<'a> {
                     return Ok(if runs {
                         Token::Other { start }
                     } else {
-                        Token::Comment {
-                            text: "",
-                            start,
-                            alone: false,
-                        }
+                        Token::Comment { text: "", start, alone: false }
                     });
                 }
             } else if bytes[self.at..].starts_with(b"/*") {
-                depth = if self.engine == Engine::Postgres {
-                    depth + 1
-                } else {
-                    1
-                };
+                depth = if self.engine == Engine::Postgres { depth + 1 } else { 1 };
                 self.at += 2;
             } else {
                 self.at += 1;
@@ -209,9 +182,7 @@ impl<'a> Lexer<'a> {
     fn dollar_quote(&mut self) -> Result<Token<'a>> {
         let start = self.at;
         let rest = &self.text[start + 1..];
-        let name = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
+        let name = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
         let digit = rest.starts_with(|c: char| c.is_ascii_digit());
         if digit || !rest[name..].starts_with('$') {
             self.at += 1;
@@ -222,10 +193,7 @@ impl<'a> Lexer<'a> {
         match self.text[body..].find(mark) {
             Some(length) => self.at = body + length + mark.len(),
             None => {
-                return Err(at(
-                    self.line_of(start),
-                    "this dollar quote is never closed.",
-                ));
+                return Err(at(self.line_of(start), "this dollar quote is never closed."));
             }
         }
         Ok(Token::Other { start })

@@ -21,33 +21,19 @@ fn parts_statements_and_lines() {
         let up: Vec<_> = script.up.iter().map(|s| (s.line, s.sql.as_str())).collect();
         assert_eq!(up, [(3, "create table a (x int)"), (5, "select 1")]);
         let down = script.down.unwrap();
-        assert_eq!(
-            (down.len(), down[0].line, down[0].sql.as_str()),
-            (1, 7, "drop table a")
-        );
+        assert_eq!((down.len(), down[0].line, down[0].sql.as_str()), (1, 7, "drop table a"));
     }
     // Only a line of its own, and only at the top.
-    let script = read(
-        Postgres,
-        "select 1; -- down\nselect 2;\n-- no transaction\nselect '\n-- down\n'",
-    );
-    assert_eq!(
-        (script.up.len(), script.down, script.no_transaction),
-        (3, None, false)
-    );
+    let script =
+        read(Postgres, "select 1; -- down\nselect 2;\n-- no transaction\nselect '\n-- down\n'");
+    assert_eq!((script.up.len(), script.down, script.no_transaction), (3, None, false));
     assert!(split("a;\n-- down\nb;\n-- down\nc", Postgres).is_err());
 }
 
 #[test]
 fn quotes_and_comments_hide_what_is_in_them() {
     for engine in ALL {
-        assert_eq!(
-            count(
-                engine,
-                "select 'a;''b;', \"c;\"\"d;\" /* ; ' */; select 2 -- ; '\n"
-            ),
-            2
-        );
+        assert_eq!(count(engine, "select 'a;''b;', \"c;\"\"d;\" /* ; ' */; select 2 -- ; '\n"), 2);
     }
     assert_eq!(
         count(
@@ -61,27 +47,15 @@ fn quotes_and_comments_hide_what_is_in_them() {
     assert_eq!(count(Sqlite, "select [a;b], `c;d`, 'e\\'; select 2"), 2);
     assert_eq!(count(Postgres, r"select E'it\'s;', 'c:\'; select 2"), 2);
     assert_eq!(
-        count(
-            Postgres,
-            "/* a /* b; */ c; */ select 1; select $1; select a$b$; select 2"
-        ),
+        count(Postgres, "/* a /* b; */ c; */ select 1; select $1; select a$b$; select 2"),
         4
     );
-    assert_eq!(
-        count(
-            Postgres,
-            "do $$ begin x; end $$; do $a$ $$ ; $b$ ; $a$; select 1"
-        ),
-        3
-    );
+    assert_eq!(count(Postgres, "do $$ begin x; end $$; do $a$ $$ ; $b$ ; $a$; select 1"), 3);
     for (engine, text) in [
         (Postgres, "select 1;\nselect 'a"),
         (Postgres, "select 1;\ndo $x$ $$"),
         (MySql, "select 1;\n/* a"),
-        (
-            Sqlite,
-            "select 1;\ncreate trigger t after insert on a begin select 1;",
-        ),
+        (Sqlite, "select 1;\ncreate trigger t after insert on a begin select 1;"),
     ] {
         let error = split(text, engine).unwrap_err();
         assert!(error.message().starts_with("line 2: "), "{error}");
@@ -107,10 +81,7 @@ fn bodies_stay_whole() {
     // Columns with such names are not bodies, and a transaction is not either.
     for engine in ALL {
         assert_eq!(
-            count(
-                engine,
-                "create table event (begin_at int, trigger_id int); begin; end"
-            ),
+            count(engine, "create table event (begin_at int, trigger_id int); begin; end"),
             3
         );
     }

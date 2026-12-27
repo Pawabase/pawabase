@@ -66,9 +66,9 @@ struct Thing {
 fn thing(i: usize) -> Thing {
     Thing {
         name: format!("it's \"{i}\" {{}} \\ ünï'; drop table x; --"),
-        age: (i % 2 == 0).then_some(i as i32),
+        age: i.is_multiple_of(2).then_some(i as i32),
         score: i as f64 / 4.0,
-        good: i % 3 == 0,
+        good: i.is_multiple_of(3),
         data: vec![0, 255, i as u8],
         tags: vec!["a,b".into(), "c\"".into()],
         made: DateTime::from_timestamp_micros(1_700_000_000_123_456 + i as i64).unwrap(),
@@ -107,14 +107,22 @@ async fn what_goes_in_comes_out() {
         let name = &many[7].name;
         assert_eq!(db.one::<Thing>(sql!("select * from {t} where name = {name}")).await?, many[7]);
         let made = many[9].made;
-        assert_eq!(db.value::<String>(sql!("select name from {t} where made = {made}")).await?, many[9].name);
+        assert_eq!(
+            db.value::<String>(sql!("select name from {t} where made = {made}")).await?,
+            many[9].name
+        );
         let code = many[3].code;
         assert_eq!(db.value::<f64>(sql!("select score from {t} where code = {code}")).await?, 0.75);
 
-        let ages: Vec<i32> =
-            db.values(sql!("select age from {t} where age in ({list([2, 4, 5])}) order by age")).await?;
+        let ages: Vec<i32> = db
+            .values(sql!("select age from {t} where age in ({list([2, 4, 5])}) order by age"))
+            .await?;
         assert_eq!(ages, [2, 4]);
-        assert!(db.all::<Thing>(sql!("select * from {t} where age in ({list([0i32; 0])})")).await?.is_empty());
+        assert!(
+            db.all::<Thing>(sql!("select * from {t} where age in ({list([0i32; 0])})"))
+                .await?
+                .is_empty()
+        );
         let (count, sum): (i64, i64) =
             db.one(sql!("select count(*), sum(age) from {t} where age < {10}")).await?;
         assert_eq!((count, sum), (5, 20));
@@ -144,7 +152,8 @@ async fn mistakes_mean_the_same() {
         assert_eq!((error.kind(), error.code_str()), (Kind::Conflict, "unique"), "{error:?}");
         let error = db.run(sql!("insert into {t} (age) values ({1})")).await.unwrap_err();
         assert_eq!(error.kind(), Kind::Invalid, "{error:?}");
-        let error = db.one::<Thing>(sql!("select * from {t} where age = {99}")).await.err().unwrap();
+        let error =
+            db.one::<Thing>(sql!("select * from {t} where age = {99}")).await.err().unwrap();
         assert_eq!(error.kind(), Kind::NotFound);
         assert_eq!(db.maybe_value::<i64>(sql!("select id from {t} where age = {99}")).await?, None);
         let error = db.value::<i64>(sql!("select name from {t}")).await.unwrap_err();
@@ -249,18 +258,24 @@ async fn postgres_keeps_its_own_types() {
     let url = env::var("AX1S_POSTGRES")
         .unwrap_or_else(|_| "postgres://postgres@127.0.0.1:15501/ax1s".into());
     let db = Db::connect(url).await.unwrap();
-    for number in ["0", "-0.05", "12345678901234567890.123400", "10000", "0.00001234", "100000000"] {
+    for number in ["0", "-0.05", "12345678901234567890.123400", "10000", "0.00001234", "100000000"]
+    {
         let back: String = db.value(sql!("select {number}::numeric")).await.unwrap();
         assert_eq!(back, number);
     }
     let words = vec!["a,\"b".to_owned(), "\\".into(), "".into()];
     assert_eq!(db.value::<Vec<String>>(sql!("select {words}::text[]")).await.unwrap(), words);
     let ids = vec![1i64, 3];
-    let found: Vec<i64> =
-        db.values(sql!("select n from generate_series(1, 5) n where n = any({ids})")).await.unwrap();
+    let found: Vec<i64> = db
+        .values(sql!("select n from generate_series(1, 5) n where n = any({ids})"))
+        .await
+        .unwrap();
     assert_eq!(found, ids);
     let json = Json(vec![Some(1), None]);
-    assert_eq!(db.value::<Json<Vec<Option<i32>>>>(sql!("select {json}::jsonb")).await.unwrap(), json);
+    assert_eq!(
+        db.value::<Json<Vec<Option<i32>>>>(sql!("select {json}::jsonb")).await.unwrap(),
+        json
+    );
     let start = "2026-02-03";
     let day: chrono::NaiveDate = db.value(sql!("select {start}::date + 1")).await.unwrap();
     assert_eq!(day.to_string(), "2026-02-04");
@@ -270,7 +285,9 @@ async fn postgres_keeps_its_own_types() {
     // A statement that was kept no longer fits after the table changed.
     let table = format!("t{}", ax1s_core::Id::new().to_string().to_lowercase());
     let t = Sql::raw(&table);
-    db.script(&format!("create table {table} (a int); insert into {table} values (1)")).await.unwrap();
+    db.script(&format!("create table {table} (a int); insert into {table} values (1)"))
+        .await
+        .unwrap();
     db.all::<ax1s_db::Record>(sql!("select * from {t}")).await.unwrap();
     db.script(&format!("alter table {table} add b int default 2")).await.unwrap();
     assert_eq!(db.one::<(i32, i32)>(sql!("select * from {t}")).await.unwrap(), (1, 2));

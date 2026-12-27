@@ -105,7 +105,7 @@ Only one of them runs each time, and never two at once:
 
 ```rust,ignore
 Scheduler::new().once_across(&db)                                    // feature postgres, mysql or sqlite
-Scheduler::new().once_across(Redis::connect("redis://…").await?)     // feature redis
+Scheduler::new().once_across(Redis::connect("redis://…").await?)     // feature redis, or tls for rediss://…
 Scheduler::new().once_across(Memory::new())                          // in one program, for tests
 ```
 

@@ -56,11 +56,7 @@ struct Phone {
 }
 
 fn not_taken(name: &str) -> Result<(), String> {
-    if name == "admin" {
-        Err(format!("{name} is taken."))
-    } else {
-        Ok(())
-    }
+    if name == "admin" { Err(format!("{name} is taken.")) } else { Ok(()) }
 }
 
 #[test]
@@ -155,10 +151,7 @@ struct Page<T> {
 
 #[test]
 fn newtypes_generics_and_types_in_themselves() {
-    assert_eq!(
-        details(&Email("x".into())),
-        json!({ "value": ["This is not an email address."] })
-    );
+    assert_eq!(details(&Email("x".into())), json!({ "value": ["This is not an email address."] }));
     let page = |next| Page {
         items: vec![Email("a@b.io".into()), Email("x".into())],
         next,
@@ -166,10 +159,7 @@ fn newtypes_generics_and_types_in_themselves() {
     };
     let found = details(&page(Some(Box::new(page(None)))));
     let paths: Vec<_> = found.as_object().unwrap().keys().collect();
-    assert_eq!(
-        paths,
-        ["items.1", "named.ada", "next.items.1", "next.named.ada"]
-    );
+    assert_eq!(paths, ["items.1", "named.ada", "next.items.1", "next.named.ada"]);
 }
 
 #[derive(Validate, Deserialize)]
@@ -201,20 +191,11 @@ fn enums_use_the_names_that_were_sent() {
         details(&card),
         json!({ "bank_card.last-digits": ["Must be exactly 4 characters."] })
     );
-    assert_eq!(
-        details(&Payment::Voucher("".into())),
-        json!({ "voucher": ["Must not be blank."] })
-    );
-    assert_eq!(
-        details(&Payment::Pair(0, 0)),
-        json!({ "pair.1": ["Must be at least 1."] })
-    );
+    assert_eq!(details(&Payment::Voucher("".into())), json!({ "voucher": ["Must not be blank."] }));
+    assert_eq!(details(&Payment::Pair(0, 0)), json!({ "pair.1": ["Must be at least 1."] }));
     assert_eq!(details(&Payment::Cash), json!({}));
     let event = read::<Event>(json!({ "type": "Paid", "amount": 0 }));
-    assert_eq!(
-        details(&event),
-        json!({ "amount": ["Must be at least 1."] })
-    );
+    assert_eq!(details(&event), json!({ "amount": ["Must be at least 1."] }));
 }
 
 #[derive(Validate, Deserialize)]

@@ -13,10 +13,7 @@ fn server(name: &'static str, db: &Db) -> Result<Handle> {
         println!("{}  on server {name}", run.planned.format("%H:%M:%S"));
         Ok(())
     };
-    Scheduler::new()
-        .once_across(db)
-        .every("1s", "tick", work)
-        .start()
+    Scheduler::new().once_across(db).every("1s", "tick", work).start()
 }
 
 #[tokio::main]

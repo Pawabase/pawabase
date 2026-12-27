@@ -57,9 +57,7 @@ pub(crate) async fn run(
             let _permit = permit;
             let service = service_fn(move |req| {
                 let router = router.clone();
-                async move {
-                    Ok::<_, Infallible>(answer(&router, req, peer, settings.max_body).await)
-                }
+                async move { Ok::<_, Infallible>(answer(&router, req, peer, settings.max_body).await) }
             });
             let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
             if let Err(error) = watcher.watch(connection.into_owned()).await {
@@ -94,10 +92,8 @@ async fn answer(
 /// One connection failing is nothing. Having no more file handles is, and gets better with time.
 async fn accept_failed(error: io::Error) {
     use io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset, Interrupted};
-    if matches!(
-        error.kind(),
-        ConnectionAborted | ConnectionRefused | ConnectionReset | Interrupted
-    ) {
+    if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset | Interrupted)
+    {
         return;
     }
     tracing::error!("cannot take connections: {error}");
