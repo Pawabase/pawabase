@@ -13,7 +13,7 @@ A backend in one program beside Postgres: a data API, sign-in, functions, a queu
 docker compose up -d
 ```
 
-Open `http://localhost:8000/studio/` and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`. Apps use the same address, with `PUBLISHABLE_KEY`.
+Open `http://localhost:8000` and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`. Apps use the same address, with `PUBLISHABLE_KEY`.
 
 On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED_PROXIES=1`), or let it serve HTTPS itself: `TLS_LISTEN=0.0.0.0:8443` with `TLS_DOMAINS=api.example.com`
 (a certificate is fetched and renewed; port 443 must reach it), or with `TLS_CERT` and `TLS_KEY`.
