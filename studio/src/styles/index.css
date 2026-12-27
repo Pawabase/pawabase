@@ -27,10 +27,12 @@
 
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
+/* the landing page's typeface. Imported from src, so it lands in assets/ with a hash: Cloud takes only that folder of Studio */
+@font-face { font-family: "Timeless Sans"; src: url("../shared/assets/fonts/TimelessSans.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
 @font-face { font-family: "Plus Jakarta Sans"; src: url("/brand/PlusJakartaSans-Variable.ttf") format("truetype"); font-weight: 200 800; font-style: normal; font-display: swap; }
 
 @theme static {
-  --font-sans: "Geist Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Timeless Sans", "Geist Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
   /* surfaces (dark), after Attio: a cool charcoal page (not black), the chrome a hair above it, cards a step lighter, every
