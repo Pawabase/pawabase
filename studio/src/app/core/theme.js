@@ -1,4 +1,4 @@
-// Light (attio.com's colours) is the default; dark is chosen from the account menu and remembered. Applied before the first paint,
+// Dark (the landing page's near-black) is the default; light is chosen from the account menu and remembered. Applied before the first paint,
 // so there is no flash.
 
 import { useSyncExternalStore } from "react";
@@ -7,7 +7,7 @@ const KEY = "pb_theme";
 const EVENT = "pb-theme";
 
 export function theme() {
-  try { return localStorage.getItem(KEY) === "dark" ? "dark" : "light"; } catch { return "light"; }
+  try { return localStorage.getItem(KEY) === "light" ? "light" : "dark"; } catch { return "dark"; }
 }
 
 export function applyTheme(value = theme()) {

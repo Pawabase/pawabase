@@ -27,31 +27,33 @@
 
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
+/* the landing page's typeface. Imported from src, so it lands in assets/ with a hash: Cloud takes only that folder of Studio */
+@font-face { font-family: "Timeless Sans"; src: url("../shared/assets/fonts/TimelessSans.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
 @font-face { font-family: "Plus Jakarta Sans"; src: url("/brand/PlusJakartaSans-Variable.ttf") format("truetype"); font-weight: 200 800; font-style: normal; font-display: swap; }
 
 @theme static {
-  --font-sans: "Geist Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Timeless Sans", "Geist Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* surfaces (dark), after Attio: a cool charcoal page (not black), the chrome a hair above it, cards a step lighter, every
+  /* surfaces (dark): the landing page's near-black for the page and the chrome, cards a step lighter, every
      part told apart by a fine graphite hairline */
-  --color-canvas: #0f1013;
-  --color-chrome: #131417;
-  --color-surface: #17181b;
-  --color-panel: #1e1f22;
-  --color-raised: #1a1b1e;
-  --color-float: #222327;
-  --color-control: #24262a;
-  --color-control-hover: #2c2e33;
-  --color-sunken: #0c0d0f;
+  --color-canvas: #08090a;
+  --color-chrome: #08090a;
+  --color-surface: #0e0f11;
+  --color-panel: #151619;
+  --color-raised: #121315;
+  --color-float: #18191c;
+  --color-control: #1c1e21;
+  --color-control-hover: #25272b;
+  --color-sunken: #050607;
   /* depth: a lit bezel with a darker screen set into it */
-  --color-bezel-top: #222327;
-  --color-bezel-bottom: #17181b;
-  --color-screen: #0c0d0f;
-  --color-field: #131417;
+  --color-bezel-top: #18191c;
+  --color-bezel-bottom: #0e0f11;
+  --color-screen: #050607;
+  --color-field: #0c0d0f;
 
   /* lines */
-  --color-line: #222326;
+  --color-line: #202225;
   --color-line-strong: #2b2c2f;
   --color-edge: #26272a;
   --color-line-hover: #3a3c41;
@@ -70,7 +72,7 @@
   --color-brand-fg: #ededef;
   --color-brand-soft: color-mix(in srgb, #ffffff 7%, transparent);
   --color-brand-line: color-mix(in srgb, #ffffff 26%, transparent);
-  --color-on-brand: #0f1013;
+  --color-on-brand: #08090a;
 
   /* status */
   --color-ok: #6fcf8e;
