@@ -24,6 +24,22 @@ impl Record {
         &self.names
     }
 
+    /// The value of a column, by its name or its place from 0.
+    ///
+    /// Panics when there is no such column or it is of another type, which is a mistake in the
+    /// query. [`Record::take`] gives an error instead.
+    #[track_caller]
+    pub fn get<C: Column, T: FromValue>(&self, column: C) -> T {
+        let Some(i) = column.place(&self.names) else {
+            panic!("There is no such column in the result. It has: {}.", self.names.join(", "));
+        };
+        let value = &self.values[i];
+        T::from_value(value.clone()).unwrap_or_else(|| {
+            let (name, wanted) = (&self.names[i], std::any::type_name::<T>());
+            panic!("The column `{name}` holds {}, which does not fit {wanted}.", value.name())
+        })
+    }
+
     /// Takes the value of a column out of the row. An error names the column and the type.
     pub fn take<T: FromValue>(&mut self, name: &str) -> Result<T> {
         match self.names.iter().position(|column| column == name) {
@@ -61,6 +77,24 @@ impl Record {
                 std::any::type_name::<T>()
             ))
         })
+    }
+}
+
+/// How a column is pointed at: by its name, or by its place from 0.
+pub trait Column {
+    #[doc(hidden)]
+    fn place(&self, names: &[String]) -> Option<usize>;
+}
+
+impl Column for usize {
+    fn place(&self, names: &[String]) -> Option<usize> {
+        (*self < names.len()).then_some(*self)
+    }
+}
+
+impl Column for &str {
+    fn place(&self, names: &[String]) -> Option<usize> {
+        names.iter().position(|name| name == self)
     }
 }
 

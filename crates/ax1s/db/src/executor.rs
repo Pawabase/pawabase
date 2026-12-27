@@ -24,6 +24,9 @@ pub trait Executor: Send + Sync {
 
     /// Runs a statement and says how many rows it changed.
     fn execute(&self, sql: Sql) -> Later<'_, u64>;
+
+    /// Runs several statements, without values. There is no time limit.
+    fn script<'a>(&'a self, text: &'a str) -> Later<'a, ()>;
 }
 
 /// The queries, on everything that can run them. Methods and not a trait, so nothing has to be

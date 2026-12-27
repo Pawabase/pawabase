@@ -60,6 +60,17 @@ impl Tx {
         Ok(())
     }
 
+    /// Saves everything. Only for a transaction from [`Db::begin`](crate::Db::begin):
+    /// [`Db::transaction`](crate::Db::transaction) does this for you.
+    pub async fn commit(self) -> Result {
+        self.end(true).await
+    }
+
+    /// Undoes everything, and waits until that is done.
+    pub async fn undo(self) -> Result {
+        self.end(false).await
+    }
+
     /// Runs something once everything is saved, and never when it is undone.
     pub fn after_commit(&self, hook: impl FnOnce() + Send + 'static) {
         self.0.after.lock().push(Box::new(hook));
@@ -128,6 +139,10 @@ impl Executor for Tx {
             let work = session.as_mut().ok_or_else(ended)?.execute(sql);
             Ok(limited(self.0.timeout, work).await?.rows)
         })
+    }
+
+    fn script<'a>(&'a self, text: &'a str) -> Later<'a, ()> {
+        Box::pin(Tx::script(self, text))
     }
 }
 

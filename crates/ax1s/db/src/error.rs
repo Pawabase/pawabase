@@ -1,6 +1,40 @@
 //! One meaning for the same mistake in every database.
 
 use crate::Error;
+use std::fmt;
+
+/// What the database itself said when it refused something. Find it with
+/// `error.downcast_ref::<Refused>()`. For Postgres.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Refused {
+    /// The code of five letters: `23505` is something that exists already.
+    pub code: String,
+    /// What went wrong, in the words of the database.
+    pub message: String,
+    /// More about it.
+    pub detail: Option<String>,
+    /// What may help.
+    pub hint: Option<String>,
+    /// The table it is about.
+    pub table: Option<String>,
+    /// The column it is about.
+    pub column: Option<String>,
+    /// The rule it broke.
+    pub constraint: Option<String>,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)?;
+        match &self.detail {
+            Some(detail) => write!(f, ": {detail}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// Something with these values is there already.
 pub(crate) fn unique(source: impl std::error::Error + Send + Sync + 'static) -> Error {

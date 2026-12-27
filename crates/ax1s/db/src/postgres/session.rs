@@ -16,24 +16,25 @@ pub struct PgSession {
     tls: Tls,
     /// Something is going on, and it was not finished if this is dropped now.
     busy: bool,
-    /// In a transaction or holding a lock: not to be shared, and a statement that failed cannot be
-    /// tried again.
+    /// In a transaction: a statement that failed cannot be tried again.
     open: bool,
+    /// Holds a lock, which only ends with the connection.
+    kept: bool,
 }
 
 impl PgSession {
     pub fn new(client: Object, tls: Tls) -> Self {
-        Self { client: Some(client), tls, busy: false, open: false }
+        Self { client: Some(client), tls, busy: false, open: false, kept: false }
     }
 
     /// From now on this connection is closed when it is dropped.
     pub fn keep(&mut self) {
-        self.open = true;
+        self.kept = true;
     }
 
     /// From now on it goes back to the others when it is dropped.
     pub fn give_back(&mut self) {
-        self.open = false;
+        self.kept = false;
     }
 
     fn client(&self) -> Result<&Object> {
@@ -150,21 +151,33 @@ impl Session for PgSession {
 }
 
 impl Drop for PgSession {
-    /// A connection in the middle of something is closed instead of given back, and Postgres is
-    /// asked to stop.
+    /// A connection goes back to the others only when nothing is going on in it.
     fn drop(&mut self) {
-        if !self.busy && !self.open {
+        if !self.busy && !self.open && !self.kept {
             return;
         }
         let Some(client) = self.client.take() else {
             return;
         };
-        let client = Object::take(client);
-        if self.busy
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let (cancel, tls) = (client.cancel_token(), self.tls.clone());
-            runtime.spawn(async move { cancel.cancel_query(tls).await });
+        let runtime = tokio::runtime::Handle::try_current();
+        if self.busy || self.kept {
+            let client = Object::take(client);
+            if self.busy
+                && let Ok(runtime) = runtime
+            {
+                // Otherwise the server would go on working for nobody.
+                let (cancel, tls) = (client.cancel_token(), self.tls.clone());
+                runtime.spawn(async move { cancel.cancel_query(tls).await });
+            }
+        } else if let Ok(runtime) = runtime {
+            // A transaction nobody ended. It is undone, and the connection is as good as new.
+            runtime.spawn(async move {
+                if client.batch_execute("rollback").await.is_err() {
+                    drop(Object::take(client));
+                }
+            });
+        } else {
+            drop(Object::take(client));
         }
     }
 }

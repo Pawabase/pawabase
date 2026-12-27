@@ -1,7 +1,7 @@
 //! Takes the text of a query apart, when you compile.
 
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote};
 use syn::{Error, Expr, LitStr, Result};
 
 pub fn expand(input: TokenStream) -> Result<TokenStream> {
@@ -15,6 +15,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let wrong = |message: &str| Error::new(literal.span(), message);
 
     let mut steps = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut plain = String::new();
     let mut rest = text.as_str();
     while let Some(at) = rest.find(['{', '}']) {
@@ -44,7 +45,22 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             steps.push(quote!(query.text(#plain);));
             plain.clear();
         }
-        steps.push(quote!(::ax1s_db::Bind::bind(&(#value), &mut query);));
+        // The same name twice is one value.
+        let name = plain_name(&value).then(|| quote!(#value).to_string());
+        match name.as_ref().and_then(|name| names.iter().position(|known| known == name)) {
+            Some(i) => {
+                let first = format_ident!("first_{i}");
+                steps.push(quote!(::ax1s_db::Bind::again(&(#value), &mut query, #first);));
+            }
+            None => {
+                if let Some(name) = name {
+                    let first = format_ident!("first_{}", names.len());
+                    names.push(name);
+                    steps.push(quote!(#[allow(unused_variables)] let #first = query.count();));
+                }
+                steps.push(quote!(::ax1s_db::Bind::bind(&(#value), &mut query);));
+            }
+        }
         rest = &after[end + 1..];
     }
     plain.push_str(rest);
@@ -60,6 +76,15 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
         #(#steps)*
         query
     }))
+}
+
+/// `id` or `user.id`: reading it twice gives the same.
+fn plain_name(value: &Expr) -> bool {
+    match value {
+        Expr::Path(_) => true,
+        Expr::Field(field) => plain_name(&field.base),
+        _ => false,
+    }
 }
 
 /// Where the brace that was opened is closed, past braces and texts inside.

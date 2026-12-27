@@ -19,6 +19,8 @@ use tokio::sync::mpsc;
 pub struct Db {
     pool: Arc<dyn Pool>,
     timeout: Duration,
+    /// How long to wait for a free connection.
+    wait: Duration,
     slow: Option<Duration>,
 }
 
@@ -35,8 +37,13 @@ impl Db {
         Options::new(url)
     }
 
-    pub(crate) fn new(pool: Arc<dyn Pool>, timeout: Duration, slow: Option<Duration>) -> Self {
-        Self { pool, timeout, slow }
+    pub(crate) fn new(
+        pool: Arc<dyn Pool>,
+        timeout: Duration,
+        wait: Duration,
+        slow: Option<Duration>,
+    ) -> Self {
+        Self { pool, timeout, wait, slow }
     }
 
     /// Which database it is.
@@ -83,6 +90,47 @@ impl Db {
                 Err(error)
             }
         }
+    }
+
+    /// Begins a transaction that you end yourself, with [`Tx::commit`]. Dropped before that, it is
+    /// undone.
+    ///
+    /// ```no_run
+    /// # use ax1s_db::{Db, Result, sql};
+    /// # async fn example(db: Db, id: i64) -> Result {
+    /// let tx = db.begin().await?;
+    /// if tx.run(sql!("update seats set taken = true where id = {id} and not taken")).await? == 1 {
+    ///     tx.commit().await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn begin(&self) -> Result<Tx> {
+        Tx::begin(self.session(Use::Write).await?, self.engine(), self.timeout).await
+    }
+
+    /// Listens to a channel of Postgres's `notify`, on a connection of its own.
+    ///
+    /// ```no_run
+    /// # async fn example(db: ax1s_db::Db) -> ax1s_db::Result {
+    /// loop {
+    ///     let mut news = db.listen("orders").await?;
+    ///     // What was said while nobody listened is lost: read everything again here.
+    ///     while let Ok(word) = news.next().await {
+    ///         println!("{word}");
+    ///     }
+    /// }
+    /// # }
+    /// ```
+    #[cfg(feature = "postgres")]
+    pub async fn listen(&self, channel: &str) -> Result<crate::Listener> {
+        self.pool.listen(channel).await
+    }
+
+    /// A connection as `tokio_postgres` has it, for what only Postgres can do. It goes back to the
+    /// others when it is dropped.
+    #[cfg(feature = "postgres")]
+    pub async fn postgres(&self) -> Result<crate::postgres::Connection> {
+        self.pool.postgres().await
     }
 
     /// Puts rows in a table, as many at once as the database takes. All of them or none.
@@ -150,7 +198,7 @@ impl Db {
     }
 
     async fn session(&self, purpose: Use) -> Result<Box<dyn Session>> {
-        match tokio::time::timeout(self.timeout, self.pool.session(purpose)).await {
+        match tokio::time::timeout(self.wait, self.pool.session(purpose)).await {
             Ok(session) => session,
             Err(_) => {
                 Err(Error::unavailable("No connection to the database came free in time.")
@@ -197,6 +245,10 @@ impl Executor for Db {
 
     fn execute(&self, sql: Sql) -> Later<'_, u64> {
         Box::pin(async move { Ok(self.done(sql).await?.rows) })
+    }
+
+    fn script<'a>(&'a self, text: &'a str) -> Later<'a, ()> {
+        Box::pin(Db::script(self, text))
     }
 }
 

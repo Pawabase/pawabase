@@ -29,6 +29,18 @@ pub(crate) trait Pool: Send + Sync {
 
     fn session(&self, purpose: Use) -> Later<'_, Box<dyn Session>>;
 
+    /// Listens to a channel, on a connection of its own.
+    #[cfg(feature = "postgres")]
+    fn listen<'a>(&'a self, _channel: &'a str) -> Later<'a, crate::Listener> {
+        Box::pin(async { Err(only_postgres()) })
+    }
+
+    /// A connection as the library below has it.
+    #[cfg(feature = "postgres")]
+    fn postgres(&self) -> Later<'_, crate::postgres::Connection> {
+        Box::pin(async { Err(only_postgres()) })
+    }
+
     /// Takes a named lock, if it is free. It is let go when what comes back is dropped.
     fn try_lock<'a>(&'a self, name: &'a str) -> Later<'a, Option<Box<dyn Held>>>;
 }
@@ -54,6 +66,11 @@ pub(crate) struct Done {
 /// A lock that is held.
 pub(crate) trait Held: Send + Sync {
     fn release(self: Box<Self>) -> Later<'static, ()>;
+}
+
+#[cfg(feature = "postgres")]
+fn only_postgres() -> Error {
+    Error::invalid("Only Postgres can do this.")
 }
 
 /// The engine of an address, or an error that says what is possible.

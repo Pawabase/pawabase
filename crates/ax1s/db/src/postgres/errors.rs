@@ -1,6 +1,6 @@
 //! What an error of Postgres means.
 
-use crate::{Error, error};
+use crate::{Error, Refused, error};
 use tokio_postgres::error::SqlState;
 
 /// The error of a query.
@@ -8,7 +8,9 @@ pub fn query(error: tokio_postgres::Error) -> Error {
     let Some(code) = error.code() else {
         return if error.is_closed() { error::unreachable(error) } else { error::other(error) };
     };
-    match code.code() {
+    let code = code.code().to_owned();
+    let error = refused(error);
+    match code.as_str() {
         "23505" | "23P01" => error::unique(error),
         "23503" => error::foreign_key(error),
         "23502" | "23514" | "22001" | "22003" => error::not_allowed(error),
@@ -38,4 +40,21 @@ pub fn stale(error: &tokio_postgres::Error) -> bool {
         error.code(),
         Some(&SqlState::FEATURE_NOT_SUPPORTED | &SqlState::INVALID_SQL_STATEMENT_NAME)
     )
+}
+
+/// What Postgres said, apart from the library that heard it.
+fn refused(error: tokio_postgres::Error) -> Refused {
+    let Some(said) = error.as_db_error() else {
+        return Refused { message: error.to_string(), ..Refused::default() };
+    };
+    let text = |text: Option<&str>| text.map(str::to_owned);
+    Refused {
+        code: said.code().code().to_owned(),
+        message: said.message().to_owned(),
+        detail: text(said.detail()),
+        hint: text(said.hint()),
+        table: text(said.table()),
+        column: text(said.column()),
+        constraint: text(said.constraint()),
+    }
 }

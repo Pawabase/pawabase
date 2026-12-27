@@ -43,7 +43,7 @@ mod lock;
 mod mysql;
 mod options;
 #[cfg(feature = "postgres")]
-mod postgres;
+pub mod postgres;
 mod record;
 mod rows;
 mod sql;
@@ -56,11 +56,14 @@ pub use ax1s_core::{Error, Result};
 pub use ax1s_db_macros::{Insert, Row, sql};
 pub use db::Db;
 pub use engine::Engine;
+pub use error::Refused;
 pub use executor::{Executor, Later};
 pub use insert::Insert;
 pub use lock::Lock;
 pub use options::Options;
-pub use record::{Record, Row};
+#[cfg(feature = "postgres")]
+pub use postgres::Listener;
+pub use record::{Column, Record, Row};
 pub use rows::Rows;
 pub use sql::{Bind, List, Sql, list};
 pub use tx::Tx;
