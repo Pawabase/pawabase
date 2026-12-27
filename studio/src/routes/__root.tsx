@@ -9,12 +9,12 @@ import { useEffect } from "react";
 import { applyTheme } from "@/app/core/theme";
 import { ToastProvider } from "@/shared/components/ui";
 
-/** Runs before the first paint, so a dark Studio never flashes light. */
-const THEME = `try{var t=localStorage.getItem("pb_theme");document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}`;
+/** Runs before the first paint, so a light Studio never flashes dark. */
+const THEME = `try{var t=localStorage.getItem("pb_theme");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark")}catch(e){document.documentElement.setAttribute("data-theme","dark")}`;
 
 export const Route = createRootRoute({
   head: () => ({
-    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { name: "theme-color", content: "#121316" }, { title: "Pawabase Studio" }],
+    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { name: "theme-color", content: "#08090a" }, { title: "Pawabase Studio" }],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg?v=3" },
@@ -22,7 +22,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
     ],
     scripts: [{ children: THEME }],
-    styles: [{ children: "html,body{margin:0;height:100%;background:#121316}" }],
+    styles: [{ children: "html,body{margin:0;height:100%;background:#08090a}" }],
   }),
   shellComponent: Document,
   component: Root,
