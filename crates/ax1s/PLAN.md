@@ -82,6 +82,10 @@ Each step ends with something that compiles, has an example that runs, and tests
 - `app.test()`: calls the routes in memory. `Sse`, streaming bodies.
 - Later: WebSocket, static files, TLS.
 
+### realtime
+- The WebSocket is the base: `#[ws("/path")]` is a route with a `Socket`. Topics, history and presence are added to it with a `Live`, and `serve` with the client in `js/` is one more layer on top.
+- A topic is one log. A listener only has a place in it and a flag, never a queue. In Redis one script gives the number, keeps the message and publishes it, so a gap can be seen and filled.
+
 ### middleware
 `Cors`, `Compress` (gzip, brotli; not under 1 KB, not for event streams, not twice), `Limit` (GCRA in memory, by address or a closure, old keys let go of; behind a proxy the address is only
 taken from a header when told how many proxies to trust), `Timeout`, `RequestId`, `Secure` (headers), `Log`.

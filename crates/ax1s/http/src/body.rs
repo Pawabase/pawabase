@@ -66,6 +66,26 @@ impl Body {
         Self(Kind::Other(Mutex::new(Box::pin(body))))
     }
 
+    /// The same body, which ends when this happens.
+    pub(crate) fn until(mut self, end: impl Future<Output = ()> + Send + 'static) -> Self {
+        let mut end = Box::pin(end);
+        Self::stream(futures_util::stream::poll_fn(move |cx| {
+            if end.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            loop {
+                match ready!(http_body::Body::poll_frame(Pin::new(&mut self), cx)) {
+                    Some(Ok(frame)) => match frame.into_data() {
+                        Ok(data) => return Poll::Ready(Some(Ok::<_, Error>(data))),
+                        Err(_) => continue,
+                    },
+                    Some(Err(error)) => return Poll::Ready(Some(Err(error))),
+                    None => return Poll::Ready(None),
+                }
+            }
+        }))
+    }
+
     pub(crate) fn incoming(body: Incoming, most: usize) -> Self {
         if http_body::Body::is_end_stream(&body) {
             return Self::empty();

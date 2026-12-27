@@ -3,6 +3,7 @@
 use crate::{
     Error, IntoResponse, Next, Request, Response, Result, Status,
     chain::{Answering, Chain, Layer, calm},
+    connection::Connection,
     context::{Context, Pattern},
     handler::Endpoint,
     routes::Routes,
@@ -10,7 +11,11 @@ use crate::{
 };
 use http::{HeaderValue, Method, header::ALLOW};
 use smallvec::SmallVec;
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
+
+/// Marks an answer that has no end of its own.
+#[derive(Clone)]
+pub(crate) struct Endless;
 
 /// The app as it runs. Nothing in it changes any more.
 pub(crate) struct Router {
@@ -88,9 +93,14 @@ impl Router {
         })
     }
 
-    pub async fn answer(&self, mut req: Request, peer: Option<SocketAddr>) -> Response {
-        let mut context =
-            Context { shared: self.shared.clone(), peer, route: None, params: SmallVec::new() };
+    pub async fn answer(&self, mut req: Request, connection: Arc<Connection>) -> Response {
+        let stopping = connection.stopping.clone();
+        let mut context = Context {
+            shared: self.shared.clone(),
+            connection,
+            route: None,
+            params: SmallVec::new(),
+        };
         let chain = match self.find(&req) {
             Some(found) => {
                 context.route = Some(found.value.pattern.clone());
@@ -114,7 +124,12 @@ impl Router {
             },
         };
         req.extensions_mut().insert(context);
-        calm(Next::new(chain).run(req)).await
+        let mut answer = calm(Next::new(chain).run(req)).await;
+        // Events could go on for ever, and would keep the app from stopping.
+        if answer.extensions_mut().remove::<Endless>().is_some() {
+            return answer.map(|body| body.until(async move { stopping.wait().await }));
+        }
+        answer
     }
 
     fn find<'a>(&'a self, req: &'a Request) -> Option<matchit::Match<'a, 'a, &'a Target>> {

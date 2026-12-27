@@ -1,18 +1,15 @@
 //! What the server knows about a request besides the request itself.
 
-use crate::{Request, shared::Shared};
+use crate::{Request, connection::Connection, shared::Shared};
 use http::request::Parts;
 use smallvec::SmallVec;
-use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::IpAddr, sync::Arc};
 
 /// Kept with each request. One value, so it costs one insert.
 #[derive(Clone)]
 pub(crate) struct Context {
     pub shared: Arc<Shared>,
-    pub peer: Option<SocketAddr>,
+    pub connection: Arc<Connection>,
     pub route: Option<Arc<Pattern>>,
     /// Where in the path each parameter stands, in the order of the route's names.
     pub params: SmallVec<[(u32, u32); 4]>,
@@ -48,7 +45,7 @@ impl RequestExt for Request {
     }
 
     fn ip(&self) -> Option<IpAddr> {
-        Some(self.extensions().get::<Context>()?.peer?.ip())
+        Some(self.extensions().get::<Context>()?.connection.peer?.ip())
     }
 
     fn route(&self) -> Option<&str> {

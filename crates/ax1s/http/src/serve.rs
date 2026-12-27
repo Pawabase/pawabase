@@ -1,7 +1,8 @@
 //! Takes connections, and lets them finish when the app stops.
 
 use crate::{
-    Body, IntoResponse, Response, Result, body::too_large, options::Settings, router::Router,
+    Body, IntoResponse, Response, Result, Stopping, body::too_large, connection::Connection,
+    options::Settings, router::Router,
 };
 use http::header::CONTENT_LENGTH;
 use hyper::{body::Incoming, service::service_fn};
@@ -9,8 +10,11 @@ use hyper_util::{
     rt::{TokioExecutor, TokioIo, TokioTimer},
     server::{conn::auto, graceful::GracefulShutdown},
 };
-use std::{convert::Infallible, io, net::SocketAddr, pin::pin, sync::Arc, time::Duration};
-use tokio::{net::TcpListener, sync::Semaphore};
+use std::{convert::Infallible, io, pin::pin, sync::Arc, time::Duration};
+use tokio::{
+    net::TcpListener,
+    sync::{Semaphore, watch},
+};
 
 pub(crate) async fn run(
     router: Router,
@@ -35,6 +39,8 @@ pub(crate) async fn run(
         tracing::info!("listening on http://{address}");
     }
 
+    let (stop_all, stopping) = watch::channel(());
+    let stopping = Stopping(Some(stopping));
     let mut stop = pin!(stop);
     loop {
         let next = async {
@@ -55,11 +61,17 @@ pub(crate) async fn run(
         };
         let _ = stream.set_nodelay(true);
         let (builder, router, watcher) = (builder.clone(), router.clone(), open.watcher());
+        let connection = Arc::new(Connection {
+            peer: Some(peer),
+            stopping: stopping.clone(),
+            _place: permit.ok(),
+        });
         tokio::spawn(async move {
-            let _permit = permit;
             let service = service_fn(move |req| {
-                let router = router.clone();
-                async move { Ok::<_, Infallible>(answer(&router, req, peer, settings.max_body).await) }
+                let (router, connection) = (router.clone(), connection.clone());
+                async move {
+                    Ok::<_, Infallible>(answer(&router, req, connection, settings.max_body).await)
+                }
             });
             let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
             if let Err(error) = watcher.watch(connection.into_owned()).await {
@@ -68,9 +80,15 @@ pub(crate) async fn run(
         });
     }
 
-    drop(listener);
+    drop((listener, stopping));
+    let _ = stop_all.send(());
+    let all = async {
+        open.shutdown().await;
+        // What took over its connection, such as a WebSocket, holds a `Stopping`.
+        stop_all.closed().await;
+    };
     tokio::select! {
-        () = open.shutdown() => {}
+        () = all => {}
         () = tokio::time::sleep(settings.drain) => {
             tracing::warn!("stopped while requests were still open");
         }
@@ -81,14 +99,14 @@ pub(crate) async fn run(
 async fn answer(
     router: &Router,
     req: http::Request<Incoming>,
-    peer: SocketAddr,
+    connection: Arc<Connection>,
     most: usize,
 ) -> Response {
     let length = req.headers().get(CONTENT_LENGTH).and_then(|value| value.to_str().ok());
     if length.and_then(|value| value.parse::<u64>().ok()).is_some_and(|size| size > most as u64) {
         return too_large().into_response();
     }
-    router.answer(req.map(|body| Body::incoming(body, most)), Some(peer)).await
+    router.answer(req.map(|body| Body::incoming(body, most)), connection).await
 }
 
 /// One connection failing is nothing. Having no more file handles is, and gets better with time.

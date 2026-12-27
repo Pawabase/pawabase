@@ -32,6 +32,7 @@ mod answer;
 mod axis;
 mod body;
 mod chain;
+mod connection;
 mod context;
 mod extract;
 mod handler;
@@ -51,6 +52,7 @@ pub use ax1s_http_macros::{Input, delete, get, head, patch, post, put, route};
 pub use axis::Axis;
 pub use body::Body;
 pub use chain::{Middleware, Next};
+pub use connection::{Io, Stopping, Upgrade};
 pub use context::RequestExt;
 pub use extract::{
     Form, FromParts, FromRequest, Given, Input, Path, Peer, Query, Simple, Use, Valid, ViaParts,

@@ -25,6 +25,11 @@ impl Asked {
         Self { parts, body }
     }
 
+    /// Something that is not an argument itself.
+    pub async fn part<T: FromParts>(&mut self) -> Result<T> {
+        T::from_parts(&mut self.parts).await
+    }
+
     /// The whole request. What comes after it may still want the head, so it gets a copy then.
     fn request(&mut self, last: bool) -> Request {
         let parts = match last {

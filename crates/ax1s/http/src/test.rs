@@ -1,6 +1,6 @@
 //! The app without a port, for tests.
 
-use crate::{Body, Request, Response, router::Router};
+use crate::{Body, Request, Response, connection::Connection, router::Router};
 use ax1s_core::Error;
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -64,7 +64,7 @@ impl TestApp {
 
     /// Asks with a request of your own, and gives the answer unread.
     pub async fn send(&self, req: Request) -> Response {
-        self.router.answer(req, None).await
+        self.router.answer(req, Arc::default()).await
     }
 }
 
@@ -146,7 +146,8 @@ impl IntoFuture for TestRequest {
                 Err(error) => Body::stream(futures_util::stream::iter([Err::<Bytes, _>(error)])),
             };
             let req = Request::from_parts(parts, body);
-            Reply::read(self.app.router.answer(req, Some(self.peer)).await, head).await
+            let connection = Connection { peer: Some(self.peer), ..Connection::default() };
+            Reply::read(self.app.router.answer(req, Arc::new(connection)).await, head).await
         })
     }
 }

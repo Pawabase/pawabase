@@ -44,7 +44,7 @@ pub struct Peer(pub SocketAddr);
 
 impl FromParts for Peer {
     async fn from_parts(parts: &mut Parts) -> Result<Self> {
-        let peer = context::of(parts).and_then(|context| context.peer);
+        let peer = context::of(parts).and_then(|context| context.connection.peer);
         peer.map(Peer).or_invalid("This request did not come over a network.")
     }
 }

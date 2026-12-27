@@ -3,7 +3,7 @@
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{
-    Error, FnArg, Ident, ItemFn, LitInt, LitStr, Pat, Result, Token, Type,
+    Error, Expr, FnArg, Ident, ItemFn, LitInt, LitStr, Pat, Result, Token, Type,
     ext::IdentExt,
     parse::{Parse, ParseStream, Parser},
     parse2,
@@ -15,6 +15,14 @@ pub struct Written {
     method: Ident,
     path: LitStr,
     status: Option<LitInt>,
+    socket: Option<Socket>,
+}
+
+/// What `#[ws(…)]` can also say.
+#[derive(Default)]
+struct Socket {
+    origins: Option<Expr>,
+    max_message: Option<Expr>,
 }
 
 /// `#[route(GET, "/")]`
@@ -32,7 +40,35 @@ pub fn with_method(method: &str, arguments: TokenStream) -> Result<Written> {
     (|input: ParseStream| rest(method.clone(), input)).parse2(arguments)
 }
 
-fn rest(method: Ident, input: ParseStream) -> Result<Written> {
+/// `#[ws("/")]`
+pub fn with_socket(arguments: TokenStream) -> Result<Written> {
+    let read = |input: ParseStream| {
+        let path = path(input)?;
+        let mut socket = Socket::default();
+        while !input.is_empty() {
+            input.parse::<Token![,]>()?;
+            if input.is_empty() {
+                break;
+            }
+            let name: Ident = input.parse()?;
+            input.parse::<Token![=]>()?;
+            let value = Some(input.parse()?);
+            match name.to_string().as_str() {
+                "origins" => socket.origins = value,
+                "max_message" => socket.max_message = value,
+                _ => {
+                    let text = "Only `origins = [\"https://…\"]` and `max_message = \"1mb\"` can stand here.";
+                    return Err(Error::new(name.span(), text));
+                }
+            }
+        }
+        let method = Ident::new("GET", Span::call_site());
+        Ok(Written { method, path, status: None, socket: Some(socket) })
+    };
+    read.parse2(arguments)
+}
+
+fn path(input: ParseStream) -> Result<LitStr> {
     if !input.peek(LitStr) {
         return Err(input.error("Say which path: `\"/users/{id}\"`."));
     }
@@ -40,6 +76,11 @@ fn rest(method: Ident, input: ParseStream) -> Result<Written> {
     if !path.value().starts_with('/') {
         return Err(Error::new(path.span(), "A path starts with `/`."));
     }
+    Ok(path)
+}
+
+fn rest(method: Ident, input: ParseStream) -> Result<Written> {
+    let path = path(input)?;
     let mut status = None;
     while !input.is_empty() {
         input.parse::<Token![,]>()?;
@@ -58,7 +99,7 @@ fn rest(method: Ident, input: ParseStream) -> Result<Written> {
         }
         status = Some(code);
     }
-    Ok(Written { method, path, status })
+    Ok(Written { method, path, status, socket: None })
 }
 
 /// One argument, as the caller of the function sees it.
@@ -69,7 +110,7 @@ struct Argument<'a> {
 
 pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
     let function: ItemFn = parse2(function)?;
-    let Written { method, path, status } = written;
+    let Written { method, path, status, socket } = written;
     let arguments = arguments(&function)?;
     let names = names(&path.value());
     all_are_taken(&names, &arguments, &path)?;
@@ -87,7 +128,13 @@ pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
 
     let last = arguments.len().saturating_sub(1);
     let (mut reads, mut asks) = (TokenStream::new(), TokenStream::new());
+    let takes_socket = |ty: &Type| matches!(ty, Type::Path(ty) if ty.path.segments.last().is_some_and(|last| last.ident == "Socket"));
+    let mut the_socket = None;
     for (i, (Argument { name, ty }, local)) in arguments.iter().zip(&locals).enumerate() {
+        if socket.is_some() && takes_socket(ty) {
+            the_socket = Some(local);
+            continue;
+        }
         let span = ty.span();
         let is_last = i == last;
         let pick = match names.contains(name) {
@@ -112,6 +159,39 @@ pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
     };
     let shape = quote_spanned!(output=> (&&&&&&&#private::Shape::of(&#value)).answer(#value));
     let status = status.map(|code| quote!(let #answer = #private::with_status(#answer, #code);));
+    let run = match &socket {
+        None => quote! {
+            #reads
+            let #value = #ident(#(#locals),*)#wait;
+            let #answer = #shape;
+            #status
+            #answer
+        },
+        Some(Socket { origins, max_message }) => {
+            let Some(the_socket) = the_socket else {
+                let text = "This needs an argument `mut socket: Socket`.";
+                return Err(Error::new(ident.span(), text));
+            };
+            let live = quote!(::ax1s_realtime::__private);
+            let opening = Ident::new("opening", Span::mixed_site());
+            let origins = origins.iter();
+            let most = max_message.iter();
+            quote! {
+                let #opening = #live::Opening::ask(&mut #asked).await;
+                let #opening = #opening.and_then(|opening| opening #(.from(&#origins))*.check());
+                let #opening = match #opening {
+                    ::core::result::Result::Ok(opening) => opening #(.max_message(#most))*,
+                    ::core::result::Result::Err(error) => {
+                        return ::ax1s_http::IntoResponse::into_response(error);
+                    }
+                };
+                #reads
+                #opening.start(move |#the_socket: ::ax1s_realtime::Socket| async move {
+                    #live::Ending::end(#ident(#(#locals),*)#wait)
+                })
+            }
+        }
+    };
 
     Ok(quote! {
         #function
@@ -135,11 +215,7 @@ pub fn expand(written: Written, function: TokenStream) -> Result<TokenStream> {
                 #private::made(::ax1s_http::Method::#method, #path, #needs, |req: ::ax1s_http::Request| {
                     async move {
                         let mut #asked = #private::Asked::new(req);
-                        #reads
-                        let #value = #ident(#(#locals),*)#wait;
-                        let #answer = #shape;
-                        #status
-                        #answer
+                        #run
                     }
                 })
             }

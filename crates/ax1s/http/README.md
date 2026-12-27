@@ -34,6 +34,7 @@ What an argument is decides where it comes from:
 | a struct with `#[derive(Input)]` | the body as JSON, or after the `?` for `GET`, `HEAD` and `DELETE` |
 | `HeaderMap`, `Method`, `Uri`, `Peer`, `Request` | the request |
 | `Body`, `Bytes`, `Json<T>`, `Form<T>` | the body: a stream, bytes, any JSON, a form |
+| `Stopping`, `Option<Upgrade>` | the connection: when the app stops, and taking it over |
 | `Given<T>` | what a middleware gave with `req.give(…)` |
 | anything else, such as a database | what the app shares |
 
@@ -138,4 +139,4 @@ let app = Axis::new(options! {
 - `#[get]` also makes a type with the name of the function, so a module next to it needs another name.
 - `Peer` and `req.ip()` give the proxy when there is one in front.
 
-Not here yet: WebSockets, files from a folder, uploads in parts (`multipart`), and TLS. Put a proxy in front for TLS.
+WebSockets, channels and presence are in `ax1s-realtime`. Not here yet: files from a folder, uploads in parts (`multipart`), and TLS. Put a proxy in front for TLS.

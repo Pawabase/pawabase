@@ -64,3 +64,21 @@ async fn answers_and_stops_politely() {
     timeout(Duration::from_secs(2), server).await.unwrap().unwrap().unwrap();
     assert!(TcpStream::connect(address).await.is_err());
 }
+
+/// Open event streams do not make the app wait for its whole `drain`.
+#[tokio::test]
+async fn events_end_when_the_app_stops() {
+    let app = Axis::new(
+        options! { routes: [get("/live", async || Sse::new(futures_util::stream::pending::<Event>()))] },
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(app.serve_until(listener, async { drop(stopped.await) }));
+    let mut open = TcpStream::connect(address).await.unwrap();
+    open.write_all(b"GET /live HTTP/1.1\r\nhost: x\r\n\r\n").await.unwrap();
+    let mut piece = [0; 1024];
+    assert!(open.read(&mut piece).await.unwrap() > 0);
+    stop.send(()).unwrap();
+    timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
+}

@@ -35,6 +35,13 @@ pub fn route(arguments: TokenStream, function: TokenStream) -> TokenStream {
     done(route::expand(written, function.into()))
 }
 
+/// See `ax1s_realtime::ws`.
+#[proc_macro_attribute]
+pub fn ws(arguments: TokenStream, function: TokenStream) -> TokenStream {
+    let written = route::with_socket(arguments.into());
+    done(written.and_then(|written| route::expand(written, function.into())))
+}
+
 /// See `ax1s_http::routes`.
 #[proc_macro]
 pub fn routes(list: TokenStream) -> TokenStream {

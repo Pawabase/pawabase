@@ -22,6 +22,7 @@ async fn main() -> Result {
 | --- | --- |
 | [`ax1s-core`](#core) | Errors, ids, durations |
 | [`ax1s-http`](#http) | Server, routes, requests and responses |
+| [`ax1s-realtime`](#realtime) | WebSockets as routes, with topics, history and who is there |
 | [`ax1s-middleware`](#middleware) | CORS, compression, limits, timeouts, logging |
 | [`ax1s-validate`](#validate) | Checks input and says what is wrong |
 | [`ax1s-db`](#db) | Postgres, MySQL and SQLite: queries, rows, transactions |
@@ -187,6 +188,57 @@ async fn a_user_can_be_made() {
     assert_eq!(reply.status(), 201);
     assert_eq!(reply.json::<User>().name, "Ada");
 }
+```
+
+---
+
+## Realtime
+
+```sh
+cargo add ax1s-realtime
+```
+
+A WebSocket is a route, with the same arguments as any other:
+
+```rust
+#[ws("/robots/{id}")]
+async fn robot(id: u32, mut socket: Socket, db: Db) -> Result {
+    while let Some(says) = socket.read::<Says>().await? {
+        socket.json(&answer(&db, id, says).await?).await?;
+    }
+    Ok(())
+}
+```
+
+Add topics when you want them:
+
+```rust
+#[ws("/chat/{room}")]
+async fn chat(room: String, mut socket: Socket, live: Live) -> Result {
+    socket.subscribe(&live, &room).await?;
+
+    while let Some(text) = socket.read::<String>().await? {
+        live.publish(&room, &text).await?;
+    }
+    Ok(())
+}
+```
+
+Publish from anywhere, and on any server:
+
+```rust
+let live = Live::memory();
+let live = Live::redis("redis://localhost").await?;       // feature `redis`
+
+live.publish("orders:42", &order).await?;
+live.members("room:1").await?;                            // who is there
+```
+
+Or let the page choose its topics, with a small client that connects again by itself and gets what it missed:
+
+```js
+const live = new Realtime("/live")
+live.subscribe("orders:42", (order) => show(order))
 ```
 
 ---
@@ -680,4 +732,4 @@ cargo test --workspace --all-features
 
 ## Next
 
-`storage`, `mail`, `token`, `password`, `session`, `otp`, `passkey`, `oauth`, `websocket`, `pubsub`, `webhook`, `client`, `policy`, `crypto`, `openapi`, `trace`, `config`, `cli`, and more.
+`storage`, `mail`, `token`, `password`, `session`, `otp`, `passkey`, `oauth`, `webhook`, `client`, `policy`, `crypto`, `openapi`, `trace`, `config`, `cli`, and more.

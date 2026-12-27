@@ -1,7 +1,7 @@
 //! Events that are sent while the page is open.
 
 use super::IntoResponse;
-use crate::{Body, Response};
+use crate::{Body, Response, router::Endless};
 use ax1s_core::{Error, IntoDuration};
 use bytes::Bytes;
 use futures_core::Stream;
@@ -15,7 +15,8 @@ use std::{
 };
 use tokio::time::{Instant, Sleep, sleep};
 
-/// Live updates, which a page reads with `new EventSource("/prices")`.
+/// Live updates, which a page reads with `new EventSource("/prices")`. They end when the app stops,
+/// and the browser connects again by itself.
 ///
 /// ```
 /// use ax1s_http::{Event, Sse};
@@ -61,7 +62,9 @@ impl IntoResponse for Sse {
             ("cache-control", "no-cache"),
             ("x-accel-buffering", "no"),
         ];
-        (headers, body).into_response()
+        let mut answer = (headers, body).into_response();
+        answer.extensions_mut().insert(Endless);
+        answer
     }
 }
 
