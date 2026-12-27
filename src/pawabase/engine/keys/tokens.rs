@@ -11,7 +11,7 @@ use ax1s_auth::{Secret, SignedToken};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
-use super::{AUDIENCE, Keys};
+use super::{AUDIENCE, Keys, STUDIO, cloud};
 use crate::engine::{Caller, Error, Org, Result};
 
 type Claims = Map<String, Value>;
@@ -42,6 +42,12 @@ impl Keys {
     pub fn check<T: DeserializeOwned>(&self, token: &str, audience: &str) -> Result<T> {
         let bad = || Error::unauthorized("This token is not valid.").code("invalid_token");
         let token = SignedToken::read(token).map_err(|_| bad())?;
+        if audience == STUDIO
+            && let Some(key) = token.key().and_then(|name| self.cloud.get(name))
+        {
+            let claims = cloud::claims(&token, key).ok_or_else(bad)?;
+            return serde_json::from_value(Value::Object(claims)).map_err(|_| bad());
+        }
         let key = token.key().and_then(|name| self.public.get(name)).ok_or_else(bad)?;
         if !token.by(key) {
             return Err(bad());

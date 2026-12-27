@@ -11,7 +11,7 @@ use anyhow::{Context, anyhow};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
 use serde_json::json;
 
-use super::{Keys, Rules};
+use super::{Keys, Rules, cloud};
 use crate::engine::{
     Credential, Error, Result,
     crypto::{Seal, sha256, word},
@@ -124,7 +124,11 @@ impl Keys {
     ///
     /// Also when the key pair cannot be opened, which means `PAWABASE_SECRET` is not the one it was
     /// sealed with.
-    pub async fn load(db: &dyn Executor, seal: &Seal) -> crate::engine::Result<Self> {
+    pub async fn load(
+        db: &dyn Executor,
+        seal: &Seal,
+        settings: &Settings,
+    ) -> crate::engine::Result<Self> {
         let (signer, public) = load_signing(db, seal).await?;
         Ok(Self {
             api: load_api(db).await?,
@@ -135,6 +139,7 @@ impl Keys {
             values: Arc::new(setting(db, "values").await?.unwrap_or_else(|| json!({}))),
             signer,
             public,
+            cloud: cloud::read(&settings.cloud_keys)?,
             revoked: load_revoked(db).await?,
             seen: Mutex::default(),
         })

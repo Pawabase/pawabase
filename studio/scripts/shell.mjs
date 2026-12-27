@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const client = "dist/client";
+const client = join(process.argv[2] || "dist", "client");
 const shell = join(client, "_shell.html");
 const html = readFileSync(shell, "utf8");
 let removed = 0;

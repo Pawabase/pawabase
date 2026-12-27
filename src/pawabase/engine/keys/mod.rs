@@ -3,10 +3,12 @@
 //! All of it is held in memory, so checking a request asks nobody. A change goes through
 //! [`App::changed`](crate::engine::App::changed), which makes every server read it again.
 //!
+//! - `cloud` lets Pawabase Cloud open Studio, where the project is hosted there.
 //! - `rules` says what one key may be used for, and whether the project is open at all.
 //! - `store` makes keys and reads them from the database.
 //! - `tokens` signs tokens and checks them.
 
+mod cloud;
 mod rules;
 mod store;
 mod tokens;
@@ -40,6 +42,8 @@ pub struct Keys {
     signer: (String, SigningKey),
     /// What checks tokens, by name: the signer's own, and those of the last day.
     public: HashMap<String, PublicKey>,
+    /// What checks the tokens Pawabase Cloud signs for Studio, by name.
+    cloud: HashMap<String, PublicKey>,
     /// Sessions that were ended before their token ran out, and until when that matters.
     revoked: HashMap<String, i64>,
     /// Tokens found good, and until when. Checking a signature is the slowest thing about a small

@@ -8,6 +8,9 @@ make studio                                   # or: docker compose --profile stu
 open http://localhost:43519                   # sign in with ADMIN_TOKEN from .env
 ```
 
+The same Studio is built two ways. `npm run build` is the one inside Pawabase. `npm run build:cloud` is the one Pawabase Cloud serves, where Cloud signs
+people in; every release carries it as `studio-cloud.tar.gz`, and Cloud names the release it wants.
+
 Development: `npm ci && npm run dev` (port 3100). `npm test`, `npm run typecheck`, `npm run check:ui` (the design standards in `DESIGN.md`).
 
 ## Layout

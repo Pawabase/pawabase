@@ -16,6 +16,7 @@ On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED
 | `PUBLIC_URL` | where people reach it | `http://localhost:8000` |
 | `PUBLISHABLE_KEY`, `SECRET_KEY` | the first API keys | made at the first start |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | the first person in Studio | a code in the log |
+| `CLOUD_KEYS` | set by Pawabase Cloud, as `name:public key`. Whoever Cloud signs in may open Studio | nobody |
 | `ALLOWED_ORIGINS` | websites that may call it from a browser | any |
 | `TRUSTED_PROXIES` | how many proxies are in front | 0 |
 | `RATE_PER_MINUTE` | requests one address may make | no limit |

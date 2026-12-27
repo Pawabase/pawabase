@@ -69,6 +69,7 @@ impl Settings {
             secret_key: text("SECRET_KEY"),
             admin_email: text("ADMIN_EMAIL"),
             admin_password: text("ADMIN_PASSWORD"),
+            cloud_keys: list("CLOUD_KEYS"),
             allowed_origins: list("ALLOWED_ORIGINS"),
             trusted_proxies: read("TRUSTED_PROXIES", 0)?,
             rate_per_minute: read("RATE_PER_MINUTE", 0)?,

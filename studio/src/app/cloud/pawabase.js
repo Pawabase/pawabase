@@ -7,7 +7,9 @@
 
 import { noteFailure, requestIdOf } from "@/app/cloud/failures";
 
-const URL_BASE = (import.meta.env.VITE_PAWABASE_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
+/** Where Cloud's own API is: what the page says (`<meta name="pawabase-cloud">`, put there by Cloud, so one build fits every site), or the site itself. */
+const said = typeof document === "undefined" ? "" : document.querySelector('meta[name="pawabase-cloud"]')?.content;
+const URL_BASE = (said || import.meta.env.VITE_PAWABASE_URL || (typeof window === "undefined" ? "" : window.location.origin)).replace(/\/$/, "");
 const KEY = import.meta.env.VITE_PAWABASE_KEY || "";
 const STORE = "pawabase-cloud.session";
 
