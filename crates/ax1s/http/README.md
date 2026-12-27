@@ -80,6 +80,24 @@ Return what you have:
 
 What caused an internal error goes to the log and never to the person who asked.
 
+## Cookies
+
+```rust
+use ax1s_http::{Cookie, Cookies, get, post};
+
+#[post("/theme/{name}")]
+async fn choose(name: String) -> (Cookie, &'static str) {
+    (Cookie::new("theme", name).last("365d"), "Saved")
+}
+
+#[get("/theme")]
+async fn theme(cookies: Cookies) -> String {
+    cookies.get("theme").unwrap_or("light".into()).into()
+}
+```
+
+Scripts cannot read them, they need HTTPS, and other sites cannot send them along with what they post, unless you say otherwise.
+
 ## Options
 
 ```rust

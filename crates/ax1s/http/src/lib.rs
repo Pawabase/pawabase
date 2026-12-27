@@ -34,6 +34,7 @@ mod body;
 mod chain;
 mod connection;
 mod context;
+mod cookie;
 mod extract;
 mod handler;
 mod json;
@@ -54,6 +55,7 @@ pub use body::Body;
 pub use chain::{Middleware, Next};
 pub use connection::{Io, Stopping, Upgrade};
 pub use context::RequestExt;
+pub use cookie::{Cookie, Cookies, SameSite};
 pub use extract::{
     Form, FromParts, FromRequest, Given, Input, Path, Peer, Query, Simple, Use, Valid, ViaParts,
     ViaRequest,

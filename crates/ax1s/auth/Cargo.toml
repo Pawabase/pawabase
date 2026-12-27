@@ -1,0 +1,64 @@
+[package]
+name = "ax1s-auth"
+description = "Passwords, sessions, codes, authenticator apps, passkeys, tokens, API keys and sign-in with others"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["http", "password", "qr"]
+# Who is asking, as an argument of ax1s-http routes.
+http = ["dep:ax1s-http"]
+# Passwords, with Argon2id.
+password = ["dep:argon2"]
+# Also reads passwords that were kept with bcrypt.
+bcrypt = ["password", "dep:bcrypt"]
+# The picture that authenticator apps scan.
+qr = ["dep:qrcodegen"]
+# Sign in with Google, GitHub and others, tokens signed elsewhere, and leaked passwords.
+oauth = ["dep:reqwest"]
+redis = ["dep:redis"]
+# Encrypted connections to Redis: `rediss://…`
+tls = ["redis", "dep:rustls", "redis/tokio-rustls-comp", "redis/tls-rustls-webpki-roots"]
+db = ["dep:ax1s-db"]
+postgres = ["db", "ax1s-db/postgres"]
+mysql = ["db", "ax1s-db/mysql"]
+sqlite = ["db", "ax1s-db/sqlite"]
+
+[dependencies]
+argon2 = { version = "0.5", features = ["std"], optional = true }
+ax1s-core.workspace = true
+ax1s-db = { workspace = true, optional = true }
+ax1s-http = { workspace = true, optional = true }
+base64.workspace = true
+bcrypt = { version = "0.19", optional = true }
+form_urlencoded.workspace = true
+futures-util.workspace = true
+hashbrown.workspace = true
+parking_lot.workspace = true
+qrcodegen = { version = "1.8", optional = true }
+redis = { workspace = true, optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json"], optional = true }
+ring = { version = "0.17", features = ["std"] }
+rustls = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+subtle = "2.6"
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+ring = "0.17"
+
+[[example]]
+name = "app"
+required-features = ["http", "password"]
+
+[[example]]
+name = "speed"
+required-features = ["password"]
+
+[lints]
+workspace = true

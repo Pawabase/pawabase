@@ -23,6 +23,7 @@ async fn main() -> Result {
 | [`ax1s-core`](#core) | Errors, ids, durations |
 | [`ax1s-http`](#http) | Server, routes, requests and responses |
 | [`ax1s-realtime`](#realtime) | WebSockets as routes, with topics, history and who is there |
+| [`ax1s-auth`](#auth) | Passwords, sessions, codes, passkeys, tokens, API keys, sign-in with others |
 | [`ax1s-middleware`](#middleware) | CORS, compression, limits, timeouts, logging |
 | [`ax1s-validate`](#validate) | Checks input and says what is wrong |
 | [`ax1s-db`](#db) | Postgres, MySQL and SQLite: queries, rows, transactions |
@@ -240,6 +241,39 @@ Or let the page choose its topics, with a small client that connects again by it
 const live = new Realtime("/live")
 live.subscribe("orders:42", (order) => show(order))
 ```
+
+---
+
+## Auth
+
+```sh
+cargo add ax1s-auth --features postgres,oauth
+```
+
+```rust
+let auth = Auth::new(settings! {
+    key: Key::env("APP_KEY")?,
+    store: Store::db(&db).await?,                   // or Redis, or memory
+    url: "https://example.com",
+    providers: [Provider::google(id, secret)],
+})?;
+
+#[get("/me")]
+async fn me(who: Who) -> String {                   // 401 without one
+    who.id().into()
+}
+
+#[post("/sign-in")]
+async fn sign_in(form: Credentials, visit: Visit, auth: Auth, db: Db) -> Result<SignedIn> {
+    let guess = auth.guess(&form.email, &visit).await?;
+    let found: Option<User> = db.maybe(…).await?;
+    let (user, _) = auth.passwords.of(found, |user| &user.password, &form.password).await?;
+    guess.right().await?;
+    auth.sign_in(user.id, Proof::Password, &visit).grants(["posts:*"]).await
+}
+```
+
+Also in it: codes and links, authenticator apps and recovery codes, passkeys, signed and refresh tokens, API keys, signed messages between servers, signing in a TV with a phone, and roles. Each part works without the others and without `ax1s-http`. See [its README](crates/auth/README.md).
 
 ---
 

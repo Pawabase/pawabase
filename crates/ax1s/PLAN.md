@@ -128,6 +128,9 @@ error is not kept.
 Written from scratch, no `hickory`. A, AAAA, CNAME, MX, TXT, NS, SOA, CAA, SRV, PTR. UDP, then TCP when the answer was cut off; EDNS 1232. The reader must survive any bytes: bounds, pointer loops,
 largest name. Random ids and ports, and the question in the answer must match. The server never answers for zones it does not have (no open resolver), and handles wildcards, NXDOMAIN and empty answers with the SOA.
 
+### auth
+One crate, since `password`, `session`, `otp`, `passkey`, `oauth` and `token` share the store, the key and the limits against guessing; each still works alone. One small `Backend` (add, put, get, swap, take, list, hit) with memory, Redis and one table in three databases. Crypto from `ring` and `argon2`. Not in it: SAML, LDAP, client certificates, being a provider for others.
+
 ## Quality
 
 - Every module starts with `//!`; every public item has `///` with an example where it helps. Files under about 250 lines, one job each. Plain words.
@@ -151,7 +154,7 @@ largest name. Random ids and ports, and the question in the answer must match. T
 
 ## After the ten
 
-Then `storage`, `token`, `password`, `session`, `otp`, `passkey`, `oauth`, `mail`, `websocket`, `pubsub`, `webhook`, `client`, `policy`, `crypto`, `config`, `trace`, `openapi`, `cli`. Much of the
+Then `storage`, `mail`, `websocket`, `pubsub`, `webhook`, `client`, `policy`, `crypto`, `config`, `trace`, `openapi`, `cli`. Much of the
 knowledge for these is in `~/sillo.build/pawabase-core/crates` (Rust): read it for the hard parts, and write clean interfaces here instead of copying. Pawabase moves over one package at a time, after that.
 
 ## The prompt
