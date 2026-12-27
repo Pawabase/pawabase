@@ -33,6 +33,9 @@ pub struct Settings {
     /// The first person who can sign in to Studio.
     pub admin_email: Option<String>,
     pub admin_password: Option<String>,
+    /// Pawabase Cloud's keys for this project, `name:public key`: who shows a token signed with one
+    /// is let into Studio. None on your own server.
+    pub cloud_keys: Vec<String>,
     /// Which websites may ask from a browser.
     pub allowed_origins: Vec<String>,
     /// Proxies in front whose `X-Forwarded-For` is believed.

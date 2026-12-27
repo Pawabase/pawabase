@@ -4,3 +4,4 @@ dist
 .nitro
 .tanstack
 .DS_Store
+dist-cloud

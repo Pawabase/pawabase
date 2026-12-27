@@ -42,6 +42,7 @@ pub fn settings(name: &str) -> Settings {
         secret_key: Some(SECRET.into()),
         admin_email: None,
         admin_password: None,
+        cloud_keys: vec![],
         allowed_origins: vec![],
         // So that a test can say which address it asks from: see `Client::ip`.
         trusted_proxies: 1,

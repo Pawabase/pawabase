@@ -29,13 +29,28 @@ jobs:
           build-args: JOBS=4
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}-${{ matrix.arch }}
 
-  publish:
-    needs: build
+  # Studio as Pawabase Cloud serves it: plain files, which Cloud takes from the release by its version.
+  studio:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: studio/package-lock.json}
+      - run: npm ci && npm run build:cloud
+        working-directory: studio
+      - run: tar -czf studio-cloud.tar.gz -C studio/dist-cloud/client .
+      - uses: actions/upload-artifact@v4
+        with: {name: studio-cloud, path: studio-cloud.tar.gz}
+
+  publish:
+    needs: [build, studio]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: studio-cloud}
       - uses: docker/login-action@v3
         with: {username: "${{ secrets.DOCKERHUB_USERNAME }}", password: "${{ secrets.DOCKERHUB_TOKEN }}"}
       - run: docker buildx imagetools create -t $IMAGE:$TAG $IMAGE:$TAG-amd64 $IMAGE:$TAG-arm64
         env: {TAG: "${{ github.ref_name }}"}
-      - run: gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes "One program beside Postgres. There is no upgrade from 1.x. Image - docker pull $IMAGE:$TAG"
+      - run: gh release create "$TAG" studio-cloud.tar.gz -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes "One program beside Postgres. There is no upgrade from 1.x. Image - docker pull $IMAGE:$TAG"
         env: {TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}"}

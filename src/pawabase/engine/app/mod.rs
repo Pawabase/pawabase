@@ -99,7 +99,7 @@ impl App {
         let db = db::open(&settings).await?;
         let seal = Seal::new(&settings.secret);
         Keys::first(&db, &seal, &settings).await?;
-        let keys = Keys::load(&db, &seal).await?;
+        let keys = Keys::load(&db, &seal, &settings).await?;
         let catalog = Catalog::load(&db).await?;
 
         let sql = db::open_sql(&db, &settings).await?;
@@ -165,7 +165,9 @@ impl App {
     async fn read_again(&self, what: Changed) -> crate::engine::Result<()> {
         match what {
             Changed::Keys => {
-                let keys = Keys::load(&self.db, &self.seal).await.map_err(Error::internal)?;
+                let keys = Keys::load(&self.db, &self.seal, &self.settings)
+                    .await
+                    .map_err(Error::internal)?;
                 self.keys.store(Arc::new(keys));
             }
             Changed::Catalog => {

@@ -4,9 +4,13 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+/** `npm run build:cloud`: Studio as Pawabase Cloud serves it, under /<org>/<project>/. Cloud signs people in and hands out the project's token. */
+const cloud = process.env.STUDIO_TARGET === "cloud";
+
 /** Studio is a signed-in app that draws in the browser: plain files, which Pawabase itself hands out and answers. */
 export default defineConfig({
-  define: { __STUDIO_CLOUD__: "false" },
+  define: { __STUDIO_CLOUD__: JSON.stringify(cloud) },
+  ...(cloud ? { build: { outDir: "dist-cloud" } } : {}),
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     port: 3100,

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite dev --port 3100 --host 127.0.0.1",
     "build": "vite build && node scripts/shell.mjs",
+    "build:cloud": "STUDIO_TARGET=cloud vite build && node scripts/shell.mjs dist-cloud",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check:ui": "node scripts/check-ui.mjs"
