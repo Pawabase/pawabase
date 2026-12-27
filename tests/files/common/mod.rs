@@ -74,11 +74,13 @@ impl Server {
     pub fn on_disk(&self) -> usize {
         fn all(at: std::path::PathBuf) -> usize {
             std::fs::read_dir(at).map_or(0, |d| {
-                d.flatten().map(|e| if e.path().is_dir() { all(e.path()) } else { 1 }).sum()
+                d.flatten()
+                    .filter(|e| e.file_name() != ".ax1s")
+                    .map(|e| if e.path().is_dir() { all(e.path()) } else { 1 })
+                    .sum()
             })
         }
         all(self.app.settings.data.join("files/blobs"))
-            + all(self.app.settings.data.join("files/tmp"))
     }
     pub async fn until(&self, what: &str, done: impl AsyncFn() -> bool) {
         for _ in 0..100 {

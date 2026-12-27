@@ -8,6 +8,7 @@
 mod audit;
 mod listen;
 mod stored;
+mod upkeep;
 
 use std::{
     any::{Any, TypeId},
@@ -56,6 +57,8 @@ pub struct App {
     catalog: ArcSwap<Catalog>,
     /// Every address, for a function that asks the project for something from inside.
     pub router: OnceLock<ax1s_http::App>,
+    /// What is done again and again.
+    upkeep: upkeep::Upkeep,
     /// What one part tells itself on every server of the project ([`App::tell`]).
     ///
     /// An empty word means the connection was lost and some may have been missed: whoever listens
@@ -120,6 +123,7 @@ impl App {
             keys: ArcSwap::from_pointee(keys),
             catalog: ArcSwap::from_pointee(catalog),
             router: OnceLock::new(),
+            upkeep: Default::default(),
             news: broadcast::channel(NEWS_HELD).0,
             shared: RwLock::default(),
             settings,

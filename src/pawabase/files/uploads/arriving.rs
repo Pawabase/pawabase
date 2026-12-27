@@ -1,7 +1,7 @@
 //! The blob of an upload while no file has it yet, and the promise that it is cleaned up.
 
 use ax1s_db::sql;
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use crate::engine::Result;
 
@@ -11,7 +11,6 @@ use crate::files::state::Files;
 pub struct Arriving {
     pub(crate) files: Arc<Files>,
     pub blob: String,
-    pub(crate) file: PathBuf,
     pub(crate) placed: bool,
 }
 
@@ -24,7 +23,6 @@ impl Arriving {
 
 impl Drop for Arriving {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.file);
         if self.placed {
             return;
         }
@@ -54,6 +52,6 @@ impl Files {
                  now() + make_interval(secs => {lasts.as_secs_f64()}))"
             ))
             .await?;
-        Ok(Arriving { files: self.clone(), file: self.tmp.join(&blob), blob, placed: false })
+        Ok(Arriving { files: self.clone(), blob, placed: false })
     }
 }

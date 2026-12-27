@@ -153,9 +153,12 @@ impl Bucket {
         let mut headers = vec![("host".to_owned(), self.0.host.clone())];
         let (mut query, mut to_send) = (Vec::new(), Vec::new());
         let method = match &sign.to {
-            To::Read { download } => {
+            To::Read { download, content_type } => {
                 if let Some(name) = download {
                     query.push(("response-content-disposition".to_owned(), attachment(name)));
+                }
+                if let Some(kind) = content_type {
+                    query.push(("response-content-type".to_owned(), kind.clone()));
                 }
                 "GET"
             }

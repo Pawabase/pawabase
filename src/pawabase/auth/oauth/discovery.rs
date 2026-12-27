@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::engine::{crypto::same, net, settings::Settings};
-use jsonwebtoken::{Algorithm, DecodingKey, Validation, jwk::JwkSet};
+use ax1s_auth::{PublicKey, SignedToken};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -31,6 +31,12 @@ const MOST_KEPT: usize = 200;
 /// did not.
 pub type Asked<T> = Result<T, String>;
 
+/// A provider's keys, with their names.
+type Keys = Vec<(Option<String>, PublicKey)>;
+
+/// How far clocks may be apart, in seconds.
+const APART: f64 = 60.0;
+
 /// What a provider says about itself, as far as we need it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Document {
@@ -47,7 +53,7 @@ pub struct Discovery {
     http: reqwest::Client,
     private: bool,
     documents: Mutex<HashMap<String, (Instant, Document)>>,
-    keys: Mutex<HashMap<String, (Instant, Arc<JwkSet>)>>,
+    keys: Mutex<HashMap<String, (Instant, Arc<Keys>)>>,
 }
 
 impl Discovery {
@@ -132,22 +138,23 @@ impl Discovery {
     }
 
     /// A provider's keys. When the one we need is not among those kept, they are read again.
-    async fn keys(&self, uri: &str, kid: Option<&str>) -> Asked<Arc<JwkSet>> {
+    async fn keys(&self, uri: &str, kid: Option<&str>) -> Asked<Arc<Keys>> {
         if let Some((at, held)) = self.keys.lock().unwrap_or_else(|e| e.into_inner()).get(uri) {
-            let known = kid.is_none_or(|kid| held.find(kid).is_some());
+            let known = kid.is_none_or(|_| held.iter().any(|(name, _)| name.as_deref() == kid));
             if at.elapsed() < if known { KEPT } else { AGAIN } {
                 return Ok(held.clone());
             }
         }
-        let mut found = self.ask(|http, url| http.get(url), uri).await?;
+        let found = self.ask(|http, url| http.get(url), uri).await?;
+        let list = found.get("keys").and_then(Value::as_array).ok_or("its keys cannot be read")?;
         // one key of a kind we do not know must not spoil the others
-        if let Some(keys) = found.get_mut("keys").and_then(Value::as_array_mut) {
-            keys.retain(|key| {
-                serde_json::from_value::<jsonwebtoken::jwk::Jwk>(key.clone()).is_ok()
-            });
-        }
-        let set: Arc<JwkSet> = Arc::new(
-            serde_json::from_value(found).map_err(|_| "its keys cannot be read".to_owned())?,
+        let set: Arc<Keys> = Arc::new(
+            list.iter()
+                .filter_map(|key| {
+                    let name = key.get("kid").and_then(Value::as_str).map(str::to_owned);
+                    Some((name, PublicKey::from_jwk(key)?))
+                })
+                .collect(),
         );
         let mut held = self.keys.lock().unwrap_or_else(|e| e.into_inner());
         if held.len() >= MOST_KEPT {
@@ -167,40 +174,34 @@ impl Discovery {
         nonce: &str,
         issuer: impl Fn(&str, &Map<String, Value>) -> bool,
     ) -> Asked<Map<String, Value>> {
-        let head = jsonwebtoken::decode_header(token)
-            .map_err(|_| "its id_token cannot be read".to_owned())?;
-        if !matches!(
-            head.alg,
-            Algorithm::RS256
-                | Algorithm::RS384
-                | Algorithm::RS512
-                | Algorithm::PS256
-                | Algorithm::PS384
-                | Algorithm::PS512
-                | Algorithm::ES256
-                | Algorithm::ES384
-                | Algorithm::EdDSA
-        ) {
-            return Err("its id_token is signed in a way we do not take".into());
-        }
-        let keys = self.keys(jwks, head.kid.as_deref()).await?;
-        let key = match &head.kid {
-            Some(kid) => keys.find(kid),
-            None if keys.keys.len() == 1 => keys.keys.first(),
+        let token = SignedToken::read(token).map_err(|_| "its id_token cannot be read")?;
+        let keys = self.keys(jwks, token.key()).await?;
+        let key = match token.key() {
+            Some(kid) => keys.iter().find(|(name, _)| name.as_deref() == Some(kid)),
+            None if keys.len() == 1 => keys.first(),
             None => None,
+        };
+        let (_, key) = key.ok_or("its id_token is signed with a key it does not name")?;
+        if !token.by(key) {
+            return Err("its id_token is not signed by the key it names".into());
         }
-        .ok_or("its id_token is signed with a key it does not name")?;
-        let mut rules = Validation::new(head.alg);
-        rules.set_audience(&[client]);
-        rules.set_required_spec_claims(&["exp", "aud", "iss", "sub"]);
-        rules.validate_nbf = true;
-        let claims = jsonwebtoken::decode::<Map<String, Value>>(
-            token,
-            &DecodingKey::from_jwk(key).map_err(|_| "its key cannot be used".to_owned())?,
-            &rules,
-        )
-        .map_err(|e| format!("its id_token is not good: {e}"))?
-        .claims;
+        let claims: Map<String, Value> =
+            token.claims().map_err(|_| "its id_token says nothing that can be read")?;
+        let number = |name: &str| claims.get(name).and_then(Value::as_f64);
+        let now = chrono::Utc::now().timestamp() as f64;
+        if number("exp").is_none_or(|ends| ends + APART <= now)
+            || number("nbf").is_some_and(|begins| begins - APART > now)
+        {
+            return Err("its id_token is over, or has not begun".into());
+        }
+        let ours = match claims.get("aud") {
+            Some(Value::String(one)) => one == client,
+            Some(Value::Array(all)) => all.iter().any(|one| one == client),
+            _ => false,
+        };
+        if !ours || claims.get("sub").and_then(Value::as_str).is_none() {
+            return Err("its id_token is for someone else, or about nobody".into());
+        }
         let text = |name: &str| claims.get(name).and_then(Value::as_str);
         if !issuer(text("iss").unwrap_or_default(), &claims) {
             return Err("its id_token was made by someone else".into());

@@ -4,19 +4,21 @@
 //! about who has an account.
 
 use crate::engine::{Ctx, Error, Result};
+use ax1s_auth::PasskeySite;
 use ax1s_db::{Db, Record};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use url::Url;
-use webauthn_rs::prelude::{Webauthn, WebauthnBuilder};
 
 use crate::auth::{config::Settings, service::Svc, users::User};
 
 /// How many one account may have.
 pub const MOST: i64 = 20;
 
+/// The domain passkeys are for, and what checks them.
+///
 /// Passkeys belong to a domain: only pages there, of addresses an admin named, may use them.
-pub fn webauthn(svc: &Svc, settings: &Settings) -> Result<Webauthn> {
+pub fn site(svc: &Svc, settings: &Settings) -> Result<(String, PasskeySite)> {
     if !settings.methods.passkeys {
         return Err(Error::forbidden("Passkeys are turned off.").code("passkeys_disabled"));
     }
@@ -38,18 +40,21 @@ pub fn webauthn(svc: &Svc, settings: &Settings) -> Result<Webauthn> {
     } else {
         settings.passkey_domain.to_ascii_lowercase()
     };
-    let mut origins = known.iter().filter(|u| {
-        u.domain().is_some_and(|host| {
-            host == domain || host.strip_suffix(&domain).is_some_and(|start| start.ends_with('.'))
+    let origins: Vec<String> = known
+        .iter()
+        .filter(|u| {
+            u.domain().is_some_and(|host| {
+                host == domain
+                    || host.strip_suffix(&domain).is_some_and(|start| start.ends_with('.'))
+            })
         })
-    });
-    let mut builder = WebauthnBuilder::new(&domain, origins.next().ok_or_else(unusable)?)
-        .map_err(|_| unusable())?
-        .rp_name(&settings.project_name);
-    for origin in origins {
-        builder = builder.append_allowed_origin(origin);
+        .map(|u| u.origin().ascii_serialization())
+        .collect();
+    if origins.is_empty() {
+        return Err(unusable());
     }
-    builder.build().map_err(|_| unusable())
+    let site = PasskeySite::new(&domain, origins);
+    Ok((domain, site))
 }
 
 /// The answer to everything that is wrong with a passkey. What it is stays unsaid.

@@ -19,14 +19,11 @@ use serde_json::{Value, json};
 
 use crate::files::{
     buckets::{access::AccessCheck, model::Action},
-    delivery::headers::{CachePolicy, Delivery, disposition},
-    links::{
-        COMPLETE, LONGEST_DIRECT_SECONDS, LONGEST_SECONDS, READ, WRITE, grant::Grant, no_direct,
-    },
+    delivery::headers::{CachePolicy, Delivery, saved_as},
+    links::{COMPLETE, LONGEST_DIRECT_SECONDS, LONGEST_SECONDS, READ, WRITE, grant::Grant},
     objects::{model::file_not_found, names, sniff},
     routes::objects::download_name,
     state::Files,
-    store::Direct,
     uploads::rules::Arrived,
 };
 
@@ -77,18 +74,9 @@ pub async fn sign(
         READ => {
             let object = files.seen(&judge, &bucket, &name, Action::Read).await?;
             let url = if wish.direct {
-                let what = Direct::Get {
-                    content_type: &object.content_type,
-                    disposition: &disposition(
-                        &object.content_type,
-                        &object.name,
-                        wish.download.as_deref(),
-                    ),
-                };
-                files
-                    .store
-                    .direct(&object.blob, what, Duration::from_secs(lasts as u64))
-                    .ok_or_else(no_direct)?
+                let save = saved_as(&object.content_type, &object.name, wish.download.as_deref());
+                let lasts = Duration::from_secs(lasts as u64);
+                files.store.read_link(&object.blob, &object.content_type, save, lasts).await?
             } else {
                 files.link(
                     "signed",
@@ -212,15 +200,9 @@ pub async fn complete(
         )
         .code("wrong_size"));
     }
-    let mut head = Vec::new();
-    let mut bytes = files
-        .store
-        .get(&arriving.blob, 0, (size as u64).min(sniff::HEAD_BYTES as u64) - 1)
-        .await?
-        .ok_or_else(missing)?;
-    while let Some(part) = futures::StreamExt::next(&mut bytes).await {
-        head.extend_from_slice(&part.map_err(Error::internal)?);
-    }
+    let head = (size as u64).min(sniff::HEAD_BYTES as u64);
+    let head = files.store.read(&arriving.blob, 0, head).await?.ok_or_else(missing)?;
+    let head = head.bytes(sniff::HEAD_BYTES).await.map_err(Error::internal)?;
     let content_type = sniff::settle_type(grant.t.as_deref().unwrap_or_default(), &head);
     bucket.accepts(&content_type, size)?;
     upload.typed(&content_type)?;

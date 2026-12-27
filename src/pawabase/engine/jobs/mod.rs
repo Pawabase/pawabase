@@ -4,21 +4,24 @@
 //! A job runs at least once: when the server dies between the work and writing it down, it runs
 //! again. A [`Handler`] has to bear that.
 //!
-//! - `queue` puts jobs in, takes them out and writes down how they ended.
-//! - `run` is the loop that works them off.
+//! - `queue` puts jobs in.
+//! - `table` gives them to a worker of `ax1s-queue`, and writes down how they ended.
+//! - `run` is that worker, and `held` what the two know about the jobs that run now.
 
+mod held;
 mod queue;
 mod run;
+mod table;
 
 use std::{
     collections::HashMap,
-    sync::{Arc, RwLock, atomic::AtomicUsize},
+    sync::{Arc, RwLock},
     time::Duration,
 };
 
+use ax1s_queue::Signal;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use tokio::sync::Notify;
 
 use crate::engine::App;
 
@@ -109,31 +112,24 @@ pub trait Handler: Send + Sync {
 
 /// The queue as this server sees it. The jobs themselves are in `pb.jobs`.
 pub struct Jobs {
-    wake: Notify,
+    bell: Signal,
     handlers: RwLock<HashMap<&'static str, Arc<dyn Handler>>>,
-    /// How many are being done here now.
-    running: AtomicUsize,
     /// The most to do here at once.
     at_once: usize,
 }
 
 impl Jobs {
     pub fn new(at_once: usize) -> Self {
-        Self {
-            wake: Notify::new(),
-            handlers: RwLock::default(),
-            running: AtomicUsize::new(0),
-            at_once,
-        }
+        Self { bell: Signal::new(), handlers: RwLock::default(), at_once }
     }
 
-    /// Says who does the jobs of this kind. Jobs that nobody here does are left in the queue.
+    /// Says who does the jobs of this kind, before the work begins. Jobs that nobody here does are left in the queue.
     pub fn handle(&self, kind: &'static str, handler: impl Handler + 'static) {
         self.handlers.write().unwrap().insert(kind, Arc::new(handler));
     }
 
     /// Something was queued: look now, not at the next tick.
     pub fn wake(&self) {
-        self.wake.notify_one();
+        self.bell.ring();
     }
 }

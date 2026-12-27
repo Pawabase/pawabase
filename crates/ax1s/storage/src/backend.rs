@@ -151,6 +151,9 @@ pub enum To {
     Read {
         /// Save it under this name, and do not show it.
         download: Option<String>,
+        /// Say that it is this, whatever was said when it was written.
+        #[serde(default)]
+        content_type: Option<String>,
     },
     /// Write the file, with exactly this many bytes.
     Write {

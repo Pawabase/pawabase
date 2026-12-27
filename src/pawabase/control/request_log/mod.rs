@@ -36,7 +36,6 @@ const MOST_HELD: usize = 50_000;
 const WRITE_EVERY: Duration = Duration::from_secs(1);
 /// Counts by route, address and so on are many rows, so they are written every so many seconds.
 const DIMENSIONS_EVERY: u64 = 5;
-const TIDY_EVERY: Duration = Duration::from_secs(300);
 
 /// How many requests a minute had, how many failed, and their milliseconds together.
 #[derive(Default)]
@@ -85,17 +84,7 @@ impl Log {
                 }
             }
         });
-        tokio::spawn({
-            let app = app.clone();
-            async move {
-                loop {
-                    tokio::time::sleep(TIDY_EVERY).await;
-                    if let Err(error) = store::tidy(&app).await {
-                        tracing::warn!(%error, "the request log could not be tidied");
-                    }
-                }
-            }
-        });
+        app.every("5m", "old requests", |app| async move { store::tidy(&app).await });
         metrics::start(app);
         log
     }

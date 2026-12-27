@@ -1,6 +1,7 @@
 //! A provider: where it is asked, and with what.
 
 use crate::engine::{Error, Result};
+use ax1s_auth::SigningKey;
 use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
@@ -143,22 +144,18 @@ impl Provider {
             return Ok(self.secret.clone());
         }
         let now = chrono::Utc::now().timestamp();
-        let mut head = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
-        head.kid = self.options.key_id.clone();
-        let key = jsonwebtoken::EncodingKey::from_ec_pem(self.secret.as_bytes())
-            .map_err(|_| "the private key cannot be read")?;
-        jsonwebtoken::encode(
-            &head,
-            &json!({
-                "iss": self.options.team_id,
-                "iat": now,
-                "exp": now + 300,
-                "aud": "https://appleid.apple.com",
-                "sub": self.client_id,
-            }),
-            &key,
-        )
-        .map_err(|_| "the private key cannot sign".into())
+        let key =
+            SigningKey::from_pem(&self.secret).map_err(|_| "the private key cannot be read")?;
+        let claims = json!({
+            "iss": self.options.team_id,
+            "iat": now,
+            "exp": now + 300,
+            "aud": "https://appleid.apple.com",
+            "sub": self.client_id,
+        });
+        let name = self.options.key_id.as_deref().unwrap_or_default();
+        let token = key.token(name, &claims).map_err(|_| "the private key cannot sign")?;
+        Ok(token.into_string())
     }
 
     /// Whether an id_token's issuer is this provider. For Microsoft the issuer names the directory,

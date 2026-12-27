@@ -1,16 +1,11 @@
 //! Closes connections that are over, checks channels again, and tidies old messages away.
 
-use std::{
-    sync::{Arc, Weak},
-    time::{Duration, Instant},
-};
+use std::sync::{Arc, Weak};
 
 use chrono::Utc;
 
+use crate::engine::{App, Result};
 use crate::realtime::{channels::history, connections::close_codes, locks::held, state::Realtime};
-
-/// How often messages past their time are deleted.
-const TIDY_EVERY: Duration = Duration::from_secs(60);
 
 /// Closes connections whose token ran out or was taken back, and checks channels again after the
 /// project's keys or policies changed.
@@ -22,8 +17,7 @@ pub(crate) async fn sweep_forever(realtime: Weak<Realtime>) {
         return;
     };
     let every = first.limits.sweep;
-    let (mut keys, mut catalog, mut tidied) =
-        (first.app.keys(), first.app.catalog(), Instant::now());
+    let (mut keys, mut catalog) = (first.app.keys(), first.app.catalog());
     drop(first);
     loop {
         tokio::time::sleep(every).await;
@@ -54,12 +48,14 @@ pub(crate) async fn sweep_forever(realtime: Weak<Realtime>) {
                 realtime.check_channels(&conn);
             }
         }
-        if tidied.elapsed() >= TIDY_EVERY {
-            tidied = Instant::now();
-            let kept: Vec<(String, i32)> = held(&realtime.kept).drain().collect();
-            if let Err(error) = history::tidy(&realtime.app, &kept).await {
-                tracing::warn!(%error, "old messages could not be tidied up");
-            }
-        }
     }
+}
+
+/// Deletes messages past their time.
+pub(crate) async fn tidy(app: Arc<App>) -> Result<()> {
+    let Some(realtime) = app.shared::<Realtime>() else {
+        return Ok(());
+    };
+    let kept: Vec<(String, i32)> = held(&realtime.kept).drain().collect();
+    Ok(history::tidy(&app, &kept).await?)
 }

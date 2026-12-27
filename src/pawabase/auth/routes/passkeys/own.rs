@@ -2,17 +2,16 @@
 
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
+use ax1s_auth::{NewPasskey, Secret};
 use ax1s_db::{Record, Sql, sql};
 use ax1s_http::{Status, delete, get, post};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential};
 
 use crate::auth::{
     codes::{self, spent},
     history::{self, Entry},
-    passkeys::{COLUMNS, MOST, owner, refused, view, webauthn},
+    passkeys::{COLUMNS, MOST, owner, refused, site, view},
     service::{Body, Svc},
     users,
 };
@@ -35,7 +34,7 @@ pub async fn list(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
 #[post("/auth/v1/passkeys/register/options")]
 pub async fn begin(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
-    let webauthn = webauthn(&svc, &settings)?;
+    let (domain, _) = site(&svc, &settings)?;
     let db = &svc.app.db;
     let user = owner(&svc, &ctx, db).await?;
     let held: Vec<String> = db
@@ -45,23 +44,32 @@ pub async fn begin(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
         return Err(Error::conflict(format!("An account has at most {MOST} passkeys."))
             .code("too_many_passkeys"));
     }
-    let held =
-        held.iter().filter_map(|id| URL_SAFE_NO_PAD.decode(id).ok()).map(Into::into).collect();
     let shown = user.email.as_deref().unwrap_or(&user.username);
-    let (challenge, state) = webauthn
-        .start_passkey_registration(
-            uuid::Uuid::parse_str(&user.id).map_err(Error::internal)?,
-            shown,
-            if user.name.is_empty() { shown } else { &user.name },
-            Some(held),
-        )
-        .map_err(Error::internal)?;
-    let mut options = json!(challenge.public_key);
-    // the client sends this text's bytes to the device, which gives them back when signing in
-    options["user"]["id"] = json!(user.id);
-    options["authenticatorSelection"]["residentKey"] = json!("required");
-    options["authenticatorSelection"]["requireResidentKey"] = json!(true);
-    let ticket = codes::issue(db, codes::PASSKEY_NEW, Some(&user.id), None, &json!(state)).await?;
+    let challenge = Secret::random();
+    let kind = |alg: i64| json!({"type": "public-key", "alg": alg});
+    let held: Vec<Value> = held.iter().map(|id| json!({"type": "public-key", "id": id})).collect();
+    let options = json!({
+        "rp": {"id": domain, "name": settings.project_name},
+        "user": {
+            // the client sends this text's bytes to the device, which gives them back when
+            // signing in
+            "id": user.id,
+            "name": shown,
+            "displayName": if user.name.is_empty() { shown } else { &user.name },
+        },
+        "challenge": challenge,
+        "pubKeyCredParams": [kind(-7), kind(-8), kind(-257)],
+        "timeout": 300_000,
+        "excludeCredentials": held,
+        "authenticatorSelection": {
+            "residentKey": "required",
+            "requireResidentKey": true,
+            "userVerification": "required",
+        },
+        "attestation": "none",
+    });
+    let state = json!({"challenge": challenge});
+    let ticket = codes::issue(db, codes::PASSKEY_NEW, Some(&user.id), None, &state).await?;
     Ok(Json(json!({"ticket": ticket, "options": options})))
 }
 
@@ -77,7 +85,7 @@ pub struct Made {
 #[post("/auth/v1/passkeys/register/verify")]
 pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(Status, Json<Value>)> {
     let settings = svc.settings().await?;
-    let webauthn = webauthn(&svc, &settings)?;
+    let (_, site) = site(&svc, &settings)?;
     let name = users::name(sent.name.as_deref().unwrap_or("Passkey"))?;
     let db = &svc.app.db;
     let user = owner(&svc, &ctx, db).await?;
@@ -85,23 +93,14 @@ pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(Status, 
     if code.user_id.as_ref() != Some(&user.id) {
         return Err(spent());
     }
-    let transports: Vec<String> = sent.credential["response"]["transports"]
-        .as_array()
-        .map(|all| {
-            all.iter()
-                .filter_map(Value::as_str)
-                .filter(|t| t.len() < 20)
-                .take(8)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    let given: RegisterPublicKeyCredential =
-        serde_json::from_value(sent.credential).map_err(|_| refused())?;
-    let state: PasskeyRegistration = serde_json::from_value(code.data).map_err(Error::internal)?;
-    let passkey = webauthn.finish_passkey_registration(&given, &state).map_err(|_| refused())?;
-    let kept = json!(passkey);
-    let yes = |name: &str| kept["cred"][name] == json!(true);
+    let given: NewPasskey = serde_json::from_value(sent.credential).map_err(|_| refused())?;
+    let challenge = code.data["challenge"].as_str().unwrap_or_default();
+    let passkey = site.made(&given, challenge).map_err(|_| refused())?;
+    // a finger, a face or a PIN was asked for
+    if !passkey.verified {
+        return Err(refused());
+    }
+    let kept = json!({"key": passkey.key, "count": passkey.count});
     let tx = db.begin().await?;
     let row = tx
         .maybe::<Record>(Sql::numbered(
@@ -115,12 +114,12 @@ pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(Status, 
             &[
                 &crate::engine::id(),
                 &user.id,
-                &URL_SAFE_NO_PAD.encode(passkey.cred_id()),
+                &passkey.id,
                 &kept,
                 &if name.is_empty() { "Passkey" } else { &name },
-                &if yes("backup_eligible") { "multi_device" } else { "single_device" },
-                &yes("backup_state"),
-                &transports,
+                &if passkey.can_move { "multi_device" } else { "single_device" },
+                &passkey.moved,
+                &passkey.transports,
             ],
         ))
         .await?

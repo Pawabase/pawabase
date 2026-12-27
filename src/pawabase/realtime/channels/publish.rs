@@ -40,7 +40,7 @@ impl Realtime {
             }
             if rule.rate > 0 {
                 self.app.limits.hit(
-                    format!(
+                    &format!(
                         "channel:{}:{}",
                         rule.pattern,
                         who.person().unwrap_or_else(|| who.ctx.ip.clone())

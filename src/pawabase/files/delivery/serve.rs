@@ -91,13 +91,12 @@ impl Files {
         if how.head || length == 0 {
             return Ok(response);
         }
-        let bytes =
-            self.store.get(&object.blob, first, first + length - 1).await?.ok_or_else(|| {
-                Error::internal(format!(
-                    "the bytes of {}/{} ({}) are not in the store",
-                    object.bucket, object.name, object.blob
-                ))
-            })?;
+        let bytes = self.store.read(&object.blob, first, length).await?.ok_or_else(|| {
+            Error::internal(format!(
+                "the bytes of {}/{} ({}) are not in the store",
+                object.bucket, object.name, object.blob
+            ))
+        })?;
         *response.body_mut() = Body::stream(bytes);
         Ok(response)
     }

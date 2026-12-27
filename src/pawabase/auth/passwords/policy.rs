@@ -81,7 +81,7 @@ impl PasswordPolicy {
         if password.chars().count() < self.min_length {
             problems.push(format!("at least {} characters", self.min_length));
         }
-        if password.chars().count() > self.max_length.min(LONGEST) {
+        if password.chars().count() > self.max_length.min(LONGEST) || password.len() > LONGEST {
             problems.push(format!("at most {} characters", self.max_length.min(LONGEST)));
         }
         if self.min_unique > 0

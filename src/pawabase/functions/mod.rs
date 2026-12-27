@@ -97,6 +97,6 @@ pub async fn install_with(app: &Arc<App>, setup: Setup) -> anyhow::Result<Option
     tokio::spawn(queue::hear_stops(app.clone()));
     tokio::spawn(history::write(app.clone(), told));
     tokio::spawn(triggers::clock::run(app.clone()));
-    tokio::spawn(jobs::sweep::run(app.clone()));
+    app.every("15m", "old runs", |app| async move { jobs::sweep::sweep(&app).await });
     Ok(options! { routes: [routes::router()] })
 }

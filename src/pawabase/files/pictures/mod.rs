@@ -22,9 +22,6 @@ pub(crate) const MOST_BYTES: i64 = 25 << 20;
 /// The most pixels it may hold once opened.
 pub(crate) const MOST_PIXELS: u64 = 40_000_000;
 
-/// The most memory opening one may take.
-pub(crate) const MOST_MEMORY: u64 = 200 << 20;
-
 /// The longest side of any result.
 pub(crate) const LONGEST_SIDE: u32 = 4096;
 

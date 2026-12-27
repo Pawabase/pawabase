@@ -61,14 +61,11 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
 /// Reads every bucket, opens the store and starts the sweeper. Fails when the store cannot be
 /// used, so that a wrong S3 key is found at the start and not by the first upload.
 pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Options> {
-    let tmp = app.settings.data.join("files/tmp");
-    tokio::fs::create_dir_all(&tmp).await?;
     let cache = app.settings.data.join("files/cache");
     tokio::fs::create_dir_all(&cache).await?;
 
     let files = Arc::new(Files {
-        store: store::open(&app.settings).await?,
-        tmp,
+        store: store::Blobs::open(&app.settings)?,
         cache,
         pictures: pictures::render_slots(),
         lines: Default::default(),

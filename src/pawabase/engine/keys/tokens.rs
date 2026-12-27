@@ -7,8 +7,7 @@
 
 use std::{collections::HashMap, sync::MutexGuard};
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
-use ed25519_dalek::{Signature, Signer};
+use ax1s_auth::{Secret, SignedToken};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
@@ -28,17 +27,13 @@ impl Keys {
     /// Signs claims and gives back the token.
     pub fn sign(&self, claims: &impl Serialize) -> String {
         let (name, key) = &self.signer;
-        let head = json!({"alg": "EdDSA", "typ": "JWT", "kid": name});
         let claims = serde_json::to_value(claims).unwrap_or_default();
-        let body =
-            format!("{}.{}", BASE64.encode(head.to_string()), BASE64.encode(claims.to_string()));
-        let signature = key.sign(body.as_bytes()).to_bytes();
-        format!("{body}.{}", BASE64.encode(signature))
+        key.token(name, &claims).map(Secret::into_string).unwrap_or_default()
     }
 
     /// The claims of a token of ours for `audience`.
     ///
-    /// The way of signing is fixed and never taken from the token, whose head anyone can write.
+    /// The key says how it signs, and never the token, whose head anyone can write.
     ///
     /// # Errors
     ///
@@ -46,27 +41,13 @@ impl Keys {
     /// ran out (`token_expired`), or its session was ended (`session_ended`).
     pub fn check<T: DeserializeOwned>(&self, token: &str, audience: &str) -> Result<T> {
         let bad = || Error::unauthorized("This token is not valid.").code("invalid_token");
-        let read = |part: &str| -> Option<Claims> {
-            serde_json::from_slice(&BASE64.decode(part).ok()?).ok()
-        };
-
-        let (body, signature) = token.rsplit_once('.').ok_or_else(bad)?;
-        let (head, claims) = body.split_once('.').ok_or_else(bad)?;
-        let head = read(head).ok_or_else(bad)?;
-        if head.get("alg").and_then(Value::as_str) != Some("EdDSA") {
+        let token = SignedToken::read(token).map_err(|_| bad())?;
+        let key = token.key().and_then(|name| self.public.get(name)).ok_or_else(bad)?;
+        if !token.by(key) {
             return Err(bad());
         }
-        let key = head
-            .get("kid")
-            .and_then(Value::as_str)
-            .and_then(|name| self.public.get(name))
-            .ok_or_else(bad)?;
-        let signature = BASE64.decode(signature).map_err(|_| bad())?;
-        let signature = Signature::from_slice(&signature).map_err(|_| bad())?;
-        key.verify_strict(body.as_bytes(), &signature).map_err(|_| bad())?;
-
         // From here on the claims are ours.
-        let claims = read(claims).ok_or_else(bad)?;
+        let claims: Claims = token.claims().map_err(|_| bad())?;
         if claims.get("aud").and_then(Value::as_str) != Some(audience) {
             return Err(bad());
         }
@@ -110,20 +91,8 @@ impl Keys {
 
     /// The public halves as a JSON Web Key Set, for others who check our tokens.
     pub fn jwks(&self) -> Value {
-        let keys: Vec<Value> = self
-            .public
-            .iter()
-            .map(|(name, key)| {
-                json!({
-                    "kty": "OKP",
-                    "crv": "Ed25519",
-                    "use": "sig",
-                    "alg": "EdDSA",
-                    "kid": name,
-                    "x": BASE64.encode(key.as_bytes()),
-                })
-            })
-            .collect();
+        let keys: Vec<Value> =
+            self.public.iter().filter_map(|(name, key)| key.to_jwk(name)).collect();
         json!({"keys": keys})
     }
 }

@@ -123,15 +123,16 @@ async fn s3(fake: Arc<Fake>, request: Request) -> Response {
     let mut blobs = fake.blobs.lock().unwrap();
     match parts.method.as_str() {
         "PUT" => {
-            let bytes = match get("x-amz-copy-source") {
-                Some(from) => match blobs.get(&from) {
-                    Some(bytes) => bytes.clone(),
-                    None => return Status::NOT_FOUND.into_response(),
-                },
-                None => body.to_vec(),
+            let Some(from) = get("x-amz-copy-source") else {
+                blobs.insert(path, body.to_vec());
+                return Status::OK.into_response();
+            };
+            let Some(bytes) = blobs.get(&from).cloned() else {
+                return Status::NOT_FOUND.into_response();
             };
             blobs.insert(path, bytes);
-            Status::OK.into_response()
+            // S3 says it in the body, because a copy can still fail after the status went out
+            "<CopyObjectResult><ETag>\"e\"</ETag></CopyObjectResult>".into_response()
         }
         "DELETE" => {
             blobs.remove(&path);
@@ -210,8 +211,9 @@ async fn through_us() {
     assert_eq!(put(&s.http, "/storage/v1/object/docs/empty", "text/plain", "").await.status, 201);
     assert_eq!(s.http.get("/storage/v1/object/docs/empty").await.body, b"");
     // a store that is away: no file, and the address it had is let go
-    *fake.broken.lock().unwrap() = 3;
+    *fake.broken.lock().unwrap() = 100;
     assert_eq!(put(&s.http, "/storage/v1/object/docs/c", "text/plain", "x").await.status, 500);
+    *fake.broken.lock().unwrap() = 0;
     assert_eq!(s.http.get("/storage/v1/object/docs/c").await.status, 404);
     assert_eq!(
         s.http.ask("DELETE", "/storage/v1/object/docs/a/b.bin", Value::Null).await.status,

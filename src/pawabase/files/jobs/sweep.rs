@@ -3,7 +3,7 @@
 use ax1s_db::{Record, sql};
 use std::{
     sync::{Arc, Weak},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use crate::engine::{Error, Result};
@@ -47,7 +47,7 @@ impl Files {
             let used: bool = tx
                 .value(sql!("SELECT EXISTS (SELECT FROM files.objects WHERE blob = {blob})"))
                 .await?;
-            if !used && let Err(error) = self.store.delete(&blob).await {
+            if !used && let Err(error) = self.store.remove(&blob).await {
                 tx.run(sql!(
                     "UPDATE files.loose SET due = now() + interval '10 minutes', \
                      arriving = false WHERE blob = {blob}"
@@ -71,20 +71,7 @@ impl Files {
         ))
         .await?;
         self.trim_pictures().await.map_err(Error::internal)?;
-        // left by a program that was stopped in the middle
-        let mut left = tokio::fs::read_dir(&self.tmp).await.map_err(Error::internal)?;
-        while let Some(file) = left.next_entry().await.map_err(Error::internal)? {
-            let old = file
-                .metadata()
-                .await
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|m| SystemTime::now().duration_since(m).ok())
-                .is_some_and(|age| age > Duration::from_secs(86_400));
-            if old {
-                let _ = tokio::fs::remove_file(file.path()).await;
-            }
-        }
+        self.store.sweep().await?;
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 //! Keys in the database: making the first ones, making more, and reading them all.
 
+use ax1s_auth::{PublicKey, SigningKey};
 use ax1s_db::{Executor, Record, sql};
 use std::{
     collections::HashMap,
@@ -8,7 +9,6 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
-use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde_json::json;
 
 use super::{Keys, Rules};
@@ -107,11 +107,13 @@ impl Keys {
     /// run out.
     pub async fn rotate(db: &dyn Executor, seal: &Seal) -> crate::engine::Result<()> {
         let secret: [u8; 32] = rand::random();
-        let pair = SigningKey::from_bytes(&secret);
+        let pair = SigningKey::from_ed25519(&secret);
+        let public = pair.public().to_jwk("").unwrap_or_default();
+        let public = public["x"].as_str().unwrap_or_default();
         db.run(sql!("UPDATE pb.signing_keys SET retired_at = now() WHERE retired_at IS NULL"))
             .await?;
         db
-            .run(sql!("INSERT INTO pb.signing_keys (kid, public, sealed) VALUES ({word(8)}, {BASE64.encode(pair.verifying_key().as_bytes())}, {seal.seal(SEALED_AS, &secret)})"))
+            .run(sql!("INSERT INTO pb.signing_keys (kid, public, sealed) VALUES ({word(8)}, {public}, {seal.seal(SEALED_AS, &secret)})"))
             .await?;
         Ok(())
     }
@@ -178,7 +180,7 @@ async fn load_api(
         .collect())
 }
 
-type Signing = ((String, SigningKey), HashMap<String, VerifyingKey>);
+type Signing = ((String, SigningKey), HashMap<String, PublicKey>);
 
 /// What signs, and what checks: the pair in use and those of the last day, whose tokens may still
 /// be around.
@@ -195,15 +197,14 @@ async fn load_signing(db: &dyn Executor, seal: &Seal) -> crate::engine::Result<S
     let mut public = HashMap::new();
     for row in rows {
         let (name, encoded): (String, String) = (row.get(0), row.get(1));
-        let bytes: [u8; 32] =
-            BASE64.decode(encoded).map_err(Error::internal)?.try_into().map_err(|_| damaged())?;
-        public.insert(name.clone(), VerifyingKey::from_bytes(&bytes).map_err(Error::internal)?);
+        let bytes = BASE64.decode(encoded).map_err(Error::internal)?;
+        public.insert(name.clone(), PublicKey::from_ed25519(&bytes).ok_or_else(damaged)?);
         if row.get(3) {
             let secret: [u8; 32] = seal
                 .open(SEALED_AS, &row.get::<_, Vec<u8>>(2))?
                 .try_into()
                 .map_err(|_| damaged())?;
-            signer = Some((name, SigningKey::from_bytes(&secret)));
+            signer = Some((name, SigningKey::from_ed25519(&secret)));
         }
     }
     Ok((signer.context("no signing key")?, public))

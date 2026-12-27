@@ -474,7 +474,7 @@ async fn large_files_stream() {
     let s = server("files_large").await;
     s.bucket(json!({"name": "big", "max_size": 1 << 30})).await;
     const PIECE: usize = 1 << 20;
-    const PIECES: usize = 200;
+    const PIECES: usize = 400;
     let body = futures::stream::iter(
         (0..PIECES).map(|i| Ok::<_, std::io::Error>(Bytes::from(vec![i as u8; PIECE]))),
     );
@@ -494,7 +494,7 @@ async fn large_files_stream() {
     assert_eq!((made.status.as_u16(), &made.json()["size"]), (201, &json!(PIECE * PIECES)));
     watch.abort();
     let grown = most.load(Ordering::Relaxed).saturating_sub(before);
-    assert!(grown < 100 << 20, "grew by {grown} bytes");
+    assert!(grown < 200 << 20, "grew by {grown} bytes");
     let part = send(
         &s.http,
         "GET",

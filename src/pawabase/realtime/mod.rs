@@ -41,7 +41,11 @@ use arc_swap::ArcSwap;
 use crate::realtime::{
     channels::rule_set::RuleSet,
     hub::{delivery::LocalFanout, registry::Hub},
-    jobs::{events::follow_events, settings::follow_settings, sweep::sweep_forever},
+    jobs::{
+        events::follow_events,
+        settings::follow_settings,
+        sweep::{sweep_forever, tidy},
+    },
     live::registry::Live,
     state::Realtime,
 };
@@ -81,6 +85,7 @@ async fn start(app: &Arc<App>, limits: Limits) -> anyhow::Result<Arc<Realtime>> 
     app.share(realtime.clone());
     tokio::spawn(follow_settings(Arc::downgrade(&realtime), app.news.subscribe()));
     tokio::spawn(follow_events(realtime.clone(), app.events.listen()));
+    app.every("1m", "old realtime messages", tidy);
     tokio::spawn(sweep_forever(Arc::downgrade(&realtime)));
     Ok(realtime)
 }

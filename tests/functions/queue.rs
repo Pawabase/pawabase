@@ -139,11 +139,13 @@ async fn failures_are_tried_again_cancelled_and_replayed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_whose_server_died_runs_again() {
     let world = world("died").await;
-    world.sql("INSERT INTO pb.jobs (id, kind, target, payload, state, attempts, max_attempts, locked_until) VALUES ('dead', 'function', 'count', '{\"data\": {\"n\": 7}}', 'running', 1, 5, now() - interval '1 second'),
-        ('worn', 'function', 'count', '{\"data\": {\"n\": 8}}', 'running', 5, 5, now() - interval '1 second'), ('held', 'function', 'count', '{\"data\": {\"n\": 9}}', 'running', 1, 5, now() + interval '1 hour')").await;
-    let run = world.until("/functions/v1/manage/runs/dead", 20, state("done")).await;
+    world.sql("INSERT INTO pb.jobs (id, kind, target, payload, state, attempts, max_attempts, locked_until) VALUES ('01J0000000000000000000DEAD', 'function', 'count', '{\"data\": {\"n\": 7}}', 'running', 1, 5, now() - interval '1 second'),
+        ('01J0000000000000000000W0RN', 'function', 'count', '{\"data\": {\"n\": 8}}', 'running', 5, 5, now() - interval '1 second'), ('01J0000000000000000000HE1D', 'function', 'count', '{\"data\": {\"n\": 9}}', 'running', 1, 5, now() + interval '1 hour')").await;
+    let run = world
+        .until("/functions/v1/manage/runs/01J0000000000000000000DEAD", 20, state("done"))
+        .await;
     assert_eq!(run["attempts"], 2);
-    world.until("/functions/v1/manage/runs/worn", 20, state("failed")).await;
+    world.until("/functions/v1/manage/runs/01J0000000000000000000W0RN", 20, state("failed")).await;
     assert_eq!(world.number("SELECT count(*) FROM ran").await, 1);
 }
 

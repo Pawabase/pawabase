@@ -1,10 +1,6 @@
 //! Lets go of what is over: nothing here grows for ever.
 
 use ax1s_db::Sql;
-use std::{
-    sync::{Arc, Weak},
-    time::Duration,
-};
 
 use crate::engine::{App, Result};
 
@@ -29,22 +25,8 @@ const OLD: [(&str, &str); 9] = [
     ),
 ];
 
-/// Cleans up once an hour, for as long as the application is there.
-pub fn sweep_hourly(app: &Arc<App>) {
-    let app: Weak<App> = Arc::downgrade(app);
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(3600)).await;
-            let Some(app) = app.upgrade() else { return };
-            if let Err(error) = sweep(&app).await {
-                tracing::warn!(error = error.message, "could not clean up after sign-ins");
-            }
-        }
-    });
-}
-
 /// Goes through all of them once.
-async fn sweep(app: &App) -> Result<()> {
+pub async fn sweep(app: &App) -> Result<()> {
     let db = &app.db;
     for (table, over) in OLD {
         let sql = format!(

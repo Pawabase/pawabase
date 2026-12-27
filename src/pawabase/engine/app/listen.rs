@@ -6,7 +6,6 @@ use super::{App, CHANNEL, Changed};
 use crate::engine::{Result, events::Events, jobs::Jobs};
 
 const CONNECT_AGAIN: Duration = Duration::from_secs(2);
-const SWEEP_EVERY: Duration = Duration::from_secs(600);
 
 impl App {
     /// Starts sending events, working off the queue, tidying up and listening to other servers.
@@ -26,15 +25,8 @@ impl App {
                 tokio::time::sleep(CONNECT_AGAIN).await;
             }
         });
-        let app = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(SWEEP_EVERY).await;
-                if let Err(error) = Jobs::sweep(&app).await {
-                    tracing::warn!(error = %format!("{error:#}"), "could not tidy up");
-                }
-            }
-        });
+        self.every("10m", "old jobs and events", |app| async move { Jobs::sweep(&app).await });
+        self.keep_up();
     }
 
     /// Hears what other servers of this project say, until the connection is lost.

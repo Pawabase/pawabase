@@ -48,5 +48,5 @@ pub use json::{Json, Maybe};
 
 /// A new id. Ids sort by the time they were made, so "newest first" needs no other column.
 pub fn id() -> String {
-    ulid::Ulid::new().to_string()
+    ax1s_core::Id::new().to_string()
 }

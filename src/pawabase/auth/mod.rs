@@ -58,10 +58,10 @@ const MOST_BODY: usize = 256 << 10;
 /// first, and cleans up every hour. Fails when the password threads cannot start, or when the first
 /// admin's settings cannot be used.
 pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
-    let auth = Arc::new(service::Auth::new(&app.settings)?);
+    let auth = Arc::new(service::Auth::new(&app.settings));
     jobs::send_letters(app, &auth);
     let svc = service::Svc { app: app.clone(), auth: auth.clone() };
     admins::first(&svc).await?;
-    jobs::sweep_hourly(app);
+    app.every("1h", "ended sign-ins", |app| async move { jobs::sweep(&app).await });
     Ok(options! { routes: [routes::router().max_body(MOST_BODY)], share: [svc] })
 }

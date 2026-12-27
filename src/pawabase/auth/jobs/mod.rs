@@ -4,4 +4,4 @@ mod letters;
 mod sweep;
 
 pub use letters::{QUEUE, send_letters};
-pub use sweep::sweep_hourly;
+pub use sweep::sweep;

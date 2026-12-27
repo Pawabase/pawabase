@@ -36,7 +36,7 @@ pub async fn publish(
     if !who.service() {
         let key = who.person().unwrap_or_else(|| who.ctx.ip.clone());
         realtime.app.limits.hit(
-            format!("realtime:{key}"),
+            &format!("realtime:{key}"),
             (realtime.limits.rate * 60.0) as u32,
             Duration::from_secs(60),
         )?;

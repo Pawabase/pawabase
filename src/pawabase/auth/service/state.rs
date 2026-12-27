@@ -9,7 +9,7 @@ use sha2::Sha256;
 
 use crate::auth::{config::Config, oauth::Discovery, passwords::Passwords};
 
-/// What this part keeps for as long as the server runs: the threads that hash passwords, what
+/// What this part keeps for as long as the server runs: how passwords are hashed, what
 /// providers said about themselves, and the settings.
 pub struct Auth {
     pub passwords: Passwords,
@@ -18,13 +18,12 @@ pub struct Auth {
 }
 
 impl Auth {
-    /// Starts the password threads. Fails when the system gives no threads.
-    pub fn new(settings: &Settings) -> anyhow::Result<Self> {
-        Ok(Self {
-            passwords: Passwords::new()?,
+    pub fn new(settings: &Settings) -> Self {
+        Self {
+            passwords: Passwords::default(),
             discovery: Discovery::new(settings),
             config: Config::default(),
-        })
+        }
     }
 }
 

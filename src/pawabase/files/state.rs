@@ -15,7 +15,7 @@ use crate::engine::App;
 use arc_swap::ArcSwap;
 use tokio::sync::{Notify, Semaphore};
 
-use crate::files::{buckets::cache::Buckets, store::Store};
+use crate::files::{buckets::cache::Buckets, store::Blobs};
 
 /// How much this server takes on at once, and how patient it is. Not a project setting: the
 /// defaults fit every project so far.
@@ -46,9 +46,7 @@ impl Default for Limits {
 pub struct Files {
     pub(crate) app: Arc<App>,
     pub(crate) limits: Limits,
-    pub(crate) store: Arc<dyn Store>,
-    /// Files on their way in.
-    pub(crate) tmp: PathBuf,
+    pub(crate) store: Blobs,
     /// Pictures made of others.
     pub(crate) cache: PathBuf,
     pub(crate) pictures: Arc<Semaphore>,

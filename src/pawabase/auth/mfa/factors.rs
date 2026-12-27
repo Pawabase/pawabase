@@ -4,7 +4,7 @@ use crate::engine::{Error, Result, events::Events};
 use ax1s_db::{Db, Executor, Record, Sql, sql};
 use serde_json::{Value, json};
 
-use super::{recovery::fresh_codes, totp::base32};
+use super::recovery::fresh_codes;
 use crate::auth::{
     codes::{self, wrong_code},
     config::Settings,
@@ -12,6 +12,7 @@ use crate::auth::{
     service::Svc,
     users::User,
 };
+use ax1s_auth::base32;
 
 /// Which kinds the project lets people set up.
 pub fn offered(settings: &Settings) -> Vec<&'static str> {

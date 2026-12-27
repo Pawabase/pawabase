@@ -78,6 +78,13 @@ fn bare_type(content_type: &str) -> String {
     content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
 }
 
+/// The name a file is saved under, or nothing when a browser may show it.
+pub fn saved_as(content_type: &str, name: &str, save: Option<&str>) -> Option<String> {
+    let shown = save.is_none() && SHOWN_INLINE.contains(&bare_type(content_type).as_str());
+    let name = names::base_name(save.filter(|s| !s.trim().is_empty()).unwrap_or(name));
+    (!shown).then(|| name.to_owned())
+}
+
 /// `Content-Disposition`, with a name any browser reads: a plain one for old browsers, and the
 /// real one encoded.
 pub fn disposition(content_type: &str, name: &str, save: Option<&str>) -> String {

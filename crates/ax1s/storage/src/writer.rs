@@ -146,6 +146,10 @@ impl Writer {
             };
             self.send(part).await?;
         }
+        if self.sent.is_some() && self.buffer.is_empty() && !piece.is_empty() {
+            // It is a large file: one step to the size of a part, not many small ones.
+            self.buffer.reserve(self.part_size);
+        }
         self.buffer.extend_from_slice(&piece);
         Ok(())
     }

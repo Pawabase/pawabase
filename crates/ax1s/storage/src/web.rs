@@ -131,13 +131,20 @@ impl Storage {
 
     async fn answer(&self, req: Request) -> Result<Served> {
         let sign = self.opened(&req)?;
-        let To::Read { download } = sign.to else {
+        let To::Read { download, content_type } = sign.to else {
             return Err(Error::forbidden("This link is for writing.").code("bad_link"));
         };
         let want = Want::of(req.method(), req.headers());
         drop(req);
         let mut served = serve(&*self.backend, &sign.name, &want).await?;
         served.download = download;
+        if content_type.is_some() {
+            match &mut served.what {
+                What::File(file) => file.info.content_type = content_type,
+                What::Head(info) => info.content_type = content_type,
+                What::Same(_) | What::Shorter(_) => {}
+            }
+        }
         Ok(served)
     }
 

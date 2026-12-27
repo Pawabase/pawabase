@@ -9,14 +9,13 @@ use serde_json::{Value, json};
 
 use crate::files::{
     buckets::{access::AccessCheck, model::Bucket},
-    links::{COMPLETE, WRITE, grant::Grant, no_direct},
+    links::{COMPLETE, WRITE, grant::Grant},
     objects::{
         model::{ChangedBy, Object},
         sniff,
     },
     routes::links::SignRequest,
     state::Files,
-    store::Direct,
     uploads::rules::Upload,
 };
 
@@ -114,12 +113,8 @@ impl Files {
         let mut arriving = self.arriving(Duration::from_secs(lasts as u64 + 600)).await?;
         let url = self
             .store
-            .direct(
-                &arriving.blob,
-                Direct::Put { size, content_type: &kind },
-                Duration::from_secs(lasts as u64),
-            )
-            .ok_or_else(no_direct)?;
+            .write_link(&arriving.blob, &kind, size as u64, Duration::from_secs(lasts as u64))
+            .await?;
         arriving.leave();
         grant.b = Some(arriving.blob.clone());
         grant.t = Some(kind.clone());

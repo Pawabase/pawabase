@@ -13,7 +13,6 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
 
 use crate::files::{
     objects::{model::Object, sniff},
@@ -104,8 +103,8 @@ impl Files {
         self.settle(&upload, &mut arriving, &arrived).await
     }
 
-    /// Writes the bytes to a file beside the store while counting and hashing them, looks at
-    /// what they are, and hands them to the store.
+    /// Hands the bytes to the store while counting and hashing them, and looks at what they are.
+    /// They are a blob only once everything about them is right.
     async fn bring<E>(
         &self,
         upload: &Upload<'_>,
@@ -113,7 +112,7 @@ impl Files {
         declared: &str,
         mut body: impl Stream<Item = Result<Bytes, E>> + Unpin,
     ) -> Result<Arrived> {
-        let mut file = tokio::fs::File::create(&arriving.file).await.map_err(Error::internal)?;
+        let mut file = self.store.write(&arriving.blob);
         let (mut hash, mut size, mut head) =
             (Sha256::new(), 0u64, Vec::with_capacity(sniff::HEAD_BYTES));
         while let Some(part) = tokio::time::timeout(self.limits.idle, body.next())
@@ -127,10 +126,8 @@ impl Files {
                 head.extend_from_slice(&part[..part.len().min(sniff::HEAD_BYTES - head.len())]);
             }
             hash.update(&part);
-            file.write_all(&part).await.map_err(Error::internal)?;
+            file.push(part).await.map_err(Error::internal)?;
         }
-        file.flush().await.map_err(Error::internal)?;
-        drop(file);
         let content_type = sniff::settle_type(declared, &head);
         upload.bucket.accepts(&content_type, size as i64)?;
         upload.typed(&content_type)?;
@@ -141,9 +138,9 @@ impl Files {
             content_type,
             etag: sha256[..32].to_owned(),
         };
-        // before the bytes travel on, and again when they are given their name
+        // before the bytes are a blob, and again when they are given their name
         upload.check(self, Some(&arrived)).await?;
-        self.store.put(&arriving.blob, &arriving.file, size, &sha256).await?;
+        file.finish().await.map_err(Error::internal)?;
         Ok(arrived)
     }
 

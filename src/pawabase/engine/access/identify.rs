@@ -113,7 +113,7 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
     let ip = address(headers, request.ip(), app.settings.trusted_proxies);
     if app.settings.rate_per_minute > 0 {
         app.limits.hit(
-            format!("ip:{ip}"),
+            &format!("ip:{ip}"),
             app.settings.rate_per_minute,
             Duration::from_secs(60),
         )?;

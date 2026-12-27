@@ -14,7 +14,7 @@ impl Svc {
             return Ok(());
         }
         self.app.limits.hit(
-            format!("auth:{what}:{}", network(&ctx.ip)),
+            &format!("auth:{what}:{}", network(&ctx.ip)),
             a_minute,
             Duration::from_secs(60),
         )
@@ -22,7 +22,7 @@ impl Svc {
 
     /// So many of `what` about one thing: an address mail goes to, an account.
     pub fn most(&self, what: &str, about: &str, most: u32, window: Duration) -> Result<()> {
-        self.app.limits.hit(counted(what, about), most, window)
+        self.app.limits.hit(&counted(what, about), most, window)
     }
 
     /// Starts counting from nothing again, after someone showed who they are.

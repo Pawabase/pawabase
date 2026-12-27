@@ -1,11 +1,8 @@
 //! When a schedule runs next.
 
-use std::str::FromStr;
-
 use crate::engine::{Error, Result};
+use ax1s_scheduler::{CronTimes, Tz};
 use chrono::{DateTime, TimeDelta, Utc};
-use chrono_tz::Tz;
-use croner::Cron;
 
 /// The shortest a schedule may repeat after, in seconds.
 pub const SHORTEST: i32 = 10;
@@ -14,7 +11,7 @@ pub const SHORTEST: i32 = 10;
 pub const LONGEST: i32 = 31 * 24 * 3600;
 
 /// Reads a cron expression of five parts.
-pub fn cron(text: &str) -> Result<Cron> {
+pub fn cron(text: &str) -> Result<CronTimes> {
     let wrong = || {
         Error::invalid("That is not a cron expression: five parts, such as 0 9 * * 1.")
             .code("invalid_cron")
@@ -22,7 +19,7 @@ pub fn cron(text: &str) -> Result<Cron> {
     if text.split_whitespace().count() != 5 || text.len() > 100 {
         return Err(wrong());
     }
-    Cron::from_str(text).map_err(|_| wrong())
+    CronTimes::read(text).map_err(|_| wrong())
 }
 
 /// Reads the name of a time zone.
@@ -47,9 +44,9 @@ pub fn next(
     }
     let after = after.with_timezone(&zone(timezone)?);
     cron(expression.unwrap_or_default())?
-        .find_next_occurrence(&after, false)
+        .after(after)
         .map(|t| t.to_utc())
-        .map_err(|_| Error::invalid("That time never comes.").code("invalid_cron"))
+        .ok_or_else(|| Error::invalid("That time never comes.").code("invalid_cron"))
 }
 
 #[cfg(test)]

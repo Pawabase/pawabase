@@ -103,21 +103,22 @@ testing = []
 
 [dependencies]
 aes-gcm = "0.10"
+ax1s-auth = { workspace = true, features = ["password"] }
 ax1s-core = { workspace = true }
 ax1s-db = { workspace = true, features = ["postgres", "tls"] }
+ax1s-image = { workspace = true, features = ["avif", "webp"] }
 ax1s-http = { workspace = true, features = ["acme", "folder", "multipart"] }
 ax1s-middleware = { workspace = true }
+ax1s-queue = { workspace = true }
 ax1s-realtime = { workspace = true }
+ax1s-scheduler = { workspace = true }
+ax1s-storage = { workspace = true, features = ["s3"] }
 anyhow = "1"
 arc-swap = "1"
-argon2 = "0.5"
 async-trait = "0.1"
 base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10"
-croner = "3"
-ed25519-dalek = { version = "2", features = ["pkcs8", "rand_core"] }
 flate2 = "1"
 futures = "0.3"
 hex = "0.4"
@@ -126,8 +127,6 @@ hmac = "0.12"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["full"] }
-image = { version = "0.25", default-features = false, features = ["avif", "bmp", "gif", "jpeg", "png", "webp"] }
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "ring", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots"] }
 minijinja = { version = "2", features = ["fuel", "json"] }
 minijinja-contrib = { version = "2", features = ["pycompat"] }
@@ -145,13 +144,10 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-ulid = "1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 wasmtime = "51.0.1"
 wasmtime-wasi-http = "51.0.1"
-webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation"] }
-webp = { version = "0.3", default-features = false }
 
 # The sandbox of functions
 spin-app = { git = "https://github.com/spinframework/spin", tag = "v4.4.0" }
@@ -172,6 +168,8 @@ tikv-jemallocator = "0.6"
 openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
 pawabase = { path = ".", features = ["testing"] }
 tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = "0.29"

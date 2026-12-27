@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use ax1s_auth::{PublicKey, SigningKey};
 use serde_json::Value;
 
 use crate::engine::{Caller, Credential, Error, Result, crypto::sha256, net, scopes};
@@ -39,7 +39,7 @@ pub struct Keys {
     /// What signs new tokens, with its name.
     signer: (String, SigningKey),
     /// What checks tokens, by name: the signer's own, and those of the last day.
-    public: HashMap<String, VerifyingKey>,
+    public: HashMap<String, PublicKey>,
     /// Sessions that were ended before their token ran out, and until when that matters.
     revoked: HashMap<String, i64>,
     /// Tokens found good, and until when. Checking a signature is the slowest thing about a small

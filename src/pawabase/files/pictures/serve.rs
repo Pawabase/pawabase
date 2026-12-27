@@ -4,8 +4,6 @@ use ax1s_http::{Body, HeaderMap, HeaderValue, Response, Status, header};
 use std::{sync::Arc, time::Duration};
 
 use crate::engine::{Error, Result, crypto::sha256};
-use futures::StreamExt;
-use image::ImageFormat;
 use tokio::fs;
 
 use crate::files::{
@@ -38,12 +36,11 @@ impl Files {
         how: Delivery,
         asked: &HeaderMap,
     ) -> Result<Response> {
-        let own = match object.content_type.as_str() {
-            "image/jpeg" => ImageFormat::Jpeg,
-            "image/png" => ImageFormat::Png,
-            "image/webp" => ImageFormat::WebP,
-            "image/gif" => ImageFormat::Gif,
-            "image/bmp" => ImageFormat::Bmp,
+        // a GIF or BMP is written as PNG
+        let keep = match object.content_type.as_str() {
+            "image/jpeg" => Format::Jpeg,
+            "image/webp" => Format::Webp,
+            "image/png" | "image/gif" | "image/bmp" => Format::Png,
             _ => {
                 return Err(Error::new(
                     Status::UNSUPPORTED_MEDIA_TYPE,
@@ -79,11 +76,6 @@ impl Files {
         if object.size > MOST_BYTES.min(limits.max_source_bytes) {
             return Err(too_big());
         }
-        let keep = match own {
-            ImageFormat::Jpeg => Format::Jpeg,
-            ImageFormat::WebP => Format::Webp,
-            _ => Format::Png,
-        };
         let auto = wish.format == Some(Format::Auto);
         let format = match wish.format {
             None => keep,
@@ -194,25 +186,21 @@ impl Files {
         if let Some(bytes) = read_cached(&place).await {
             return Ok(bytes);
         }
-        let mut source = Vec::with_capacity(object.size.clamp(0, MOST_BYTES) as usize);
-        if object.size > 0 {
-            let mut stream =
-                self.store.get(&object.blob, 0, object.size as u64 - 1).await?.ok_or_else(
-                    || {
-                        Error::internal(format!(
-                            "the bytes of {}/{} are not in the store",
-                            object.bucket, object.name
-                        ))
-                    },
-                )?;
-            while let Some(part) = stream.next().await {
-                source.extend_from_slice(&part.map_err(Error::internal)?);
-            }
+        if object.size <= 0 {
+            return Err(unreadable());
         }
+        let source =
+            self.store.read(&object.blob, 0, object.size as u64).await?.ok_or_else(|| {
+                Error::internal(format!(
+                    "the bytes of {}/{} are not in the store",
+                    object.bucket, object.name
+                ))
+            })?;
+        let source = source.bytes(MOST_BYTES as usize).await.map_err(Error::internal)?;
         // the work goes on when the one who asked leaves, and so does its place in the line
         let bytes = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            render(source, &wish, format)
+            render(&source, &wish, format)
         })
         .await
         .map_err(|_| unreadable())??;
