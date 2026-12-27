@@ -1,11 +1,11 @@
 //! The versions a function had, and going back to one.
 
+use ax1s_http::{Query, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
 use serde_json::{Value, json};
 
 use crate::functions::state::{FUNCTIONS, missing, of};
@@ -13,12 +13,8 @@ use crate::functions::store::functions::find_function;
 use crate::functions::store::page::{Filters, Page};
 
 /// `GET …/versions`: the kept ones, newest first.
-pub async fn versions(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-    Query(page): Query<Page>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/functions/{name}/versions")]
+pub async fn versions(app: Arc<App>, _: Admin, name: String, Query(page): Query<Page>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("f.name = $", Some(name));
     let row = "jsonb_build_object('version', v.version, 'created_at', \
@@ -39,11 +35,8 @@ pub async fn versions(
 }
 
 /// `GET …/versions/{version}`: one, with its source.
-pub async fn version(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path((name, version)): Path<(String, i32)>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/functions/{name}/versions/{version}")]
+pub async fn version(app: Arc<App>, _: Admin, name: String, version: i32) -> Result<Json<Value>> {
     let sql = "SELECT jsonb_build_object('version', version, 'source', \
              source, 'packages', packages, 'note', note, 'created_at', created_at, \
              'created_by', created_by) FROM fn.versions WHERE function = $1 AND version = $2";
@@ -59,11 +52,8 @@ pub async fn version(
 
 /// `POST …/versions/{version}/restore`: deploys an earlier version again, as the next one. It is
 /// not built again, so it is the very same code.
-pub async fn restore(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((name, version)): Path<(String, i32)>,
-) -> Result<Json<Value>> {
+#[post("/functions/v1/manage/functions/{name}/versions/{version}/restore")]
+pub async fn restore(app: Arc<App>, ctx: Admin, name: String, version: i32) -> Result<Json<Value>> {
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     let now: i32 = tx

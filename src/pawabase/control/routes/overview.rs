@@ -1,16 +1,18 @@
 //! The project at a glance: how much there is of everything, and the last hour of requests.
 
+use ax1s_http::{get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};
-use axum::{Json, extract::State};
 use serde_json::{Value, json};
 
 use super::VERSION;
 use crate::{control::store, server::http::origins::project};
 
 /// `GET /control/v1/overview`
-pub async fn overview(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/control/v1/overview")]
+pub async fn overview(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let (files, bytes) = crate::files::totals(&app).await?;
     let client = app.db().await?;
     let database = store::overview::database(&client).await?;

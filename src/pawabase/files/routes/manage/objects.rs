@@ -1,10 +1,8 @@
 //! `/storage/v1/manage/buckets/{bucket}/objects`: the file browser in Studio.
 
+use ax1s_http::{Path, Query, get, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Result, policy::Params};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -33,12 +31,8 @@ pub struct ObjectListQuery {
 
 /// `GET …/buckets/{bucket}/objects`: one folder of a bucket, or everything that matches a
 /// search.
-pub async fn list(
-    State(files): FilesState,
-    _: Admin,
-    Path(name): Path<String>,
-    Query(look): Query<ObjectListQuery>,
-) -> Result<Json<Value>> {
+#[get("/storage/v1/manage/buckets/{bucket}/objects")]
+pub async fn list(files: Arc<Files>, _: Admin, Path(name): Path<String>, Query(look): Query<ObjectListQuery>) -> Result<Json<Value>> {
     let bucket = files.bucket(&name).await?;
     let (page, per_page) = page_bounds(look.page, look.per_page);
     let prefix = look.prefix.trim_start_matches('/');

@@ -1,13 +1,10 @@
 //! Inviting people.
 
+use ax1s_http::{Query, Status, delete, get, post};
+use crate::engine::{Json};
 use std::time::Duration;
 
 use crate::engine::{Ctx, Error, Result, crypto::sha256};
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,12 +33,8 @@ pub struct Invite {
 
 /// `POST /auth/v1/orgs/{slug}/invitations`: sends an invitation, which works for a week. An earlier
 /// one to the same address stops working.
-pub async fn invite(
-    svc: Svc,
-    ctx: Ctx,
-    Path(slug): Path<String>,
-    Body(sent): Body<Invite>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/orgs/{slug}/invitations")]
+pub async fn invite(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Invite>) -> Result<(Status, Json<Value>)> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let email = users::email(&sent.email)?;
     let redirect = place.settings.redirect(sent.redirect_to.as_deref())?;
@@ -87,7 +80,7 @@ pub async fn invite(
     svc.app.events.wake();
     svc.app.jobs.wake();
     Ok((
-        StatusCode::CREATED,
+        Status::CREATED,
         Json(json!({
             "id": id,
             "email": email,
@@ -98,12 +91,8 @@ pub async fn invite(
 }
 
 /// `GET /auth/v1/orgs/{slug}/invitations`: those nobody has accepted yet.
-pub async fn invitations(
-    svc: Svc,
-    ctx: Ctx,
-    Path(slug): Path<String>,
-    Query(paging): Query<Paging>,
-) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/invitations")]
+pub async fn invitations(svc: Svc, ctx: Ctx, slug: String, Query(paging): Query<Paging>) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let (page, per_page) = paging.read();
     let rows = place
@@ -138,11 +127,8 @@ pub async fn invitations(
 }
 
 /// `DELETE /auth/v1/orgs/{slug}/invitations/{id}`: takes one back.
-pub async fn revoke(
-    svc: Svc,
-    ctx: Ctx,
-    Path((slug, id)): Path<(String, i64)>,
-) -> Result<StatusCode> {
+#[delete("/auth/v1/orgs/{slug}/invitations/{id}")]
+pub async fn revoke(svc: Svc, ctx: Ctx, slug: String, id: i64) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:members.invite")).await?;
     let tx = place.client.transaction().await?;
     let row = tx
@@ -158,7 +144,7 @@ pub async fn revoke(
         .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// The token from the mail.
@@ -169,6 +155,7 @@ pub struct Accept {
 
 /// `POST /auth/v1/invitations/accept`: joins. The token was in the mail, and the account has that
 /// mail's address: both have to be so.
+#[post("/auth/v1/invitations/accept")]
 pub async fn accept(svc: Svc, ctx: Ctx, Body(sent): Body<Accept>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     let settings = svc.settings().await?;

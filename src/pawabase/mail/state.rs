@@ -9,7 +9,6 @@ use std::sync::{Arc, Weak};
 
 use crate::engine::{App, Result};
 use arc_swap::ArcSwap;
-use axum::Extension;
 
 use crate::mail::provider::Provider;
 

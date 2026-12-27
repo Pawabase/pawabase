@@ -1,6 +1,5 @@
 //! One message, as clients receive it.
 
-use axum::extract::ws::Utf8Bytes;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;

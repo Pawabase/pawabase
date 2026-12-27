@@ -18,7 +18,6 @@ use std::{
 
 use anyhow::Result;
 use arc_swap::ArcSwap;
-use axum::Router;
 use deadpool_postgres::{Object, Pool};
 use tokio::sync::broadcast;
 

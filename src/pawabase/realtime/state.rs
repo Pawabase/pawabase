@@ -3,6 +3,7 @@
 //! It is built once when the server starts. Handlers get it as axum state, connections hold a
 //! copy of the `Arc`, and the jobs hold a weak one, so that they end when the project does.
 
+use ax1s_http::{Status};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -10,7 +11,6 @@ use std::{
 
 use crate::engine::{App, Error, Result};
 use arc_swap::ArcSwap;
-use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
 use crate::realtime::{
@@ -59,7 +59,7 @@ pub(crate) fn too_large(value: &impl Serialize, most: usize, what: &str) -> Resu
     let size = serde_json::to_vec(value).map_or(usize::MAX, |v| v.len());
     if size > most && size > 4 {
         return Err(Error::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
+            Status::PAYLOAD_TOO_LARGE,
             "payload_too_large",
             format!("{what} can have {most} bytes at most."),
         ));

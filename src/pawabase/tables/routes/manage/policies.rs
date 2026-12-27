@@ -1,5 +1,7 @@
 //! `/rest/v1/manage/policies`: policies with a name of their own.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{
@@ -7,11 +9,6 @@ use crate::engine::{
     app::{Changed, audit},
     catalog::Rule,
     policy::Cond,
-};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -34,11 +31,8 @@ pub struct PolicyRequest {
 }
 
 /// `GET /policies`: all of them, each with where it is used.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>> {
+#[get("/policies")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>> {
     let q = query.get("q").map(|q| q.to_lowercase()).unwrap_or_default();
     let client = app.db().await?;
     let rows = client
@@ -75,11 +69,8 @@ pub async fn list(
 }
 
 /// `POST /policies`: makes a policy.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<PolicyRequest>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/policies")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<PolicyRequest>) -> Result<(Status, Json<Value>)> {
     let name = body.name.ok_or_else(|| Error::invalid("A policy needs a name."))?;
     let condition = body.condition.ok_or_else(|| Error::invalid("A policy needs a condition."))?;
     let fits = !name.is_empty()
@@ -106,7 +97,7 @@ pub async fn create(
     app.changed(Changed::Catalog).await?;
     audit(&app.db().await?, &ctx, "policy.created", &name, condition.clone()).await?;
     Ok((
-        StatusCode::CREATED,
+        Status::CREATED,
         Json(json!({
             "name": name,
             "condition": condition,
@@ -118,12 +109,8 @@ pub async fn create(
 
 /// `PATCH /policies/{name}`: changes a policy. It holds at once everywhere it is used, so every
 /// table that uses it is checked first.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(body): Json<PolicyRequest>,
-) -> Result<Json<Value>> {
+#[patch("/policies/{name}")]
+pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(body): Json<PolicyRequest>) -> Result<Json<Value>> {
     if body.name.as_ref().is_some_and(|n| *n != name) {
         return Err(Error::invalid(
             "A policy keeps its name: tables, buckets and channels know it by that.",
@@ -174,11 +161,8 @@ pub async fn change(
 }
 
 /// `DELETE /policies/{name}`: deletes a policy nothing uses.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/policies/{name}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     let mut uses = tables_and_places_using(&app, &places_elsewhere(&app).await?, &name);
     uses.extend(
         app.catalog()
@@ -197,5 +181,5 @@ pub async fn remove(
     }
     app.changed(Changed::Catalog).await?;
     audit(&app.db().await?, &ctx, "policy.deleted", &name, json!({})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

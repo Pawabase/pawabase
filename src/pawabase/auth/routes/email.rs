@@ -3,8 +3,9 @@
 //! Asking for one is always answered the same way, and as fast, whether or not the address is
 //! anyone's.
 
+use ax1s_http::{post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -48,17 +49,20 @@ pub async fn ask(svc: &Svc, ctx: &Ctx, sent: &Ask, what: &str) -> Result<Json<Va
 }
 
 /// `POST /auth/v1/verify/request`: the mail to confirm an address with, again.
+#[post("/auth/v1/verify/request")]
 pub async fn ask_verify(svc: Svc, ctx: Ctx, Body(sent): Body<Ask>) -> Result<Json<Value>> {
     ask(&svc, &ctx, &sent, "verify").await
 }
 
 /// `POST /auth/v1/verify`: confirms an address, and signs in.
+#[post("/auth/v1/verify")]
 pub async fn verify(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     verified(&svc, &ctx, &sent.token).await.map(Json)
 }
 
 /// `POST /auth/v1/recover`: a mail to choose a new password with.
+#[post("/auth/v1/recover")]
 pub async fn ask_recovery(svc: Svc, ctx: Ctx, Body(sent): Body<Ask>) -> Result<Json<Value>> {
     if !svc.settings().await?.methods.password {
         return Err(
@@ -76,24 +80,28 @@ pub struct NewPassword {
 }
 
 /// `POST /auth/v1/recover/confirm`: sets the new password, and signs in.
+#[post("/auth/v1/recover/confirm")]
 pub async fn recover(svc: Svc, ctx: Ctx, Body(sent): Body<NewPassword>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     new_password(&svc, &ctx, &sent.token, &sent.password).await.map(Json)
 }
 
 /// `POST /auth/v1/magic-link`: a mail with a link to sign in with.
+#[post("/auth/v1/magic-link")]
 pub async fn ask_magic(svc: Svc, ctx: Ctx, Body(sent): Body<Ask>) -> Result<Json<Value>> {
     magic_on(&svc).await?;
     ask(&svc, &ctx, &sent, "magic").await
 }
 
 /// `POST /auth/v1/magic-link/verify`: signs in with that link's token.
+#[post("/auth/v1/magic-link/verify")]
 pub async fn magic(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     by_link(&svc, &ctx, &sent.token).await.map(Json)
 }
 
 /// `POST /auth/v1/email-code`: a mail with a code to sign in with.
+#[post("/auth/v1/email-code")]
 pub async fn ask_code(svc: Svc, ctx: Ctx, Body(sent): Body<Ask>) -> Result<Json<Value>> {
     code_on(&svc).await?;
     ask(&svc, &ctx, &sent, "email_code").await
@@ -107,6 +115,7 @@ pub struct Digits {
 }
 
 /// `POST /auth/v1/email-code/verify`: signs in with that code.
+#[post("/auth/v1/email-code/verify")]
 pub async fn code(svc: Svc, ctx: Ctx, Body(sent): Body<Digits>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     code_on(&svc).await?;
@@ -125,6 +134,7 @@ pub struct Given {
 }
 
 /// `POST /auth/v1/email/confirm`: confirms a new address.
+#[post("/auth/v1/email/confirm")]
 pub async fn confirm_change(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     svc.slow(&ctx, "code", 30)?;
     changed(&svc, &ctx, &sent.token).await.map(Json)

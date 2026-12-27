@@ -1,7 +1,7 @@
 //! Which fields a body may set.
 
+use ax1s_http::{Status};
 use crate::engine::{Error, Result, catalog::Table};
-use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::tables::query::builder::QueryBuilder;
@@ -35,7 +35,7 @@ pub(crate) fn writable_fields<'a>(
     }
     if !unknown.is_empty() {
         return Err(Error::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
+            Status::UNPROCESSABLE_ENTITY,
             "validation_failed",
             format!(
                 "{} has no field you can write called {}.",

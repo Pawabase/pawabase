@@ -1,13 +1,12 @@
 //! The functions themselves: writing one, deploying a change to it, and deleting it.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -75,12 +74,8 @@ impl Change {
 }
 
 /// `GET …/functions`: a page of them, with how often each ran today.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(asked): Query<Asked>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/functions")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(f.name || ' ' || f.description)) > 0", asked.q);
     Ok(Json(
@@ -99,19 +94,13 @@ pub async fn list(
 }
 
 /// `GET …/functions/{name}`: one, with its source.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/functions/{name}")]
+pub async fn one(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
     Ok(Json(find_function(&app, &name).await?))
 }
 /// `POST …/functions`: builds the code and deploys it as version 1.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(New { name, rest }): Json<New>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/functions/v1/manage/functions")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(New { name, rest }): Json<New>) -> Result<(Status, Json<Value>)> {
     names::name(&name)?;
     if name == "check" {
         return Err(Error::invalid("That name is ours.").code("invalid_name"));
@@ -159,16 +148,12 @@ pub async fn create(
     audit(&tx, &ctx, "function.created", &name, rest.allows()).await?;
     tx.commit().await?;
     functions.changed(&app, FUNCTIONS).await?;
-    Ok((StatusCode::CREATED, Json(find_function(&app, &name).await?)))
+    Ok((Status::CREATED, Json(find_function(&app, &name).await?)))
 }
 
 /// `PATCH …/functions/{name}`: deploys when there is new code or other package versions.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(new): Json<Change>,
-) -> Result<Json<Value>> {
+#[patch("/functions/v1/manage/functions/{name}")]
+pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(new): Json<Change>) -> Result<Json<Value>> {
     new.check(&app)?;
     let functions = of(&app)?;
     let mut built = None;
@@ -237,11 +222,8 @@ pub async fn change(
 
 /// `DELETE …/functions/{name}`: also cancels its waiting runs. Webhooks that ran it stay, without
 /// a function.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/functions/v1/manage/functions/{name}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     if tx.execute("DELETE FROM fn.functions WHERE name = $1", &[&name]).await? == 0 {
@@ -259,5 +241,5 @@ pub async fn remove(
     let functions = of(&app)?;
     functions.changed(&app, FUNCTIONS).await?;
     functions.changed(&app, LISTENING).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

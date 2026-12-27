@@ -1,18 +1,17 @@
 //! The audit log as a sheet, to keep or to hand to someone.
 
+use ax1s_http::{Response, get, header};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};
-use axum::extract::State;
-use axum::http::header;
-use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
 use crate::studio::client::Studio;
 use crate::studio::project;
 
 /// The audit log for a spreadsheet.
-pub async fn audit_sheet(State(app): State<Arc<App>>, ctx: Admin) -> Result<Response> {
+#[get("/studio/api/platform/audit/export")]
+pub async fn audit_sheet(app: Arc<App>, ctx: Admin) -> Result<Response> {
     // a cell that starts like a formula would be run as one
     let cell = |v: &Value| {
         let v = v.as_str().map_or_else(

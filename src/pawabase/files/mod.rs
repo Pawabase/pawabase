@@ -29,11 +29,11 @@ mod state;
 mod store;
 mod uploads;
 
+use ax1s_http::{Options, options};
 use std::sync::{Arc, atomic::AtomicU64};
 
 use crate::engine::{App, Result, db::Migrations};
 use arc_swap::ArcSwap;
-use axum::Router;
 use tokio::sync::{Notify, Semaphore};
 
 use crate::files::{
@@ -51,7 +51,7 @@ pub const MIGRATIONS: Migrations = &[
 ];
 
 /// Adds the storage service to a project and gives back its addresses.
-pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     install_with(app, Limits::default()).await
 }
 
@@ -59,7 +59,7 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
 ///
 /// Reads every bucket, opens the store and starts the sweeper. Fails when the store cannot be
 /// used, so that a wrong S3 key is found at the start and not by the first upload.
-pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Options> {
     let tmp = app.settings.data.join("files/tmp");
     tokio::fs::create_dir_all(&tmp).await?;
     let cache = app.settings.data.join("files/cache");

@@ -3,6 +3,8 @@
 //! After every change the catalog is read again, here and on every other server, before the
 //! answer is given: the next request already knows the new shape.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{
@@ -10,11 +12,6 @@ use crate::engine::{
     app::{Changed, audit},
     catalog::{Table, TableSettings},
     policy::ident,
-};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,11 +24,8 @@ use crate::tables::schema::{
 };
 
 /// `GET /tables`: the tables by their name, also those that are not in the API.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Query<HashMap<String, String>>,
-) -> Json<Value> {
+#[get("/tables")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Json<Value> {
     let catalog = app.catalog();
     let q = query.get("q").map(|q| q.to_lowercase());
     let mut all: Vec<&Table> = catalog
@@ -51,11 +45,8 @@ pub async fn list(
 }
 
 /// `GET /tables/{table}`: one table with its fields and settings.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(table): Path<String>,
-) -> Result<Json<Table>> {
+#[get("/tables/{table}")]
+pub async fn one(app: Arc<App>, _: Admin, table: String) -> Result<Json<Table>> {
     Ok(Json(find_table(&app.catalog(), &table)?.clone()))
 }
 
@@ -73,11 +64,8 @@ pub struct NewTable {
 ///
 /// Without a primary key it gets a field `id`. When the settings do not fit, the table is
 /// removed again.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(mut body): Json<NewTable>,
-) -> Result<(StatusCode, Json<Table>)> {
+#[post("/tables")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(mut body): Json<NewTable>) -> Result<(Status, Json<Table>)> {
     let table = check_name(&body.name)?.to_owned();
     let catalog = app.catalog();
     if catalog.tables.contains_key(&table) {
@@ -118,7 +106,7 @@ pub async fn create(
     }
     app.changed(Changed::Catalog).await?;
     audit(&app.db().await?, &ctx, "table.created", &table, json!({})).await?;
-    Ok((StatusCode::CREATED, Json(find_table(&app.catalog(), &table)?.clone())))
+    Ok((Status::CREATED, Json(find_table(&app.catalog(), &table)?.clone())))
 }
 
 /// What to change about a table. Only what is sent changes.
@@ -130,12 +118,8 @@ pub struct TableChange {
 }
 
 /// `PATCH /tables/{table}`: changes the settings, the name, or whether it is in the API.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(table): Path<String>,
-    Json(body): Json<TableChange>,
-) -> Result<Json<Table>> {
+#[patch("/tables/{table}")]
+pub async fn change(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<TableChange>) -> Result<Json<Table>> {
     let before = find_table(&app.catalog(), &table)?.clone();
     if let Some(given) = &body.settings {
         // only what is sent changes
@@ -192,11 +176,8 @@ pub async fn change(
 }
 
 /// `DELETE /tables/{table}`: removes a table and its rows, unless another table points at it.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(table): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/tables/{table}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, table: String) -> Result<Status> {
     let before = find_table(&app.catalog(), &table)?.clone();
     if let Some(other) = app
         .catalog()
@@ -214,5 +195,5 @@ pub async fn remove(
     app.db().await?.execute("DELETE FROM pb.tables WHERE name = $1", &[&table]).await?;
     app.changed(Changed::Catalog).await?;
     audit(&app.db().await?, &ctx, "table.deleted", &table, json!({"rows": before.rows})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

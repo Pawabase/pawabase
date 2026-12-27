@@ -1,17 +1,13 @@
 //! `/rest/v1/{table}/similar`: the rows whose vector is closest to one given.
 
+use ax1s_http::{Path, Query, Response, Status, post, routes};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
     App, Ctx, Error, Result,
     catalog::{Operation, Table},
     policy::{Kind, Where, ident},
-};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
-    response::Response,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -43,13 +39,8 @@ pub struct SimilarRequest {
 ///
 /// It lists rows, so the policy for listing holds. The vectors themselves are not sent back:
 /// they are large, and nobody reads them.
-pub async fn similar(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Path(name): Path<String>,
-    Query(query): Pairs,
-    Json(body): Json<SimilarRequest>,
-) -> Result<Response> {
+#[post("/{table}/similar")]
+pub async fn similar(app: Arc<App>, ctx: Ctx, Path(name): Path<String>, Query(query): Pairs, Json(body): Json<SimilarRequest>) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let table = catalog.table(&name)?;
     let vectors = |t: &Table| {
@@ -124,7 +115,7 @@ pub async fn similar(
     let client = app.db().await?;
     let row = query_one_row(&client, &sql, &asking).await?;
     Ok(json_response(
-        StatusCode::OK,
+        Status::OK,
         format!(
             "{{\"data\":{},\"metric\":\"{metric}\",\"count\":{}}}",
             row.get::<_, String>(0),

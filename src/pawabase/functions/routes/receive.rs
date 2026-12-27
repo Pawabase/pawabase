@@ -3,15 +3,11 @@
 //! It is checked, written down, then answered: what the function does with it is never the
 //! sender's to wait for.
 
+use ax1s_http::{HeaderMap, Request, Response, Status, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{App, Error, Open, Result};
-use axum::Json;
-use axum::body::to_bytes;
-use axum::extract::{Path, Request, State};
-use axum::http::header::RETRY_AFTER;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -27,12 +23,8 @@ use crate::functions::wire;
 const LARGEST: usize = 1 << 20;
 
 /// Takes a message: checks its signature, writes it down once, and queues the function it is for.
-pub async fn receive(
-    State(app): State<Arc<App>>,
-    Open(ctx): Open,
-    Path(name): Path<String>,
-    request: Request,
-) -> Result<Response> {
+#[post("/webhooks/v1/{name}")]
+pub async fn receive(app: Arc<App>, Open(ctx): Open, name: String, request: Request) -> Result<Response> {
     let functions = of(&app)?;
     let (parts, body) = request.into_parts();
     let row = {
@@ -61,8 +53,8 @@ pub async fn receive(
         }
         None => String::new(),
     };
-    let body = to_bytes(body, LARGEST).await.map_err(|_| {
-        Error::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "A webhook takes at most 1 MB.")
+    let body = body.bytes(LARGEST).await.map_err(|_| {
+        Error::new(Status::PAYLOAD_TOO_LARGE, "too_large", "A webhook takes at most 1 MB.")
     })?;
     let message =
         match check_message(kind, &options, &secret, &parts.headers, &body, Utc::now().timestamp())

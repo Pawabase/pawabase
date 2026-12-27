@@ -1,13 +1,9 @@
 //! Signing in with someone else's account: Google, GitHub, Microsoft, Discord, Apple, or anyone who
 //! speaks OpenID Connect.
 
+use ax1s_http::{Form, HeaderMap, Query, Response, Status, delete, get, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Open, Result, crypto::same, events::Events};
-use axum::{
-    Form, Json,
-    extract::{Path, Query},
-    http::{HeaderMap, StatusCode},
-    response::Response,
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -27,12 +23,8 @@ use crate::auth::{
 ///
 /// With a `link_token` it shows a page first, that says whose account the provider will be added
 /// to.
-pub async fn start(
-    svc: Svc,
-    ctx: Open,
-    Path(provider): Path<String>,
-    Query(sent): Query<Start>,
-) -> Response {
+#[get("/auth/v1/authorize/{provider}")]
+pub async fn start(svc: Svc, ctx: Open, provider: String, Query(sent): Query<Start>) -> Response {
     // adding a provider to an account takes a press of a button that says whose account it is: a
     // link from someone else must not do it by itself
     let answer = match &sent.link_token {
@@ -51,7 +43,7 @@ async fn ask_link(svc: &Svc, provider: &str, token: &str, to: Option<&str>) -> R
         .map(|to| format!("<input type=hidden name=redirect_to value=\"{}\">", escape(to)))
         .unwrap_or_default();
     Ok(page(
-        StatusCode::OK,
+        Status::OK,
         "Add a way to sign in",
         &format!(
             "Whoever uses your {provider} account can then sign in as {}.",
@@ -67,13 +59,8 @@ async fn ask_link(svc: &Svc, provider: &str, token: &str, to: Option<&str>) -> R
 
 /// `POST /auth/v1/authorize/{provider}`: the page's button: adds a provider to an account. Only a
 /// press on our own page counts, not a form on someone else's.
-pub async fn start_link(
-    svc: Svc,
-    ctx: Open,
-    headers: HeaderMap,
-    Path(provider): Path<String>,
-    Form(sent): Form<Start>,
-) -> Response {
+#[post("/auth/v1/authorize/{provider}")]
+pub async fn start_link(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Form(sent): Form<Start>) -> Response {
     let ours = Url::parse(&svc.app.settings.public_url)
         .map(|u| u.origin().ascii_serialization())
         .unwrap_or_default();
@@ -109,24 +96,14 @@ pub async fn start_link(
 }
 
 /// `GET /auth/v1/callback/{provider}`: where a provider sends the browser back to.
-pub async fn back(
-    svc: Svc,
-    ctx: Open,
-    headers: HeaderMap,
-    Path(provider): Path<String>,
-    Query(sent): Query<Back>,
-) -> Response {
+#[get("/auth/v1/callback/{provider}")]
+pub async fn back(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Query(sent): Query<Back>) -> Response {
     arrive(&svc, &ctx, &headers, &provider, sent).await
 }
 
 /// `POST /auth/v1/callback/{provider}`: the same for Apple, which sends a form.
-pub async fn back_form(
-    svc: Svc,
-    ctx: Open,
-    headers: HeaderMap,
-    Path(provider): Path<String>,
-    Form(sent): Form<Back>,
-) -> Response {
+#[post("/auth/v1/callback/{provider}")]
+pub async fn back_form(svc: Svc, ctx: Open, headers: HeaderMap, provider: String, Form(sent): Form<Back>) -> Response {
     arrive(&svc, &ctx, &headers, &provider, sent).await
 }
 
@@ -138,6 +115,7 @@ pub struct Exchange {
 }
 
 /// `POST /auth/v1/token/exchange`: trades the code an app got for a session.
+#[post("/auth/v1/token/exchange")]
 pub async fn exchange(svc: Svc, ctx: Ctx, Body(sent): Body<Exchange>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
     let client = svc.app.db().await?;
@@ -170,6 +148,7 @@ pub struct Link {
 }
 
 /// `POST /auth/v1/identities/link`: the address to open for adding a provider to one's account.
+#[post("/auth/v1/identities/link")]
 pub async fn link(svc: Svc, ctx: Ctx, Query(sent): Query<Link>) -> Result<Json<Value>> {
     let to = svc.settings().await?.redirect(sent.redirect_to.as_deref())?;
     Provider::load(&svc, &sent.provider).await?.ok_or_else(|| {
@@ -200,7 +179,8 @@ pub async fn link(svc: Svc, ctx: Ctx, Query(sent): Query<Link>) -> Result<Json<V
 }
 
 /// `DELETE /auth/v1/identities/{id}`: takes a provider away, unless it is the last way in.
-pub async fn unlink(svc: Svc, ctx: Ctx, Path(id): Path<i64>) -> Result<StatusCode> {
+#[delete("/auth/v1/identities/{id}")]
+pub async fn unlink(svc: Svc, ctx: Ctx, id: i64) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
     svc.second_step(&ctx, &user)?;
@@ -229,5 +209,5 @@ pub async fn unlink(svc: Svc, ctx: Ctx, Path(id): Path<i64>) -> Result<StatusCod
     .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

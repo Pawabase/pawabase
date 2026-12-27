@@ -1,7 +1,8 @@
 //! Someone's own account.
 
+use ax1s_http::{get, patch};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result, events::Events};
-use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,6 +16,7 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/user`: who is signed in.
+#[get("/auth/v1/user")]
 pub async fn me(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     Ok(Json(own_view(&svc.me(&svc.app.db().await?, &ctx).await?, &ctx)?))
 }
@@ -45,6 +47,7 @@ pub struct Change {
 /// A new password or address needs the current password, and the second step where there is one:
 /// either takes the account over, so a token by itself is not enough. A new address counts once it
 /// is confirmed.
+#[patch("/auth/v1/user")]
 pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let user = svc.me(&svc.app.db().await?, &ctx).await?;

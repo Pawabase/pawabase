@@ -4,11 +4,8 @@
 //! out from its `state`, which only the browser and the provider see. The database holds the
 //! state's hash, and the trip works once.
 
+use ax1s_http::{Redirect, Response};
 use crate::engine::{Ctx, Error, Result, crypto::sha256};
-use axum::{
-    http::header::{CACHE_CONTROL, REFERRER_POLICY, SET_COOKIE},
-    response::{IntoResponse, Redirect, Response},
-};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

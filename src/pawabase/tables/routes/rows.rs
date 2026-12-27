@@ -1,14 +1,10 @@
 //! `/rest/v1/{table}` and `/rest/v1/{table}/{id}`: the rows of a table.
 
+use ax1s_http::{Path, Query, Response, Status, delete, get, patch, post, put};
+use bytes::{Bytes};
 use std::{sync::Arc, time::Instant};
 
 use crate::engine::{App, Ctx, Result, trace};
-use axum::{
-    body::Bytes,
-    extract::{Path, Query, State},
-    http::StatusCode,
-    response::Response,
-};
 use serde_json::Value;
 
 use crate::tables::{
@@ -24,12 +20,8 @@ use crate::tables::{
 pub(crate) type Pairs = Query<Vec<(String, String)>>;
 
 /// `GET /{table}`: a page of rows. With `?cursor=` the answer has `next` and no `page`.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Path(name): Path<String>,
-    Query(query): Pairs,
-) -> Result<Response> {
+#[get("/{table}")]
+pub async fn list(app: Arc<App>, ctx: Ctx, Path(name): Path<String>, Query(query): Pairs) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let table = catalog.table(&name)?;
     let mut asking = QueryBuilder::new(&catalog, &ctx);
@@ -40,7 +32,7 @@ pub async fn list(
         (row.get(0), row.get(1), row.get(2), row.get(3));
     let number = |n: Option<i64>| n.map_or("null".to_owned(), |n| n.to_string());
     Ok(json_response(
-        StatusCode::OK,
+        Status::OK,
         match &ask.cursor {
             Some(_) => {
                 let next = last
@@ -70,29 +62,20 @@ pub async fn list(
 }
 
 /// `GET /{table}/{id}`: one row. One the caller may not see is one that is not there.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Path((name, id)): Path<(String, String)>,
-    Query(query): Pairs,
-) -> Result<Response> {
+#[get("/{table}/{id}")]
+pub async fn one(app: Arc<App>, ctx: Ctx, Path((name, id)): Path<(String, String)>, Query(query): Pairs) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = one::get_row(&mut asking, catalog.table(&name)?, &id, &ask)?;
     Ok(json_response(
-        StatusCode::OK,
+        Status::OK,
         one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?,
     ))
 }
 
 /// `POST /{table}`: makes one row from an object, or many from a list. All of them, or none.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Path(name): Path<String>,
-    Query(query): Pairs,
-    body: Bytes,
-) -> Result<Response> {
+#[post("/{table}")]
+pub async fn create(app: Arc<App>, ctx: Ctx, Path(name): Path<String>, Query(query): Pairs, body: Bytes) -> Result<Response> {
     let (catalog, ask) = (app.catalog(), RowQuery::read(&query)?);
     let table = catalog.table(&name)?;
     let (rows, many) = match read_json(&body)? {
@@ -102,7 +85,7 @@ pub async fn create(
         one => (vec![fields::one_record(one)?], false),
     };
     if rows.is_empty() {
-        return Ok(json_response(StatusCode::CREATED, "[]".into()));
+        return Ok(json_response(Status::CREATED, "[]".into()));
     }
     let mut asking = QueryBuilder::new(&catalog, &ctx);
     let sql = create::insert_rows(&mut asking, table, rows, &ask)?;
@@ -115,7 +98,7 @@ pub async fn create(
         app.events.wake();
     }
     Ok(json_response(
-        StatusCode::CREATED,
+        Status::CREATED,
         if many {
             format!("[{}]", made.join(","))
         } else {
@@ -125,24 +108,14 @@ pub async fn create(
 }
 
 /// `PATCH /{table}/{id}`: changes the fields that were sent.
-pub async fn change(
-    state: State<Arc<App>>,
-    ctx: Ctx,
-    path: Path<(String, String)>,
-    query: Pairs,
-    body: Bytes,
-) -> Result<Response> {
+#[patch("/{table}/{id}")]
+pub async fn change(state: Arc<App>, ctx: Ctx, path: Path<(String, String)>, query: Pairs, body: Bytes) -> Result<Response> {
     save(state, ctx, path, query, body, false).await
 }
 
 /// `PUT /{table}/{id}`: the row as it was sent. What is left out goes back to its default.
-pub async fn replace(
-    state: State<Arc<App>>,
-    ctx: Ctx,
-    path: Path<(String, String)>,
-    query: Pairs,
-    body: Bytes,
-) -> Result<Response> {
+#[put("/{table}/{id}")]
+pub async fn replace(state: Arc<App>, ctx: Ctx, path: Path<(String, String)>, query: Pairs, body: Bytes) -> Result<Response> {
     save(state, ctx, path, query, body, true).await
 }
 
@@ -170,7 +143,7 @@ async fn save(
         let mut asking = QueryBuilder::new(&catalog, &ctx);
         let sql = one::get_row(&mut asking, table, &id, &ask)?;
         return Ok(json_response(
-            StatusCode::OK,
+            Status::OK,
             one::or_missing(query_text(&app.db().await?, &sql, &asking).await?)?,
         ));
     };
@@ -178,15 +151,12 @@ async fn save(
     if table.settings.events {
         app.events.wake();
     }
-    Ok(json_response(StatusCode::OK, row))
+    Ok(json_response(Status::OK, row))
 }
 
 /// `DELETE /{table}/{id}`: deletes a row.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Path((name, id)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/{table}/{id}")]
+pub async fn remove(app: Arc<App>, ctx: Ctx, Path((name, id)): Path<(String, String)>) -> Result<Status> {
     let catalog = app.catalog();
     let table = catalog.table(&name)?;
     let mut asking = QueryBuilder::new(&catalog, &ctx);
@@ -195,5 +165,5 @@ pub async fn remove(
     if table.settings.events {
         app.events.wake();
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

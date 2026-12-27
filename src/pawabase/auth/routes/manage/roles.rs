@@ -1,7 +1,8 @@
 //! The project's roles: what people may do in the app.
 
+use ax1s_http::{Status, delete, get, patch, post, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit};
-use axum::{Json, extract::Path, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -54,6 +55,7 @@ fn check_role(key: &str, permissions: &[String]) -> Result<()> {
 }
 
 /// `GET /auth/v1/manage/roles`: all of them.
+#[get("/auth/v1/manage/roles")]
 pub async fn list_roles(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
@@ -75,11 +77,8 @@ pub struct NewRole {
 }
 
 /// `POST /auth/v1/manage/roles`: makes one.
-pub async fn create_role(
-    svc: Svc,
-    ctx: Admin,
-    Body(new): Body<NewRole>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/manage/roles")]
+pub async fn create_role(svc: Svc, ctx: Admin, Body(new): Body<NewRole>) -> Result<(Status, Json<Value>)> {
     check_role(&new.key, &new.permissions)?;
     let name = title(new.name.as_deref().unwrap_or(&new.key))?;
     let mut client = svc.app.db().await?;
@@ -95,7 +94,7 @@ pub async fn create_role(
         .ok_or_else(|| Error::conflict("There is a role with that key.").code("already_exists"))?;
     audit(&tx, &ctx, "role.created", &new.key, json!({"permissions": new.permissions})).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(role_view(&row))))
+    Ok((Status::CREATED, Json(role_view(&row))))
 }
 
 /// What changes.
@@ -106,12 +105,8 @@ pub struct RoleChange {
 }
 
 /// `PATCH /auth/v1/manage/roles/{key}`: changes one.
-pub async fn change_role(
-    svc: Svc,
-    ctx: Admin,
-    Path(key): Path<String>,
-    Body(change): Body<RoleChange>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/manage/roles/{key}")]
+pub async fn change_role(svc: Svc, ctx: Admin, key: String, Body(change): Body<RoleChange>) -> Result<Json<Value>> {
     if let Some(permissions) = &change.permissions {
         check_role(&key, permissions)?;
     }
@@ -142,7 +137,8 @@ pub async fn change_role(
 }
 
 /// `DELETE /auth/v1/manage/roles/{key}`: deletes one, unless new people get it.
-pub async fn delete_role(svc: Svc, ctx: Admin, Path(key): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/roles/{key}")]
+pub async fn delete_role(svc: Svc, ctx: Admin, key: String) -> Result<Status> {
     if svc.settings().await?.default_roles.contains(&key) {
         return Err(Error::conflict(
             "New people get this role: change that in the settings first.",
@@ -156,5 +152,5 @@ pub async fn delete_role(svc: Svc, ctx: Admin, Path(key): Path<String>) -> Resul
     }
     audit(&tx, &ctx, "role.deleted", &key, json!({})).await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

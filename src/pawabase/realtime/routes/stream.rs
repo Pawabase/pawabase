@@ -1,14 +1,10 @@
 //! `/realtime/v1/sse`: listening over an event stream, for whoever cannot or need not open a
 //! socket.
 
+use ax1s_http::{HeaderMap, Query, Uri, get};
 use std::{convert::Infallible, time::Duration};
 
 use crate::engine::{Ctx, Error, Result};
-use axum::{
-    extract::{Query, State},
-    http::{HeaderMap, Uri},
-    response::sse::{Event, KeepAlive, Sse},
-};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,13 +27,8 @@ pub struct StreamQuery {
 
 /// `GET /realtime/v1/sse`: the messages of some channels as an event stream. It cannot be asked
 /// anything later, so every channel must be allowed at the start.
-pub async fn listen(
-    State(realtime): RealtimeState,
-    ctx: Ctx,
-    Query(query): Query<StreamQuery>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+#[get("/realtime/v1/sse")]
+pub async fn listen(realtime: Arc<Realtime>, ctx: Ctx, Query(query): Query<StreamQuery>, headers: HeaderMap, uri: Uri) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let channels: Vec<&str> =
         query.channels.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
     if channels.is_empty() {

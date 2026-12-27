@@ -2,17 +2,14 @@
 //!
 //! A key is shown whole once, when it is made. Only its hash is kept, so it cannot be shown again.
 
+use ax1s_http::{Status, delete, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
     Admin, App, Error, Result,
     app::{Changed, audit},
     keys::Keys,
-};
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
 };
 use chrono::Utc;
 use serde::Deserialize;
@@ -28,17 +25,15 @@ pub struct NewKey {
 }
 
 /// `GET /control/v1/keys`
-pub async fn list(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/control/v1/keys")]
+pub async fn list(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let data = keys::list(&app.db().await?).await?;
     Ok(Json(json!({"data": data})))
 }
 
 /// `POST /control/v1/keys`: makes a key. This answer is the only one with the whole key in it.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<NewKey>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/control/v1/keys")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<NewKey>) -> Result<(Status, Json<Value>)> {
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(Error::invalid("A key needs a name of up to 100 letters."));
@@ -61,21 +56,18 @@ pub async fn create(
         "created_at": Utc::now(),
         "created_by": ctx.actor(),
     });
-    Ok((StatusCode::CREATED, Json(made)))
+    Ok((Status::CREATED, Json(made)))
 }
 
 /// `DELETE /control/v1/keys/{id}`: the key stops working at once. It stays in the table, so the
 /// log can still say whose requests were whose.
-pub async fn revoke(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/control/v1/keys/{id}")]
+pub async fn revoke(app: Arc<App>, ctx: Admin, id: String) -> Result<Status> {
     let client = app.db().await?;
     let name = keys::revoke(&client, &id)
         .await?
         .ok_or_else(|| Error::not_found("There is no such key."))?;
     app.changed(Changed::Keys).await?;
     audit(&client, &ctx, "key.revoked", &name, json!({})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

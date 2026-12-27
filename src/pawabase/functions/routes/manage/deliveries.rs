@@ -1,12 +1,11 @@
 //! `/webhooks/v1/manage/deliveries`: every message that was sent, and how it went.
 
+use ax1s_http::{Query, Status, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,12 +26,8 @@ pub struct Which {
     pub state: Option<String>,
 }
 /// `GET …/deliveries`: a page of them, newest first.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(which): Query<Which>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/deliveries")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.also("j.kind = 'webhook'");
     filters.add("j.target = $", which.endpoint);
@@ -52,11 +47,8 @@ pub async fn list(
 }
 
 /// `GET …/deliveries/{id}`: one, with every try of it.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/deliveries/{id}")]
+pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     let sql = format!(
         "SELECT {DELIVERY} || jsonb_build_object('payload', \
              j.payload, 'response', j.result->'answer', 'tries', (SELECT \
@@ -77,14 +69,11 @@ pub async fn one(
 }
 
 /// `POST …/deliveries/{id}/replay`: sends the same message again, with the same id.
-pub async fn replay(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/webhooks/v1/manage/deliveries/{id}/replay")]
+pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
     let client = app.db().await?;
     let made = queue::again(&client, DELIVERY_JOB, &id, false).await?;
     audit(&client, &ctx, "delivery.replayed", &id, json!({"as": made})).await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": made}))))
+    Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }

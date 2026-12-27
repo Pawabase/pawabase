@@ -1,12 +1,11 @@
 //! `/webhooks/v1/manage/incoming`: the addresses other services send to.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
@@ -50,12 +49,8 @@ pub struct Asked {
     pub q: Option<String>,
 }
 /// `GET …/incoming`: a page of them.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(asked): Query<Asked>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/incoming")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN s.name) > 0", asked.q);
     Ok(Json(
@@ -70,11 +65,8 @@ pub async fn list(
 }
 
 /// `POST …/incoming`: adds an address.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(new): Json<New>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/webhooks/v1/manage/incoming")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(Status, Json<Value>)> {
     names::name(&new.name)?;
     let secret = new.secret.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let function = new.function.filter(|f| !f.is_empty());
@@ -109,24 +101,17 @@ pub async fn create(
         json!({"kind": new.kind, "function": function}),
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(find_source(&app, &new.name).await?)))
+    Ok((Status::CREATED, Json(find_source(&app, &new.name).await?)))
 }
 
 /// `GET …/incoming/{name}`.
-pub async fn get(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/incoming/{name}")]
+pub async fn get(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
     Ok(Json(find_source(&app, &name).await?))
 }
 /// `PATCH …/incoming/{name}`: a secret that is not sent stays the one it was.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(new): Json<Change>,
-) -> Result<Json<Value>> {
+#[patch("/webhooks/v1/manage/incoming/{name}")]
+pub async fn change(app: Arc<App>, ctx: Admin, name: String, Json(new): Json<Change>) -> Result<Json<Value>> {
     let before = find_source(&app, &name).await?;
     let kind = match new.kind {
         Some(kind) => kind,
@@ -170,11 +155,8 @@ pub async fn change(
 }
 
 /// `DELETE …/incoming/{name}`: also cancels the runs its messages still wait for.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/webhooks/v1/manage/incoming/{name}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     find_source(&app, &name).await?;
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
@@ -188,7 +170,7 @@ pub async fn remove(
     tx.execute("DELETE FROM fn.sources WHERE name = $1", &[&name]).await?;
     audit(&tx, &ctx, "incoming_webhook.deleted", &name, json!({})).await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// Refuses an address that could not check its messages, or whose function is not there.

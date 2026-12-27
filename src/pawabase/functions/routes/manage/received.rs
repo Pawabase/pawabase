@@ -1,12 +1,11 @@
 //! `/webhooks/v1/manage/received`: the messages that came, and running one again.
 
+use ax1s_http::{Query, Status, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,12 +33,8 @@ pub struct Which {
     pub state: Option<String>,
 }
 /// `GET …/received`: a page of them, newest first.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(which): Query<Which>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/received")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("r.source = $", which.source);
     filters.add(&format!("{STATE} = $"), which.state);
@@ -59,11 +54,8 @@ pub async fn list(
 }
 
 /// `GET …/received/{id}`: one, with its headers and what it said.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/received/{id}")]
+pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     let sql = format!(
         "SELECT {}, r.headers, r.body FROM fn.received r LEFT JOIN \
              pb.jobs j ON j.id = r.job WHERE r.id = $1",
@@ -85,11 +77,8 @@ pub async fn one(
 }
 
 /// Runs the function its address has now with the message, once more.
-pub async fn replay(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/webhooks/v1/manage/received/{id}/replay")]
+pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     let row = tx
@@ -113,5 +102,5 @@ pub async fn replay(
     audit(&tx, &ctx, "received.replayed", &id, json!({"as": job})).await?;
     tx.commit().await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": job}))))
+    Ok((Status::ACCEPTED, Json(json!({"id": job}))))
 }

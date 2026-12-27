@@ -3,14 +3,11 @@
 //! `POST /mail/v1/send` is for the project's own servers: it queues and answers at once. The
 //! addresses under `manage` are for Studio, where a person waits to see how it went.
 
+use ax1s_http::{Query, Status, get, post, routes};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result, app::audit};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
-};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -23,27 +20,20 @@ use crate::mail::{
 
 /// `POST /mail/v1/send`: queues a message, and answers 201 with its id and status before it is
 /// sent.
-pub async fn send(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Json(body): Json<Body>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/mail/v1/send")]
+pub async fn send(app: Arc<App>, _: Admin, Json(body): Json<Body>) -> Result<(Status, Json<Value>)> {
     let (at, source) = (body.scheduled_at, body.source.clone().unwrap_or_else(|| "api".into()));
     let message = compose(&app, body, &source).await?;
     let status = queue(&app, &message, at).await?;
-    Ok((StatusCode::CREATED, Json(json!({"id": message.parcel.id, "status": status}))))
+    Ok((Status::CREATED, Json(json!({"id": message.parcel.id, "status": status}))))
 }
 
 /// `POST /mail/v1/manage/mail/send` and `/test`: sends while the caller waits.
 ///
 /// A test without any content gets a short one of ours, so a provider can be tried with nothing but
 /// an address.
-pub async fn now(
-    State(app): State<Arc<App>>,
-    mail: SharedMail,
-    ctx: Admin,
-    Json(mut body): Json<Body>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail/test")]
+pub async fn now(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, Json(mut body): Json<Body>) -> Result<Json<Value>> {
     let at = body.scheduled_at;
     if body.subject.is_none()
         && body.template.is_none()
@@ -73,11 +63,8 @@ pub async fn now(
 ///
 /// One row more than asked for is read, which tells whether there is a next page without counting
 /// the whole table.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Asked,
-) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail/log")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<Value>> {
     let word = |name: &str| query.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
     let n = |name: &str, or: i64, low: i64, high: i64| {
         word(name).and_then(|v| v.parse::<i64>().ok()).unwrap_or(or).clamp(low, high)
@@ -123,11 +110,8 @@ pub async fn list(
 }
 
 /// `GET /mail/v1/manage/mail/log/{id}`: one message with its contents and every later try at it.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail/log/{id}")]
+pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     let client = app.db().await?;
     let mut row: Value = client
         .query_opt(
@@ -152,12 +136,8 @@ pub async fn one(
 /// `POST /mail/v1/manage/mail/log/{id}/retry`: sends a copy, linked to the original.
 ///
 /// Refused for sign-in mail, whose contents are not kept.
-pub async fn again(
-    State(app): State<Arc<App>>,
-    mail: SharedMail,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail/log/{id}/retry")]
+pub async fn again(app: Arc<App>, mail: Arc<Mail>, ctx: Admin, id: String) -> Result<Json<Value>> {
     let row = app
         .db()
         .await?
@@ -200,11 +180,8 @@ pub async fn again(
 }
 
 /// `POST /mail/v1/manage/mail/log/{id}/cancel`: only what has not left yet.
-pub async fn cancel(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail/log/{id}/cancel")]
+pub async fn cancel(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
     let client = app.db().await?;
     if client
         .execute(

@@ -1,13 +1,12 @@
 //! What functions find in `env`. Only names come back.
 
+use ax1s_http::{Path, Query, Status, delete, get, put};
+use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,12 +31,8 @@ pub struct Named {
     pub name: String,
 }
 /// `GET …/values`: their names and when each was set.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(asked): Query<Asked>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/values")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(e.name)) > 0", asked.q);
     Ok(Json(
@@ -53,11 +48,8 @@ pub async fn list(
 }
 
 /// `{"STRIPE_KEY": "sk_…"}`: these are set, the others stay.
-pub async fn set(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(values): Json<BTreeMap<String, String>>,
-) -> Result<StatusCode> {
+#[put("/functions/v1/manage/values")]
+pub async fn set(app: Arc<App>, ctx: Admin, Json(values): Json<BTreeMap<String, String>>) -> Result<Status> {
     if values.is_empty() {
         return Err(Error::invalid("Send the values to set: {\"NAME\": \"value\"}."));
     }
@@ -100,28 +92,22 @@ pub async fn set(
     .await?;
     tx.commit().await?;
     of(&app)?.changed(&app, ENV).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `DELETE …/values?name=…`: the same as with the name in the path.
-pub async fn remove_asked(
-    state: State<Arc<App>>,
-    ctx: Admin,
-    Query(Named { name }): Query<Named>,
-) -> Result<StatusCode> {
+#[delete("/functions/v1/manage/values")]
+pub async fn remove_asked(state: Arc<App>, ctx: Admin, Query(Named { name }): Query<Named>) -> Result<Status> {
     remove(state, ctx, Path(name)).await
 }
 /// `DELETE …/values/{name}`.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/functions/v1/manage/values/{name}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     let client = app.db().await?;
     if client.execute("DELETE FROM fn.env WHERE name = $1", &[&name]).await? == 0 {
         return Err(Error::not_found("There is no such value."));
     }
     audit(&client, &ctx, "values.deleted", &name, json!({})).await?;
     of(&app)?.changed(&app, ENV).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

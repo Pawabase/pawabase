@@ -3,8 +3,8 @@
 //! Everything that can be refused is refused here, before anything is written down: addresses, the
 //! template, the size of attachments.
 
+use ax1s_http::{Status};
 use crate::engine::{App, Error, Result};
-use axum::http::StatusCode;
 use base64::Engine;
 use serde_json::json;
 
@@ -81,7 +81,7 @@ pub async fn compose(app: &App, body: Body, source: &str) -> Result<Message> {
     }
     if size > MOST_FILES {
         return Err(Error::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
+            Status::PAYLOAD_TOO_LARGE,
             "too_large",
             "Attachments can have 10 MB together.",
         ));

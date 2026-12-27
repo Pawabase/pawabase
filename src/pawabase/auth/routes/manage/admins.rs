@@ -1,11 +1,8 @@
 //! Who may use Studio.
 
+use ax1s_http::{Path, Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit};
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +19,7 @@ fn nobody() -> Error {
 }
 
 /// `GET /auth/v1/manage/admins`: all of them.
+#[get("/auth/v1/manage/admins")]
 pub async fn list(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
@@ -59,7 +57,8 @@ pub struct New {
 }
 
 /// `POST /auth/v1/manage/admins`: makes one.
-pub async fn add(svc: Svc, ctx: Admin, Body(sent): Body<New>) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/manage/admins")]
+pub async fn add(svc: Svc, ctx: Admin, Body(sent): Body<New>) -> Result<(Status, Json<Value>)> {
     let (email, name) = (users::email(&sent.email)?, users::name(&sent.name)?);
     POLICY.check(&sent.password, &email)?;
     let hash = svc.passwords.hash(&sent.password).await?;
@@ -79,7 +78,7 @@ pub async fn add(svc: Svc, ctx: Admin, Body(sent): Body<New>) -> Result<(StatusC
     audit(&tx, &ctx, "admin.created", &email, json!({})).await?;
     tx.commit().await?;
     Ok((
-        StatusCode::CREATED,
+        Status::CREATED,
         Json(json!({
             "id": row.get::<_, String>(0),
             "email": email,
@@ -98,12 +97,8 @@ pub struct Change {
 }
 
 /// `PATCH /auth/v1/manage/admins/{id}`: a new password or name. A new password ends their sessions.
-pub async fn change(
-    svc: Svc,
-    ctx: Admin,
-    Path(id): Path<String>,
-    Body(sent): Body<Change>,
-) -> Result<StatusCode> {
+#[patch("/auth/v1/manage/admins/{id}")]
+pub async fn change(svc: Svc, ctx: Admin, id: String, Body(sent): Body<Change>) -> Result<Status> {
     let name = sent.name.as_deref().map(users::name).transpose()?;
     if let Some(password) = &sent.password {
         POLICY.check(password, "")?;
@@ -129,7 +124,7 @@ pub async fn change(
     tx.commit().await?;
     drop(client);
     svc.app.end_sessions(&over, TOKEN).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// The admin, when named in the query.
@@ -139,12 +134,14 @@ pub struct Named {
 }
 
 /// `DELETE /auth/v1/manage/admins`: as [`remove`], with the id in the query.
-pub async fn remove_named(svc: Svc, ctx: Admin, Query(sent): Query<Named>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/admins")]
+pub async fn remove_named(svc: Svc, ctx: Admin, Query(sent): Query<Named>) -> Result<Status> {
     remove(svc, ctx, Path(sent.id.ok_or_else(|| unprocessable("Say which admin: id."))?)).await
 }
 
 /// `DELETE /auth/v1/manage/admins/{id}`: removes one. The last one stays.
-pub async fn remove(svc: Svc, ctx: Admin, Path(id): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/admins/{id}")]
+pub async fn remove(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     // all of them are held, so two admins cannot remove each other at once
@@ -169,5 +166,5 @@ pub async fn remove(svc: Svc, ctx: Admin, Path(id): Path<String>) -> Result<Stat
     tx.commit().await?;
     drop(client);
     svc.app.end_sessions(&over, TOKEN).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

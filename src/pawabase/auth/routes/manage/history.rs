@@ -1,7 +1,8 @@
 //! What happened to accounts.
 
+use ax1s_http::{Query, get, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Result};
-use axum::{Json, extract::Query};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +23,7 @@ pub struct FindHistory {
 }
 
 /// `GET /auth/v1/manage/history`: a page of it, newest first.
+#[get("/auth/v1/manage/history")]
 pub async fn history(svc: Svc, _: Admin, Query(find): Query<FindHistory>) -> Result<Json<Value>> {
     let (page, per_page) = find.paging.read();
     let which = "WHERE ($1::text IS NULL OR user_id = $1 OR lower(email) = lower($1)) \

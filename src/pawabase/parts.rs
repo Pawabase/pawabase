@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use crate::engine::{App, db::Migrations};
-use axum::Router;
 
 use crate::{control::routes, server::hooks};
 
@@ -28,7 +27,7 @@ pub const MIGRATIONS: &[Migrations] = &[
 ///
 /// Installing starts a part's background work and shares what other parts may use through the
 /// engine. Functions come first, because sign-in is connected to them before it takes a request.
-pub async fn parts(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn parts(app: &Arc<App>) -> anyhow::Result<Options> {
     let functions = crate::functions::install(app).await?;
     hooks::connect(app);
     Ok(Router::new()

@@ -1,9 +1,7 @@
 //! The headers a function gets, and the response made of its answer.
 
+use ax1s_http::{Body, HeaderMap, HeaderName, HeaderValue, Response, Status};
 use crate::engine::Ctx;
-use axum::body::Body;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
-use axum::response::Response;
 
 use crate::functions::execution::Answer;
 use crate::functions::wire;
@@ -30,7 +28,7 @@ pub fn headers_for(ctx: &Ctx, headers: &HeaderMap) -> Vec<(String, String)> {
 /// Turns a function's answer into the response the caller gets.
 pub fn respond(answer: Answer) -> Response {
     let mut response = Response::new(Body::from(answer.body));
-    *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    *response.status_mut() = Status::from_u16(answer.status).unwrap_or(Status::BAD_GATEWAY);
     let headers = response.headers_mut();
     for (name, value) in answer.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::from_bytes(&value))

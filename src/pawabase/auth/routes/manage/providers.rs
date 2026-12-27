@@ -1,7 +1,8 @@
 //! The providers people can sign in with. A secret is never shown.
 
+use ax1s_http::{Status, delete, get, put, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit};
-use axum::{Json, extract::Path, http::StatusCode};
 use serde_json::{Map, Value, json};
 use tokio_postgres::Row;
 
@@ -44,6 +45,7 @@ fn provider_view(svc: &Svc, name: &str, row: Option<&Row>) -> Value {
 }
 
 /// `GET /auth/v1/manage/providers`: the known ones, set up or not, and the project's own.
+#[get("/auth/v1/manage/providers")]
 pub async fn list_providers(svc: Svc, _: Admin) -> Result<Json<Value>> {
     let rows = svc
         .app
@@ -65,12 +67,8 @@ pub async fn list_providers(svc: Svc, _: Admin) -> Result<Json<Value>> {
 
 /// `PUT /auth/v1/manage/providers/{name}`: sets one up or changes it. A secret that is not sent
 /// stays as it is: it is never shown, so nobody could send it back.
-pub async fn save_provider(
-    svc: Svc,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Body(said): Body<oauth::Said>,
-) -> Result<Json<Value>> {
+#[put("/auth/v1/manage/providers/{name}")]
+pub async fn save_provider(svc: Svc, ctx: Admin, name: String, Body(said): Body<oauth::Said>) -> Result<Json<Value>> {
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     let old = tx
@@ -166,7 +164,8 @@ pub async fn save_provider(
 }
 
 /// `DELETE /auth/v1/manage/providers/{name}`: removes one.
-pub async fn delete_provider(svc: Svc, ctx: Admin, Path(name): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/providers/{name}")]
+pub async fn delete_provider(svc: Svc, ctx: Admin, name: String) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     if tx.execute("DELETE FROM auth.providers WHERE name = $1", &[&name]).await? == 0 {
@@ -174,5 +173,5 @@ pub async fn delete_provider(svc: Svc, ctx: Admin, Path(name): Path<String>) -> 
     }
     audit(&tx, &ctx, "provider.deleted", &name, json!({})).await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

@@ -19,7 +19,7 @@ impl Options {
     pub fn check(&self, kind: Kind) -> crate::engine::Result<()> {
         let bad = |what: &str| Err(crate::engine::Error::invalid(what.to_owned()));
         let header = |name: &str| {
-            axum::http::HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes()).is_ok()
+            ax1s_http::HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes()).is_ok()
         };
         if matches!(kind, Kind::Hmac | Kind::Token) && !header(&self.header) {
             return bad("Say which header has the signature or the token.");

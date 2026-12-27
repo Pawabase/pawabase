@@ -1,25 +1,24 @@
 //! Templates: writing, publishing and renaming them.
 
+use ax1s_http::{Path, Status, delete, get, post, put};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
 use serde_json::{Value, json};
 
 use crate::mail::templates::{Body, Preview, Publish, ROW, Rename, fill, find, gone, name, note};
 
 /// `POST /mail/v1/manage/mail/render`: what parts look like with some data.
+#[post("/mail/v1/manage/mail/render")]
 pub async fn preview(_: Admin, Json(p): Json<Preview>) -> Result<Json<Value>> {
     let (subject, html, text) = fill(&p.subject, Some(&p.html), Some(&p.text), &p.data)?;
     Ok(Json(json!({"subject": subject, "html": html, "text": text})))
 }
 
 /// `GET /mail/v1/manage/mail-templates`: all of them, by name.
-pub async fn list(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail-templates")]
+pub async fn list(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     Ok(Json(json!({
         "data": app.db()
             .await?
@@ -35,20 +34,14 @@ pub async fn list(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> 
 }
 
 /// `GET /mail/v1/manage/mail-templates/{name}`.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail-templates/{name}")]
+pub async fn one(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
     Ok(Json(find(&app.db().await?, &name).await?))
 }
 
 /// `POST /mail/v1/manage/mail-templates`: 409 when the name is taken.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<Body>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/mail/v1/manage/mail-templates")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(body): Json<Body>) -> Result<(Status, Json<Value>)> {
     body.check()?;
     let client = app.db().await?;
     let made = client
@@ -84,17 +77,13 @@ pub async fn create(
                 .code("already_exists")
         })?;
     note(&client, &ctx, "created", &body.name, json!({})).await?;
-    Ok((StatusCode::CREATED, Json(made.get(0))))
+    Ok((Status::CREATED, Json(made.get(0))))
 }
 
 /// `PUT /mail/v1/manage/mail-templates/{name}`: the whole template at once. The name stays:
 /// renaming has its own address, since code that sends uses it.
-pub async fn replace(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(body): Json<Body>,
-) -> Result<Json<Value>> {
+#[put("/mail/v1/manage/mail-templates/{name}")]
+pub async fn replace(app: Arc<App>, ctx: Admin, name: String, Json(body): Json<Body>) -> Result<Json<Value>> {
     body.check()?;
     let client = app.db().await?;
     if body.name != name {
@@ -133,29 +122,22 @@ pub async fn replace(
 }
 
 /// `DELETE /mail/v1/manage/mail-templates/{name}`: its versions go with it.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/mail/v1/manage/mail-templates/{name}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String) -> Result<Status> {
     let client = app.db().await?;
     if client.execute("DELETE FROM mail.templates WHERE name = $1", &[&name]).await? == 0 {
         return Err(gone(&name));
     }
     note(&client, &ctx, "deleted", &name, json!({})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `POST /mail/v1/manage/mail-templates/{name}/publish`: what waits in the draft becomes what is
 /// sent, and a version to come back to.
 ///
 /// Both happen in one transaction, so the newest version is always what is being sent.
-pub async fn publish(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    body: Option<Json<Publish>>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail-templates/{name}/publish")]
+pub async fn publish(app: Arc<App>, ctx: Admin, name: String, body: Option<Json<Publish>>) -> Result<Json<Value>> {
     let words: String =
         body.map(|body| body.0.note).unwrap_or_default().chars().take(255).collect();
     let mut client = app.db().await?;
@@ -197,12 +179,8 @@ pub async fn publish(
 }
 
 /// `POST /mail/v1/manage/mail-templates/{name}/rename`.
-pub async fn rename(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(old): Path<String>,
-    Json(body): Json<Rename>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail-templates/{name}/rename")]
+pub async fn rename(app: Arc<App>, ctx: Admin, Path(old): Path<String>, Json(body): Json<Rename>) -> Result<Json<Value>> {
     name(&body.to)?;
     let client = app.db().await?;
     if body.to == old {
@@ -235,7 +213,8 @@ pub async fn rename(
 
 /// `GET /mail/v1/manage/mail/templates/usage`: how often each template was sent, failed and was
 /// last used.
-pub async fn usage(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail/templates/usage")]
+pub async fn usage(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let data: Value = app
         .db()
         .await?

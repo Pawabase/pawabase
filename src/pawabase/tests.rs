@@ -1,7 +1,7 @@
 //! The whole program as a request sees it: every part installed, on a database of its own.
 
+use ax1s_http::{Html, Method};
 use crate::engine::testing::{Client, PUBLISHABLE, SECRET, app};
-use axum::http::Method;
 use serde_json::{Value, json};
 
 macro_rules! ok {
@@ -146,7 +146,7 @@ async fn only_other_peoples_pages_are_kept_apart() {
     for (path, apart) in [("/auth/v1/authorize/google", false), ("/functions/v1/page", true)] {
         let answer = router
             .clone()
-            .oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap())
+            .oneshot(ax1s_http::Request::get(path).body(axum::body::Body::empty()).unwrap())
             .await
             .unwrap();
         let rules: Vec<_> = answer
@@ -175,7 +175,7 @@ async fn studio_opens_at_every_address_of_its_own() {
     ] {
         let answer = router
             .clone()
-            .oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap())
+            .oneshot(ax1s_http::Request::get(path).body(axum::body::Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(
@@ -188,7 +188,7 @@ async fn studio_opens_at_every_address_of_its_own() {
     // a wrong address of the API is not a page
     let wrong = router
         .oneshot(
-            axum::http::Request::get("/rest/v1/nothing").body(axum::body::Body::empty()).unwrap(),
+            ax1s_http::Request::get("/rest/v1/nothing").body(axum::body::Body::empty()).unwrap(),
         )
         .await
         .unwrap();

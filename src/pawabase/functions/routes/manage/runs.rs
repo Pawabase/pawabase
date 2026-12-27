@@ -1,12 +1,11 @@
 //! What ran: the calls someone waited for and what ran on its own, together.
 
+use ax1s_http::{Query, Status, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -42,12 +41,8 @@ pub struct Failed {
     pub since: Option<DateTime<Utc>>,
 }
 /// `GET …/runs`: a page of them, newest first.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(which): Query<Which>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/runs")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("r.target = $", which.function);
     filters.add("r.state = $", which.state);
@@ -66,11 +61,8 @@ pub async fn list(
 }
 
 /// `GET …/runs/{id}`: one, with its logs and, for a queued one, what it was given.
-pub async fn one(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/runs/{id}")]
+pub async fn one(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     let client = app.db().await?;
     let sql = format!(
         "SELECT to_jsonb(r) || CASE WHEN r.kind = 'job' THEN (SELECT \
@@ -90,11 +82,8 @@ pub async fn one(
 }
 
 /// `POST …/runs/{id}/replay`: runs a queued one again, with the same data.
-pub async fn replay(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/functions/v1/manage/runs/{id}/replay")]
+pub async fn replay(app: Arc<App>, ctx: Admin, id: String) -> Result<(Status, Json<Value>)> {
     let client = app.db().await?;
     if client.query_opt("SELECT 1 FROM fn.calls WHERE id = $1", &[&id]).await?.is_some() {
         return Err(Error::conflict(
@@ -106,26 +95,20 @@ pub async fn replay(
     let made = queue::again(&client, RUN_JOB, &id, false).await?;
     audit(&client, &ctx, "run.replayed", &id, json!({"as": made})).await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": made}))))
+    Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }
 
 /// `POST …/runs/{id}/cancel`: takes it out of the queue, or stops it.
-pub async fn cancel(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[post("/functions/v1/manage/runs/{id}/cancel")]
+pub async fn cancel(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
     queue::cancel(&app, &id, RUN_JOB).await?;
     audit(&app.db().await?, &ctx, "run.cancelled", &id, json!({})).await?;
     Ok(Json(json!({"id": id, "state": "cancelled"})))
 }
 
 /// Every run that failed since then (a day ago) and was not run again this way yet.
-pub async fn replay_failed(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    asked: Option<Json<Failed>>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/functions/v1/manage/runs/replay-failed")]
+pub async fn replay_failed(app: Arc<App>, ctx: Admin, asked: Option<Json<Failed>>) -> Result<(Status, Json<Value>)> {
     let asked = asked.map(|a| a.0).unwrap_or_default();
     let since = asked.since.unwrap_or_else(|| Utc::now() - TimeDelta::days(1));
     let mut client = app.db().await?;
@@ -156,11 +139,12 @@ pub async fn replay_failed(
     .await?;
     tx.commit().await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"count": count}))))
+    Ok((Status::ACCEPTED, Json(json!({"count": count}))))
 }
 
 /// `GET …/stats`: the numbers at the top of Studio's page, and whether the process is up.
-pub async fn stats(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/stats")]
+pub async fn stats(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let sql = "SELECT jsonb_build_object(
         'waiting', (SELECT count(*) FROM pb.jobs WHERE state = 'waiting' AND kind IN \
              ('function', 'webhook')), 'running', (SELECT count(*) FROM pb.jobs WHERE state = \

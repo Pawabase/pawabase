@@ -1,23 +1,18 @@
 //! Earlier versions of templates.
 
+use ax1s_http::{get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};
-use axum::{
-    Json,
-    extract::{Path, State},
-};
 use serde_json::{Value, json};
 
 use crate::mail::templates::{ROW, find, gone, note, old};
 
 /// `GET /mail/v1/manage/mail-templates/{name}/versions`: newest first, without their designs, which
 /// are large.
-pub async fn versions(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail-templates/{name}/versions")]
+pub async fn versions(app: Arc<App>, _: Admin, name: String) -> Result<Json<Value>> {
     let client = app.db().await?;
     find(&client, &name).await?;
     let rows: Vec<Value> = client
@@ -37,21 +32,15 @@ pub async fn versions(
 
 /// `GET /mail/v1/manage/mail-templates/{name}/versions/{number}`: one version with everything in
 /// it.
-pub async fn version(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path((name, number)): Path<(String, i32)>,
-) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail-templates/{name}/versions/{number}")]
+pub async fn version(app: Arc<App>, _: Admin, name: String, number: i32) -> Result<Json<Value>> {
     Ok(Json(old(&app.db().await?, &name, number).await?))
 }
 
 /// `POST /mail/v1/manage/mail-templates/{name}/versions/{number}/restore`: an older version becomes
 /// the draft. Nothing that is sent changes until it is published.
-pub async fn restore(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((name, number)): Path<(String, i32)>,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/manage/mail-templates/{name}/versions/{number}/restore")]
+pub async fn restore(app: Arc<App>, ctx: Admin, name: String, number: i32) -> Result<Json<Value>> {
     let client = app.db().await?;
     let version_row = old(&client, &name, number).await?;
     let draft = json!({

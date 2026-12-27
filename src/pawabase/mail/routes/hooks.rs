@@ -2,10 +2,12 @@
 //!
 //! The address is open to the internet, so an event counts only when its signature is right.
 
+use ax1s_http::{HeaderMap, post};
+use bytes::{Bytes};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{App, Error, Result};
-use axum::{Json, body::Bytes, extract::State, http::HeaderMap};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -47,12 +49,8 @@ fn signed(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
 /// Events may arrive twice and out of order. One seen before is ignored, and a late "delivered"
 /// does not undo a "bounced". An event about a message we do not know is accepted, or Sendly would
 /// send it again for days.
-pub async fn hook(
-    State(app): State<Arc<App>>,
-    mail: SharedMail,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Json<Value>> {
+#[post("/mail/v1/hooks/sendly")]
+pub async fn hook(app: Arc<App>, mail: Arc<Mail>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>> {
     let secret = mail
         .provider
         .load()

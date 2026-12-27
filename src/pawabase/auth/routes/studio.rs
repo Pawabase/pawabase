@@ -1,13 +1,11 @@
 //! Signing in to Studio. Admins are not people of the project: they have their own table, sign-in
 //! and tokens.
 
+use ax1s_http::{HeaderMap, Status, get, post};
+use crate::engine::{Json};
 use std::time::Duration;
 
 use crate::engine::{Admin, Error, Open, Result, app::audit};
-use axum::{
-    Json,
-    http::{HeaderMap, StatusCode},
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,6 +17,7 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/studio/state`: whether there is an admin yet.
+#[get("/auth/v1/studio/state")]
 pub async fn state(svc: Svc, _: Open) -> Result<Json<Value>> {
     Ok(Json(json!({"ready": any(&svc.app.db().await?).await?})))
 }
@@ -32,6 +31,7 @@ pub struct First {
 }
 
 /// `POST /auth/v1/studio/first`: makes the first admin.
+#[post("/auth/v1/studio/first")]
 pub async fn make_first(svc: Svc, ctx: Open, Body(sent): Body<First>) -> Result<Json<Value>> {
     svc.slow(&ctx, "studio", 10)?;
     let email = users::email(&sent.email)?;
@@ -59,6 +59,7 @@ pub struct SignIn {
 
 /// `POST /auth/v1/studio/token`: signs in. As with people, nothing tells whether the address is an
 /// admin's.
+#[post("/auth/v1/studio/token")]
 pub async fn token(svc: Svc, ctx: Open, Body(sent): Body<SignIn>) -> Result<Json<Value>> {
     svc.slow(&ctx, "studio", 10)?;
     let email: String = sent.email.trim().to_ascii_lowercase().chars().take(254).collect();
@@ -85,6 +86,7 @@ pub async fn token(svc: Svc, ctx: Open, Body(sent): Body<SignIn>) -> Result<Json
 }
 
 /// `POST /auth/v1/studio/refresh`: a new token for a session that still goes on.
+#[post("/auth/v1/studio/refresh")]
 pub async fn refresh(svc: Svc, _: Admin, headers: HeaderMap) -> Result<Json<Value>> {
     let who = claims(&svc, &headers)?;
     let row = svc
@@ -105,7 +107,8 @@ pub async fn refresh(svc: Svc, _: Admin, headers: HeaderMap) -> Result<Json<Valu
 }
 
 /// `POST /auth/v1/studio/logout`: ends the session.
-pub async fn log_out(svc: Svc, _: Admin, headers: HeaderMap) -> Result<StatusCode> {
+#[post("/auth/v1/studio/logout")]
+pub async fn log_out(svc: Svc, _: Admin, headers: HeaderMap) -> Result<Status> {
     let who = claims(&svc, &headers)?;
     svc.app
         .db()
@@ -113,5 +116,5 @@ pub async fn log_out(svc: Svc, _: Admin, headers: HeaderMap) -> Result<StatusCod
         .execute("DELETE FROM auth.admin_sessions WHERE id = $1", &[&who.sid])
         .await?;
     svc.app.end_sessions(&[who.sid], TOKEN).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

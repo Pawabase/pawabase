@@ -1,12 +1,9 @@
 //! One reading of a live query: a request to our own address, as whoever asked.
 
+use ax1s_http::{Body, Request};
 use std::time::Duration;
 
 use crate::engine::{App, Error, Result};
-use axum::{
-    body::{Body, to_bytes},
-    http::Request,
-};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 

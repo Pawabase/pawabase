@@ -1,7 +1,8 @@
 //! Teams, and who is in them.
 
+use ax1s_http::{Path, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{Json, extract::Path, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -17,7 +18,8 @@ use crate::auth::{
 const MOST_TEAMS: i64 = 200;
 
 /// `GET /auth/v1/orgs/{slug}/teams`: all of them.
-pub async fn teams(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/teams")]
+pub async fn teams(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     let data: Vec<Value> = place
         .client
@@ -46,12 +48,8 @@ pub struct NewTeam {
 }
 
 /// `POST /auth/v1/orgs/{slug}/teams`: makes one.
-pub async fn create_team(
-    svc: Svc,
-    ctx: Ctx,
-    Path(org): Path<String>,
-    Body(new): Body<NewTeam>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/orgs/{slug}/teams")]
+pub async fn create_team(svc: Svc, ctx: Ctx, Path(org): Path<String>, Body(new): Body<NewTeam>) -> Result<(Status, Json<Value>)> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     check_slug(&new.slug)?;
     let (name, description) =
@@ -80,7 +78,7 @@ pub async fn create_team(
         .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok((StatusCode::CREATED, Json(team_view(&row))))
+    Ok((Status::CREATED, Json(team_view(&row))))
 }
 
 /// What changes. A `role` of null takes the role away.
@@ -93,12 +91,8 @@ pub struct TeamChange {
 }
 
 /// `PATCH /auth/v1/orgs/{slug}/teams/{team}`: changes one.
-pub async fn update_team(
-    svc: Svc,
-    ctx: Ctx,
-    Path((org, team)): Path<(String, String)>,
-    Body(change): Body<TeamChange>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/orgs/{slug}/teams/{team}")]
+pub async fn update_team(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, String)>, Body(change): Body<TeamChange>) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let (name, description) = (
         change.name.as_deref().map(title).transpose()?,
@@ -143,11 +137,8 @@ pub async fn update_team(
 }
 
 /// `DELETE /auth/v1/orgs/{slug}/teams/{team}`: deletes one. Its members stay in the organization.
-pub async fn delete_team(
-    svc: Svc,
-    ctx: Ctx,
-    Path((org, team)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/auth/v1/orgs/{slug}/teams/{team}")]
+pub async fn delete_team(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, String)>) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let tx = place.client.transaction().await?;
     if tx
@@ -163,5 +154,5 @@ pub async fn delete_team(
     note(&tx, &place.access.org, &place.user, "team_deleted", Some(&team), json!({})).await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

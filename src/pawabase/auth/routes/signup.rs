@@ -1,11 +1,8 @@
 //! New accounts.
 
+use ax1s_http::{Response, Status, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{
-    Json,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -35,6 +32,7 @@ pub struct SignUp {
 ///
 /// Where addresses must be confirmed, the account waits until that is done, and the answer is the
 /// same whether or not the address has one already. Otherwise a session comes back.
+#[post("/auth/v1/signup")]
 pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Response> {
     svc.slow(&ctx, "signup", 20)?;
     let settings = svc.settings().await?;
@@ -118,7 +116,7 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
             "last_sign_in_at": null,
         });
         return Ok((
-            StatusCode::CREATED,
+            Status::CREATED,
             Json(json!({"user": user, "session": null, "verification_required": true})),
         )
             .into_response());
@@ -149,5 +147,5 @@ pub async fn sign_up(svc: Svc, ctx: Ctx, Body(sent): Body<SignUp>) -> Result<Res
     let mut answer =
         svc.sign_in(&ctx, &user, Proof { method: "password", aal: "aal1", org: None }).await?;
     answer["verification_required"] = json!(false);
-    Ok((StatusCode::CREATED, Json(answer)).into_response())
+    Ok((Status::CREATED, Json(answer)).into_response())
 }

@@ -8,13 +8,10 @@ pub mod manage;
 pub mod socket;
 pub mod stream;
 
+use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
 use crate::engine::App;
-use axum::{
-    Router,
-    routing::{delete, get, post, put},
-};
 
 use crate::realtime::state::Realtime;
 
@@ -22,33 +19,31 @@ use crate::realtime::state::Realtime;
 ///
 /// The addresses under `manage` ask for [`crate::engine::Admin`] in their handlers, so a publishable key
 /// or a signed-in person is refused there before anything is read.
-pub fn router(realtime: Arc<Realtime>) -> Router<Arc<App>> {
-    Router::new()
+pub fn router(realtime: Arc<Realtime>) -> Routes {
+    routes![
         // the socket: one connection for everything. Studio's page has its own address for it
-        .route("/realtime/v1/socket", get(socket::open))
-        .route("/studio/ws/realtime", get(socket::open))
+        socket::open,
+        socket::open,
         // the same over plain HTTP, for servers and for browsers that only listen
-        .route("/realtime/v1/sse", get(stream::listen))
-        .route("/realtime/v1/publish", post(channels::publish))
-        .route("/realtime/v1/channels/{channel}/presence", get(channels::presence))
-        .route("/realtime/v1/channels/{channel}/history", get(channels::history))
+        stream::listen,
+        channels::publish,
+        channels::presence,
+        channels::history,
         // who is connected now
-        .route("/realtime/v1/manage/connections", get(manage::connections::connections))
-        .route("/realtime/v1/manage/connections/{id}", delete(manage::connections::disconnect))
+        manage::connections::connections,
+        manage::connections::disconnect,
         // what is said now, channel by channel
-        .route("/realtime/v1/manage/live", get(manage::live::channels))
-        .route("/realtime/v1/manage/live/{channel}", get(manage::live::channel))
-        .route("/realtime/v1/manage/live/{channel}/subscribers", delete(manage::live::clear))
-        .route("/realtime/v1/manage/live/{channel}/subscribers/{id}", delete(manage::live::remove))
-        .route("/realtime/v1/manage/activity", get(manage::live::activity))
+        manage::live::channels,
+        manage::live::channel,
+        manage::live::clear,
+        manage::live::remove,
+        manage::live::activity,
         // the rules of channels
-        .route("/realtime/v1/manage/channels", get(manage::rules::list))
-        .route(
-            "/realtime/v1/manage/channels/{pattern}",
-            put(manage::rules::save).delete(manage::rules::delete),
-        )
+        manage::rules::list,
+        manage::rules::save,
+        manage::rules::delete,
         // numbers
-        .route("/realtime/v1/manage/active", get(manage::stats::active))
-        .route("/realtime/v1/manage/stats", get(manage::stats::stats))
-        .with_state(realtime)
+        manage::stats::active,
+        manage::stats::stats,
+    ]
 }

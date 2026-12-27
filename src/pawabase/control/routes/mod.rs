@@ -12,13 +12,10 @@ mod query;
 mod settings;
 mod status;
 
+use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
 use crate::engine::{App, db::Migrations};
-use axum::{
-    Router,
-    routing::{delete, get},
-};
 
 /// The tables of this crate: the request log, its counts, and what was measured.
 pub const MIGRATIONS: Migrations = &[
@@ -29,20 +26,23 @@ pub const MIGRATIONS: Migrations = &[
 /// The version of this program, as `status` and `overview` say it.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub fn routes() -> Router<Arc<App>> {
-    Router::new()
+pub fn routes() -> Routes {
+    routes![
         // Is it up? `healthz` only says the program answers; `status` asks the database too.
-        .route("/healthz", get(status::healthz))
-        .route("/control/v1/status", get(status::status))
+        status::healthz,
+        status::status,
         // The project at a glance.
-        .route("/control/v1/overview", get(overview::overview))
+        overview::overview,
         // What was asked, and what happened.
-        .route("/control/v1/logs", get(logs::list))
-        .route("/control/v1/audit", get(audit::list))
-        .route("/control/v1/events", get(events::list))
+        logs::list,
+        audit::list,
+        events::list,
         // API keys.
-        .route("/control/v1/keys", get(keys::list).post(keys::create))
-        .route("/control/v1/keys/{id}", delete(keys::revoke))
+        keys::list,
+        keys::create,
+        keys::revoke,
         // The project's name and the websites that may call it.
-        .route("/control/v1/settings", get(settings::show).patch(settings::change))
+        settings::show,
+        settings::change,
+    ]
 }

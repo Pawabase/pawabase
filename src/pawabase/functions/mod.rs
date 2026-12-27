@@ -35,13 +35,13 @@ mod triggers;
 mod webhooks;
 mod wire;
 
+use ax1s_http::{Options, options};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::engine::App;
 use crate::engine::db::Migrations;
-use axum::Router;
 
 use crate::functions::webhooks::sending;
 
@@ -73,11 +73,11 @@ impl Options {
     }
 }
 /// Installs the service with its usual options.
-pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     install_with(app, Options::new()?).await
 }
 /// Installs the service: shares its state, starts its background work, and returns its addresses.
-pub async fn install_with(app: &Arc<App>, options: Options) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install_with(app: &Arc<App>, options: Options) -> anyhow::Result<Options> {
     if !app.settings.functions.on {
         return Ok(Router::new());
     }

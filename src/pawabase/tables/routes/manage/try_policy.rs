@@ -1,5 +1,7 @@
 //! `/rest/v1/manage/policies/try`: trying a policy on someone made up, before it is saved.
 
+use ax1s_http::{post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -7,7 +9,6 @@ use crate::engine::{
     caller::policy_context,
     policy::{Cond, Param, Params, Where},
 };
-use axum::{Json, extract::State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -40,11 +41,8 @@ struct PretendedCaller {
 
 /// `POST /policies/try`: what a policy says about someone made up, and the SQL it becomes.
 /// Changes nothing.
-pub async fn attempt(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Json(body): Json<TryRequest>,
-) -> Result<Json<Value>> {
+#[post("/policies/try")]
+pub async fn attempt(app: Arc<App>, _: Admin, Json(body): Json<TryRequest>) -> Result<Json<Value>> {
     let catalog = app.catalog();
     let cond = Cond::read(&body.policy)?;
     let caller = body.caller.authenticated.then(|| Caller {

@@ -1,11 +1,8 @@
 //! Who is in a team.
 
+use ax1s_http::{Path, Query, Status, delete, get, put};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-};
 use serde_json::{Value, json};
 
 use crate::auth::{
@@ -14,12 +11,8 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/orgs/{slug}/teams/{team}/members`: who is in it.
-pub async fn team_members(
-    svc: Svc,
-    ctx: Ctx,
-    Path((org, team)): Path<(String, String)>,
-    Query(find): Query<Find>,
-) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/teams/{team}/members")]
+pub async fn team_members(svc: Svc, ctx: Ctx, Path((org, team)): Path<(String, String)>, Query(find): Query<Find>) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &org, None).await?;
     team_role(&place.client, place.id(), &team).await?;
     members_of(&place.client, place.id(), Some(&team), &find).await.map(Json)
@@ -27,11 +20,8 @@ pub async fn team_members(
 
 /// `PUT /auth/v1/orgs/{slug}/teams/{team}/members/{user}`: puts a member in it. They get the team's
 /// role too, so it takes someone who may give that.
-pub async fn add_to_team(
-    svc: Svc,
-    ctx: Ctx,
-    Path((org, team, member)): Path<(String, String, String)>,
-) -> Result<StatusCode> {
+#[put("/auth/v1/orgs/{slug}/teams/{team}/members/{user}")]
+pub async fn add_to_team(svc: Svc, ctx: Ctx, Path((org, team, member)): Path<(String, String, String)>) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let roles = place.roles().await?;
     let tx = place.client.transaction().await?;
@@ -66,15 +56,12 @@ pub async fn add_to_team(
     }
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `DELETE /auth/v1/orgs/{slug}/teams/{team}/members/{user}`: takes one out.
-pub async fn remove_from_team(
-    svc: Svc,
-    ctx: Ctx,
-    Path((org, team, member)): Path<(String, String, String)>,
-) -> Result<StatusCode> {
+#[delete("/auth/v1/orgs/{slug}/teams/{team}/members/{user}")]
+pub async fn remove_from_team(svc: Svc, ctx: Ctx, Path((org, team, member)): Path<(String, String, String)>) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &org, Some("org:teams.manage")).await?;
     let tx = place.client.transaction().await?;
     if tx
@@ -100,5 +87,5 @@ pub async fn remove_from_team(
     .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

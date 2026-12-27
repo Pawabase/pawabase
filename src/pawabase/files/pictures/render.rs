@@ -1,10 +1,10 @@
 //! Opens a picture, changes it and writes it again. Slow and hungry, so it runs on a thread for
 //! blocking work.
 
+use ax1s_http::{Status};
 use std::io::Cursor;
 
 use crate::engine::{Error, Result};
-use axum::http::StatusCode;
 use image::{
     DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader,
     codecs::{avif::AvifEncoder, jpeg::JpegEncoder, png::PngEncoder},
@@ -19,7 +19,7 @@ use crate::files::pictures::{
 /// The answer for a file that says it is a picture and cannot be opened.
 pub(crate) fn unreadable() -> Error {
     Error::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
+        Status::UNPROCESSABLE_ENTITY,
         "unreadable_picture",
         "The picture could not be read.",
     )
@@ -28,7 +28,7 @@ pub(crate) fn unreadable() -> Error {
 /// The answer for a picture above the limits.
 pub(crate) fn too_big() -> Error {
     Error::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
+        Status::UNPROCESSABLE_ENTITY,
         "picture_too_large",
         "The picture is too large to be changed: 25 MB and 40 million \
          pixels are the most.",

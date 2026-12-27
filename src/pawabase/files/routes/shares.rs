@@ -5,16 +5,12 @@
 //! its visits are counted. Only a hash of its secret is kept, so a copy of the database opens no
 //! file.
 
+use ax1s_http::{HeaderMap, Method, Query, Response, Status, delete, get, header, post, routes};
+use crate::engine::{Json};
 use crate::engine::{
     Admin, Error, Result,
     app::audit,
     crypto::{sha256, word},
-};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::{HeaderMap, Method, StatusCode, header},
-    response::Response,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -72,12 +68,8 @@ pub struct ShareRequest {
 }
 
 /// `POST …/shares`: makes a share link. Its secret is in this answer and never shown again.
-pub async fn create(
-    State(files): FilesState,
-    admin: Admin,
-    Path(bucket): Path<String>,
-    Json(wish): Json<ShareRequest>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/storage/v1/manage/buckets/{bucket}/shares")]
+pub async fn create(files: Arc<Files>, admin: Admin, bucket: String, Json(wish): Json<ShareRequest>) -> Result<(Status, Json<Value>)> {
     names::check_file_name(&wish.key)?;
     let (lasts, permissions) =
         (wish.expires_in.unwrap_or(3600), wish.permissions.unwrap_or_else(|| "both".into()));
@@ -128,7 +120,7 @@ pub async fn create(
     let mut made = describe(&row);
     made["url"] = json!(format!("{}/storage/v1/share/{token}", files.app.settings.public_url));
     made["token"] = json!(token);
-    Ok((StatusCode::CREATED, Json(made)))
+    Ok((Status::CREATED, Json(made)))
 }
 
 /// Which shares to list, of one file or of the whole bucket.
@@ -140,12 +132,8 @@ pub struct ShareListQuery {
 }
 
 /// `GET …/shares`: the newest first, ended ones included.
-pub async fn list(
-    State(files): FilesState,
-    _: Admin,
-    Path(bucket): Path<String>,
-    Query(query): Query<ShareListQuery>,
-) -> Result<Json<Value>> {
+#[get("/storage/v1/manage/buckets/{bucket}/shares")]
+pub async fn list(files: Arc<Files>, _: Admin, bucket: String, Query(query): Query<ShareListQuery>) -> Result<Json<Value>> {
     files.bucket(&bucket).await?;
     let (page, per_page) =
         (query.page.unwrap_or(1).clamp(1, 1_000_000), query.per_page.unwrap_or(50).clamp(1, 200));
@@ -169,11 +157,8 @@ pub async fn list(
 }
 
 /// `DELETE …/shares/{id}`: ends a share now. Ending it twice is no error.
-pub async fn revoke(
-    State(files): FilesState,
-    admin: Admin,
-    Path((bucket, id)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/storage/v1/manage/buckets/{bucket}/shares/{id}")]
+pub async fn revoke(files: Arc<Files>, admin: Admin, bucket: String, id: String) -> Result<Status> {
     let mut client = files.app.db().await?;
     let tx = client.transaction().await?;
     let row = tx
@@ -193,18 +178,13 @@ pub async fn revoke(
     )
     .await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `GET /storage/v1/share/{token}`: gives the file to whoever has the link, and counts the
 /// visit.
-pub async fn open(
-    State(files): FilesState,
-    Path(token): Path<String>,
-    Query(asked): Query<DownloadQuery>,
-    method: Method,
-    headers: HeaderMap,
-) -> Result<Response> {
+#[get("/storage/v1/share/{token}")]
+pub async fn open(files: Arc<Files>, token: String, Query(asked): Query<DownloadQuery>, method: Method, headers: HeaderMap) -> Result<Response> {
     let client = files.app.db().await?;
     let row = client
         .query_opt(
@@ -216,7 +196,7 @@ pub async fn open(
     let share = describe(&row);
     if share["status"] != "active" {
         return Err(Error::new(
-            StatusCode::GONE,
+            Status::GONE,
             "link_ended",
             "This link does not work any more.",
         ));

@@ -1,14 +1,12 @@
 //! `/storage/v1/buckets` and `/storage/v1/list`: what is there, as far as the caller may see.
 
+use ax1s_http::{Query, get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
     Ctx, Error, Result,
     policy::{Params, Where},
-};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,7 +22,8 @@ use crate::files::{
 
 /// `GET /storage/v1/buckets`: every bucket with what it accepts. Policies are not shown: only
 /// managing them does that.
-pub async fn visible(State(files): State<Arc<Files>>, _: Ctx) -> Result<Json<Value>> {
+#[get("/storage/v1/buckets")]
+pub async fn visible(files: Arc<Files>, _: Ctx) -> Result<Json<Value>> {
     Ok(Json(json!({
         "data": files.buckets().await?.list().iter().map(|b| b.shown()).collect::<Vec<_>>(),
     })))
@@ -45,12 +44,8 @@ pub struct ListQuery {
 ///
 /// A page is found by the name after which it starts, so the last page of a million files is as
 /// quick as the first.
-pub async fn list(
-    State(files): State<Arc<Files>>,
-    ctx: Ctx,
-    Path(bucket): Path<String>,
-    Query(asked): Query<ListQuery>,
-) -> Result<Json<Value>> {
+#[get("/storage/v1/list/{bucket}")]
+pub async fn list(files: Arc<Files>, ctx: Ctx, bucket: String, Query(asked): Query<ListQuery>) -> Result<Json<Value>> {
     let bucket = files.bucket(&bucket).await?;
     let limit = asked.limit.unwrap_or(100).clamp(1, 1000);
     if asked.prefix.len() > 1024

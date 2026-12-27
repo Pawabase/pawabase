@@ -1,23 +1,17 @@
 //! `/rest/v1/manage/sql/saved`: the queries people keep in the SQL editor.
 
+use ax1s_http::{Query, Status, delete, get, post};
+use crate::engine::{Json};
 use std::{collections::HashMap, sync::Arc};
 
 use crate::engine::{Admin, App, Error, Result};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
-};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// `GET /sql/saved`: the last 200, by their name.
-pub async fn saved(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>> {
+#[get("/sql/saved")]
+pub async fn saved(app: Arc<App>, _: Admin, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>> {
     let rows = app
         .db()
         .await?
@@ -47,11 +41,8 @@ pub struct SavedQueryRequest {
 }
 
 /// `POST /sql/saved`: keeps a query.
-pub async fn save(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<SavedQueryRequest>,
-) -> Result<Json<Value>> {
+#[post("/sql/saved")]
+pub async fn save(app: Arc<App>, ctx: Admin, Json(body): Json<SavedQueryRequest>) -> Result<Json<Value>> {
     if body.name.trim().is_empty() || body.name.len() > 200 || body.sql.len() > 200_000 {
         return Err(Error::invalid("A saved query needs a name of up to 200 letters."));
     }
@@ -76,14 +67,11 @@ pub async fn save(
 }
 
 /// `DELETE /sql/saved/{id}`: forgets a query.
-pub async fn forget(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/sql/saved/{id}")]
+pub async fn forget(app: Arc<App>, _: Admin, id: String) -> Result<Status> {
     if app.db().await?.execute("DELETE FROM tablo.saved_queries WHERE id = $1", &[&id]).await? == 0
     {
         return Err(Error::not_found("There is no such query."));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

@@ -1,7 +1,8 @@
 //! Getting tokens, and giving them back.
 
+use ax1s_http::{Query, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{Json, extract::Query};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -33,12 +34,8 @@ pub struct Grant {
 }
 
 /// `POST /auth/v1/token`: a session for a password, for the second step, or for a refresh token.
-pub async fn token(
-    svc: Svc,
-    ctx: Ctx,
-    Query(query): Query<Grant>,
-    Body(sent): Body<Token>,
-) -> Result<Json<Value>> {
+#[post("/auth/v1/token")]
+pub async fn token(svc: Svc, ctx: Ctx, Query(query): Query<Grant>, Body(sent): Body<Token>) -> Result<Json<Value>> {
     let grant = query.grant_type.or(sent.grant_type).unwrap_or_else(|| "password".into());
     let needed = |field: Option<String>, name: &str| {
         field.filter(|f| !f.is_empty()).ok_or_else(|| Error::invalid(format!("{name} is needed.")))
@@ -95,6 +92,7 @@ pub struct LogOut {
 
 /// `POST /auth/v1/logout`: ends this session (`local`), all the others (`others`) or all of them
 /// (`global`).
+#[post("/auth/v1/logout")]
 pub async fn log_out(svc: Svc, ctx: Ctx, Body(sent): Body<LogOut>) -> Result<Json<Value>> {
     let caller = ctx.user()?;
     let scope = sent.scope.as_deref().unwrap_or("local");

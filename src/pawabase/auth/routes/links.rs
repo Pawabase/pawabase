@@ -1,13 +1,8 @@
 //! The pages our emails open. A mail scanner opens links too, so opening one changes nothing: the
 //! button does.
 
+use ax1s_http::{Form, Query, Response, Status, get, post};
 use crate::engine::{Error, Open, Result};
-use axum::{
-    Form,
-    extract::{Path, Query},
-    http::StatusCode,
-    response::Response,
-};
 use serde::Deserialize;
 
 use crate::auth::{
@@ -35,12 +30,8 @@ pub struct Pressed {
 }
 
 /// `GET /auth/v1/links/{kind}`: a page with a button that says what it will do.
-pub async fn open(
-    svc: Svc,
-    _: Open,
-    Path(kind): Path<String>,
-    Query(link): Query<Link>,
-) -> Response {
+#[get("/auth/v1/links/{kind}")]
+pub async fn open(svc: Svc, _: Open, kind: String, Query(link): Query<Link>) -> Response {
     let project = match svc.settings().await {
         Ok(settings) => settings.project_name.clone(),
         Err(error) => return refused(&error),
@@ -69,7 +60,7 @@ pub async fn open(
         }
         "invite" => {
             return page(
-                StatusCode::OK,
+                Status::OK,
                 "You are invited",
                 &format!(
                     "Sign in to {project} with the address this was sent to, \
@@ -79,7 +70,7 @@ pub async fn open(
             );
         }
         _ => {
-            return page(StatusCode::NOT_FOUND, "Nothing here", "This link leads nowhere.", "");
+            return page(Status::NOT_FOUND, "Nothing here", "This link leads nowhere.", "");
         }
     };
     let password = if kind == "recovery" {
@@ -93,7 +84,7 @@ pub async fn open(
         .map(|to| format!("<input type=hidden name=redirect_to value=\"{}\">", escape(&to)))
         .unwrap_or_default();
     page(
-        StatusCode::OK,
+        Status::OK,
         title,
         &words,
         &format!(
@@ -105,12 +96,8 @@ pub async fn open(
 }
 
 /// `POST /auth/v1/links/{kind}`: does it, and goes back to the app.
-pub async fn press(
-    svc: Svc,
-    ctx: Open,
-    Path(kind): Path<String>,
-    Form(sent): Form<Pressed>,
-) -> Response {
+#[post("/auth/v1/links/{kind}")]
+pub async fn press(svc: Svc, ctx: Open, kind: String, Form(sent): Form<Pressed>) -> Response {
     match pressed(&svc, &ctx, &kind, sent).await {
         Ok(response) => response,
         Err(error) => refused(&error),
@@ -134,7 +121,7 @@ async fn pressed(svc: &Svc, ctx: &Open, kind: &str, sent: Pressed) -> Result<Res
     Ok(match to {
         Some(to) => hand_over(&to, &answer),
         None => {
-            page(StatusCode::OK, "All done", "You can close this page and go back to the app.", "")
+            page(Status::OK, "All done", "You can close this page and go back to the app.", "")
         }
     })
 }

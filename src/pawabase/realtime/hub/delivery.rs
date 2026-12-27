@@ -2,7 +2,6 @@
 
 use std::{borrow::Cow, sync::atomic::Ordering};
 
-use axum::extract::ws::Utf8Bytes;
 use serde::Deserialize;
 
 use crate::realtime::{hub::registry::Hub, locks::read_lock};

@@ -1,13 +1,7 @@
 //! A browser comes back from a provider.
 
+use ax1s_http::{HeaderMap, Response};
 use crate::engine::{Ctx, Error, crypto::same};
-use axum::{
-    http::{
-        HeaderMap,
-        header::{COOKIE, SET_COOKIE},
-    },
-    response::Response,
-};
 use serde::Deserialize;
 use serde_json::json;
 use url::Url;

@@ -1,9 +1,10 @@
 //! The project's name, and the websites that may call it from a browser.
 
+use ax1s_http::{get, patch};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result, app::audit};
-use axum::{Json, extract::State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,7 +21,8 @@ pub struct Change {
 }
 
 /// `GET /control/v1/settings`
-pub async fn show(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/control/v1/settings")]
+pub async fn show(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     let project = project(&app).await?;
     Ok(Json(json!({
         "name": project.name,
@@ -30,11 +32,8 @@ pub async fn show(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> 
 }
 
 /// `PATCH /control/v1/settings`: takes effect at once, on every server of the project.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<Change>,
-) -> Result<Json<Value>> {
+#[patch("/control/v1/settings")]
+pub async fn change(app: Arc<App>, ctx: Admin, Json(body): Json<Change>) -> Result<Json<Value>> {
     let mut project = project(&app).await?;
     if let Some(name) = body.name {
         project.name = name.trim().chars().take(LONGEST_NAME).collect();

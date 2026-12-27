@@ -1,16 +1,13 @@
 //! `/rest/v1/manage/tables/{table}/indexes`: the indexes of a table.
 
+use ax1s_http::{Status, delete, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
     Admin, App, Error, Result,
     app::{Changed, audit},
     policy::ident,
-};
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -34,11 +31,8 @@ FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN \
     ORDER BY 1";
 
 /// `GET …/indexes`: the indexes of a table.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(table): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/tables/{table}/indexes")]
+pub async fn list(app: Arc<App>, _: Admin, table: String) -> Result<Json<Value>> {
     find_table(&app.catalog(), &table)?;
     let rows = app.db().await?.query(INDEXES, &[&format!("public.{}", ident(&table))]).await?;
     Ok(Json(json!({
@@ -67,12 +61,8 @@ pub struct NewIndex {
 }
 
 /// `POST …/indexes`: makes an index while the table goes on being used.
-pub async fn add(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(table): Path<String>,
-    Json(body): Json<NewIndex>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/tables/{table}/indexes")]
+pub async fn add(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<NewIndex>) -> Result<(Status, Json<Value>)> {
     let before = find_table(&app.catalog(), &table)?.clone();
     if body.columns.is_empty() || body.columns.len() > 8 {
         return Err(Error::invalid("An index is on 1 to 8 fields."));
@@ -138,17 +128,14 @@ pub async fn add(
     )
     .await?;
     Ok((
-        StatusCode::CREATED,
+        Status::CREATED,
         Json(json!({"name": name, "columns": body.columns, "unique": body.unique, "kind": kind})),
     ))
 }
 
 /// `DELETE …/indexes/{index}`: removes an index. One that belongs to a constraint goes with it.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((table, index)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/tables/{table}/indexes/{index}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, table: String, index: String) -> Result<Status> {
     let before = find_table(&app.catalog(), &table)?.clone();
     let row = app
         .db()
@@ -179,5 +166,5 @@ pub async fn remove(
     .await?;
     app.changed(Changed::Catalog).await?;
     audit(&app.db().await?, &ctx, "index.deleted", &format!("{table}.{index}"), json!({})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

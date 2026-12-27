@@ -1,11 +1,7 @@
 //! `/realtime/v1/socket`: opening a WebSocket.
 
+use ax1s_http::{HeaderMap, Response, Uri, get};
 use crate::engine::{Credential, Open, access::Refused};
-use axum::{
-    extract::{State, WebSocketUpgrade},
-    http::{Extensions, HeaderMap, Uri},
-    response::Response,
-};
 
 use crate::realtime::{
     connections::{
@@ -21,14 +17,8 @@ use crate::realtime::{
 ///
 /// Also a refusal is told over the socket, with a close code, because a browser does not show a
 /// page the status of a failed upgrade.
-pub async fn open(
-    State(realtime): RealtimeState,
-    Open(ctx): Open,
-    extensions: Extensions,
-    headers: HeaderMap,
-    uri: Uri,
-    upgrade: WebSocketUpgrade,
-) -> Response {
+#[get("/realtime/v1/socket")]
+pub async fn open(realtime: Arc<Realtime>, Open(ctx): Open, extensions: Extensions, headers: HeaderMap, uri: Uri, upgrade: WebSocketUpgrade) -> Response {
     let refused = match extensions.get::<Refused>() {
         Some(r) => Some(CloseReason(
             match r.code {

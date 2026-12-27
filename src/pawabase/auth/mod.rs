@@ -33,10 +33,10 @@ mod sessions;
 mod templates;
 mod users;
 
+use ax1s_http::{Options, options};
 use std::sync::Arc;
 
 use crate::engine::App;
-use axum::{Extension, Router, extract::DefaultBodyLimit};
 
 pub use config::Orgs;
 pub use hooks::{Hooks, set_hooks};
@@ -57,7 +57,7 @@ const MOST_BODY: usize = 256 << 10;
 /// Sends its mails through the job queue, sees to it that a project without admins can get its
 /// first, and cleans up every hour. Fails when the password threads cannot start, or when the first
 /// admin's settings cannot be used.
-pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     let auth = Arc::new(service::Auth::new(&app.settings)?);
     jobs::send_letters(app, &auth);
     let svc = service::Svc { app: app.clone(), auth: auth.clone() };

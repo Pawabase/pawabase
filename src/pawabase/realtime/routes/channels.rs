@@ -1,14 +1,11 @@
 //! `/realtime/v1/publish` and `/realtime/v1/channels/…`: publishing, who is there, and what was
 //! said, over plain HTTP.
 
+use ax1s_http::{HeaderMap, Query, Uri, get, post};
+use crate::engine::{Json};
 use std::time::Duration;
 
 use crate::engine::{Ctx, Result};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::{HeaderMap, Uri},
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,13 +24,8 @@ pub struct PublishRequest {
 
 /// `POST /realtime/v1/publish`: publishes one message. Everyone but servers is held to the rate
 /// a connection has.
-pub async fn publish(
-    State(realtime): RealtimeState,
-    ctx: Ctx,
-    headers: HeaderMap,
-    uri: Uri,
-    Json(body): Json<PublishRequest>,
-) -> Result<Json<Value>> {
+#[post("/realtime/v1/publish")]
+pub async fn publish(realtime: Arc<Realtime>, ctx: Ctx, headers: HeaderMap, uri: Uri, Json(body): Json<PublishRequest>) -> Result<Json<Value>> {
     let who = Identity::new(&realtime.app, ctx, &headers, &uri);
     if !who.service() {
         let key = who.person().unwrap_or_else(|| who.ctx.ip.clone());
@@ -49,13 +41,8 @@ pub async fn publish(
 }
 
 /// `GET /realtime/v1/channels/{channel}/presence`: who shows themselves there now.
-pub async fn presence(
-    State(realtime): RealtimeState,
-    ctx: Ctx,
-    Path(channel): Path<String>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Result<Json<Value>> {
+#[get("/realtime/v1/channels/{channel}/presence")]
+pub async fn presence(realtime: Arc<Realtime>, ctx: Ctx, channel: String, headers: HeaderMap, uri: Uri) -> Result<Json<Value>> {
     realtime.authorize(
         &channel,
         Action::Presence,
@@ -72,14 +59,8 @@ pub struct HistoryQuery {
 }
 
 /// `GET /realtime/v1/channels/{channel}/history`: what was said, oldest first.
-pub async fn history(
-    State(realtime): RealtimeState,
-    ctx: Ctx,
-    Path(channel): Path<String>,
-    Query(query): Query<HistoryQuery>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Result<Json<Value>> {
+#[get("/realtime/v1/channels/{channel}/history")]
+pub async fn history(realtime: Arc<Realtime>, ctx: Ctx, channel: String, Query(query): Query<HistoryQuery>, headers: HeaderMap, uri: Uri) -> Result<Json<Value>> {
     let messages = realtime
         .history(
             &channel,

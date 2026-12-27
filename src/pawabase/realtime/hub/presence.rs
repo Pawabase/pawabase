@@ -1,7 +1,6 @@
 //! Who shows themselves on a channel, and telling the others when that changes.
 
 use crate::engine::{Error, Result};
-use axum::extract::ws::Utf8Bytes;
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{Map, Value, json};

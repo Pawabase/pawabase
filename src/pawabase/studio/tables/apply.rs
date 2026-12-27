@@ -3,10 +3,10 @@
 //! Everything a change does to the database is one transaction. What the definition says about access is written after it, by the data API; when that is
 //! refused the change is undone again, so a table is never left half one thing and half another.
 
+use ax1s_http::{Status};
 use crate::engine::app::Changed;
 use crate::engine::db::SQL_ROLE;
 use crate::engine::{Error, Result};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::studio::answer::Answer;
@@ -100,7 +100,7 @@ pub async fn save(studio: &Studio, name: &str, body: Value, new: bool) -> Result
     if changes.iter().any(|c| !c.safe) && confirm.as_deref() != Some(name) {
         let list: Vec<Value> = changes.iter().filter(|c| !c.safe).map(Change::view).collect();
         return Ok(Answer::With(
-            StatusCode::CONFLICT,
+            Status::CONFLICT,
             json!({
                 "error": "confirm_required",
                 "message": "This deletes or rewrites data.",

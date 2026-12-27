@@ -1,16 +1,15 @@
 //! `/realtime/v1/manage/stats` and `/active`: numbers since the start, and the busiest channels.
 
+use ax1s_http::{Query, get, routes};
+use crate::engine::{Json};
 use crate::engine::Admin;
-use axum::{
-    Json,
-    extract::{Query, State},
-};
 use serde_json::{Value, json};
 
 use crate::realtime::{routes::manage::rules::RuleListQuery, state::RealtimeState};
 
 /// `GET …/stats`: what this server did since it started.
-pub async fn stats(State(realtime): RealtimeState, _: Admin) -> Json<Value> {
+#[get("/realtime/v1/manage/stats")]
+pub async fn stats(realtime: Arc<Realtime>, _: Admin) -> Json<Value> {
     let mut stats = realtime.hub.stats();
     stats["live_queries"] = json!(realtime.live.len());
     stats["live_updates"] = json!(realtime.live.sent.load(std::sync::atomic::Ordering::Relaxed));
@@ -18,11 +17,8 @@ pub async fn stats(State(realtime): RealtimeState, _: Admin) -> Json<Value> {
 }
 
 /// `GET …/active`: channels someone is on now, the busiest first.
-pub async fn active(
-    State(realtime): RealtimeState,
-    _: Admin,
-    Query(query): Query<RuleListQuery>,
-) -> Json<Value> {
+#[get("/realtime/v1/manage/active")]
+pub async fn active(realtime: Arc<Realtime>, _: Admin, Query(query): Query<RuleListQuery>) -> Json<Value> {
     let (page, per_page) = query.at();
     let mut busy: Vec<_> =
         realtime.hub.busy().into_iter().filter(|(name, ..)| name.contains(&query.q)).collect();

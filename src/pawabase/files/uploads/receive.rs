@@ -1,16 +1,13 @@
 //! From the request to the finished file: reading, checking, storing, and at last giving it its
 //! name.
 
+use ax1s_http::{HeaderMap, Request, Status, header};
 use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 
 use crate::engine::{Error, Result};
-use axum::{
-    extract::{FromRequest, Multipart, Request},
-    http::{HeaderMap, StatusCode, header},
-};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
@@ -62,7 +59,7 @@ impl Files {
             {
                 upload.fits(length)?;
             }
-            return self.upload(upload, &kind, request.into_body().into_data_stream()).await;
+            return self.upload(upload, &kind, request.into_body().pieces()).await;
         }
         let bad = |_| Error::invalid("The form could not be read.");
         let mut form = Multipart::from_request(request, &())
@@ -182,7 +179,7 @@ impl Files {
 /// The answer to an upload that ended early. The client may try again.
 fn upload_stopped() -> Error {
     Error::new(
-        StatusCode::REQUEST_TIMEOUT,
+        Status::REQUEST_TIMEOUT,
         "upload_stopped",
         "The upload stopped before all of the file was here.",
     )

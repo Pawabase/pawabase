@@ -2,12 +2,10 @@
 //!
 //! All but `/config.json`, `/session` and Studio's own sign-in ask for an admin (`crate::engine::Admin`) in the handler's arguments, before any of its code runs.
 
+use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
 use crate::engine::App;
-use axum::Router;
-use axum::extract::DefaultBodyLimit;
-use axum::routing::{any, get, post, put};
 
 mod api;
 mod audit;
@@ -17,27 +15,24 @@ mod objects;
 mod session;
 
 /// The whole address table of this part.
-pub fn routes() -> Router<Arc<App>> {
-    Router::new()
+pub fn routes() -> Routes {
+    routes![
         // before and around signing in
-        .route("/config.json", get(session::config))
-        .route("/session", post(session::sign_in))
-        .route("/studio/session", get(session::session_route))
-        .route("/studio/realtime/ticket", get(session::ticket))
+        session::config,
+        session::sign_in,
+        session::session_route,
+        session::ticket,
         // files go straight through: what a bucket takes is checked by the storage part, not by a limit here
-        .route(
-            "/studio/api/object/{bucket}/{*key}",
-            get(objects::show).put(objects::put).layer(DefaultBodyLimit::disable()),
-        )
-        .route(
-            "/studio/api/avatar/{user}",
-            put(objects::avatar).layer(DefaultBodyLimit::max(10 << 20)),
-        )
+        objects::show, // LIMIT DefaultBodyLimit::disable()
+        objects::put, // LIMIT DefaultBodyLimit::disable()
+        objects::avatar,
         // answers that are not JSON
-        .route("/studio/api/platform/audit/export", get(audit::audit_sheet))
+        audit::audit_sheet,
         // everything else the pages ask, one at a time or many in one request
-        .route("/studio/api/batch", post(batch::batch))
-        .route("/studio/api/{service}/{*path}", any(api::call))
+        batch::batch,
+        api::call,
         // Traffic, Logs and Analytics
-        .route("/logs/v1/{*path}", get(logs::log).patch(logs::log_change))
+        logs::log,
+        logs::log_change,
+    ]
 }

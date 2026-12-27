@@ -1,11 +1,8 @@
 //! Organizations, for whoever runs the project.
 
+use ax1s_http::{Query, Status, delete, get, patch, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -43,6 +40,7 @@ pub struct FindOrgs {
 }
 
 /// `GET /auth/v1/manage/orgs`: a page of them, newest first.
+#[get("/auth/v1/manage/orgs")]
 pub async fn list_orgs(svc: Svc, _: Admin, Query(find): Query<FindOrgs>) -> Result<Json<Value>> {
     let (page, per_page) = find.paging.read();
     let q = find.q.as_deref().filter(|q| !q.is_empty()).map(like);
@@ -66,7 +64,8 @@ pub async fn list_orgs(svc: Svc, _: Admin, Query(find): Query<FindOrgs>) -> Resu
 }
 
 /// `GET /auth/v1/manage/orgs/{id}`: one of them, with its first 200 members.
-pub async fn read_org(svc: Svc, _: Admin, Path(id): Path<i64>) -> Result<Json<Value>> {
+#[get("/auth/v1/manage/orgs/{id}")]
+pub async fn read_org(svc: Svc, _: Admin, id: i64) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     let mut view = org_view(
         &client
@@ -113,12 +112,8 @@ pub struct OrgChange {
 }
 
 /// `PATCH /auth/v1/manage/orgs/{id}`: changes, suspends or limits one.
-pub async fn change_org(
-    svc: Svc,
-    ctx: Admin,
-    Path(id): Path<i64>,
-    Body(change): Body<OrgChange>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/manage/orgs/{id}")]
+pub async fn change_org(svc: Svc, ctx: Admin, id: i64, Body(change): Body<OrgChange>) -> Result<Json<Value>> {
     let name = change.name.as_deref().map(title).transpose()?;
     for data in [&change.metadata, &change.app_metadata].into_iter().flatten() {
         users::metadata(data)?;
@@ -170,7 +165,8 @@ pub async fn change_org(
 }
 
 /// `DELETE /auth/v1/manage/orgs/{id}`: deletes one, with everything in it.
-pub async fn delete_org(svc: Svc, ctx: Admin, Path(id): Path<i64>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/orgs/{id}")]
+pub async fn delete_org(svc: Svc, ctx: Admin, id: i64) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     let slug: String = tx
@@ -183,5 +179,5 @@ pub async fn delete_org(svc: Svc, ctx: Admin, Path(id): Path<i64>) -> Result<Sta
         .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

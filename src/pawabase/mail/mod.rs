@@ -21,11 +21,11 @@ mod templates;
 #[cfg(test)]
 mod tests;
 
+use ax1s_http::{Options, options, routes};
 use std::sync::Arc;
 
 use crate::engine::{App, post::Post};
 use arc_swap::ArcSwap;
-use axum::{Extension, Router, extract::DefaultBodyLimit};
 
 use crate::mail::{provider::Provider, state::Mail};
 
@@ -40,7 +40,7 @@ const MOST_BODY: usize = 16 << 20;
 ///
 /// Takes over sending for the whole server, handles queued mail, and starts the upkeep task. Fails
 /// when the saved provider cannot be read, which means the server's secret changed.
-pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     let provider = Provider::load(app)
         .await
         .map_err(|error| anyhow::anyhow!("the mail provider: {}", error.message))?;

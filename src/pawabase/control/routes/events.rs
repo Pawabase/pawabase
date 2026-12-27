@@ -1,12 +1,10 @@
 //! What happened in the project, such as `orders.created`.
 
+use ax1s_http::{Query, get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};
-use axum::{
-    Json,
-    extract::{Query, State},
-};
 use serde_json::{Value, json};
 
 use super::query::{Asked, number, word};
@@ -15,11 +13,8 @@ use crate::control::store::events::{self, Kind};
 /// `GET /control/v1/events?limit&before&type`
 ///
 /// `type` is `orders.*` for all of a kind, or the whole name of one.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Asked,
-) -> Result<Json<Value>> {
+#[get("/control/v1/events")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<Value>> {
     let limit = number(&query, "limit", 50, 200);
     let before = word(&query, "before").and_then(|seq| seq.parse().ok());
     let kind = match word(&query, "type") {

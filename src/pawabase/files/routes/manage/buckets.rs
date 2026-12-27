@@ -1,11 +1,8 @@
 //! `/storage/v1/manage/buckets`: making, changing and deleting buckets.
 
+use ax1s_http::{Path, Query, Status, delete, get, patch, post, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
-};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -31,11 +28,8 @@ pub struct BucketListQuery {
 
 /// `GET /storage/v1/manage/buckets`: every bucket with its policies, how many files it has and
 /// how much they hold.
-pub async fn list(
-    State(files): FilesState,
-    _: Admin,
-    Query(query): Query<BucketListQuery>,
-) -> Result<Json<Value>> {
+#[get("/storage/v1/manage/buckets")]
+pub async fn list(files: Arc<Files>, _: Admin, Query(query): Query<BucketListQuery>) -> Result<Json<Value>> {
     let (page, per_page) = page_bounds(query.page, query.per_page);
     let sql = format!(
         "SELECT {COLUMNS}, count(*) OVER (), (SELECT count(*) FROM \
@@ -66,35 +60,25 @@ pub async fn list(
 
 /// `GET …/buckets/{bucket}`: one bucket, read from the database, so that Studio never shows an
 /// old one.
-pub async fn show(
-    State(files): FilesState,
-    _: Admin,
-    Path(name): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/storage/v1/manage/buckets/{bucket}")]
+pub async fn show(files: Arc<Files>, _: Admin, Path(name): Path<String>) -> Result<Json<Value>> {
     files.read_buckets().await?;
     Ok(Json(files.bucket(&name).await?.manage()))
 }
 
 /// `POST …/buckets`: makes a bucket. Without policies only secret keys can use it.
-pub async fn create(
-    State(files): FilesState,
-    admin: Admin,
-    Json(given): Json<Map<String, Value>>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/storage/v1/manage/buckets")]
+pub async fn create(files: Arc<Files>, admin: Admin, Json(given): Json<Map<String, Value>>) -> Result<(Status, Json<Value>)> {
     let name = given.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
     names::check_bucket_name(&name)?;
     let mut draft = BucketDraft::default();
     draft.apply(given)?;
-    Ok((StatusCode::CREATED, files.save(&admin, &name, draft, true).await?))
+    Ok((Status::CREATED, files.save(&admin, &name, draft, true).await?))
 }
 
 /// `PATCH …/buckets/{bucket}`: changes what is named and leaves the rest.
-pub async fn change(
-    State(files): FilesState,
-    admin: Admin,
-    Path(name): Path<String>,
-    Json(given): Json<Map<String, Value>>,
-) -> Result<Json<Value>> {
+#[patch("/storage/v1/manage/buckets/{bucket}")]
+pub async fn change(files: Arc<Files>, admin: Admin, Path(name): Path<String>, Json(given): Json<Map<String, Value>>) -> Result<Json<Value>> {
     if given.get("name").is_some_and(|n| *n != json!(name)) {
         return Err(Error::invalid(
             "A bucket keeps its name: addresses of its files have it in them.",
@@ -117,12 +101,8 @@ const DELETE_BATCH: i64 = 1000;
 
 /// `DELETE …/buckets/{bucket}`: a bucket with files in it stays, unless `?files=delete` says
 /// they go too. That sends no event for each of them.
-pub async fn delete(
-    State(files): FilesState,
-    admin: Admin,
-    Path(name): Path<String>,
-    Query(asked): Query<DeleteQuery>,
-) -> Result<StatusCode> {
+#[delete("/storage/v1/manage/buckets/{bucket}")]
+pub async fn delete(files: Arc<Files>, admin: Admin, Path(name): Path<String>, Query(asked): Query<DeleteQuery>) -> Result<Status> {
     files.read_buckets().await?;
     files.bucket(&name).await?;
     let mut client = files.app.db().await?;
@@ -164,5 +144,5 @@ pub async fn delete(
     tx.commit().await?;
     drop(client);
     files.read_buckets().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

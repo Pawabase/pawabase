@@ -1,8 +1,8 @@
 //! Reading what comes after the `?` of an address.
 
+use ax1s_http::{Query};
 use std::collections::HashMap;
 
-use axum::extract::Query;
 
 /// Everything after the `?`, by name.
 pub type Asked = Query<HashMap<String, String>>;

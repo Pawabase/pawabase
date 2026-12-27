@@ -1,15 +1,17 @@
 //! `/storage/v1/manage/stats`: how much each bucket holds.
 
+use ax1s_http::{get};
+use crate::engine::{Json};
 use std::sync::atomic::Ordering;
 
 use crate::engine::{Admin, Result};
-use axum::{Json, extract::State};
 use serde_json::{Value, json};
 
 use crate::files::state::FilesState;
 
 /// `GET /storage/v1/manage/stats`: totals, and the 200 largest buckets.
-pub async fn show(State(files): FilesState, _: Admin) -> Result<Json<Value>> {
+#[get("/storage/v1/manage/stats")]
+pub async fn show(files: Arc<Files>, _: Admin) -> Result<Json<Value>> {
     let rows = files
         .app
         .db()

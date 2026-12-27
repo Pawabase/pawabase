@@ -1,13 +1,12 @@
 //! What starts functions by itself: events and schedules.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -36,12 +35,8 @@ pub struct Asked {
     pub enabled: Option<bool>,
 }
 /// `GET …/functions/{name}/triggers`: a function's triggers.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(name): Path<String>,
-    Query(asked): Query<Page>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/functions/{name}/triggers")]
+pub async fn list(app: Arc<App>, _: Admin, name: String, Query(asked): Query<Page>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("t.function = $", Some(name));
     Ok(Json(readable_page(
@@ -57,12 +52,8 @@ pub async fn list(
 }
 
 /// `GET …/schedules`: every schedule of the project, the next to run first.
-pub async fn schedules(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(asked): Query<Page>,
-    Query(which): Query<Which>,
-) -> Result<Json<Value>> {
+#[get("/functions/v1/manage/schedules")]
+pub async fn schedules(app: Arc<App>, _: Admin, Query(asked): Query<Page>, Query(which): Query<Which>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.also("t.kind = 'schedule'");
     filters.add("t.function = $", which.function);
@@ -83,12 +74,8 @@ pub async fn schedules(
 }
 
 /// `POST …/functions/{name}/triggers`: adds an event or a schedule.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(asked): Json<Asked>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/functions/v1/manage/functions/{name}/triggers")]
+pub async fn create(app: Arc<App>, ctx: Admin, name: String, Json(asked): Json<Asked>) -> Result<(Status, Json<Value>)> {
     let functions = of(&app)?;
     functions.find(&app, &name).await?;
     let every = asked.every.as_ref().map(Every::seconds).transpose()?;
@@ -135,16 +122,12 @@ pub async fn create(
     )
     .await?;
     functions.changed(&app, LISTENING).await?;
-    Ok((StatusCode::CREATED, Json(find_trigger(&app, &name, &id).await?)))
+    Ok((Status::CREATED, Json(find_trigger(&app, &name, &id).await?)))
 }
 
 /// `PATCH …/triggers/{id}`: changes one. A schedule's next time is worked out anew.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((name, id)): Path<(String, String)>,
-    Json(asked): Json<Asked>,
-) -> Result<Json<Value>> {
+#[patch("/functions/v1/manage/functions/{name}/triggers/{id}")]
+pub async fn change(app: Arc<App>, ctx: Admin, name: String, id: String, Json(asked): Json<Asked>) -> Result<Json<Value>> {
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
     let row = tx
@@ -200,11 +183,8 @@ pub async fn change(
 }
 
 /// `DELETE …/triggers/{id}`.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((name, id)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/functions/v1/manage/functions/{name}/triggers/{id}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, name: String, id: String) -> Result<Status> {
     let client = app.db().await?;
     if client
         .execute("DELETE FROM fn.triggers WHERE id = $1 AND function = $2", &[&id, &name])
@@ -215,15 +195,12 @@ pub async fn remove(
     }
     audit(&client, &ctx, "trigger.deleted", &name, json!({"id": id})).await?;
     of(&app)?.changed(&app, LISTENING).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `POST …/triggers/{id}/run`: runs a schedule now, beside its own times.
-pub async fn run(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((name, id)): Path<(String, String)>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/functions/v1/manage/functions/{name}/triggers/{id}/run")]
+pub async fn run(app: Arc<App>, ctx: Admin, name: String, id: String) -> Result<(Status, Json<Value>)> {
     let client = app.db().await?;
     let row = client
         .query_opt(
@@ -250,5 +227,5 @@ pub async fn run(
     .await?;
     audit(&client, &ctx, "trigger.run", &name, json!({"id": id})).await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": job}))))
+    Ok((Status::ACCEPTED, Json(json!({"id": job}))))
 }

@@ -1,9 +1,10 @@
 //! `/rest/v1/batch`: several changes that all happen, or none of them.
 
+use ax1s_http::{Response, Status, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{App, Ctx, Error, Result};
-use axum::{Json, extract::State, http::StatusCode, response::Response};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,11 +28,8 @@ pub struct BatchStep {
 
 /// `POST /batch`: does the changes in their order, in one transaction. The first that fails
 /// undoes them all, and the error says which it was.
-pub async fn run(
-    State(app): State<Arc<App>>,
-    ctx: Ctx,
-    Json(steps): Json<Vec<BatchStep>>,
-) -> Result<Response> {
+#[post("/batch")]
+pub async fn run(app: Arc<App>, ctx: Ctx, Json(steps): Json<Vec<BatchStep>>) -> Result<Response> {
     if steps.is_empty() || steps.len() > MOST_STEPS {
         return Err(Error::invalid(format!("Send 1 to {MOST_STEPS} changes.")));
     }
@@ -73,5 +71,5 @@ pub async fn run(
     if events {
         app.events.wake();
     }
-    Ok(json_response(StatusCode::OK, format!("{{\"data\":[{}]}}", answers.join(","))))
+    Ok(json_response(Status::OK, format!("{{\"data\":[{}]}}", answers.join(","))))
 }

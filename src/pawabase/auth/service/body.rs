@@ -1,16 +1,13 @@
 //! Reading what a request brings.
 
+use ax1s_http::{Request, Status};
+use bytes::{Bytes};
 use crate::engine::{Error, Result};
-use axum::{
-    body::Bytes,
-    extract::{FromRequest, Request},
-    http::StatusCode,
-};
 use serde::de::DeserializeOwned;
 
 /// A 422: the request was understood, but a value in it cannot be used.
 pub fn unprocessable(message: impl Into<String>) -> Error {
-    Error::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed", message)
+    Error::new(Status::UNPROCESSABLE_ENTITY, "validation_failed", message)
 }
 
 /// A JSON body. None at all counts as an empty one.
@@ -23,7 +20,7 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     async fn from_request(request: Request, state: &S) -> Result<Self> {
         let bytes = Bytes::from_request(request, state).await.map_err(|_| {
             Error::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
+                Status::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
                 "That is more than this address takes.",
             )

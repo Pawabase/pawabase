@@ -1,9 +1,9 @@
 //! What came back from a function.
 
+use ax1s_http::{Status};
 use std::time::Duration;
 
 use crate::engine::App;
-use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use bytes::Bytes;
@@ -27,7 +27,7 @@ pub struct Answer {
 impl Answer {
     /// Our own answer. `why` is only for whoever looks at the logs.
     pub fn refused(
-        status: StatusCode,
+        status: Status,
         code: &str,
         message: &str,
         why: Option<String>,
@@ -111,28 +111,28 @@ impl Answer {
     ) -> Self {
         match failure {
             Failure::Time => Self::refused(
-                StatusCode::GATEWAY_TIMEOUT,
+                Status::GATEWAY_TIMEOUT,
                 "function_timeout",
                 &format!("The function took longer than {} seconds.", time.as_secs()),
                 None,
                 ms,
             ),
             Failure::Busy => Self::refused(
-                StatusCode::SERVICE_UNAVAILABLE,
+                Status::SERVICE_UNAVAILABLE,
                 "function_busy",
                 "Too many functions are running. Try again in a moment.",
                 None,
                 ms,
             ),
             Failure::NotStarted => Self::refused(
-                StatusCode::SERVICE_UNAVAILABLE,
+                Status::SERVICE_UNAVAILABLE,
                 "function_not_ready",
                 "Functions are starting. Try again in a moment.",
                 None,
                 ms,
             ),
             Failure::TooLarge => Self::refused(
-                StatusCode::BAD_GATEWAY,
+                Status::BAD_GATEWAY,
                 "function_answer_too_large",
                 "The function's answer is larger than 8 MB.",
                 None,
@@ -141,7 +141,7 @@ impl Answer {
             Failure::Crashed(why) => {
                 tracing::debug!(function = function.name, why, "a sandbox was ended");
                 Self::refused(
-                    StatusCode::BAD_GATEWAY,
+                    Status::BAD_GATEWAY,
                     "function_crashed",
                     &format!(
                         "The function was ended before it answered. Most often it \

@@ -1,13 +1,9 @@
 //! Answers a request for a changed picture: limits first, then the cache, then the work.
 
+use ax1s_http::{Body, HeaderMap, HeaderValue, Response, Status, header};
 use std::{sync::Arc, time::Duration};
 
 use crate::engine::{Error, Result, crypto::sha256};
-use axum::{
-    body::Body,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::Response,
-};
 use futures::StreamExt;
 use image::ImageFormat;
 use tokio::fs;
@@ -50,7 +46,7 @@ impl Files {
             "image/bmp" => ImageFormat::Bmp,
             _ => {
                 return Err(Error::new(
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    Status::UNSUPPORTED_MEDIA_TYPE,
                     "not_a_picture",
                     "Only JPEG, PNG, WebP, GIF and BMP pictures can be changed.",
                 ));
@@ -131,7 +127,7 @@ impl Files {
             response.headers_mut().append(header::VARY, HeaderValue::from_static("accept"));
         }
         if is_unchanged(asked, &etag, object.updated_at) {
-            *response.status_mut() = StatusCode::NOT_MODIFIED;
+            *response.status_mut() = Status::NOT_MODIFIED;
             return Ok(response);
         }
         let line = {
@@ -159,7 +155,7 @@ impl Files {
             .map_err(|_| Error::unavailable("The picture took too long to make."))??;
         if bytes.len() as u64 > limits.max_output_bytes {
             return Err(Error::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
+                Status::UNPROCESSABLE_ENTITY,
                 "picture_too_large",
                 "The picture came out larger than this bucket allows. Ask for a \
                  smaller one.",

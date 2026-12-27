@@ -1,7 +1,8 @@
 //! Roles, and what they can allow.
 
+use ax1s_http::{Status, delete, get, put};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{Json, extract::Path, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -11,7 +12,8 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/orgs/{slug}/roles`: every role, with how many members have it.
-pub async fn roles(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/roles")]
+pub async fn roles(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     let counts: std::collections::HashMap<String, i64> = place
         .client
@@ -37,7 +39,8 @@ pub async fn roles(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Json<
 }
 
 /// `GET /auth/v1/orgs/{slug}/permissions`: what a role can allow.
-pub async fn permissions(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/permissions")]
+pub async fn permissions(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, None).await?;
     let data: Vec<Value> = orgs::catalog(&place.settings.orgs)
         .iter()
@@ -65,12 +68,8 @@ pub struct Role {
 /// `PUT /auth/v1/orgs/{slug}/roles/{key}`: makes or changes one of the organization's own.
 ///
 /// Nobody can put more in a role than they may do themselves, or change one that allows more.
-pub async fn save_role(
-    svc: Svc,
-    ctx: Ctx,
-    Path((slug, key)): Path<(String, String)>,
-    Body(sent): Body<Role>,
-) -> Result<Json<Value>> {
+#[put("/auth/v1/orgs/{slug}/roles/{key}")]
+pub async fn save_role(svc: Svc, ctx: Ctx, slug: String, key: String, Body(sent): Body<Role>) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:roles.manage")).await?;
     let orgs = &place.settings.orgs;
     if !orgs.custom_roles {
@@ -132,11 +131,8 @@ pub async fn save_role(
 }
 
 /// `DELETE /auth/v1/orgs/{slug}/roles/{key}`: deletes one that nobody has.
-pub async fn delete_role(
-    svc: Svc,
-    ctx: Ctx,
-    Path((slug, key)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/auth/v1/orgs/{slug}/roles/{key}")]
+pub async fn delete_role(svc: Svc, ctx: Ctx, slug: String, key: String) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:roles.manage")).await?;
     let tx = place.client.transaction().await?;
     let access = hold(&tx, &place.settings, &place.access, &place.user).await?;
@@ -170,5 +166,5 @@ pub async fn delete_role(
     note(&tx, &access.org, &place.user, "role_deleted", Some(&key), json!({})).await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

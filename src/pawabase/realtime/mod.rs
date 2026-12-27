@@ -32,11 +32,11 @@ mod routes;
 mod state;
 mod tables;
 
+use ax1s_http::{Options, options};
 use std::sync::{Arc, Mutex};
 
 use crate::engine::{App, db::Migrations};
 use arc_swap::ArcSwap;
-use axum::Router;
 
 use crate::realtime::{
     channels::rule_set::RuleSet,
@@ -56,12 +56,12 @@ pub const MIGRATIONS: Migrations = &[
 ];
 
 /// Adds the realtime service to a project and gives back its addresses.
-pub async fn install(app: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     install_with(app, Limits::default()).await
 }
 
 /// The same with limits of one's own. Tests use it to make waiting short and room small.
-pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install_with(app: &Arc<App>, limits: Limits) -> anyhow::Result<Options> {
     let realtime = start(app, limits).await?;
     Ok(routes::router(realtime))
 }

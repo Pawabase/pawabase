@@ -1,13 +1,13 @@
 //! What a call from Studio comes to, and the answers many pages share.
 
+use ax1s_http::{Status};
 use crate::engine::{Error, Result};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 /// What a call came to: a body, or a body with a status of its own.
 pub enum Answer {
     Ok(Value),
-    With(StatusCode, Value),
+    With(Status, Value),
 }
 
 impl From<Value> for Answer {
@@ -17,9 +17,9 @@ impl From<Value> for Answer {
 }
 impl Answer {
     /// The status and the body that are sent.
-    pub fn parts(self) -> (StatusCode, Value) {
+    pub fn parts(self) -> (Status, Value) {
         match self {
-            Self::Ok(body) => (StatusCode::OK, body),
+            Self::Ok(body) => (Status::OK, body),
             Self::With(status, body) => (status, body),
         }
     }
@@ -35,7 +35,7 @@ pub fn nothing() -> Error {
 /// Something the pages offer that this server does not do yet. Said, not pretended.
 pub fn later(what: &str) -> Error {
     Error::new(
-        StatusCode::NOT_IMPLEMENTED,
+        Status::NOT_IMPLEMENTED,
         "not_here_yet",
         format!("{what} is not in this version of the server yet."),
     )

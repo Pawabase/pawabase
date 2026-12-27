@@ -1,7 +1,8 @@
 //! Signing in with a passkey.
 
+use ax1s_http::{post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::Json;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,6 +18,7 @@ use crate::auth::{
 
 /// `POST /auth/v1/passkeys/authenticate/options`: what a device needs to sign in. The same for
 /// everyone, so an address sent along changes nothing.
+#[post("/auth/v1/passkeys/authenticate/options")]
 pub async fn ask(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
     let settings = svc.settings().await?;
@@ -36,6 +38,7 @@ pub struct Used {
 
 /// `POST /auth/v1/passkeys/authenticate/verify`: signs in with it. It counts as two steps: having
 /// the device, and unlocking it.
+#[post("/auth/v1/passkeys/authenticate/verify")]
 pub async fn sign_in(svc: Svc, ctx: Ctx, Body(sent): Body<Used>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
     let settings = svc.settings().await?;

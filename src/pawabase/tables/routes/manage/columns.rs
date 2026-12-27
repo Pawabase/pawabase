@@ -1,5 +1,7 @@
 //! `/rest/v1/manage/tables/{table}/columns`: the fields of a table.
 
+use ax1s_http::{Status, delete, patch, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{
@@ -7,11 +9,6 @@ use crate::engine::{
     app::{Changed, audit},
     catalog::Table,
     policy::ident,
-};
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -44,12 +41,8 @@ async fn record_change(
 }
 
 /// `POST /tables/{table}/columns`: adds a field.
-pub async fn add(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(table): Path<String>,
-    Json(body): Json<NewColumn>,
-) -> Result<(StatusCode, Json<Table>)> {
+#[post("/tables/{table}/columns")]
+pub async fn add(app: Arc<App>, ctx: Admin, table: String, Json(body): Json<NewColumn>) -> Result<(Status, Json<Table>)> {
     let before = current_table(&app, &table)?;
     if body.primary {
         return Err(Error::invalid("A table has one primary key, chosen when it is made."));
@@ -72,7 +65,7 @@ pub async fn add(
         json!({"type": body.ty}),
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(current_table(&app, &table)?)))
+    Ok((Status::CREATED, Json(current_table(&app, &table)?)))
 }
 
 /// What to change about a field. `rename` and `name` mean the same.
@@ -100,12 +93,8 @@ fn present<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Value>
 ///
 /// The statements are gathered first and run together, so a field is changed as asked or not at
 /// all.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((table, column)): Path<(String, String)>,
-    Json(body): Json<ColumnChange>,
-) -> Result<Json<Table>> {
+#[patch("/tables/{table}/columns/{column}")]
+pub async fn change(app: Arc<App>, ctx: Admin, table: String, column: String, Json(body): Json<ColumnChange>) -> Result<Json<Table>> {
     let before = current_table(&app, &table)?;
     let was = before
         .column(&column)
@@ -197,11 +186,8 @@ pub async fn change(
 }
 
 /// `DELETE /tables/{table}/columns/{column}`: removes a field, unless a policy looks at it.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path((table, column)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/tables/{table}/columns/{column}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, table: String, column: String) -> Result<Status> {
     let before = current_table(&app, &table)?;
     if before.column(&column).is_none() {
         return Err(Error::not_found(format!("{table} has no field called \"{column}\".")));
@@ -218,5 +204,5 @@ pub async fn remove(
     .await?;
     field_moved(&app, &before, settings).await?;
     record_change(&app, &ctx, "column.deleted", format!("{table}.{column}"), json!({})).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

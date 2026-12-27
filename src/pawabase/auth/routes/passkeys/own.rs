@@ -1,7 +1,8 @@
 //! Someone's own passkeys: listing, adding and removing them.
 
+use ax1s_http::{Status, delete, get, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result, events::Events};
-use axum::{Json, extract::Path, http::StatusCode};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,6 +17,7 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/passkeys`: one's own passkeys.
+#[get("/auth/v1/passkeys")]
 pub async fn list(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
@@ -29,6 +31,7 @@ pub async fn list(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
 }
 
 /// `POST /auth/v1/passkeys/register/options`: what a device needs to make one.
+#[post("/auth/v1/passkeys/register/options")]
 pub async fn begin(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let webauthn = webauthn(&svc, &settings)?;
@@ -74,7 +77,8 @@ pub struct Made {
 }
 
 /// `POST /auth/v1/passkeys/register/verify`: keeps it.
-pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/passkeys/register/verify")]
+pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(Status, Json<Value>)> {
     let settings = svc.settings().await?;
     let webauthn = webauthn(&svc, &settings)?;
     let name = users::name(sent.name.as_deref().unwrap_or("Passkey"))?;
@@ -135,11 +139,12 @@ pub async fn add(svc: Svc, ctx: Ctx, Body(sent): Body<Made>) -> Result<(StatusCo
     .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok((StatusCode::CREATED, Json(json!({"passkey": view(&row)}))))
+    Ok((Status::CREATED, Json(json!({"passkey": view(&row)}))))
 }
 
 /// `DELETE /auth/v1/passkeys/{id}`: takes one away, unless it is the last way in.
-pub async fn remove(svc: Svc, ctx: Ctx, Path(id): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/passkeys/{id}")]
+pub async fn remove(svc: Svc, ctx: Ctx, id: String) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let user = owner(&svc, &ctx, &client).await?;
     let tx = client.transaction().await?;
@@ -154,5 +159,5 @@ pub async fn remove(svc: Svc, ctx: Ctx, Path(id): Path<String>) -> Result<Status
     users::has_way_in(&tx, &user.id).await?;
     history::note(&tx, &ctx, true, Entry::of("passkey_removed", "account", &user)).await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

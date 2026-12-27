@@ -1,13 +1,9 @@
 //! `pawabase` and `admin`: the project's own API, from inside a function.
 
+use ax1s_http::{Body, HeaderMap, Request, Response, Status};
 use std::sync::Arc;
 
 use crate::engine::{App, Credential, Ctx, Error, Result};
-use axum::body::{Body, to_bytes};
-use axum::extract::Request;
-use axum::http::request::Parts;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
 use tower::ServiceExt;
 
 use crate::functions::bridge::turned_off;
@@ -102,9 +98,9 @@ pub async fn forward(
     for name in ["connection", "transfer-encoding", "content-length", "date", "server"] {
         answer.headers.remove(name);
     }
-    let body = to_bytes(body, wire::LARGEST).await.map_err(|_| {
+    let body = body.bytes(wire::LARGEST).await.map_err(|_| {
         Error::new(
-            StatusCode::BAD_GATEWAY,
+            Status::BAD_GATEWAY,
             "too_large",
             "The project's answer is too large for a function. Ask for less.",
         )

@@ -1,13 +1,11 @@
 //! Checking code and trying a function, before or after it is deployed.
 
+use ax1s_http::{Body, Request, Status, post};
+use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Caller, Ctx, Error, Result};
-use axum::Json;
-use axum::body::{Body, to_bytes};
-use axum::extract::{Path, Request, State};
-use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde::Deserialize;
@@ -47,11 +45,8 @@ pub fn post() -> String {
     "POST".into()
 }
 /// `POST …/functions/check`: builds code without keeping it, and says what is wrong with it.
-pub async fn check(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Json(asked): Json<Source>,
-) -> Result<Json<Value>> {
+#[post("/functions/v1/manage/functions/check")]
+pub async fn check(app: Arc<App>, _: Admin, Json(asked): Json<Source>) -> Result<Json<Value>> {
     Ok(Json(
         match of(&app)?.builder.build(&asked.source, &BTreeMap::new(), &BTreeMap::new()).await {
             Ok(built) => json!({
@@ -70,12 +65,8 @@ pub async fn check(
 }
 
 /// `POST …/functions/{name}/try`: runs it once. It is a real run: what it changes stays changed.
-pub async fn attempt(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(name): Path<String>,
-    Json(asked): Json<Try>,
-) -> Result<Json<Value>> {
+#[post("/functions/v1/manage/functions/{name}/try")]
+pub async fn attempt(app: Arc<App>, ctx: Admin, name: String, Json(asked): Json<Try>) -> Result<Json<Value>> {
     let functions = of(&app)?;
     let function = functions.find(&app, &name).await?;
     if !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -182,7 +173,7 @@ async fn find_caller(app: &Arc<App>, ctx: &Ctx, id: &str) -> Result<Caller> {
     let mut request = Request::get(&path).body(Body::empty()).map_err(Error::internal)?;
     request.extensions_mut().insert(Ctx { method: "GET".into(), path, ..ctx.clone() });
     let answer = router.oneshot(request).await.unwrap_or_else(|never| match never {});
-    if answer.status() != StatusCode::OK {
+    if answer.status() != Status::OK {
         return Err(nobody());
     }
     let found: Value = serde_json::from_slice(

@@ -19,177 +19,144 @@ mod signup;
 mod studio;
 mod token;
 
+use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
 use crate::engine::App;
-use axum::{
-    Router,
-    routing::{delete, get, patch, post, put},
-};
 
 /// The address table.
-pub fn router() -> Router<Arc<App>> {
-    Router::new()
+pub fn router() -> Routes {
+    routes![
         // what an app needs before anyone signed in
-        .route("/auth/v1/settings", get(settings::settings))
-        .route("/auth/v1/token-keys/jwks", get(settings::jwks))
+        settings::settings,
+        settings::jwks,
         // new accounts and guests
-        .route("/auth/v1/signup", post(signup::sign_up))
-        .route("/auth/v1/anonymous", post(guests::anonymous))
-        .route("/auth/v1/anonymous/upgrade", post(guests::upgrade))
+        signup::sign_up,
+        guests::anonymous,
+        guests::upgrade,
         // tokens
-        .route("/auth/v1/token", post(token::token))
-        .route("/auth/v1/logout", post(token::log_out))
+        token::token,
+        token::log_out,
         // one's own account
-        .route("/auth/v1/user", get(me::me).patch(me::change_me))
-        .route("/auth/v1/sessions", get(sessions::my_sessions))
-        .route("/auth/v1/sessions/{id}", delete(sessions::end_session))
-        .route("/auth/v1/history", get(sessions::my_history))
+        me::me,
+        me::change_me,
+        sessions::my_sessions,
+        sessions::end_session,
+        sessions::my_history,
         // mails, and what their links and codes do
-        .route("/auth/v1/verify/request", post(email::ask_verify))
-        .route("/auth/v1/verify", post(email::verify))
-        .route("/auth/v1/recover", post(email::ask_recovery))
-        .route("/auth/v1/recover/confirm", post(email::recover))
-        .route("/auth/v1/magic-link", post(email::ask_magic))
-        .route("/auth/v1/magic-link/verify", post(email::magic))
-        .route("/auth/v1/email-code", post(email::ask_code))
-        .route("/auth/v1/email-code/verify", post(email::code))
-        .route("/auth/v1/email/confirm", post(email::confirm_change))
-        .route("/auth/v1/links/{kind}", get(links::open).post(links::press))
+        email::ask_verify,
+        email::verify,
+        email::ask_recovery,
+        email::recover,
+        email::ask_magic,
+        email::magic,
+        email::ask_code,
+        email::code,
+        email::confirm_change,
+        links::open,
+        links::press,
         // other people's sign-ins: Google, GitHub and so on
-        .route("/auth/v1/authorize/{provider}", get(oauth::start).post(oauth::start_link))
-        .route("/auth/v1/callback/{provider}", get(oauth::back).post(oauth::back_form))
-        .route("/auth/v1/token/exchange", post(oauth::exchange))
-        .route("/auth/v1/identities/link", post(oauth::link))
-        .route("/auth/v1/identities/{id}", delete(oauth::unlink))
+        oauth::start,
+        oauth::start_link,
+        oauth::back,
+        oauth::back_form,
+        oauth::exchange,
+        oauth::link,
+        oauth::unlink,
         // the second step
-        .route("/auth/v1/mfa", get(mfa::status))
-        .route("/auth/v1/mfa/totp/enroll", post(mfa::enroll))
-        .route("/auth/v1/mfa/totp/verify", post(mfa::confirm))
-        .route("/auth/v1/mfa/email/enroll", post(mfa::enroll_email))
-        .route("/auth/v1/mfa/verify", post(mfa::step_up))
-        .route("/auth/v1/mfa/challenge", post(mfa::send_code))
-        .route("/auth/v1/mfa/setup/start", post(mfa::setup_start))
-        .route("/auth/v1/mfa/setup/complete", post(mfa::setup_complete))
-        .route("/auth/v1/mfa/disable", post(mfa::disable))
-        .route("/auth/v1/mfa/recovery-codes", post(mfa::new_recovery_codes))
+        mfa::status,
+        mfa::enroll,
+        mfa::confirm,
+        mfa::enroll_email,
+        mfa::step_up,
+        mfa::send_code,
+        mfa::setup_start,
+        mfa::setup_complete,
+        mfa::disable,
+        mfa::new_recovery_codes,
         // passkeys
-        .route("/auth/v1/passkeys", get(passkeys::own::list))
-        .route("/auth/v1/passkeys/{id}", delete(passkeys::own::remove))
-        .route("/auth/v1/passkeys/register/options", post(passkeys::own::begin))
-        .route("/auth/v1/passkeys/register/verify", post(passkeys::own::add))
-        .route("/auth/v1/passkeys/authenticate/options", post(passkeys::sign_in::ask))
-        .route("/auth/v1/passkeys/authenticate/verify", post(passkeys::sign_in::sign_in))
+        passkeys::own::list,
+        passkeys::own::remove,
+        passkeys::own::begin,
+        passkeys::own::add,
+        passkeys::sign_in::ask,
+        passkeys::sign_in::sign_in,
         // organizations
-        .route("/auth/v1/orgs", get(orgs::organizations::list).post(orgs::organizations::create))
-        .route(
-            "/auth/v1/orgs/{slug}",
-            get(orgs::organizations::read)
-                .patch(orgs::organizations::update)
-                .delete(orgs::organizations::delete),
-        )
+        orgs::organizations::list,
+        orgs::organizations::create,
+        orgs::organizations::read,
+        orgs::organizations::update,
+        orgs::organizations::delete,
         // their members
-        .route("/auth/v1/orgs/{slug}/members", get(orgs::members::members))
-        .route(
-            "/auth/v1/orgs/{slug}/members/{user}",
-            put(orgs::members::set_role).delete(orgs::members::remove_member),
-        )
-        .route("/auth/v1/orgs/{slug}/transfer", post(orgs::members::transfer))
+        orgs::members::members,
+        orgs::members::set_role,
+        orgs::members::remove_member,
+        orgs::members::transfer,
         // their roles
-        .route("/auth/v1/orgs/{slug}/roles", get(orgs::roles::roles))
-        .route(
-            "/auth/v1/orgs/{slug}/roles/{key}",
-            put(orgs::roles::save_role).delete(orgs::roles::delete_role),
-        )
-        .route("/auth/v1/orgs/{slug}/permissions", get(orgs::roles::permissions))
+        orgs::roles::roles,
+        orgs::roles::save_role,
+        orgs::roles::delete_role,
+        orgs::roles::permissions,
         // invitations
-        .route(
-            "/auth/v1/orgs/{slug}/invitations",
-            get(orgs::invitations::invitations).post(orgs::invitations::invite),
-        )
-        .route("/auth/v1/orgs/{slug}/invitations/{id}", delete(orgs::invitations::revoke))
-        .route("/auth/v1/invitations/accept", post(orgs::invitations::accept))
+        orgs::invitations::invitations,
+        orgs::invitations::invite,
+        orgs::invitations::revoke,
+        orgs::invitations::accept,
         // teams
-        .route("/auth/v1/orgs/{slug}/teams", get(orgs::teams::teams).post(orgs::teams::create_team))
-        .route(
-            "/auth/v1/orgs/{slug}/teams/{team}",
-            patch(orgs::teams::update_team).delete(orgs::teams::delete_team),
-        )
-        .route("/auth/v1/orgs/{slug}/teams/{team}/members", get(orgs::team_members::team_members))
-        .route(
-            "/auth/v1/orgs/{slug}/teams/{team}/members/{user}",
-            put(orgs::team_members::add_to_team).delete(orgs::team_members::remove_from_team),
-        )
+        orgs::teams::teams,
+        orgs::teams::create_team,
+        orgs::teams::update_team,
+        orgs::teams::delete_team,
+        orgs::team_members::team_members,
+        orgs::team_members::add_to_team,
+        orgs::team_members::remove_from_team,
         // how members sign in, and what happened
-        .route("/auth/v1/orgs/{slug}/security", patch(orgs::security::security))
-        .route("/auth/v1/orgs/{slug}/audit", get(orgs::security::audit))
+        orgs::security::security,
+        orgs::security::audit,
         // Studio's own sign-in
-        .route("/auth/v1/studio/token", post(studio::token))
-        .route("/auth/v1/studio/refresh", post(studio::refresh))
-        .route("/auth/v1/studio/logout", post(studio::log_out))
-        .route("/auth/v1/studio/state", get(studio::state))
-        .route("/auth/v1/studio/first", post(studio::make_first))
+        studio::token,
+        studio::refresh,
+        studio::log_out,
+        studio::state,
+        studio::make_first,
         // for Studio and the project's servers: admins
-        .route(
-            "/auth/v1/manage/admins",
-            get(manage::admins::list)
-                .post(manage::admins::add)
-                .delete(manage::admins::remove_named),
-        )
-        .route(
-            "/auth/v1/manage/admins/{id}",
-            patch(manage::admins::change).delete(manage::admins::remove),
-        )
+        manage::admins::list,
+        manage::admins::add,
+        manage::admins::remove_named,
+        manage::admins::change,
+        manage::admins::remove,
         // people
-        .route(
-            "/auth/v1/manage/users",
-            get(manage::users::list_users).post(manage::users::create_user),
-        )
-        .route(
-            "/auth/v1/manage/users/{id}",
-            get(manage::users::read_user)
-                .patch(manage::users::change_user)
-                .delete(manage::users::delete_user),
-        )
-        .route("/auth/v1/manage/users/{id}/sign-out", post(manage::user_access::sign_out))
-        .route("/auth/v1/manage/users/{id}/sessions", get(manage::user_access::user_sessions))
-        .route("/auth/v1/manage/users/{id}/mfa", delete(manage::user_access::remove_mfa))
+        manage::users::list_users,
+        manage::users::create_user,
+        manage::users::read_user,
+        manage::users::change_user,
+        manage::users::delete_user,
+        manage::user_access::sign_out,
+        manage::user_access::user_sessions,
+        manage::user_access::remove_mfa,
         // roles
-        .route(
-            "/auth/v1/manage/roles",
-            get(manage::roles::list_roles).post(manage::roles::create_role),
-        )
-        .route(
-            "/auth/v1/manage/roles/{key}",
-            patch(manage::roles::change_role).delete(manage::roles::delete_role),
-        )
+        manage::roles::list_roles,
+        manage::roles::create_role,
+        manage::roles::change_role,
+        manage::roles::delete_role,
         // settings and providers
-        .route(
-            "/auth/v1/manage/settings",
-            get(manage::settings::read_settings).patch(manage::settings::change_settings),
-        )
-        .route("/auth/v1/manage/providers", get(manage::providers::list_providers))
-        .route(
-            "/auth/v1/manage/providers/{name}",
-            put(manage::providers::save_provider).delete(manage::providers::delete_provider),
-        )
+        manage::settings::read_settings,
+        manage::settings::change_settings,
+        manage::providers::list_providers,
+        manage::providers::save_provider,
+        manage::providers::delete_provider,
         // history
-        .route("/auth/v1/manage/history", get(manage::history::history))
+        manage::history::history,
         // emails
-        .route("/auth/v1/manage/templates", get(manage::templates::list_templates))
-        .route(
-            "/auth/v1/manage/templates/{name}",
-            get(manage::templates::read_template)
-                .put(manage::templates::save_template)
-                .delete(manage::templates::reset_template),
-        )
-        .route("/auth/v1/manage/email/test", post(manage::templates::test_email))
+        manage::templates::list_templates,
+        manage::templates::read_template,
+        manage::templates::save_template,
+        manage::templates::reset_template,
+        manage::templates::test_email,
         // organizations
-        .route("/auth/v1/manage/orgs", get(manage::orgs::list_orgs))
-        .route(
-            "/auth/v1/manage/orgs/{id}",
-            get(manage::orgs::read_org)
-                .patch(manage::orgs::change_org)
-                .delete(manage::orgs::delete_org),
-        )
+        manage::orgs::list_orgs,
+        manage::orgs::read_org,
+        manage::orgs::change_org,
+        manage::orgs::delete_org,
+    ]
 }

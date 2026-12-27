@@ -1,18 +1,16 @@
 //! What an app needs to know before anyone has signed in.
 
+use ax1s_http::{Response, get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{App, Ctx, Open, Result};
-use axum::{
-    Json,
-    extract::State,
-    response::{IntoResponse, Response},
-};
 use serde_json::{Value, json};
 
 use crate::auth::{config, mail::must_confirm, service::Svc};
 
 /// `GET /auth/v1/settings`: which ways to sign in are open, for a sign-in page.
+#[get("/auth/v1/settings")]
 pub async fn settings(svc: Svc, _: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let providers = config::providers(&svc.app.db().await?).await?;
@@ -44,6 +42,7 @@ pub async fn settings(svc: Svc, _: Ctx) -> Result<Json<Value>> {
 
 /// `GET /auth/v1/token-keys/jwks`: the public keys our tokens are signed with, so other servers can
 /// check them.
-pub async fn jwks(State(app): State<Arc<App>>, _: Open) -> Response {
+#[get("/auth/v1/token-keys/jwks")]
+pub async fn jwks(app: Arc<App>, _: Open) -> Response {
     ([("cache-control", "public, max-age=300")], Json(app.keys().jwks())).into_response()
 }

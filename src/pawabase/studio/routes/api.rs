@@ -2,14 +2,12 @@
 //!
 //! The same table answers a single question and each question of a batch, so a page gets the same answer either way.
 
+use ax1s_http::{Method, Query, Response, Uri, any};
+use bytes::{Bytes};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::body::Bytes;
-use axum::extract::{OriginalUri, Query, State};
-use axum::http::Method;
-use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, nothing};
@@ -22,14 +20,8 @@ use crate::studio::{
 };
 
 /// One question by itself: reads its body, has it answered, and sends the status that came with the answer.
-pub async fn call(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    method: Method,
-    OriginalUri(uri): OriginalUri,
-    Query(query): Query<Asked>,
-    body: Bytes,
-) -> Result<Response> {
+#[any("/studio/api/{service}/{*path}")]
+pub async fn call(app: Arc<App>, ctx: Admin, method: Method, uri: Uri, Query(query): Query<Asked>, body: Bytes) -> Result<Response> {
     let body = if body.is_empty() {
         json!({})
     } else {

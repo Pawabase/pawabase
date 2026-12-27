@@ -1,13 +1,10 @@
 //! Many questions in one request. A page opens with a dozen of them; one request is one check of who asks, and one round trip.
 
+use ax1s_http::{Body, Query, Response, Status, header, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::body::Body;
-use axum::extract::{Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use serde::Deserialize;
@@ -23,11 +20,8 @@ pub struct Batch {
     pub calls: Vec<String>,
 }
 /// Many questions in one request. Each answer is sent as soon as it is there.
-pub async fn batch(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(sent): Json<Batch>,
-) -> Result<Response> {
+#[post("/studio/api/batch")]
+pub async fn batch(app: Arc<App>, ctx: Admin, Json(sent): Json<Batch>) -> Result<Response> {
     if sent.calls.len() > 40 {
         return Err(Error::invalid("At most 40 questions at once."));
     }
@@ -47,7 +41,7 @@ pub async fn batch(
                         }
                     }
                     None => {
-                        (StatusCode::BAD_REQUEST, json!({"message": "That is not an address."}))
+                        (Status::BAD_REQUEST, json!({"message": "That is not an address."}))
                     }
                 };
                 Ok::<_, std::convert::Infallible>(format!(
@@ -59,7 +53,7 @@ pub async fn batch(
         .collect();
     Ok((
         [(header::CONTENT_TYPE, "application/x-ndjson"), (header::CACHE_CONTROL, "no-store")],
-        Body::from_stream(work.map(|line| line)),
+        Body::stream(work.map(|line| line)),
     )
         .into_response())
 }

@@ -1,12 +1,9 @@
 //! `/realtime/v1/manage/live` and `/activity`: the channels in use, who is on them and what was
 //! told last.
 
+use ax1s_http::{HeaderMap, Path, Query, Status, Uri, delete, get, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode, Uri},
-};
 use serde_json::{Value, json};
 
 use crate::realtime::{
@@ -17,7 +14,8 @@ use crate::realtime::{
 };
 
 /// `GET …/live`: every channel someone is on, or that carried something since the start.
-pub async fn channels(State(realtime): RealtimeState, _: Admin) -> Json<Value> {
+#[get("/realtime/v1/manage/live")]
+pub async fn channels(realtime: Arc<Realtime>, _: Admin) -> Json<Value> {
     let (mut seen, mut all) = (realtime.hub.seen(), Vec::new());
     for (name, on, present) in realtime.hub.busy() {
         let s = seen.remove(&name).unwrap_or_default();
@@ -55,14 +53,8 @@ pub async fn channels(State(realtime): RealtimeState, _: Admin) -> Json<Value> {
 
 /// `GET …/live/{channel}`: one channel with its listeners, its last messages, and the rule that
 /// holds for it.
-pub async fn channel(
-    State(realtime): RealtimeState,
-    admin: Admin,
-    headers: HeaderMap,
-    uri: Uri,
-    Path(name): Path<String>,
-    Query(asked): Query<HistoryQuery>,
-) -> Result<Json<Value>> {
+#[get("/realtime/v1/manage/live/{channel}")]
+pub async fn channel(realtime: Arc<Realtime>, admin: Admin, headers: HeaderMap, uri: Uri, Path(name): Path<String>, Query(asked): Query<HistoryQuery>) -> Result<Json<Value>> {
     let who = Identity::new(&realtime.app, admin.0.clone(), &headers, &uri);
     let rules = realtime.rules.load();
     let (rule, configured) = (rules.of(&name), rules.configured(&name).is_some());
@@ -97,11 +89,8 @@ pub async fn channel(
 }
 
 /// `DELETE …/live/{channel}/subscribers/{id}`: takes one connection off a channel.
-pub async fn remove(
-    State(realtime): RealtimeState,
-    _: Admin,
-    Path((name, id)): Path<(String, String)>,
-) -> Result<StatusCode> {
+#[delete("/realtime/v1/manage/live/{channel}/subscribers/{id}")]
+pub async fn remove(realtime: Arc<Realtime>, _: Admin, Path((name, id)): Path<(String, String)>) -> Result<Status> {
     let conn = realtime
         .hub
         .listeners(&name)
@@ -109,19 +98,16 @@ pub async fn remove(
         .find(|c| c.id == id)
         .ok_or_else(|| Error::not_found("It is not on this channel any more."))?;
     take_off_channel(&realtime, &conn, &name);
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `DELETE …/live/{channel}/subscribers`: takes everyone off a channel.
-pub async fn clear(
-    State(realtime): RealtimeState,
-    _: Admin,
-    Path(name): Path<String>,
-) -> StatusCode {
+#[delete("/realtime/v1/manage/live/{channel}/subscribers")]
+pub async fn clear(realtime: Arc<Realtime>, _: Admin, Path(name): Path<String>) -> Status {
     for conn in realtime.hub.listeners(&name) {
         take_off_channel(&realtime, &conn, &name);
     }
-    StatusCode::NO_CONTENT
+    Status::NO_CONTENT
 }
 
 /// Takes a connection off a channel, and tells it so.
@@ -135,6 +121,7 @@ fn take_off_channel(realtime: &Realtime, conn: &Connection, name: &str) {
 }
 
 /// `GET …/activity`: the last things that were told, the newest first.
-pub async fn activity(State(realtime): RealtimeState, _: Admin) -> Json<Value> {
+#[get("/realtime/v1/manage/activity")]
+pub async fn activity(realtime: Arc<Realtime>, _: Admin) -> Json<Value> {
     Json(json!({"deliveries": realtime.hub.recent(), "errors": []}))
 }

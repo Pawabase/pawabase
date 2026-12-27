@@ -1,11 +1,8 @@
 //! People, as Studio and the project's own servers see and change them.
 
+use ax1s_http::{Query, Status, delete, get, patch, post, routes};
+use crate::engine::{Json};
 use crate::engine::{Admin, Error, Result, app::audit, events::Events};
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,6 +31,7 @@ pub struct FindUsers {
 }
 
 /// `GET /auth/v1/manage/users`: a page of people, newest first.
+#[get("/auth/v1/manage/users")]
 pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Result<Json<Value>> {
     let (page, per_page) = find.paging.read();
     let q = find.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
@@ -70,11 +68,8 @@ pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Re
 }
 
 /// `POST /auth/v1/manage/users`: makes one, without a mail.
-pub async fn create_user(
-    svc: Svc,
-    ctx: Admin,
-    Body(new): Body<UserChange>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/manage/users")]
+pub async fn create_user(svc: Svc, ctx: Admin, Body(new): Body<UserChange>) -> Result<(Status, Json<Value>)> {
     new.check()?;
     let settings = svc.settings().await?;
     let email = users::email(new.email.as_deref().unwrap_or_default())?;
@@ -117,21 +112,18 @@ pub async fn create_user(
     let user = User::by_id(&tx, &user.id).await?.ok_or_else(nobody)?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok((StatusCode::CREATED, Json(user.admin_view())))
+    Ok((Status::CREATED, Json(user.admin_view())))
 }
 
 /// `GET /auth/v1/manage/users/{id}`: one of them.
-pub async fn read_user(svc: Svc, _: Admin, Path(id): Path<String>) -> Result<Json<Value>> {
+#[get("/auth/v1/manage/users/{id}")]
+pub async fn read_user(svc: Svc, _: Admin, id: String) -> Result<Json<Value>> {
     Ok(Json(User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(nobody)?.admin_view()))
 }
 
 /// `PATCH /auth/v1/manage/users/{id}`: changes one. A new password or a block ends their sessions.
-pub async fn change_user(
-    svc: Svc,
-    ctx: Admin,
-    Path(id): Path<String>,
-    Body(change): Body<UserChange>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/manage/users/{id}")]
+pub async fn change_user(svc: Svc, ctx: Admin, id: String, Body(change): Body<UserChange>) -> Result<Json<Value>> {
     change.check()?;
     let settings = svc.settings().await?;
     let before = User::by_id(&svc.app.db().await?, &id).await?.ok_or_else(nobody)?;
@@ -253,7 +245,8 @@ pub async fn change_user(
 }
 
 /// `DELETE /auth/v1/manage/users/{id}`: deletes one, with everything that is theirs here.
-pub async fn delete_user(svc: Svc, ctx: Admin, Path(id): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/manage/users/{id}")]
+pub async fn delete_user(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
     let mut client = svc.app.db().await?;
     let tx = client.transaction().await?;
     let over = sessions::end_all(&tx, &id).await?;
@@ -269,5 +262,5 @@ pub async fn delete_user(svc: Svc, ctx: Admin, Path(id): Path<String>) -> Result
     drop(client);
     svc.ended(over).await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

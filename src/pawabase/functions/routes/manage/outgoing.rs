@@ -1,14 +1,13 @@
 //! `/webhooks/v1/manage/outgoing`: the addresses that are told what happens here.
 
+use ax1s_http::{Query, Status, delete, get, patch, post};
+use crate::engine::{Json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::app::audit;
 use crate::engine::jobs::{Jobs, NewJob};
 use crate::engine::{Admin, App, Error, Result};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,12 +52,8 @@ pub struct Asked {
     pub q: Option<String>,
 }
 /// `GET …/outgoing`: a page of them.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(page): Query<Page>,
-    Query(asked): Query<Asked>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/outgoing")]
+pub async fn list(app: Arc<App>, _: Admin, Query(page): Query<Page>, Query(asked): Query<Asked>) -> Result<Json<Value>> {
     let mut filters = Filters::default();
     filters.add("position(lower($) IN lower(e.url || ' ' || e.description)) > 0", asked.q);
     Ok(Json(
@@ -73,11 +68,8 @@ pub async fn list(
 }
 
 /// `POST …/outgoing`: adds an address. Its secret is in this answer and never shown again.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(new): Json<New>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/webhooks/v1/manage/outgoing")]
+pub async fn create(app: Arc<App>, ctx: Admin, Json(new): Json<New>) -> Result<(Status, Json<Value>)> {
     check_endpoint(&app, Some(&new.url), Some(&new.events), Some(&new.description))?;
     let (id, secret) = (crate::engine::id(), new_secret());
     // one without a name goes by its id, which no one had to think up and so is not checked
@@ -113,24 +105,17 @@ pub async fn create(
     of(&app)?.changed(&app, LISTENING).await?;
     let mut made = find_endpoint(&app, &id).await?;
     made["secret"] = secret.into();
-    Ok((StatusCode::CREATED, Json(made)))
+    Ok((Status::CREATED, Json(made)))
 }
 
 /// `GET …/outgoing/{id}`: one, by its id or its name.
-pub async fn get(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[get("/webhooks/v1/manage/outgoing/{id}")]
+pub async fn get(app: Arc<App>, _: Admin, id: String) -> Result<Json<Value>> {
     Ok(Json(find_endpoint(&app, &id).await?))
 }
 /// `PATCH …/outgoing/{id}`.
-pub async fn change(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-    Json(new): Json<Change>,
-) -> Result<Json<Value>> {
+#[patch("/webhooks/v1/manage/outgoing/{id}")]
+pub async fn change(app: Arc<App>, ctx: Admin, id: String, Json(new): Json<Change>) -> Result<Json<Value>> {
     check_endpoint(&app, new.url.as_deref(), new.events.as_deref(), new.description.as_deref())?;
     let (header_names, sealed) = sealed_headers(&app, new.headers.as_ref())?;
     let client = app.db().await?;
@@ -171,11 +156,8 @@ pub async fn change(
 }
 
 /// `DELETE …/outgoing/{id}`: also cancels what still waits to be sent to it.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<StatusCode> {
+#[delete("/webhooks/v1/manage/outgoing/{id}")]
+pub async fn remove(app: Arc<App>, ctx: Admin, id: String) -> Result<Status> {
     find_endpoint(&app, &id).await?;
     let mut client = app.db().await?;
     let tx = client.transaction().await?;
@@ -189,16 +171,13 @@ pub async fn remove(
     audit(&tx, &ctx, "webhook.deleted", &id, json!({})).await?;
     tx.commit().await?;
     of(&app)?.changed(&app, LISTENING).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `POST …/outgoing/{id}/rotate`: a new secret signs from now on. For a day the old one signs as
 /// well, so the receiver can change over without missing a message.
-pub async fn rotate(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
+#[post("/webhooks/v1/manage/outgoing/{id}/rotate")]
+pub async fn rotate(app: Arc<App>, ctx: Admin, id: String) -> Result<Json<Value>> {
     find_endpoint(&app, &id).await?;
     let (client, secret) = (app.db().await?, new_secret());
     let until: DateTime<Utc> = client
@@ -214,11 +193,8 @@ pub async fn rotate(
 }
 
 /// `POST …/outgoing/{id}/test`: sends a message that says hello, once.
-pub async fn test(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Path(id): Path<String>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/webhooks/v1/manage/outgoing/{id}/test")]
+pub async fn test(app: Arc<App>, _: Admin, id: String) -> Result<(Status, Json<Value>)> {
     if find_endpoint(&app, &id).await?["enabled"] != true {
         return Err(Error::conflict("Turn the webhook on first.").code("turned_off"));
     }
@@ -233,5 +209,5 @@ pub async fn test(
     };
     let made = Jobs::enqueue(&app.db().await?, &job).await?;
     app.jobs.wake();
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": made}))))
+    Ok((Status::ACCEPTED, Json(json!({"id": made}))))
 }

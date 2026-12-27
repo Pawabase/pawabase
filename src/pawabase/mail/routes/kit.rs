@@ -1,15 +1,17 @@
 //! The kit templates share: brand, palettes, blocks and folders.
 
+use ax1s_http::{get, put};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result, app::audit};
-use axum::{Json, extract::State};
 use serde_json::{Value, json};
 
 use crate::mail::templates::{KIT, Kit};
 
 /// `GET /mail/v1/manage/mail/kit`: an empty kit when none was saved.
-pub async fn kit(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
+#[get("/mail/v1/manage/mail/kit")]
+pub async fn kit(app: Arc<App>, _: Admin) -> Result<Json<Value>> {
     Ok(Json(
         app.db()
             .await?
@@ -23,11 +25,8 @@ pub async fn kit(State(app): State<Arc<App>>, _: Admin) -> Result<Json<Value>> {
 }
 
 /// `PUT /mail/v1/manage/mail/kit`: replaces it.
-pub async fn save_kit(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(kit): Json<Kit>,
-) -> Result<Json<Value>> {
+#[put("/mail/v1/manage/mail/kit")]
+pub async fn save_kit(app: Arc<App>, ctx: Admin, Json(kit): Json<Kit>) -> Result<Json<Value>> {
     let client = app.db().await?;
     let made = client
         .query_one(

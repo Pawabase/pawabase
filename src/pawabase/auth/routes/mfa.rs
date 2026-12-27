@@ -1,8 +1,9 @@
 //! The second step: an authenticator app, codes by email, and recovery codes for when both are
 //! gone.
 
+use ax1s_http::{get, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result, events::Events};
-use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,6 +45,7 @@ pub struct Complete {
 }
 
 /// `GET /auth/v1/mfa`: what someone has, and what they can set up.
+#[get("/auth/v1/mfa")]
 pub async fn status(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let client = svc.app.db().await?;
@@ -67,11 +69,13 @@ pub async fn status(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
 }
 
 /// `POST /auth/v1/mfa/totp/enroll`: starts setting up an app.
+#[post("/auth/v1/mfa/totp/enroll")]
 pub async fn enroll(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     start(svc, ctx, "totp").await
 }
 
 /// `POST /auth/v1/mfa/email/enroll`: starts setting up codes by email.
+#[post("/auth/v1/mfa/email/enroll")]
 pub async fn enroll_email(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     start(svc, ctx, "email").await
 }
@@ -87,6 +91,7 @@ pub async fn start(svc: Svc, ctx: Ctx, method: &str) -> Result<Json<Value>> {
 
 /// `POST /auth/v1/mfa/totp/verify`: the first code: from now on it counts. Recovery codes come back
 /// when there were none.
+#[post("/auth/v1/mfa/totp/verify")]
 pub async fn confirm(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     let mut client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
@@ -103,6 +108,7 @@ pub async fn confirm(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json
 
 /// `POST /auth/v1/mfa/verify`: someone already signed in shows their second step. The next token
 /// says so.
+#[post("/auth/v1/mfa/verify")]
 pub async fn step_up(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
@@ -114,6 +120,7 @@ pub async fn step_up(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json
 }
 
 /// `POST /auth/v1/mfa/challenge`: sends a code for a sign-in that waits.
+#[post("/auth/v1/mfa/challenge")]
 pub async fn send_code(svc: Svc, ctx: Ctx, Body(sent): Body<Asked>) -> Result<Json<Value>> {
     svc.slow(&ctx, "mail", 10)?;
     let client = svc.app.db().await?;
@@ -130,6 +137,7 @@ pub async fn send_code(svc: Svc, ctx: Ctx, Body(sent): Body<Asked>) -> Result<Js
 
 /// `POST /auth/v1/mfa/setup/start`: as enrolling, for someone who must set one up before they get
 /// in.
+#[post("/auth/v1/mfa/setup/start")]
 pub async fn setup_start(svc: Svc, ctx: Ctx, Body(sent): Body<Start>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
     let settings = svc.settings().await?;
@@ -139,6 +147,7 @@ pub async fn setup_start(svc: Svc, ctx: Ctx, Body(sent): Body<Start>) -> Result<
 }
 
 /// `POST /auth/v1/mfa/setup/complete`: the first code, and the end of that sign-in.
+#[post("/auth/v1/mfa/setup/complete")]
 pub async fn setup_complete(svc: Svc, ctx: Ctx, Body(sent): Body<Complete>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signin", 30)?;
     let mut client = svc.app.db().await?;
@@ -167,6 +176,7 @@ pub async fn setup_complete(svc: Svc, ctx: Ctx, Body(sent): Body<Complete>) -> R
 }
 
 /// `POST /auth/v1/mfa/disable`: takes the second step away; it has to be shown once more.
+#[post("/auth/v1/mfa/disable")]
 pub async fn disable(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     let mut client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
@@ -185,11 +195,8 @@ pub async fn disable(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json
 }
 
 /// `POST /auth/v1/mfa/recovery-codes`: a new set. A recovery code cannot make new ones.
-pub async fn new_recovery_codes(
-    svc: Svc,
-    ctx: Ctx,
-    Body(sent): Body<Given>,
-) -> Result<Json<Value>> {
+#[post("/auth/v1/mfa/recovery-codes")]
+pub async fn new_recovery_codes(svc: Svc, ctx: Ctx, Body(sent): Body<Given>) -> Result<Json<Value>> {
     let mut client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
     if sent.code.trim().replace(' ', "").len() != 6 {

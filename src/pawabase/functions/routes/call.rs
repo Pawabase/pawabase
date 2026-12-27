@@ -1,13 +1,11 @@
 //! `/functions/v1/{name}`: calling a function.
 
+use ax1s_http::{Path, Request, Response, Status, any};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::crypto::sha256;
 use crate::engine::{App, Credential, Ctx, Error, Open, Result};
-use axum::Json;
-use axum::extract::{Path, Request, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use bytes::Bytes;
@@ -37,21 +35,13 @@ struct Later {
     retries: Option<i32>,
 }
 /// Calls a function at its own address.
-pub async fn bare(
-    state: State<Arc<App>>,
-    ctx: Open,
-    Path(name): Path<String>,
-    request: Request,
-) -> Result<Response> {
+#[any("/functions/v1/{name}")]
+pub async fn bare(state: Arc<App>, ctx: Open, name: String, request: Request) -> Result<Response> {
     call(state, ctx, name, request).await
 }
 /// Calls a function at an address under its own: the rest is the function's to read.
-pub async fn deeper(
-    state: State<Arc<App>>,
-    ctx: Open,
-    Path((name, _)): Path<(String, String)>,
-    request: Request,
-) -> Result<Response> {
+#[any("/functions/v1/{name}/{*rest}")]
+pub async fn deeper(state: Arc<App>, ctx: Open, Path((name, _)): Path<(String, String)>, request: Request) -> Result<Response> {
     call(state, ctx, name, request).await
 }
 /// Runs a function and answers with what it answered, or puts the run in the queue.
@@ -71,9 +61,9 @@ async fn call(
         && (parts.headers.get("x-pawabase-queue").is_some_and(|v| v == "1")
             || later.queue.as_deref() == Some("1"));
     let most = if queued { MOST_QUEUED } else { MOST_BODY }.min(app.settings.max_body);
-    let body = axum::body::to_bytes(body, most).await.map_err(|_| {
+    let body = body.bytes(most).await.map_err(|_| {
         Error::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
+            Status::PAYLOAD_TOO_LARGE,
             "too_large",
             format!(
                 "A function takes at most {} MB{}.",
@@ -164,7 +154,7 @@ async fn put_off(
         depth: ctx.depth,
     };
     Ok((
-        StatusCode::ACCEPTED,
+        Status::ACCEPTED,
         Json(
             queue::put(app, function, json!({"request": request, "caller": ctx.caller}), ask)
                 .await?,

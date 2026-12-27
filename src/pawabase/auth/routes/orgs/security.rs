@@ -1,10 +1,8 @@
 //! How members must sign in, and what happened.
 
+use ax1s_http::{Query, get, patch};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{
-    Json,
-    extract::{Path, Query},
-};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,12 +19,8 @@ pub struct Security {
 }
 
 /// `PATCH /auth/v1/orgs/{slug}/security`: changes that.
-pub async fn security(
-    svc: Svc,
-    ctx: Ctx,
-    Path(slug): Path<String>,
-    Body(sent): Body<Security>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/orgs/{slug}/security")]
+pub async fn security(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Security>) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:security.manage")).await?;
     // whoever turns it on without a second step of their own locks themselves out
     if sent.require_mfa && ctx.user()?.aal != "aal2" {
@@ -62,12 +56,8 @@ pub struct Audit {
 
 /// `GET /auth/v1/orgs/{slug}/audit`: what happened, newest first. `next` is the `before` of the
 /// page after it.
-pub async fn audit(
-    svc: Svc,
-    ctx: Ctx,
-    Path(slug): Path<String>,
-    Query(find): Query<Audit>,
-) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}/audit")]
+pub async fn audit(svc: Svc, ctx: Ctx, slug: String, Query(find): Query<Audit>) -> Result<Json<Value>> {
     let place = Place::enter(&svc, &ctx, &slug, Some(orgs::AUDIT.0)).await?;
     let limit = find.limit.unwrap_or(50).clamp(1, 200);
     let rows = place

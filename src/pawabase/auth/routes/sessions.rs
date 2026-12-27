@@ -1,7 +1,8 @@
 //! Where someone is signed in, and what happened to their account.
 
+use ax1s_http::{Status, delete, get};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{Json, extract::Path, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/sessions`: where one is signed in now.
+#[get("/auth/v1/sessions")]
 pub async fn my_sessions(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
@@ -21,7 +23,8 @@ pub async fn my_sessions(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
 }
 
 /// `DELETE /auth/v1/sessions/{id}`: signs out somewhere else.
-pub async fn end_session(svc: Svc, ctx: Ctx, Path(id): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/sessions/{id}")]
+pub async fn end_session(svc: Svc, ctx: Ctx, id: String) -> Result<Status> {
     let client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;
     let over = sessions::end(&client, "user_id = $1 AND id = $2", &[&user.id, &id]).await?;
@@ -31,10 +34,11 @@ pub async fn end_session(svc: Svc, ctx: Ctx, Path(id): Path<String>) -> Result<S
     history::note(&client, &ctx, true, Entry::of("sign_out", "other", &user)).await?;
     drop(client);
     svc.ended(over).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }
 
 /// `GET /auth/v1/history`: the last 50 things that happened to one's account.
+#[get("/auth/v1/history")]
 pub async fn my_history(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let client = svc.app.db().await?;
     let user = svc.me(&client, &ctx).await?;

@@ -1,7 +1,7 @@
 //! A bucket as it is stored in `files.buckets`, and what it accepts.
 
+use ax1s_http::{Status};
 use crate::engine::{Error, Result, policy::Cond};
-use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio_postgres::Row;
@@ -145,7 +145,7 @@ impl Bucket {
         }
         if !self.takes(content_type) {
             return Err(Error::new(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                Status::UNSUPPORTED_MEDIA_TYPE,
                 "type_not_accepted",
                 format!("This bucket does not take files of the type {content_type}."),
             )
@@ -159,7 +159,7 @@ impl Bucket {
 /// show.
 pub(crate) fn too_large(most: i64) -> Error {
     Error::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
+        Status::PAYLOAD_TOO_LARGE,
         "file_too_large",
         format!("The file is larger than the {most} bytes allowed here."),
     )

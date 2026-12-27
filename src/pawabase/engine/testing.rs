@@ -3,14 +3,9 @@
 //! Only there with the feature `testing`. The tests need a Postgres at `TEST_POSTGRES`; how to
 //! start one is in `docs/BUILDING.md`.
 
+use ax1s_http::{Body, HeaderMap, Request, Status};
 use std::{env, net::Ipv4Addr, sync::Arc, time::Duration};
 
-use axum::{
-    Router,
-    body::{Body, to_bytes},
-    http::{HeaderMap, Request, StatusCode},
-    middleware::from_fn_with_state,
-};
 use serde_json::Value;
 use tokio_postgres::NoTls;
 use tower::ServiceExt;
@@ -101,7 +96,7 @@ pub struct Client {
 
 #[derive(Debug)]
 pub struct Answer {
-    pub status: StatusCode,
+    pub status: Status,
     pub headers: HeaderMap,
     pub body: Vec<u8>,
 }

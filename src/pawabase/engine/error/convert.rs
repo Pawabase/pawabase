@@ -1,6 +1,6 @@
 //! Other libraries' errors as ours.
 
-use axum::http::StatusCode;
+use ax1s_http::{Status};
 use deadpool_postgres::PoolError;
 use serde_json::json;
 use tokio_postgres::error::DbError;
@@ -60,7 +60,7 @@ impl From<tokio_postgres::Error> for Error {
             }
             // query_canceled: statement_timeout
             "57014" => {
-                Self::new(StatusCode::GATEWAY_TIMEOUT, "too_slow", "The query took too long.")
+                Self::new(Status::GATEWAY_TIMEOUT, "too_slow", "The query took too long.")
             }
             // serialization_failure, deadlock_detected
             "40001" | "40P01" => Self::conflict("Two changes met. Try again.").code("try_again"),
@@ -78,7 +78,7 @@ impl From<tokio_postgres::Error> for Error {
 }
 
 fn not_valid(message: impl Into<String>) -> Error {
-    Error::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed", message)
+    Error::new(Status::UNPROCESSABLE_ENTITY, "validation_failed", message)
 }
 
 /// Adds which field, or which constraint, it is about.

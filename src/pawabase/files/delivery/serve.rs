@@ -1,11 +1,7 @@
 //! Puts an answer together out of a file, what was asked, and the bytes in the store.
 
+use ax1s_http::{Body, HeaderMap, HeaderValue, Response, Status, header};
 use crate::engine::{Error, Result};
-use axum::{
-    body::Body,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::Response,
-};
 use chrono::SubsecRound;
 
 use crate::files::{
@@ -48,13 +44,13 @@ impl Files {
         response.headers_mut().insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
         if text(header::IF_MATCH).is_some_and(|list| !names_etag(list, &object.etag)) {
             return Err(Error::new(
-                StatusCode::PRECONDITION_FAILED,
+                Status::PRECONDITION_FAILED,
                 "changed",
                 "The file is not the one you know.",
             ));
         }
         if is_unchanged(asked, &object.etag, object.updated_at) {
-            *response.status_mut() = StatusCode::NOT_MODIFIED;
+            *response.status_mut() = Status::NOT_MODIFIED;
             return Ok(response);
         }
         // a part of another version is of no use
@@ -70,7 +66,7 @@ impl Files {
         let (first, length) = match part {
             RequestedRange::Whole => (0, size),
             RequestedRange::From(first, last) => {
-                *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+                *response.status_mut() = Status::PARTIAL_CONTENT;
                 response.headers_mut().insert(
                     header::CONTENT_RANGE,
                     HeaderValue::from_str(&format!("bytes {first}-{last}/{size}"))
@@ -80,7 +76,7 @@ impl Files {
             }
             RequestedRange::Nowhere => {
                 let mut refused = axum::response::IntoResponse::into_response(Error::new(
-                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    Status::RANGE_NOT_SATISFIABLE,
                     "no_such_range",
                     format!("The file has {size} bytes."),
                 ));
@@ -102,7 +98,7 @@ impl Files {
                     object.bucket, object.name, object.blob
                 ))
             })?;
-        *response.body_mut() = Body::from_stream(bytes);
+        *response.body_mut() = Body::stream(bytes);
         Ok(response)
     }
 }

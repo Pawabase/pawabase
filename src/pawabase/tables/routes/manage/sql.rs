@@ -4,6 +4,8 @@
 //! what it says: a role that has the project's tables and nothing of ours, on a connection that
 //! is thrown away.
 
+use ax1s_http::{post};
+use crate::engine::{Json};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -13,7 +15,6 @@ use crate::engine::{
     Admin, App, Error, Result,
     app::{Changed, audit},
 };
-use axum::{Json, extract::State};
 use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -37,11 +38,8 @@ pub struct RunRequest {
 /// ours.
 ///
 /// Without `write` nothing can change. What was run with `write` goes into the audit log.
-pub async fn run(
-    State(app): State<Arc<App>>,
-    ctx: Admin,
-    Json(body): Json<RunRequest>,
-) -> Result<Json<Value>> {
+#[post("/sql")]
+pub async fn run(app: Arc<App>, ctx: Admin, Json(body): Json<RunRequest>) -> Result<Json<Value>> {
     let sql = body.sql.trim().trim_end_matches(';').to_owned();
     if sql.is_empty() {
         return Err(Error::invalid("There is no SQL to run."));

@@ -3,11 +3,8 @@
 //! They hold tokens or are reached with one, so they are never cached, tell nobody where the
 //! browser came from, load nothing and cannot be framed.
 
+use ax1s_http::{Html, Redirect, Response, Status};
 use crate::engine::Error;
-use axum::{
-    http::StatusCode,
-    response::{Html, IntoResponse, Redirect, Response},
-};
 use serde_json::Value;
 
 use crate::auth::templates::escape;
@@ -74,7 +71,7 @@ fn private(mut response: Response) -> Response {
 }
 
 /// One page. `more` is HTML of ours; everything else is text.
-pub fn page(status: StatusCode, title: &str, words: &str, more: &str) -> Response {
+pub fn page(status: Status, title: &str, words: &str, more: &str) -> Response {
     let (title, words) = (escape(title), escape(words));
     let html = format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8>\

@@ -4,16 +4,11 @@
 //! `?width=200`, `object` always gives the bytes as they were stored. Who may do what is decided
 //! by the bucket's policies, never here.
 
+use ax1s_http::{Body, HeaderMap, Method, Path, Query, Request, Response, Status, delete, get, header, put};
+use crate::engine::{Json};
 use std::collections::HashMap;
 
 use crate::engine::{Ctx, Open, Result};
-use axum::{
-    Json,
-    body::Body,
-    extract::{Path, Query, Request, State},
-    http::{HeaderMap, Method, StatusCode, header},
-    response::Response,
-};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -51,27 +46,15 @@ pub fn download_name(asked: Option<String>) -> Option<String> {
 
 /// `GET /storage/v1/object/{bucket}/{key}`: the file as it was stored. Works without a key when
 /// the bucket is public.
-pub async fn read(
-    State(files): FilesState,
-    ctx: Open,
-    Path((bucket, key)): FilePath,
-    Query(asked): Query<DownloadQuery>,
-    method: Method,
-    headers: HeaderMap,
-) -> Result<Response> {
+#[get("/storage/v1/object/{bucket}/{*key}")]
+pub async fn read(files: Arc<Files>, ctx: Open, Path((bucket, key)): FilePath, Query(asked): Query<DownloadQuery>, method: Method, headers: HeaderMap) -> Result<Response> {
     files.send(&ctx, &bucket, &key, asked, None, method, &headers).await
 }
 
 /// `GET /storage/v1/files/{bucket}/{key}`: the same, and pictures in another size:
 /// `?width=200&format=auto`.
-pub async fn read_transformed(
-    State(files): FilesState,
-    ctx: Open,
-    Path((bucket, key)): FilePath,
-    Query(mut query): Query<HashMap<String, String>>,
-    method: Method,
-    headers: HeaderMap,
-) -> Result<Response> {
+#[get("/storage/v1/files/{bucket}/{*key}")]
+pub async fn read_transformed(files: Arc<Files>, ctx: Open, Path((bucket, key)): FilePath, Query(mut query): Query<HashMap<String, String>>, method: Method, headers: HeaderMap) -> Result<Response> {
     let wish = Transform::read(&query)?;
     files
         .send(
@@ -123,12 +106,8 @@ impl Files {
 /// The policy is asked up to three times: before the bytes when it does not depend on them, once
 /// they are here, and again inside the transaction that gives the file its name, because the
 /// file in that place may have changed meanwhile.
-pub async fn put(
-    State(files): FilesState,
-    ctx: Ctx,
-    Path((bucket, key)): FilePath,
-    request: Request<Body>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[put("/storage/v1/object/{bucket}/{*key}")]
+pub async fn put(files: Arc<Files>, ctx: Ctx, Path((bucket, key)): FilePath, request: Request<Body>) -> Result<(Status, Json<Value>)> {
     names::check_file_name(&key)?;
     let bucket = files.bucket(&bucket).await?;
     let judge = AccessCheck::new(&files.app, &ctx);
@@ -151,16 +130,13 @@ pub async fn put(
         upload.check(&files, None).await?;
     }
     let object = files.take(upload, request).await?;
-    Ok((StatusCode::CREATED, Json(object.stored(&files))))
+    Ok((Status::CREATED, Json(object.stored(&files))))
 }
 
 /// `DELETE /storage/v1/object/{bucket}/{key}`: the row goes now, its bytes a little later, for
 /// those still reading them.
-pub async fn delete(
-    State(files): FilesState,
-    ctx: Ctx,
-    Path((bucket, key)): FilePath,
-) -> Result<StatusCode> {
+#[delete("/storage/v1/object/{bucket}/{*key}")]
+pub async fn delete(files: Arc<Files>, ctx: Ctx, Path((bucket, key)): FilePath) -> Result<Status> {
     names::check_file_name(&key)?;
     let bucket = files.bucket(&bucket).await?;
     let judge = AccessCheck::new(&files.app, &ctx);
@@ -176,5 +152,5 @@ pub async fn delete(
     files.let_go(&tx, &object.blob).await?;
     tx.commit().await?;
     files.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

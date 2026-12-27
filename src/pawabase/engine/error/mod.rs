@@ -6,20 +6,17 @@
 
 mod convert;
 
+use ax1s_http::{HeaderValue, IntoResponse, Response, Status};
+use crate::engine::{Json};
 use std::fmt;
 
-use axum::{
-    Json,
-    http::{HeaderValue, StatusCode, header::RETRY_AFTER},
-    response::{IntoResponse, Response},
-};
 use serde_json::{Value, json};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug)]
 pub struct Error {
-    pub status: StatusCode,
+    pub status: Status,
     pub code: &'static str,
     pub message: String,
     /// More for programs, for example which field it is about.
@@ -29,46 +26,46 @@ pub struct Error {
 }
 
 impl Error {
-    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(status: Status, code: &'static str, message: impl Into<String>) -> Self {
         Self { status, code, message: message.into(), details: None, retry_after: None }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+        Self::new(Status::BAD_REQUEST, "invalid_request", message)
     }
 
     pub fn unauthorized(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", message)
+        Self::new(Status::UNAUTHORIZED, "unauthorized", message)
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+        Self::new(Status::FORBIDDEN, "forbidden", message)
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::NOT_FOUND, "not_found", message)
+        Self::new(Status::NOT_FOUND, "not_found", message)
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, "conflict", message)
+        Self::new(Status::CONFLICT, "conflict", message)
     }
 
     pub fn too_many(message: impl Into<String>, retry_after: u64) -> Self {
         Self {
             retry_after: Some(retry_after),
-            ..Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limit_exceeded", message)
+            ..Self::new(Status::TOO_MANY_REQUESTS, "rate_limit_exceeded", message)
         }
     }
 
     pub fn unavailable(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
+        Self::new(Status::SERVICE_UNAVAILABLE, "unavailable", message)
     }
 
     /// Something of ours broke: it is logged, and the caller is told nothing about it.
     pub fn internal(cause: impl fmt::Display) -> Self {
         tracing::error!(error = %cause, "request failed");
         Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
+            Status::INTERNAL_SERVER_ERROR,
             "internal",
             "Something went wrong on our side.",
         )

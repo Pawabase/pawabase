@@ -1,11 +1,8 @@
 //! Guests: accounts without an address, that can become full ones.
 
+use ax1s_http::{Response, Status, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result};
-use axum::{
-    Json,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,6 +15,7 @@ use crate::auth::{
 };
 
 /// `POST /auth/v1/anonymous`: an account without an address, for trying an app out.
+#[post("/auth/v1/anonymous")]
 pub async fn anonymous(svc: Svc, ctx: Ctx) -> Result<Response> {
     svc.slow(&ctx, "guest", 10)?;
     let settings = svc.settings().await?;
@@ -48,7 +46,7 @@ pub async fn anonymous(svc: Svc, ctx: Ctx) -> Result<Response> {
     drop(client);
     svc.app.events.wake();
     Ok((
-        StatusCode::CREATED,
+        Status::CREATED,
         Json(
             svc.sign_in(&ctx, &user, Proof { method: "anonymous", aal: "aal1", org: None }).await?,
         ),
@@ -66,6 +64,7 @@ pub struct Upgrade {
 }
 
 /// `POST /auth/v1/anonymous/upgrade`: a guest gives an address, and keeps everything they have.
+#[post("/auth/v1/anonymous/upgrade")]
 pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Json<Value>> {
     svc.slow(&ctx, "signup", 20)?;
     let settings = svc.settings().await?;

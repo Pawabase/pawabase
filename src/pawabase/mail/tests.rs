@@ -1,9 +1,9 @@
 //! What must hold for mail as a whole: escaping, limits, holding back, and whose password goes
 //! where.
 
+use ax1s_http::{Status};
 use crate::engine::testing::{self, Client, SECRET};
 use crate::mail::templates::fill;
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 #[test]
@@ -69,8 +69,8 @@ async fn a_message_from_asking_to_the_log() {
     .await;
     assert_eq!((status.as_u16(), &waits["status"]), (201, &json!("scheduled")));
     let cancel = format!("/mail/v1/manage/mail/log/{}/cancel", waits["id"].as_str().unwrap());
-    assert_eq!(ask("POST", &cancel, json!({})).await.0, StatusCode::OK);
-    assert_eq!(ask("POST", &cancel, json!({})).await.0, StatusCode::CONFLICT);
+    assert_eq!(ask("POST", &cancel, json!({})).await.0, Status::OK);
+    assert_eq!(ask("POST", &cancel, json!({})).await.0, Status::CONFLICT);
 
     // a password stays with the server it was given for, and is never shown
     let provider = "/mail/v1/manage/mail/provider";
@@ -115,7 +115,7 @@ async fn a_message_from_asking_to_the_log() {
         ask("POST", "/mail/v1/manage/mail/send", json!({"to": "a@example.com", "text": "t"}))
             .await
             .0,
-        StatusCode::BAD_GATEWAY
+        Status::BAD_GATEWAY
     );
 
     // events need the right signature
@@ -123,6 +123,6 @@ async fn a_message_from_asking_to_the_log() {
         .await;
     assert_eq!(
         ask("POST", "/mail/v1/hooks/sendly", json!({"type": "message.delivered"})).await.0,
-        StatusCode::UNAUTHORIZED
+        Status::UNAUTHORIZED
     );
 }

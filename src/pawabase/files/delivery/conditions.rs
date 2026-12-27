@@ -1,7 +1,7 @@
 //! What the request says it has already, and which part it wants: `Range`, `If-None-Match` and
 //! their kin.
 
-use axum::http::{HeaderMap, HeaderValue, header};
+use ax1s_http::{HeaderMap, HeaderValue, header};
 use chrono::{DateTime, SubsecRound, Utc};
 
 /// Which part of a file was asked for, both ends included.

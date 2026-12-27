@@ -1,12 +1,10 @@
 //! Who changed what in the project.
 
+use ax1s_http::{Query, get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Result};
-use axum::{
-    Json,
-    extract::{Query, State},
-};
 use serde_json::{Value, json};
 
 use super::query::{Asked, number, word};
@@ -15,11 +13,8 @@ use crate::control::store::audit;
 /// `GET /control/v1/audit?page&per_page&action&actor&q`
 ///
 /// `action` is how the action starts: `key.` finds `key.created` and `key.revoked`.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Asked,
-) -> Result<Json<Value>> {
+#[get("/control/v1/audit")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<Value>> {
     let page = number(&query, "page", 1, 100_000);
     let per_page = number(&query, "per_page", 25, 200);
     let (data, total) = audit::list(

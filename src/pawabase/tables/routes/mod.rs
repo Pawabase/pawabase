@@ -8,33 +8,33 @@ pub mod manage;
 pub mod rows;
 pub mod similar;
 
+use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
 use crate::engine::App;
-use axum::{
-    Router,
-    routing::{get, post},
-};
 
 /// Builds the router.
 ///
 /// The two halves are nested apart, so that a table can never answer for an address under
 /// `manage`. That is also why no table may be called `manage` or `batch`.
-pub fn router() -> Router<Arc<App>> {
-    Router::new().nest("/rest/v1/manage", manage::routes()).nest("/rest/v1", data())
+pub fn router() -> Routes {
+    routes![
+    ]
 }
 
 /// The rows of tables, for apps and the people who use them. Each table's policies decide.
-fn data() -> Router<Arc<App>> {
-    Router::new()
+fn data() -> Routes {
+    routes![
         // several changes at once
-        .route("/batch", post(batch::run))
+        batch::run,
         // the rows of one table
-        .route("/{table}", get(rows::list).post(rows::create))
-        .route("/{table}/similar", post(similar::similar))
+        rows::list,
+        rows::create,
+        similar::similar,
         // one row
-        .route(
-            "/{table}/{id}",
-            get(rows::one).patch(rows::change).put(rows::replace).delete(rows::remove),
-        )
+        rows::one,
+        rows::change,
+        rows::replace,
+        rows::remove,
+    ]
 }

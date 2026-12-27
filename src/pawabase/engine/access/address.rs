@@ -1,8 +1,8 @@
 //! The address a request came from.
 
+use ax1s_http::{HeaderMap};
 use std::net::IpAddr;
 
-use axum::http::HeaderMap;
 
 /// The address of whoever asked.
 ///

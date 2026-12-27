@@ -1,7 +1,8 @@
 //! Organizations themselves.
 
+use ax1s_http::{Status, delete, get, patch, post};
+use crate::engine::{Json};
 use crate::engine::{Ctx, Error, Result, events::Events};
-use axum::{Json, extract::Path, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ use crate::auth::{
 };
 
 /// `GET /auth/v1/orgs`: the ones someone is in.
+#[get("/auth/v1/orgs")]
 pub async fn list(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
     let settings = svc.settings().await?;
     let client = svc.app.db().await?;
@@ -45,11 +47,8 @@ pub struct New {
 }
 
 /// `POST /auth/v1/orgs`: makes one; whoever does is its owner.
-pub async fn create(
-    svc: Svc,
-    ctx: Ctx,
-    Body(sent): Body<New>,
-) -> Result<(StatusCode, Json<Value>)> {
+#[post("/auth/v1/orgs")]
+pub async fn create(svc: Svc, ctx: Ctx, Body(sent): Body<New>) -> Result<(Status, Json<Value>)> {
     let settings = svc.settings().await?;
     if !settings.orgs.create {
         return Err(Error::forbidden("Only the project's own servers make organizations here.")
@@ -103,11 +102,12 @@ pub async fn create(
         .ok_or_else(not_there)?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok((StatusCode::CREATED, Json(access.view())))
+    Ok((Status::CREATED, Json(access.view())))
 }
 
 /// `GET /auth/v1/orgs/{slug}`: one of them, with what the reader may do in it.
-pub async fn read(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Json<Value>> {
+#[get("/auth/v1/orgs/{slug}")]
+pub async fn read(svc: Svc, ctx: Ctx, slug: String) -> Result<Json<Value>> {
     Ok(Json(Place::enter(&svc, &ctx, &slug, None).await?.access.view()))
 }
 
@@ -119,12 +119,8 @@ pub struct Change {
 }
 
 /// `PATCH /auth/v1/orgs/{slug}`: changes its name or data.
-pub async fn update(
-    svc: Svc,
-    ctx: Ctx,
-    Path(slug): Path<String>,
-    Body(sent): Body<Change>,
-) -> Result<Json<Value>> {
+#[patch("/auth/v1/orgs/{slug}")]
+pub async fn update(svc: Svc, ctx: Ctx, slug: String, Body(sent): Body<Change>) -> Result<Json<Value>> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:update")).await?;
     let name = sent.name.as_deref().map(title).transpose()?;
     if let Some(metadata) = &sent.metadata {
@@ -156,7 +152,8 @@ pub async fn update(
 }
 
 /// `DELETE /auth/v1/orgs/{slug}`: deletes it, with everything in it.
-pub async fn delete(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<StatusCode> {
+#[delete("/auth/v1/orgs/{slug}")]
+pub async fn delete(svc: Svc, ctx: Ctx, slug: String) -> Result<Status> {
     let mut place = Place::enter(&svc, &ctx, &slug, Some("org:delete")).await?;
     svc.second_step(&ctx, &place.user)?;
     let tx = place.client.transaction().await?;
@@ -172,5 +169,5 @@ pub async fn delete(svc: Svc, ctx: Ctx, Path(slug): Path<String>) -> Result<Stat
     .await?;
     tx.commit().await?;
     svc.app.events.wake();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Status::NO_CONTENT)
 }

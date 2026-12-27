@@ -1,7 +1,7 @@
 //! What an upload is, and whether it may end up where it is meant to go.
 
+use ax1s_http::{Status};
 use crate::engine::{Error, Result};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::files::{
@@ -50,7 +50,7 @@ impl Upload<'_> {
         }
         if old.is_some() && self.only_new {
             return Err(Error::new(
-                StatusCode::PRECONDITION_FAILED,
+                Status::PRECONDITION_FAILED,
                 "already_exists",
                 "There is a file with that name already.",
             ));
@@ -98,7 +98,7 @@ impl Upload<'_> {
         let plain = |t: &str| t.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
         match &self.only {
             Some(only) if plain(only) != plain(content_type) => Err(Error::new(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                Status::UNSUPPORTED_MEDIA_TYPE,
                 "type_not_accepted",
                 format!("This link takes a file of the type {only}."),
             )),

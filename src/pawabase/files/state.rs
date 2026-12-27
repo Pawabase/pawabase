@@ -13,7 +13,6 @@ use std::{
 
 use crate::engine::App;
 use arc_swap::ArcSwap;
-use axum::extract::State;
 use tokio::sync::{Notify, Semaphore};
 
 use crate::files::{buckets::cache::Buckets, store::Store};

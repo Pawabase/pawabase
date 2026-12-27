@@ -29,10 +29,10 @@ mod schema;
 mod store;
 mod write;
 
+use ax1s_http::{Options, options};
 use std::sync::Arc;
 
 use crate::engine::{App, db::Migrations};
-use axum::Router;
 
 /// The schema `tablo`. The names are what the database remembers, so neither they nor what they
 /// run may change once released.
@@ -41,6 +41,6 @@ pub const MIGRATIONS: Migrations =
 
 /// Gives back the addresses of the data API. It needs nothing at the start: the tables are read
 /// from the project's catalog at each request.
-pub async fn install(_: &Arc<App>) -> anyhow::Result<Router<Arc<App>>> {
+pub async fn install(_: &Arc<App>) -> anyhow::Result<Options> {
     Ok(routes::router())
 }

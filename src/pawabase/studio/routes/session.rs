@@ -1,12 +1,10 @@
 //! What Studio needs before it can show a page: how it is run, signing in, and what this project is.
 
+use ax1s_http::{HeaderMap, Response, Status, get, post};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Open, Result};
-use axum::Json;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,7 +25,8 @@ fn origin(app: &App) -> String {
     app.settings.public_url.clone()
 }
 /// `GET /config.json`: read by the pages before anyone signed in, so it says nothing that is not public.
-pub async fn config(State(app): State<Arc<App>>) -> Result<Json<Value>> {
+#[get("/config.json")]
+pub async fn config(app: Arc<App>) -> Result<Json<Value>> {
     Ok(Json(json!({"mode": "self-hosted", "project": name(&app).await?, "apiUrl": origin(&app)})))
 }
 /// What the sign-in page sends. Its form has only a password; other programs may say whose it is.
@@ -38,11 +37,8 @@ pub struct SignIn {
     pub email: Option<String>,
 }
 /// Studio asks for a password alone: it is the admin's whose it is.
-pub async fn sign_in(
-    State(app): State<Arc<App>>,
-    ctx: Open,
-    Json(sent): Json<SignIn>,
-) -> Result<Response> {
+#[post("/session")]
+pub async fn sign_in(app: Arc<App>, ctx: Open, Json(sent): Json<SignIn>) -> Result<Response> {
     let emails: Vec<String> = match sent.email {
         Some(email) => vec![email],
         None => app
@@ -56,7 +52,7 @@ pub async fn sign_in(
     };
     if emails.is_empty() {
         return Ok((
-            StatusCode::CONFLICT,
+            Status::CONFLICT,
             Json(json!({
                 "error": "no_admin",
                 "message": "Nobody can use Studio yet. Set ADMIN_EMAIL and \
@@ -87,7 +83,7 @@ pub async fn sign_in(
                 .into_response());
             }
             Err(error) => {
-                let stop = error.status == StatusCode::TOO_MANY_REQUESTS;
+                let stop = error.status == Status::TOO_MANY_REQUESTS;
                 last = Some(error);
                 if stop {
                     break;
@@ -95,15 +91,15 @@ pub async fn sign_in(
             }
         }
     }
-    let slow = last.is_some_and(|e| e.status == StatusCode::TOO_MANY_REQUESTS);
+    let slow = last.is_some_and(|e| e.status == Status::TOO_MANY_REQUESTS);
     Ok(if slow {
         (
-            StatusCode::TOO_MANY_REQUESTS,
+            Status::TOO_MANY_REQUESTS,
             Json(json!({"error": "slow_down", "message": "Too many tries. Wait a minute."})),
         )
     } else {
         (
-            StatusCode::UNAUTHORIZED,
+            Status::UNAUTHORIZED,
             Json(json!({"error": "wrong_password", "message": "That password is not right."})),
         )
     }
@@ -134,10 +130,12 @@ pub async fn session(studio: &Studio) -> Result<Value> {
 }
 
 /// `GET /studio/session`.
-pub async fn session_route(State(app): State<Arc<App>>, ctx: Admin) -> Result<Json<Value>> {
+#[get("/studio/session")]
+pub async fn session_route(app: Arc<App>, ctx: Admin) -> Result<Json<Value>> {
     Ok(Json(session(&Studio { app, ctx: ctx.0 }).await?))
 }
 /// `GET /studio/realtime/ticket`: what the browser opens its live connection with.
+#[get("/studio/realtime/ticket")]
 pub async fn ticket(ctx: Admin, headers: HeaderMap) -> Result<Json<Value>> {
     // Studio's token is what opens its socket too
     let token = headers

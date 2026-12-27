@@ -7,13 +7,11 @@
 mod api;
 mod asks;
 
+use ax1s_http::{IntoResponse, Request, Response};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{App, Error, Result};
-use axum::body::to_bytes;
-use axum::extract::Request;
-use axum::response::{IntoResponse, Response};
-use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
@@ -55,7 +53,7 @@ async fn answer(app: &Arc<App>, request: Request) -> Result<Response> {
         return forward(app, &call, &parts, body, to, true).await;
     }
     let body =
-        to_bytes(body, wire::LARGEST).await.map_err(|_| Error::invalid("That is too large."))?;
+        body.bytes(wire::LARGEST).await.map_err(|_| Error::invalid("That is too large."))?;
     Ok(Json(match path.as_str() {
         "/can" => is_allowed(app, &call, read(&body)?)?,
         "/sql" => run_sql(app, &call, read(&body)?).await?,

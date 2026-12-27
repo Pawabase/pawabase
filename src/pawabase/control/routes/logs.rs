@@ -1,12 +1,10 @@
 //! The request log, newest first.
 
+use ax1s_http::{Query, get};
+use crate::engine::{Json};
 use std::sync::Arc;
 
 use crate::engine::{Admin, App, Error, Result};
-use axum::{
-    Json,
-    extract::{Query, State},
-};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
@@ -16,11 +14,8 @@ use crate::control::store::requests::{self, Wanted};
 /// `GET /control/v1/logs?limit&before&since&status&level&service&method&q`
 ///
 /// A page ends with `next`: the id to send as `before` for the page after it.
-pub async fn list(
-    State(app): State<Arc<App>>,
-    _: Admin,
-    Query(query): Asked,
-) -> Result<Json<Value>> {
+#[get("/control/v1/logs")]
+pub async fn list(app: Arc<App>, _: Admin, Query(query): Asked) -> Result<Json<Value>> {
     let wanted = Wanted {
         before: word(&query, "before").and_then(|id| id.parse().ok()),
         since: word(&query, "since").map(time).transpose()?,
