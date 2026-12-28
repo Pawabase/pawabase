@@ -59,7 +59,8 @@ impl Project {
     }
 
     async fn sign_up(&self, name: &str) -> Answer {
-        let who = json!({"email": format!("{name}@example.com"), "password": "correct horse battery"});
+        let who =
+            json!({"email": format!("{name}@example.com"), "password": "correct horse battery"});
         self.visitor.post("/auth/v1/signup", who).await
     }
 }
@@ -134,7 +135,13 @@ async fn messages_stop_at_the_plan_and_are_kept_over_a_restart() {
 
     // Of a month before there is nothing, and the month is not mixed up with this one.
     let old = p.cloud.get("/ops/v1/manage/plan-usage?month=2020-01").await.json();
-    assert!(old["data"].as_array().unwrap().iter().all(|r| r["limit"] != "max_realtime_messages_per_month" || r["used"] == 0));
+    assert!(
+        old["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["limit"] != "max_realtime_messages_per_month" || r["used"] == 0)
+    );
 
     // Another start of the program knows the plan and what was used.
     let again = App::open(p.app.settings.clone(), parts::MIGRATIONS).await.unwrap();
