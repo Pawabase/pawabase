@@ -1,0 +1,119 @@
+# Pawabase on your own server. Run ./pawabase.sh, not this file by hand: it writes .env first.
+name: ${NAME:-pawabase}
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    command: ["postgres",
+              "-c", "max_connections=${PG_MAX_CONNECTIONS:-60}",
+              "-c", "shared_buffers=${PG_SHARED_BUFFERS:-128MB}",
+              "-c", "effective_cache_size=${PG_CACHE:-768MB}",
+              "-c", "work_mem=8MB", "-c", "maintenance_work_mem=64MB", "-c", "jit=off",
+              "-c", "random_page_cost=1.1", "-c", "wal_compression=on", "-c", "max_wal_size=1GB",
+              "-c", "checkpoint_timeout=15min", "-c", "log_min_duration_statement=500",
+              "-c", "log_parameter_max_length=0"]
+    environment:
+      POSTGRES_DB: pawabase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./pawabase.sh setup first}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pawabase"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+    shm_size: 128m
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *logging
+    networks: [inside]
+
+  pawabase:
+    image: pawabase/pawabase:${PAWABASE_VERSION:?run ./pawabase.sh setup first}
+    depends_on: {postgres: {condition: service_healthy}}
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/pawabase
+      LISTEN: 0.0.0.0:8000
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8000}:8000"]
+    volumes: [data:/data]
+    tmpfs: ["/tmp:size=256m"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    restart: unless-stopped
+    logging: *logging
+    networks: [inside, outside]
+
+  # A copy of the database and the files, every BACKUP_EVERY_HOURS, in ./backups
+  backups:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    depends_on: {postgres: {condition: service_healthy}}
+    entrypoint: ["/bin/bash", "/scripts/backup.sh"]
+    command: ["loop"]
+    environment: &backup-env
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: pawabase
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PAWABASE_SECRET: ${PAWABASE_SECRET:?run ./pawabase.sh setup first}
+      PAWABASE_VERSION: ${PAWABASE_VERSION}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+      BACKUP_OWNER: ${BACKUP_OWNER:-0:0}
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backups:/backups
+      - data:/data:ro
+    healthcheck:
+      test: ["CMD", "/bin/bash", "/scripts/backup.sh", "check"]
+      interval: 10m
+      timeout: 10s
+      start_period: 5m
+    stop_grace_period: 10s
+    restart: unless-stopped
+    logging: *logging
+    networks: [inside]
+
+  # Only used by ./pawabase.sh restore
+  restore:
+    profiles: [tools]
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    entrypoint: ["/bin/bash", "/scripts/restore.sh"]
+    environment: *backup-env
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backups:/backups:ro
+      - data:/data
+    networks: [inside]
+
+  # HTTPS for your domain, with a certificate fetched and renewed by itself
+  https:
+    profiles: [https]
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    depends_on: {pawabase: {condition: service_healthy}}
+    environment: {DOMAIN: "${DOMAIN:-localhost}"}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    logging: *logging
+    networks: [outside]
+
+networks:
+  inside: {internal: true}  # the database reaches nothing and nothing outside reaches it
+  outside: {}
+
+volumes:
+  db: {}
+  data: {}
+  caddy-data: {}
+  caddy-config: {}

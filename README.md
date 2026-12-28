@@ -165,14 +165,14 @@ Pawabase is one program and one Postgres database. That is the whole list. We ga
 You only need Docker.
 
 ```sh
-git clone https://github.com/Pawabase/pawabase && cd pawabase
-./setup.sh
-IMAGE=pawabase/pawabase:2.1.1 docker compose up -d
+git clone https://github.com/Pawabase/pawabase && cd pawabase/self-hosted
+./pawabase.sh setup
+./pawabase.sh up
 ```
 
-Open <http://localhost:8000> and sign in with the `ADMIN_PASSWORD` that `setup.sh` put in `.env`. The address, project and key your app needs are under **Connect**. That's your backend. Go and build something.
+Open <http://localhost:8000> and sign in with the `ADMIN_PASSWORD` in `self-hosted/.env`. The address, project and key your app needs are under **Connect**. That's your backend. Go and build something.
 
-Putting it on a real server? [Settings](docs/SETTINGS.md) covers HTTPS, file storage and email.
+Putting it on a real server? [Self-hosted](self-hosted/README.md) covers HTTPS, backups and upgrades, and [Settings](docs/SETTINGS.md) every setting.
 
 ## Don't want to run it yourself?
 
