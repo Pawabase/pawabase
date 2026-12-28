@@ -47,9 +47,8 @@ pub async fn around(app: &Arc<App>, log: &Arc<Log>, routes: Options) -> Result<O
     };
 
     let (log, app_) = (log.clone(), app.clone());
-    let watch = move |request: Request, next: Next| {
-        watch::watch(app_.clone(), log.clone(), request, next)
-    };
+    let watch =
+        move |request: Request, next: Next| watch::watch(app_.clone(), log.clone(), request, next);
     // The first is the outermost.
     Ok(Options::new()
         .wrap(watch)
