@@ -1,6 +1,6 @@
 # Settings
 
-They go in `.env`. `./setup.sh` writes one with everything that is needed.
+They go in `.env`. `self-hosted/pawabase.sh setup` writes one with everything that is needed.
 
 ## On a server
 

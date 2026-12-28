@@ -29,6 +29,16 @@ The certificate is fetched and renewed for you. Without a domain, Pawabase liste
 Keep a copy of `.env` somewhere safe. `PAWABASE_SECRET` in it unlocks everything secret in the database, and a backup
 cannot be restored without it.
 
+## Coming from the old `setup.sh`
+
+Your data is in the Compose project `pawabase-core`. Keep it: copy the old `.env` into this folder, add these two
+lines to it, and run `./pawabase.sh up`.
+
+```bash
+NAME=pawabase-core
+PAWABASE_VERSION=2.1.1
+```
+
 ## Deploy a function
 
 ```bash

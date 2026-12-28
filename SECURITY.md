@@ -13,7 +13,7 @@ instance. A leaked default, a missing check or a weak token are all in scope.
 
 ## Running an instance safely
 
-- Keep `.env` private: it holds the secret that seals the database, and the keys. `./setup.sh` makes fresh ones; never use the same ones for two instances.
-- Postgres has no open port in `compose.yml`. Keep it that way.
+- Keep `.env` private: it holds the secret that seals the database, and the keys. `self-hosted/pawabase.sh setup` makes fresh ones; never use the same ones for two instances.
+- Postgres has no open port in `self-hosted/compose.yml`. Keep it that way.
 - Serve HTTPS: with a proxy in front, or with `TLS_LISTEN`. The README says how.
 - Update regularly.
