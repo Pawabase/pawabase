@@ -1,11 +1,12 @@
-# A tag such as 2.0.0 builds the image for both kinds of processor and puts it on Docker Hub.
+# A tag such as 2.0.0 builds two images for both kinds of processor and puts them on Docker Hub:
+# pawabase/core (the program) and pawabase/pawabase (the program with Postgres inside).
 # `latest` is not moved: it is still the Python version, and there is no way from that one to this.
 name: release
 on:
   push: {tags: ["[0-9]+.[0-9]+.[0-9]+"]}
 
 permissions: {contents: write}
-env: {IMAGE: pawabase/pawabase}
+env: {IMAGE: pawabase/pawabase, CORE: pawabase/core}
 
 jobs:
   build:
@@ -27,6 +28,15 @@ jobs:
           push: true
           provenance: false
           build-args: JOBS=4
+          tags: ${{ env.CORE }}:${{ github.ref_name }}-${{ matrix.arch }}
+      # Postgres added around the image just pushed; nothing is compiled again.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.all
+          push: true
+          provenance: false
+          build-args: CORE=${{ env.CORE }}:${{ github.ref_name }}-${{ matrix.arch }}
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}-${{ matrix.arch }}
 
   # Studio as Pawabase Cloud serves it: plain files, which Cloud takes from the release by its version.
@@ -51,12 +61,17 @@ jobs:
         with: {name: studio-cloud}
       - uses: docker/login-action@v3
         with: {username: "${{ secrets.DOCKERHUB_USERNAME }}", password: "${{ secrets.DOCKERHUB_TOKEN }}"}
-      - run: docker buildx imagetools create -t $IMAGE:$TAG $IMAGE:$TAG-amd64 $IMAGE:$TAG-arm64
+      - run: |
+          for image in $CORE $IMAGE; do
+            docker buildx imagetools create -t $image:$TAG $image:$TAG-amd64 $image:$TAG-arm64
+          done
+          # 2.2.0 was only published as one image. self-hosted/ now asks for core, so it is there too.
+          docker buildx imagetools inspect $CORE:2.2.0 >/dev/null 2>&1 || docker buildx imagetools create -t $CORE:2.2.0 $IMAGE:2.2.0
         env: {TAG: "${{ github.ref_name }}"}
       # The notes are what CHANGELOG.md says about this version.
       - run: |
           awk -v v="$TAG" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
           grep -q . notes.md || echo "One program beside Postgres. There is no upgrade from 1.x." > notes.md
-          printf '\nImage: `docker pull %s:%s`\n' "$IMAGE" "$TAG" >> notes.md
+          printf '\nWith Postgres inside: `docker pull %s:%s`\nBring your own Postgres: `docker pull %s:%s`\n' "$IMAGE" "$TAG" "$CORE" "$TAG" >> notes.md
           gh release create "$TAG" studio-cloud.tar.gz -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes-file notes.md
         env: {TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}"}

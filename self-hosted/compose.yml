@@ -34,7 +34,7 @@ services:
     networks: [inside]
 
   pawabase:
-    image: pawabase/pawabase:${PAWABASE_VERSION:?run ./pawabase.sh setup first}
+    image: pawabase/core:${PAWABASE_VERSION:?run ./pawabase.sh setup first}
     depends_on: {postgres: {condition: service_healthy}}
     env_file: .env
     environment:

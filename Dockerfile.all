@@ -1,0 +1,22 @@
+# pawabase/pawabase: Pawabase with Postgres inside. Built from pawabase/core, so nothing is compiled twice.
+#   docker build -t pawabase/core . && docker build -f Dockerfile.all --build-arg CORE=pawabase/core -t pawabase/pawabase .
+ARG CORE=pawabase/core
+FROM ${CORE} AS core
+
+# bookworm, as the program is built on it
+FROM pgvector/pgvector:pg16-bookworm
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home /data pawabase && install -d -o pawabase -g pawabase /data
+COPY --from=core /usr/local/bin/pawabase /usr/local/bin/esbuild /usr/local/bin/
+COPY --from=core /app /app
+COPY self-hosted/start.sh /usr/local/bin/pawabase-start
+ENV DATA=/data STUDIO=/app/studio FUNCTIONS_RUNNER=/app/runner.wasm ESBUILD=/usr/local/bin/esbuild
+# One user for both, so nothing needs root and a volume from an earlier version is read as it is.
+USER pawabase
+VOLUME /data
+EXPOSE 8000
+# the Postgres image stops with SIGINT; the start script stops both itself
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=10s --timeout=4s --start-period=90s --start-interval=1s CMD ["pawabase-start", "health"]
+ENTRYPOINT ["pawabase-start"]
+CMD []
