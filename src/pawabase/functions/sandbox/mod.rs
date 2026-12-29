@@ -2,7 +2,7 @@
 //!
 //! Every call of a function gets a sandbox of its own, made for that call and thrown away after it.
 //!
-//! One component (`runner.wasm`, made from the folder `runner/`) runs every function. A call brings
+//! One component (`runner.wasm`, made from the folder `runners/javascript/`) runs every function. A call brings
 //! the function's code with it, so deploying needs no restart and one function never sees another's
 //! code or values.
 //!
@@ -14,7 +14,7 @@
 //! # use crate::functions::sandbox::{Host, Limits, Sandbox, pack};
 //! # async fn example(host: Arc<dyn Host>) -> anyhow::Result<()> {
 //! let sandbox = Sandbox::load(
-//!     Path::new("runner/runner.wasm"),
+//!     Path::new("runners/javascript/runner.wasm"),
 //!     Path::new("data/compiled"),
 //!     Limits::default(),
 //! )

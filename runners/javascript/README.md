@@ -1,4 +1,4 @@
-# runner
+# JavaScript runner
 
 `runner.wasm` is the one program every function runs in: a JavaScript engine (StarlingMonkey, through Spin's build tools) with our code around it. Core gives
 it a call as one message (`sandbox::pack`: the head as JSON, the function's code, the request's body); it loads the code, calls it with a web `Request` and the
@@ -23,7 +23,7 @@ What the context asks for goes to `http://pawabase.internal`, which the sandbox 
 Needed only when something here changed. With Node 22 or later:
 
 ```sh
-cd runner
+cd runners/javascript
 npm ci
 npm run build                      # writes dist/runner.wasm
 cp dist/runner.wasm runner.wasm    # this is the file that is committed

@@ -32,7 +32,7 @@ async fn load(limits: Limits) -> Sandbox {
     let _one = ONE.lock().await;
     pawabase::engine::crypto::choose_tls();
     Sandbox::load(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/runner/runner.wasm").as_ref(),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/runners/javascript/runner.wasm").as_ref(),
         &kept(),
         limits,
     )

@@ -102,7 +102,7 @@ fn functions(cpus: usize) -> Result<Functions> {
         // Most of the time a function waits for something, so more than there are processors.
         at_once: read("FUNCTIONS_AT_ONCE", (cpus * 8).clamp(8, 64))?,
         private_network: read("FUNCTIONS_PRIVATE_NETWORK", false)?,
-        runner: text_or("FUNCTIONS_RUNNER", "runner/runner.wasm").into(),
+        runner: text_or("FUNCTIONS_RUNNER", "runners/javascript/runner.wasm").into(),
         esbuild: text_or("ESBUILD", "esbuild").into(),
     })
 }
