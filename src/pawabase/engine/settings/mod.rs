@@ -69,7 +69,7 @@ pub struct Functions {
     pub at_once: usize,
     /// Whether they may ask addresses that are not on the open internet, for development.
     pub private_network: bool,
-    /// The WebAssembly program they run in (`runner/`).
+    /// The WebAssembly program they run in (`runners/javascript/`).
     pub runner: PathBuf,
     pub esbuild: PathBuf,
 }

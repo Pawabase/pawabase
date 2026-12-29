@@ -16,7 +16,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY src ./src
 COPY examples ./examples
-COPY runner/runner.wasm ./runner/runner.wasm
+COPY runners/javascript/runner.wasm ./runners/javascript/runner.wasm
 ARG JOBS=6
 # Cargo goes by the time of a file. One changed while an earlier image was being built would seem old.
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git --mount=type=cache,target=/src/target \
@@ -27,7 +27,7 @@ FROM debian:bookworm-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /data pawabase && install -d -o pawabase -g pawabase /data
 COPY --from=web /usr/local/bin/esbuild /usr/local/bin/esbuild
-COPY --from=build /src/runner/runner.wasm /app/runner.wasm
+COPY --from=build /src/runners/javascript/runner.wasm /app/runner.wasm
 COPY --from=web /studio/dist/client /app/studio
 COPY --from=build /pawabase /usr/local/bin/pawabase
 ENV DATA=/data STUDIO=/app/studio FUNCTIONS_RUNNER=/app/runner.wasm ESBUILD=/usr/local/bin/esbuild

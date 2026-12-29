@@ -1,4 +1,4 @@
-//! How a call is handed to the runner. `runner/src/index.js` reads what is written here, so the two
+//! How a call is handed to the runner. `runners/javascript/src/index.js` reads what is written here, so the two
 //! must be changed together, and `runner.wasm` built again.
 
 use bytes::Bytes;

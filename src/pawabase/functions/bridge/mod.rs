@@ -1,5 +1,5 @@
 //! Where a running function asks for things: `pawabase`, `admin`, `can`, `sql`, `cache`, `emit`,
-//! `queue` (runner/src/context.js).
+//! `queue` (runners/javascript/src/context.js).
 //!
 //! Every call has a word of its own that stops working when it ends, and what that word opens is
 //! decided here: the code holds no key and no password.

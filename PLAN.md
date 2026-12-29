@@ -95,7 +95,7 @@ pawabase-core/
   tests/                  one file or folder for each part; common/ for what they share
   examples/               the AX1S shop
   bench/                  AX1S compare/, outside the workspace
-  runner/                 stays: the JavaScript around a function
+  runners/javascript/     stays: the JavaScript around a function
   studio/                 stays: the dashboard, in TypeScript
   docs/                   ARCHITECTURE, BUILDING, API
 ```

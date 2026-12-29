@@ -21,7 +21,7 @@ One Rust program and Postgres. The program is started twice: as `pawabase` it is
 ```text
 crates/ax1s/   AX1S: small packages for any program. They know nothing of Pawabase
 src/pawabase/  the program, in one crate
-runner/        the JavaScript that runs inside a sandbox around someone's function
+runners/       one folder per runtime; javascript/ is the JavaScript that runs inside a sandbox around someone's function
 studio/        the dashboard, in TypeScript
 tests/         each part, from the outside
 ```

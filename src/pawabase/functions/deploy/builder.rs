@@ -26,7 +26,7 @@ const INSTALL: Duration = Duration::from_secs(90);
 /// esbuild takes a good part of a small machine.
 const AT_ONCE: usize = 2;
 
-/// What the runner brings itself (runner/src/node.js): not looked for on npm.
+/// What the runner brings itself (runners/javascript/src/node/index.js): not looked for on npm.
 const NODE: [&str; 43] = [
     "assert",
     "assert/strict",

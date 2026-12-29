@@ -56,7 +56,7 @@ pub fn settings(name: &str) -> Settings {
             at_once: 8,
             // The services tests ask are on this machine.
             private_network: true,
-            runner: concat!(env!("CARGO_MANIFEST_DIR"), "/runner/runner.wasm").into(),
+            runner: concat!(env!("CARGO_MANIFEST_DIR"), "/runners/javascript/runner.wasm").into(),
             esbuild: env::var("ESBUILD").unwrap_or_else(|_| "esbuild".into()).into(),
         },
         storage: Storage::default(),

@@ -5,8 +5,8 @@ node_modules/
 .DS_Store
 /data/
 studio/dist/
-runner/build/
-runner/dist/
+runners/javascript/build/
+runners/javascript/dist/
 bench/Cargo.lock
 bench/target/
 *.sqlite*
