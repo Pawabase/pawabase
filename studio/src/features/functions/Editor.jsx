@@ -30,7 +30,7 @@ async function tidy(editor) {
   return editor.state.doc.toString();
 }
 
-/** A function's code, one file at a time: `path` names it, and each keeps its own cursor and undo history. `problems` are what stopped the last deploy in this file; ⌘S calls `onSave`. `tools` is given `format()`. */
+/** A function's code, one file at a time: `path` names it, and each keeps its own cursor and undo history. `problems` are what stopped the last deploy, each naming its file unless it is the main one; ⌘S calls `onSave`. `tools` is given `format()`. */
 export default function Editor({ path, paths, value, onChange, onSave, problems, tools }) {
   const host = useRef(null);
   const view = useRef(null);
@@ -82,14 +82,16 @@ export default function Editor({ path, paths, value, onChange, onSave, problems,
 
   useEffect(() => {
     const editor = view.current;
-    editor.dispatch(setDiagnostics(editor.state, (problems || []).map((problem) => ({ ...placed(editor.state.doc, problem), severity: "error", message: problem.message }))));
+    editor.dispatch(setDiagnostics(editor.state, (problems || []).filter((p) => (p.file ?? "index.ts") === path).map((problem) => ({ ...placed(editor.state.doc, problem), severity: "error", message: problem.message }))));
   }, [problems, path]);
+
+  const here = problems?.filter((p) => (p.file ?? "index.ts") === path).length;
 
   return (
     <div className="absolute inset-0 flex flex-col" style={vsColours[useTheme()]}>
       <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-(--vs-page)" />
       <div className="flex h-[22px] flex-none items-center justify-end gap-4 border-t border-(--vs-barEdge) bg-(--vs-bar) px-3 text-2xs text-(--vs-text) tabular-nums">
-        {problems?.length > 0 && <span className="mr-auto">{problems.length} {problems.length === 1 ? "problem" : "problems"}</span>}
+        {here > 0 && <span className="mr-auto">{here} {here === 1 ? "problem" : "problems"}</span>}
         <span>Ln {at.line}, Col {at.column}{at.picked > 0 && ` (${at.picked} selected)`}</span>
         {!json && <button type="button" title="Format (⇧⌥F)" className="cursor-pointer border-0 bg-transparent p-0 text-inherit hover:underline" onClick={() => tidy(view.current)}>Format</button>}
         <span>Spaces: 2</span>

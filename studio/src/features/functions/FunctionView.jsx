@@ -62,7 +62,7 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
       return answer;
     } catch (error) {
       const found = error.body?.error?.details ?? error.body?.details ?? error.body?.detail;
-      if (error.status === 422 && Array.isArray(found)) { setProblems(found); setTab("code"); } else toast(error.message, "error");
+      if (error.status === 422 && Array.isArray(found)) { setProblems(found); setTab("code"); setPath(found[0]?.file ?? MAIN); } else toast(error.message, "error");
       return null;
     } finally {
       setBusy("");
@@ -115,7 +115,7 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
           <div className={cn("flex min-h-0 flex-1 max-tablet:flex-col", tab !== "code" && "hidden")}>
             <Files paths={paths} open={open} broken={(problems ?? []).map(inFile)} onOpen={setPath} onAdd={add} onRename={rename} onRemove={remove} />
             <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
-              <div className="relative min-h-0 flex-1"><Editor tools={tools} path={open} paths={[MAIN, ...paths]} value={docs[open]} onChange={write} onSave={deploy} problems={problems?.filter((p) => inFile(p) === open)} /></div>
+              <div className="relative min-h-0 flex-1"><Editor tools={tools} path={open} paths={[MAIN, ...paths]} value={docs[open]} onChange={write} onSave={deploy} problems={problems} /></div>
               {problems?.length > 0 && (
                 <ul className="m-0 max-h-32 flex-none list-none overflow-auto border-t border-line px-4 py-2 text-ui-sm text-danger">
                   {problems.map((p, i) => <li key={i}><Button variant="link" className="whitespace-normal text-left text-inherit!" onClick={() => setPath(inFile(p))}>{p.file ? `${p.file} ` : ""}{p.line ? `${p.file ? "line" : "Line"} ${p.line}: ` : p.file ? ": " : ""}{p.message}</Button></li>)}
