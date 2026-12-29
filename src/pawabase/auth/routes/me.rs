@@ -3,30 +3,44 @@
 use crate::engine::Json;
 use crate::engine::{Ctx, Error, Result, events::Events};
 use ax1s_db::sql;
-use ax1s_http::{get, patch};
+use ax1s_http::{get, patch, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::{
+    config::Settings,
     history::{self, Entry},
+    keys::KEY_SESSION,
     mail::not_too_many,
-    passwords::locked_out,
+    passwords::{keep_old, locked_out},
     service::{Body, Svc, unprocessable},
     sessions,
+    signup::phone,
     users::{self, User},
 };
 
 /// `GET /auth/v1/user`: who is signed in.
 #[get("/auth/v1/user")]
 pub async fn me(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
-    Ok(Json(own_view(&svc.me(&svc.app.db, &ctx).await?, &ctx)?))
+    let settings = svc.settings().await?;
+    let caller = ctx.user()?;
+    // a key of one's own may ask who it is
+    let user = if caller.session.starts_with(KEY_SESSION) {
+        User::by_id(&svc.app.db, &caller.id)
+            .await?
+            .ok_or_else(|| Error::unauthorized("This account is gone.").code("session_ended"))?
+    } else {
+        svc.me(&svc.app.db, &ctx).await?
+    };
+    Ok(Json(own_view(&settings, &user, &ctx)?))
 }
 
 /// Someone as they see themselves, with the session they are in.
-fn own_view(user: &User, ctx: &Ctx) -> Result<Value> {
+fn own_view(settings: &Settings, user: &User, ctx: &Ctx) -> Result<Value> {
     let (mut view, caller) = (user.view(), ctx.user()?);
     view["aal"] = json!(caller.aal);
     view["session_id"] = json!(caller.session);
+    view["terms_due"] = json!(settings.terms.due(user));
     Ok(view)
 }
 
@@ -36,6 +50,7 @@ pub struct Change {
     name: Option<String>,
     avatar_url: Option<String>,
     username: Option<String>,
+    phone: Option<String>,
     data: Option<Value>,
     password: Option<String>,
     current_password: Option<String>,
@@ -55,8 +70,37 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
     let name = sent.name.as_deref().map(users::name).transpose()?;
     let avatar = sent.avatar_url.as_deref().map(users::avatar).transpose()?;
     let username = sent.username.as_deref().map(users::username).transpose()?;
-    if let Some(data) = &sent.data {
-        users::metadata(data)?;
+    let data = match sent.data {
+        Some(data) => {
+            let given = users::metadata(&data)?.clone();
+            Some(Value::Object(settings.signup_form.update(given, &user.user_metadata)?))
+        }
+        None => None,
+    };
+    let phone = match sent.phone.as_deref().map(str::trim) {
+        None => None,
+        Some("") if settings.signup_form.signs_in_with("phone") => {
+            return Err(unprocessable("People sign in here with their phone number."));
+        }
+        Some("") => Some(None),
+        Some(given) => Some(Some(
+            phone(given).ok_or_else(|| unprocessable("A valid phone number is needed."))?,
+        )),
+    };
+    for (key, before, after) in [
+        ("name", Some(&user.name), name.as_deref()),
+        ("username", Some(&user.username), username.as_deref()),
+        ("phone", user.phone.as_ref(), phone.as_ref().map(|p| p.as_deref().unwrap_or_default())),
+    ] {
+        let locked = settings.signup_form.locked.iter().any(|l| l == key);
+        if locked
+            && after.is_some()
+            && before.is_some_and(|b| !b.is_empty())
+            && before.map(String::as_str) != after
+        {
+            return Err(Error::forbidden(format!("Only an administrator can change your {key}."))
+                .code("field_locked"));
+        }
     }
     let new_email = sent
         .email
@@ -76,9 +120,6 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
         not_too_many(&svc, email)?;
     }
     let mut hash = None;
-    if let Some(password) = &sent.password {
-        settings.password_policy.check(password, user.email.as_deref().unwrap_or_default())?;
-    }
     // either one takes the account over, so a token by itself is not enough
     if (sent.password.is_some() || new_email.is_some()) && user.password.is_some() {
         let about = user.email.as_deref().unwrap_or(&user.id);
@@ -104,14 +145,16 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
         svc.forgive("password", about);
     }
     if let Some(password) = &sent.password {
-        hash = Some(svc.passwords.hash(password).await?);
+        let email = user.email.as_deref().unwrap_or_default();
+        hash = Some(svc.new_hash(&settings, password, email, Some(&user)).await?);
     }
     let mut changed = Vec::new();
     for (yes, what) in [
         (name.is_some(), "name"),
         (avatar.is_some(), "avatar_url"),
         (username.is_some(), "username"),
-        (sent.data.is_some(), "user_metadata"),
+        (phone.is_some(), "phone"),
+        (data.is_some(), "user_metadata"),
         (hash.is_some(), "password"),
         (new_email.is_some(), "email (pending confirmation)"),
     ] {
@@ -121,19 +164,24 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
     }
     let db = &svc.app.db;
     let tx = db.begin().await?;
+    if hash.is_some() {
+        keep_old(&tx, &settings, &user.id).await?;
+    }
     // the password must still be the one that was checked
     let done = tx
         .run(sql!("UPDATE auth.users SET name = coalesce({name}, name), \
                 avatar_url = CASE WHEN {avatar.is_some()} THEN {avatar.flatten()} ELSE avatar_url END, \
-                username = coalesce({username}, username), user_metadata = user_metadata || \
-                coalesce({sent.data}::jsonb, '{{}}'), password = coalesce({hash}, password), \
+                username = coalesce({username}, username), \
+                phone = CASE WHEN {phone.is_some()} THEN {phone.clone().flatten()} ELSE phone END, user_metadata = user_metadata || \
+                coalesce({data}::jsonb, '{{}}'), password = coalesce({hash}, password), \
                 password_changed_at = CASE WHEN {hash}::text IS NOT NULL THEN now() ELSE \
                 password_changed_at END, updated_at = now() \
                 WHERE id = {user.id} AND ({hash}::text IS NULL OR password IS NOT DISTINCT FROM {user.password})"))
         .await
         .map_err(|e| {
             if e.code_str() == "unique" {
-                Error::conflict("That username is taken.").code("username_taken")
+                Error::conflict("Someone has that username or phone number already.")
+                    .code("already_exists")
             } else {
                 e.into()
             }
@@ -183,7 +231,25 @@ pub async fn change_me(svc: Svc, ctx: Ctx, Body(sent): Body<Change>) -> Result<J
     drop(db);
     svc.ended(over).await?;
     svc.app.events.wake();
-    let mut view = own_view(&svc.me(&svc.app.db, &ctx).await?, &ctx)?;
+    let mut view = own_view(&settings, &svc.me(&svc.app.db, &ctx).await?, &ctx)?;
     view["changed"] = json!(changed);
     Ok(Json(view))
+}
+
+/// `POST /auth/v1/user/terms`: whoever is signed in accepts the terms as they are now.
+#[post("/auth/v1/user/terms")]
+pub async fn accept_terms(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
+    let settings = svc.settings().await?;
+    let db = &svc.app.db;
+    let user = svc.me(db, &ctx).await?;
+    if let Some(consent) = settings.terms.consent() {
+        db.run(sql!(
+            "UPDATE auth.users SET app_metadata = app_metadata || \
+                jsonb_build_object('consent', {consent}::jsonb), updated_at = now() \
+                WHERE id = {user.id}"
+        ))
+        .await?;
+        history::note(db, &ctx, true, Entry::of("terms_accepted", "account", &user)).await?;
+    }
+    Ok(Json(own_view(&settings, &svc.me(db, &ctx).await?, &ctx)?))
 }

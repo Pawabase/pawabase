@@ -22,6 +22,9 @@ pub const POLICY: PasswordPolicy = PasswordPolicy {
     min_unique: 0,
     no_common: true,
     no_personal: false,
+    check_leaks: false,
+    history: 0,
+    max_age_days: 0,
 };
 
 /// A project without admins gets its first from the settings, or a code in the log that makes one.

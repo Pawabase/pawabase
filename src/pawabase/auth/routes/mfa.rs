@@ -62,7 +62,7 @@ pub async fn status(svc: Svc, ctx: Ctx) -> Result<Json<Value>> {
         "aal": ctx.user()?.aal,
         "factors": kinds(db, &user.id).await?,
         "methods": offered(&settings),
-        "required": settings.mfa.required,
+        "required": svc.needs_second_step(&settings, &user).await?,
         "recovery_codes_remaining": left,
     })))
 }

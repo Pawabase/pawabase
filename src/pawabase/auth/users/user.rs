@@ -3,6 +3,8 @@
 use crate::engine::{Caller, Error, Result};
 use ax1s_db::{Executor, Record, Sql};
 use chrono::{DateTime, Utc};
+
+use crate::auth::signup::{Form, phone};
 use serde_json::{Map, Value, json};
 
 /// Someone with an account, with everything their token and their profile need.
@@ -24,6 +26,8 @@ pub struct User {
     pub permissions: Vec<String>,
     pub mfa: bool,
     pub identities: Value,
+    pub phone: Option<String>,
+    pub password_changed_at: Option<DateTime<Utc>>,
 }
 
 impl User {
@@ -47,6 +51,8 @@ impl User {
             permissions: row.get(14),
             mfa: row.get(15),
             identities: row.get(16),
+            phone: row.get(17),
+            password_changed_at: row.get(18),
         }
     }
 
@@ -71,12 +77,32 @@ impl User {
             .map(Self::read))
     }
 
+    /// Whoever types this to sign in: an address, or a phone number or username where the project
+    /// takes those.
+    pub async fn by_login(db: &dyn Executor, form: &Form, given: &str) -> Result<Option<Self>> {
+        if given.contains('@') {
+            return Self::by_email(db, given).await;
+        }
+        for (what, column, value) in [
+            ("phone", "u.phone", phone(given)),
+            ("username", "lower(u.username)", Some(given.to_owned())),
+        ] {
+            let Some(value) = value.filter(|_| form.signs_in_with(what)) else { continue };
+            let sql = format!("{SELECT} WHERE {column} = $1");
+            if let Some(row) = db.maybe::<Record>(Sql::numbered(sql, &[&value])).await? {
+                return Ok(Some(Self::read(&row)));
+            }
+        }
+        Ok(None)
+    }
+
     /// As apps see them. The password's hash is not in it.
     pub fn view(&self) -> Value {
         json!({
             "id": self.id,
             "email": self.email.as_deref().unwrap_or_default(),
             "username": self.username,
+            "phone": self.phone,
             "name": self.name,
             "avatar_url": self.avatar_url,
             "email_verified": self.email_verified_at.is_some(),
@@ -114,6 +140,7 @@ impl User {
             aal: aal.into(),
             session: session.into(),
             claims: Map::new(),
+            profile: Map::new(),
         }
     }
 
@@ -139,4 +166,4 @@ pub const SELECT: &str = "SELECT u.id, u.email, u.username, u.name, u.avatar_url
     (SELECT coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'provider', \
     i.provider, 'email', i.email, 'last_sign_in_at', \
     i.last_sign_in_at) ORDER BY i.id), '[]') FROM auth.identities i WHERE \
-    i.user_id = u.id) FROM auth.users u ";
+    i.user_id = u.id), u.phone, u.password_changed_at FROM auth.users u ";

@@ -8,7 +8,7 @@ use crate::engine::{App, Result};
 const AT_ONCE: u64 = 5_000;
 
 /// Tables, and when a row in them is over.
-const OLD: [(&str, &str); 9] = [
+const OLD: [(&str, &str); 11] = [
     ("codes", "expires_at < now() - interval '1 hour'"),
     ("sessions", "expires_at < now() - interval '1 day'"),
     ("sessions", "ended_at < now() - interval '1 day'"),
@@ -17,6 +17,8 @@ const OLD: [(&str, &str); 9] = [
     ("org_audit", "created_at < now() - interval '365 days'"),
     ("org_invitations", "expires_at < now() - interval '30 days'"),
     ("admin_sessions", "expires_at < now()"),
+    ("devices", "last_seen_at < now() - interval '400 days'"),
+    ("keys", "least(revoked_at, expires_at) < now() - interval '90 days'"),
     // a guest nobody can sign in as any more
     (
         "users",

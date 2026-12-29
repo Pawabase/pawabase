@@ -71,6 +71,47 @@ impl Settings {
                 return wrong("hooks", "a function's name");
             }
         }
+        if self.password_policy.history > 24 {
+            return wrong("password_policy.history", "from 0 to 24");
+        }
+        if !(0..=3650).contains(&self.password_policy.max_age_days) {
+            return wrong("password_policy.max_age_days", "from 0 to 3650");
+        }
+        if !(0..=90).contains(&self.mfa.grace_days) {
+            return wrong("mfa.grace_days", "from 0 to 90");
+        }
+        for (field, value, least, most) in [
+            ("devices.remember_days", self.devices.remember_days, 0, 365),
+            ("devices.max_per_user", self.devices.max_per_user, 0, 100),
+            ("api_keys.max_per_user", self.api_keys.max_per_user, 1, 100),
+            ("api_keys.max_days", self.api_keys.max_days, 0, 3650),
+            ("machines.max_machines", self.machines.max_machines, 1, 1000),
+            ("machines.max_keys_per_machine", self.machines.max_keys_per_machine, 1, 50),
+            ("machines.max_days", self.machines.max_days, 0, 3650),
+            ("machines.token_minutes", self.machines.token_minutes, 1, 60),
+        ] {
+            if !(least..=most).contains(&value) {
+                return wrong(field, &format!("from {least} to {most}"));
+            }
+        }
+        if let Some(problem) = self.signup_form.problem() {
+            return wrong("signup_form", &problem);
+        }
+        if let Some(problem) = self.terms.problem() {
+            return wrong("terms", &problem);
+        }
+        if let Some(problem) = self.captcha.problem() {
+            return wrong("captcha", &problem);
+        }
+        let profiles = &self.token_profiles;
+        if let Some(problem) = profiles.iter().find_map(|p| p.problem()) {
+            return wrong("token_profiles", &problem);
+        }
+        if profiles.len() > 50
+            || (1..profiles.len()).any(|i| profiles[..i].iter().any(|p| p.name == profiles[i].name))
+        {
+            return wrong("token_profiles", "at most 50, each with a name of its own");
+        }
         Ok(())
     }
 }

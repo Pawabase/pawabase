@@ -13,6 +13,8 @@ pub struct UserChange {
     pub password: Option<String>,
     pub username: Option<String>,
     pub name: Option<String>,
+    /// An empty one takes the number away.
+    pub phone: Option<String>,
     pub avatar_url: Option<String>,
     pub roles: Option<Vec<String>>,
     pub app_metadata: Option<Value>,
@@ -36,11 +38,11 @@ impl UserChange {
         svc: &Svc,
         settings: &config::Settings,
         email: &str,
+        user: Option<&users::User>,
     ) -> Result<Option<String>> {
         let Some(password) = &self.password else {
             return Ok(None);
         };
-        settings.password_policy.check(password, email)?;
-        svc.passwords.hash(password).await.map(Some)
+        svc.new_hash(settings, password, email, user).await.map(Some)
     }
 }

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::auth::{
     codes, hooks,
     mail::{must_confirm, not_too_many},
+    orgs::Home,
     service::{Body, Svc},
     sessions::Proof,
     users::{self, New, User, full_account},
@@ -79,6 +80,9 @@ pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Js
     let redirect = settings.redirect(sent.redirect_to.as_deref())?;
     let name = sent.name.as_deref().map(users::name).transpose()?;
     settings.email_refused(&email)?;
+    if let Some(home) = Home::of(&svc.app.db, Some(&email)).await? {
+        home.allows("password")?;
+    }
     if let Some(password) = &sent.password {
         settings.password_policy.check(password, &email)?;
     }
@@ -95,7 +99,7 @@ pub async fn upgrade(svc: Svc, ctx: Ctx, Body(sent): Body<Upgrade>) -> Result<Js
     )
     .await?;
     let hash = match &sent.password {
-        Some(password) => Some(svc.passwords.hash(password).await?),
+        Some(password) => Some(svc.new_hash(&settings, password, &email, None).await?),
         None => None,
     };
     let db = &svc.app.db;

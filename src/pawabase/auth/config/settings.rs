@@ -4,7 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::auth::service::Svc;
+use crate::auth::{
+    captcha::Captcha,
+    profiles::TokenProfile,
+    service::Svc,
+    signup::{Form, Terms},
+};
 
 /// Everything an admin can choose about signing in.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -35,8 +40,32 @@ pub struct Settings {
     /// The domain passkeys belong to; not chosen: the site's.
     pub passkey_domain: String,
     pub mfa: Mfa,
+    pub devices: Devices,
+    pub api_keys: ApiKeys,
+    pub machines: Machines,
     pub orgs: Orgs,
     pub hooks: HookNames,
+    /// What someone who signs up is asked.
+    pub signup_form: Form,
+    /// The documents people accept.
+    pub terms: Terms,
+    /// Which profile data access tokens carry.
+    pub token_claims: TokenClaims,
+    /// Tokens for other services.
+    pub token_profiles: Vec<TokenProfile>,
+    /// Bot protection.
+    pub captcha: Captcha,
+}
+
+/// Which profile data is copied into access tokens, as `profile`. People write it themselves, so
+/// policies must not trust it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenClaims {
+    /// Only what the sign-up form lists under `claims`.
+    #[default]
+    Listed,
+    All,
 }
 
 /// Which ways to sign in are open.
@@ -66,6 +95,12 @@ pub struct PasswordPolicy {
     pub no_common: bool,
     /// Not with their own name or address in it.
     pub no_personal: bool,
+    /// Not one that was found in a data leak.
+    pub check_leaks: bool,
+    /// Not one of their last so many; 0 for any.
+    pub history: usize,
+    /// So many days, and a new one has to be chosen; 0 for never.
+    pub max_age_days: i64,
 }
 
 /// So many wrong tries at one account, and it takes none for a while.
@@ -84,6 +119,48 @@ pub struct Mfa {
     /// Codes by email count as a second step.
     pub email: bool,
     pub required: bool,
+    /// Required only of administrators: people with the role `admin` or `owner`, in the project or
+    /// in an organization.
+    pub required_admins: bool,
+    /// A new account may do without for so many days.
+    pub grace_days: i64,
+}
+
+/// Where people sign in from.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Devices {
+    pub track: bool,
+    /// A mail to them when it is somewhere new.
+    pub notify_new: bool,
+    /// So many days a device may skip the second step after showing it once; 0 for never.
+    pub remember_days: i64,
+    /// The one seen longest ago is forgotten when someone has more; 0 for any number.
+    pub max_per_user: i64,
+}
+
+/// Keys people make to call the project as themselves.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ApiKeys {
+    pub enabled: bool,
+    pub max_per_user: i64,
+    /// The longest one may live; 0 for ever.
+    pub max_days: i64,
+    /// One may be limited to some permissions.
+    pub scoped: bool,
+}
+
+/// Services and AI agents that call the project as themselves.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Machines {
+    pub enabled: bool,
+    pub max_machines: i64,
+    pub max_keys_per_machine: i64,
+    /// The longest a key may live; 0 for ever.
+    pub max_days: i64,
+    pub token_minutes: i64,
 }
 
 /// Organizations: who may make them, and what roles they have.
@@ -94,6 +171,8 @@ pub struct Orgs {
     pub max_per_user: i64,
     pub custom_roles: bool,
     pub max_custom_roles: i64,
+    /// Members may prove an email domain is their organization's.
+    pub domains: bool,
     /// Roles every organization has.
     pub roles: Vec<OrgRole>,
     /// What the app's own roles can allow.

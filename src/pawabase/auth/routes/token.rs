@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{
     history::{self, Entry},
+    keys::client_credentials,
     mfa,
     passwords::by_password,
     service::{Body, Svc, unprocessable},
@@ -18,11 +19,18 @@ use crate::auth::{
 #[derive(Deserialize)]
 pub struct Token {
     grant_type: Option<String>,
+    #[serde(alias = "username", alias = "phone")]
     email: Option<String>,
     password: Option<String>,
     refresh_token: Option<String>,
     mfa_token: Option<String>,
     code: Option<String>,
+    /// Skip the second step on this device for a while.
+    #[serde(default)]
+    remember_device: bool,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+    scope: Option<String>,
     #[serde(default, deserialize_with = "crate::auth::service::sent")]
     org: Option<Option<String>>,
 }
@@ -33,7 +41,8 @@ pub struct Grant {
     grant_type: Option<String>,
 }
 
-/// `POST /auth/v1/token`: a session for a password, for the second step, or for a refresh token.
+/// `POST /auth/v1/token`: a session for a password, for the second step, or for a refresh token,
+/// and a token for a machine's key.
 #[post("/auth/v1/token")]
 pub async fn token(
     svc: Svc,
@@ -59,6 +68,19 @@ pub async fn token(
                 &needed(sent.mfa_token, "mfa_token")?,
                 &needed(sent.code, "code")?,
                 sent.org.flatten(),
+                sent.remember_device,
+            )
+            .await
+            .map(Json)
+        }
+        "client_credentials" => {
+            svc.slow(&ctx, "machine", 120)?;
+            client_credentials(
+                &svc,
+                &ctx,
+                &needed(sent.client_id, "client_id")?,
+                &needed(sent.client_secret, "client_secret")?,
+                sent.scope.as_deref(),
             )
             .await
             .map(Json)
@@ -84,8 +106,10 @@ pub async fn token(
             .await
             .map(Json)
         }
-        _ => Err(Error::invalid("grant_type is password, refresh_token or mfa.")
-            .code("unsupported_grant_type")),
+        _ => {
+            Err(Error::invalid("grant_type is password, refresh_token, mfa or client_credentials.")
+                .code("unsupported_grant_type"))
+        }
     }
 }
 
@@ -99,6 +123,7 @@ pub struct LogOut {
 /// (`global`).
 #[post("/auth/v1/logout")]
 pub async fn log_out(svc: Svc, ctx: Ctx, Body(sent): Body<LogOut>) -> Result<Json<Value>> {
+    svc.in_session(&ctx)?;
     let caller = ctx.user()?;
     let scope = sent.scope.as_deref().unwrap_or("local");
     let db = &svc.app.db;

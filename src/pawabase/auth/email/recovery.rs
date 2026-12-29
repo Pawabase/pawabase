@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::auth::{
     codes::{self, spent},
     history::{self, Entry},
+    passwords::keep_old,
     service::Svc,
     sessions::{self, Proof},
     users::{self, User},
@@ -25,11 +26,12 @@ pub async fn new_password(svc: &Svc, ctx: &Ctx, token: &str, password: &str) -> 
     let settings = svc.settings().await?;
     // a password that is not good enough does not use the link up
     let email = codes::look(&svc.app.db, codes::RECOVERY, token).await?.email.ok_or_else(spent)?;
-    settings.password_policy.check(password, &email)?;
-    let hash = svc.passwords.hash(password).await?;
+    let known = User::by_email(&svc.app.db, &email).await?;
+    let hash = svc.new_hash(&settings, password, &email, known.as_ref()).await?;
     let db = &svc.app.db;
     let tx = db.begin().await?;
     let id = codes::take(&tx, codes::RECOVERY, token).await?.user_id.ok_or_else(spent)?;
+    keep_old(&tx, &settings, &id).await?;
     users::claim(&tx, &id).await?;
     if tx
         .run(sql!(

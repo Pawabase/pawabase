@@ -6,6 +6,7 @@ use ax1s_http::{Axis, Form, Json, get, options, post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pawabase::engine::{
     App,
+    settings::Settings,
     testing::{self, Answer, Client, PUBLISHABLE, SECRET},
 };
 use serde_json::{Value, json};
@@ -30,6 +31,25 @@ pub struct Project {
 /// A project that cannot send mail, so nobody has to confirm anything.
 pub async fn quiet(name: &str) -> Project {
     let app = testing::app(name, &[pawabase::auth::MIGRATIONS, pawabase::mail::MIGRATIONS]).await;
+    project(app, Inbox::default()).await
+}
+/// The same, with other settings of the server.
+pub async fn quiet_with(name: &str, change: impl FnOnce(&mut Settings)) -> Project {
+    drop(testing::app(name, &[pawabase::auth::MIGRATIONS, pawabase::mail::MIGRATIONS]).await);
+    let mut settings = testing::settings(name);
+    change(&mut settings);
+    let app = App::open(settings, &[pawabase::auth::MIGRATIONS, pawabase::mail::MIGRATIONS])
+        .await
+        .unwrap();
+    project(app, Inbox::default()).await
+}
+/// Another server on the same database, asking `dns` for records.
+pub async fn again(p: &Project, dns: std::net::SocketAddr) -> Project {
+    let mut settings = p.app.settings.clone();
+    settings.dns_servers = vec![dns];
+    let app = App::open(settings, &[pawabase::auth::MIGRATIONS, pawabase::mail::MIGRATIONS])
+        .await
+        .unwrap();
     project(app, Inbox::default()).await
 }
 /// One that can.
