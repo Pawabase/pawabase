@@ -55,7 +55,10 @@ The parts never use each other. Each needs only `engine`; `control`, `parts.rs`,
 ## A function
 
 Code is checked, its npm packages are fetched and bundled, and the result is saved as a version. A call goes over a private socket to the functions process, which runs it in a sandbox
-that is thrown away afterwards. When the code asks for something (`ctx.pawabase`, `ctx.sql`, `ctx.cache`, `ctx.queue`, `ctx.emit`), the question comes back to Core with a word that
+that is thrown away afterwards.
+
+A function is its `source` and, when it wants them, `files` beside it: `{"lib/mail.ts": "…"}`, imported as `./lib/mail`. They are versioned with it, so restoring a version brings them
+back. Paths stay inside the function (no `..`, nothing absolute, no `package.json` or `node_modules`), at most 64 files of 256 KB each and 1 MB together. When the code asks for something (`ctx.pawabase`, `ctx.sql`, `ctx.cache`, `ctx.queue`, `ctx.emit`), the question comes back to Core with a word that
 only that call has, and Core decides. The process ends by itself after ten minutes without a call.
 
 What nobody waits for goes in the queue, a table in Postgres: events, schedules, incoming webhooks, deliveries, email. A run whose server stops is picked up again, so a function that
