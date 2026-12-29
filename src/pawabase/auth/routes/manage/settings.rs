@@ -6,6 +6,7 @@ use ax1s_http::{get, patch};
 use serde_json::{Value, json};
 
 use crate::auth::{
+    captcha::{MASKED, seal_secret},
     config,
     service::{Body, Svc},
 };
@@ -14,6 +15,7 @@ use crate::auth::{
 fn settings_view(svc: &Svc, settings: &config::Settings) -> Value {
     let mut view = json!(settings);
     // for Studio to say, not to set
+    view["captcha"] = settings.captcha.admin_view();
     view["email_ready"] = json!(svc.app.can_mail());
     view["public_url"] = json!(svc.app.settings.public_url);
     view
@@ -37,7 +39,11 @@ pub async fn change_settings(
         change.remove("email_ready");
         change.remove("public_url");
     }
+    seal_secret(&svc, &mut change)?;
     let settings = svc.change_settings(&change).await?;
+    if let Some(sealed) = change.pointer_mut("/captcha/sealed_key") {
+        *sealed = MASKED.into();
+    }
     audit(&svc.app.db, &ctx, "auth_settings.changed", "", change).await?;
     Ok(Json(settings_view(&svc, &settings)))
 }

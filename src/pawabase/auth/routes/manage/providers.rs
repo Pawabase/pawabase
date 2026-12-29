@@ -77,6 +77,12 @@ pub async fn save_provider(
 ) -> Result<Json<Value>> {
     let db = &svc.app.db;
     let tx = db.begin().await?;
+    let taken = sql!("SELECT 1 FROM auth.sso WHERE name = {name}");
+    if tx.maybe::<Record>(taken).await?.is_some() {
+        return Err(
+            Error::conflict("An organization's own sign-in has that name.").code("already_exists")
+        );
+    }
     let old = tx
         .maybe::<Record>(Sql::numbered(
             format!("SELECT {PROVIDER}, sealed FROM auth.providers WHERE name = $1 FOR UPDATE"),

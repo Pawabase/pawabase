@@ -58,6 +58,13 @@ impl Svc {
         let settings: Settings = serde_json::from_value(value)
             .map_err(|e| unprocessable(format!("These settings cannot be used: {e}.")))?;
         settings.check()?;
+        // whoever's password ran out chooses a new one through a mail
+        if settings.password_policy.max_age_days > 0 && !self.app.can_mail() {
+            return Err(unprocessable(
+                "Passwords can only run out once the project can send mail: a new one is chosen \
+                    through a mail.",
+            ));
+        }
         users::roles_exist(&tx, &settings.default_roles).await?;
         tx.run(sql!("UPDATE auth.settings SET value = {json!(settings)}, updated_at = now()"))
             .await?;

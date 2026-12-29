@@ -6,7 +6,7 @@ use ax1s_db::{Record, sql};
 use serde_json::{Value, json};
 
 use super::{discovery::Asked, options::Options};
-use crate::auth::service::Svc;
+use crate::auth::{service::Svc, sso::Connection};
 
 /// A provider an admin set up, with its secret opened.
 pub struct Provider {
@@ -15,6 +15,8 @@ pub struct Provider {
     pub secret: String,
     pub scopes: Vec<String>,
     pub options: Options,
+    /// Set when it is an organization's own sign-in.
+    pub sso: Option<Connection>,
 }
 
 impl Provider {
@@ -30,7 +32,7 @@ impl Provider {
             ))
             .await?
         else {
-            return Ok(None);
+            return Self::of_org(svc, name).await;
         };
         let secret = match row.get::<_, Option<Vec<u8>>>(1) {
             Some(sealed) => {
@@ -45,6 +47,22 @@ impl Provider {
             secret,
             scopes: row.get(2),
             options: serde_json::from_value(row.get(3)).map_err(Error::internal)?,
+            sso: None,
+        }))
+    }
+
+    /// An organization's own, which has the same way there and back.
+    async fn of_org(svc: &Svc, name: &str) -> Result<Option<Self>> {
+        let Some(sso) = Connection::find(&svc.app.db, name).await?.filter(|sso| sso.enabled) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            name: name.into(),
+            client_id: sso.client_id.clone(),
+            secret: sso.secret(svc)?,
+            scopes: sso.scopes.split_whitespace().map(Into::into).collect(),
+            options: Options { issuer: Some(sso.issuer.clone()), ..Default::default() },
+            sso: Some(sso),
         }))
     }
 

@@ -67,6 +67,8 @@ pub async fn verified(svc: &Svc, ctx: &Ctx, token: &str) -> Result<Value> {
                     username: text("username"),
                     name: text("name").unwrap_or_default(),
                     user_metadata: code.data["user_metadata"].clone(),
+                    app_metadata: code.data["app_metadata"].clone(),
+                    phone: text("phone"),
                     verified: true,
                     method: "password".into(),
                     ..Default::default()

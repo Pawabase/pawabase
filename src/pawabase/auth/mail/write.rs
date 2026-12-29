@@ -215,6 +215,9 @@ impl Svc {
                 );
                 values.insert("token", token);
             }
+            "new_device" => {
+                values.insert("device", text("device").unwrap_or("a new device").to_owned());
+            }
             _ => {}
         }
         let letter = templates::load(db, template).await?.0.fill(&values);

@@ -69,7 +69,7 @@ const CODE: &[&str] = &["code", "email", "project", "minutes"];
 const NOTICE: &[&str] = &["email", "project", "site"];
 
 /// Every email there is.
-const OURS: [Ours; 11] = [
+const OURS: [Ours; 12] = [
     Ours {
         name: "verify",
         subject: "Confirm your email address",
@@ -160,6 +160,15 @@ const OURS: [Ours; 11] = [
         button: "",
         after: "If this was not you, ask for a new password right away.",
         variables: NOTICE,
+    },
+    Ours {
+        name: "new_device",
+        subject: "New sign-in to {{project}}",
+        title: "New sign-in to {{project}}",
+        words: "Someone, we hope you, just signed in as {{email}} from {{device}}.",
+        button: "",
+        after: "If this was not you, choose a new password right away.",
+        variables: &["device", "email", "project", "site"],
     },
     Ours {
         name: "invitation",

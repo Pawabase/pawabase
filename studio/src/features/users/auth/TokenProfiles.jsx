@@ -116,7 +116,7 @@ function ProfileEditor({ profile: initial, original, profiles, base, env, busy, 
   const errors = problems(profile, profiles, original);
   const copy = (value) => run(async () => { if (!await copyToClipboard(value)) throw new Error("Copy failed; select and copy the text manually."); }, "Copied");
   const apiUrl = connectionNow()?.apiUrl || "https://YOUR-PAWABASE-SERVER";
-  const jwksUrl = `${apiUrl}/auth/v1/token-keys/${encodeURIComponent(env)}/jwks`;
+  const jwksUrl = `${apiUrl}/auth/v1/token-keys/jwks`;
   const snippet = `const { token } = await pawabase.auth.issueToken(${JSON.stringify(profile.name || "your-profile")});\n\nawait fetch("https://your-service.example/api", {\n  headers: { Authorization: \`Bearer \${token}\` },\n});`;
   const resolvePreview = async () => {
     const version = revision.current;

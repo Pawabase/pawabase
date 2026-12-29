@@ -12,7 +12,7 @@ mod advice;
 mod audit;
 mod docs;
 mod keys;
-mod secrets;
+pub mod secrets;
 mod settings;
 mod sign_in;
 mod status_page;
@@ -54,12 +54,13 @@ pub async fn answer(
         // pages about the project
         (_, ["api-docs", rest @ ..]) => docs::docs(studio, method, rest, body).await?,
         (_, ["status-page"]) => status_page::status_page(studio, method, body).await?,
+        (_, ["imports", rest @ ..]) => {
+            return crate::studio::import::answer(studio, method, rest, body).await;
+        }
         // what this server does not do: its lists are empty, and changing it says so
         ("GET", ["integrations"]) => json!({"data": []}),
-        ("GET", ["imports"]) => json!({"imports": []}),
         ("GET", ["plan-usage"]) => usage::usage(&studio.app, None).await?,
         (_, ["integrations", ..]) => return Err(later("Integrations")),
-        (_, ["imports", ..]) => return Err(later("Importing from another service")),
         (_, ["code", ..]) => return Err(later("The project as code")),
         _ => return Err(nothing()),
     }

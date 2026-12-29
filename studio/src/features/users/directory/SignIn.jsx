@@ -1,4 +1,5 @@
-import { Field, Loading, Segmented, Switch } from "@/shared/components/ui";
+import { Icon } from "@/shared/components/icons";
+import { Button, Field, IconButton, Loading, Segmented, Switch } from "@/shared/components/ui";
 import { AuthSaveBar, SettingsPanel, useAuthConfig } from "@/features/users/auth/shared";
 
 const IDENTIFIERS = [["email", "Email"], ["username", "Username"], ["phone", "Phone number"]];
@@ -52,8 +53,42 @@ export default function SignIn({ env }) {
               <Segmented options={[["auto", "Auto"], ["single", "One page"], ["two", "Two steps"]]} value={form.steps} onChange={(v) => setForm({ steps: v })} />
             </Field>
           </SettingsPanel>
+
+          <Terms config={config} />
         </div>
       )}
     </Loading>
+  );
+}
+
+/** A key made from what a document is called. It stays when the name changes, so what people accepted still counts. */
+const keyFor = (label, taken) => {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 28) || "document";
+  let key = base;
+  for (let n = 2; taken.includes(key); n += 1) key = `${base}_${n}`;
+  return key;
+};
+
+/** The documents people accept when they sign up, and again when their version changes. */
+function Terms({ config }) {
+  const terms = { documents: [], version: "", notice: "", ...(config.value.legal || {}) };
+  const set = (values) => config.set({ legal: { ...terms, ...values } });
+  const change = (at, values) => set({ documents: terms.documents.map((d, i) => (i === at ? { ...d, ...values } : d)) });
+  const add = () => set({ documents: [...terms.documents, { key: keyFor(terms.documents.length ? "document" : "terms", terms.documents.map((d) => d.key)), label: "", url: "", required: true }] });
+  return (
+    <SettingsPanel icon="policies" title="Terms" description="What people accept when they create an account." config={config}>
+      {terms.documents.map((d, i) => (
+        <div key={d.key} className="flex flex-wrap items-center gap-2">
+          <input className="min-w-[140px] flex-1" aria-label={`Name of document ${i + 1}`} value={d.label} onChange={(e) => change(i, { label: e.target.value })} placeholder="Terms of service" />
+          <input className="min-w-[180px] flex-[2]" aria-label={`Address of document ${i + 1}`} value={d.url} onChange={(e) => change(i, { url: e.target.value.trim() })} placeholder="https://example.com/terms" />
+          <Switch size="sm" checked={d.required} onChange={(v) => change(i, { required: v })} label="Required" />
+          <IconButton icon="trash" label={`Remove ${d.label || "document"}`} onClick={() => set({ documents: terms.documents.filter((_, j) => j !== i) })} />
+        </div>
+      ))}
+      <Button className="self-start" size="sm" disabled={terms.documents.length >= 8} onClick={add}><Icon name="plus" size={14} />Add a document</Button>
+      {terms.documents.length > 0 && (
+        <Field label="Version" hint="Change it when the documents change: everyone is asked to accept them again."><input value={terms.version} onChange={(e) => set({ version: e.target.value })} placeholder="2027-01" maxLength={40} /></Field>
+      )}
+    </SettingsPanel>
   );
 }

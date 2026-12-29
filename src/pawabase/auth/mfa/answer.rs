@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::recovery::recovery_hash;
 use crate::auth::{
     codes::{self, spent, wrong_code},
+    devices,
     history::{self, Entry},
     service::Svc,
     sessions::Proof,
@@ -96,6 +97,7 @@ pub async fn finish(
     token: &str,
     code: &str,
     org: Option<String>,
+    remember: bool,
 ) -> Result<Value> {
     let db = &svc.app.db;
     let asked = codes::try_at(db, codes::MFA, token).await?;
@@ -112,10 +114,21 @@ pub async fn finish(
     drop(db);
     svc.mfa_good(&id);
     let org = org.or_else(|| asked.data["org"].as_str().map(str::to_owned));
+    let settings = svc.settings().await?;
+    let remember = remember && settings.devices.track && settings.devices.remember_days > 0;
+    let (ctx, device) = if remember { devices::named(ctx) } else { (ctx.clone(), None) };
     let mut answer = svc
-        .sign_in(ctx, &user, Proof { method: &method, aal: "aal2", org: org.as_deref() })
+        .sign_in(&ctx, &user, Proof { method: &method, aal: "aal2", org: org.as_deref() })
         .await?;
     answer["mfa_method"] = json!(used);
+    if remember {
+        svc.trust(&ctx, &settings, &user).await?;
+        answer["device_remembered"] = json!(true);
+        // to be sent as `x-device-id` from now on
+        if let Some(device) = device {
+            answer["device_id"] = json!(device);
+        }
+    }
     Ok(answer)
 }
 

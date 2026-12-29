@@ -4,7 +4,7 @@ set -euo pipefail
 CALLED_FROM=$PWD
 cd "$(dirname "$0")"
 
-DEFAULT_VERSION=2.1.1
+DEFAULT_VERSION=2.2.0
 
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose "$@"; }

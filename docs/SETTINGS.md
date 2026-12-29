@@ -24,4 +24,7 @@ On a server, set `PUBLIC_URL`, and either put it behind your own proxy (`TRUSTED
 | `FUNCTIONS`, `FUNCTIONS_MEMORY_MB`, `FUNCTIONS_TIMEOUT`, `FUNCTIONS_AT_ONCE`, `FUNCTIONS_PRIVATE_NETWORK` | functions | on, 64, 30 s, 8 for each CPU, off |
 | `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PREFIX` | where files are kept | the `DATA` folder |
 | `SMTP_URL`, `MAIL_FROM` | sending sign-in email | none is sent |
+| `LEAKED_PASSWORDS_URL` | who is asked whether a new password has leaked; it only hears the start of a hash | Have I Been Pwned |
+| `CAPTCHA_VERIFY_URL` | who checks the answers of an outside captcha | the provider's own address |
+| `DNS_SERVERS` | who is asked for the records that prove an email domain, as `1.1.1.1, 8.8.8.8` | those of the computer |
 | `LOG`, `LOG_FORMAT=json` | what is logged | `info` |

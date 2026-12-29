@@ -4,7 +4,7 @@ use crate::engine::{Error, Result};
 use ax1s_db::Sql;
 use serde_json::{Value, json};
 
-use crate::studio::answer::{Answer, done, later, nothing};
+use crate::studio::answer::{Answer, done, nothing};
 use crate::studio::client::Studio;
 use crate::studio::people::activity::{activity, timeline};
 use crate::studio::people::sessions::end;
@@ -47,8 +47,14 @@ pub async fn one(
         ("POST" | "DELETE", ["permissions"]) => permissions(studio, method, id, body).await?,
         ("GET", ["activity"]) => activity(studio, id).await?,
         ("GET", ["timeline"]) => timeline(studio, id, query).await?,
-        ("POST", ["privacy", ..]) => return Err(later("Exporting and erasing one person's data")),
-        ("DELETE", ["devices", _]) => return Err(later("Remembered devices")),
+        ("POST", ["privacy", what @ ("export" | "erase")]) => {
+            studio.ask("POST", &format!("{at}/{what}"), Some(body)).await?
+        }
+        ("GET", [what @ ("devices" | "api-keys")]) => studio.get(&format!("{at}/{what}")).await?,
+        ("DELETE", ["devices", device]) => {
+            studio.ask("DELETE", &format!("{at}/devices/{}", encode(device)), None).await?;
+            return done();
+        }
         _ => return Err(nothing()),
     }
     .into())
@@ -63,6 +69,7 @@ pub async fn change(studio: &Studio, at: &str, id: &str, body: Value) -> Result<
         "password",
         "name",
         "username",
+        "phone",
         "roles",
         "user_metadata",
         "app_metadata",

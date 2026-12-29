@@ -305,3 +305,35 @@ async fn passkeys() {
     );
     fails(&device, 0x05, "a removed one").await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remembered_device_is_not_asked_again() {
+    let p = quiet("auth_remember").await;
+    let (_, ada) = p.person("ada@example.com").await;
+    let (_, recovery) = enroll(&ada).await;
+    let sign_in =
+        json!({"grant_type": "password", "email": "ada@example.com", "password": PASSWORD});
+    let finish = async |code: &str| {
+        let token =
+            p.client.post("/auth/v1/token", sign_in.clone()).await.json()["mfa_token"].clone();
+        let body =
+            json!({"grant_type": "mfa", "mfa_token": token, "code": code, "remember_device": true});
+        p.client.post("/auth/v1/token", body).await.json()
+    };
+    let off = finish(&recovery[0]).await;
+    assert!(off["access_token"].is_string() && off.get("device_id").is_none(), "{off}");
+
+    p.set(json!({"devices": {"remember_days": 7}})).await;
+    let device = finish(&recovery[1]).await["device_id"].as_str().unwrap().to_owned();
+    let known = p.client.header("x-device-id", &device);
+    let session = known.post("/auth/v1/token", sign_in.clone()).await.json();
+    assert!(session["access_token"].is_string(), "{session}");
+    // it is not as good as having shown it now
+    let me = p.token(&session);
+    assert_eq!(me.get("/auth/v1/user").await.json()["aal"], "aal1");
+    let other = p.client.header("x-device-id", "some-other-device-00");
+    assert_eq!(other.post("/auth/v1/token", sign_in.clone()).await.json()["mfa_required"], true);
+    // the days are over
+    p.run("UPDATE auth.devices SET trusted_until = now()").await;
+    assert_eq!(known.post("/auth/v1/token", sign_in).await.json()["mfa_required"], true);
+}

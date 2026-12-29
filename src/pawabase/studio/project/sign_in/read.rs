@@ -56,7 +56,13 @@ pub async fn auth(studio: &Studio) -> Result<Value> {
             ))
         })
         .collect();
+    let mut captcha = settings["captcha"].clone();
+    if let Some(captcha) = captcha.as_object_mut() {
+        let has = captcha.remove("has_secret") == Some(true.into());
+        captcha.insert("secret_key".into(), if has { HELD } else { "" }.into());
+    }
     Ok(json!({
+        "captcha": captcha,
         "signup_enabled": settings["signup_enabled"],
         "require_email_verification": settings["email_verification_required"]
             .as_bool()
@@ -87,14 +93,17 @@ pub async fn auth(studio: &Studio) -> Result<Value> {
         "allowed_email_domains": settings["allowed_email_domains"],
         "blocked_email_domains": settings["blocked_email_domains"],
         "max_sessions": settings["max_sessions"],
+        "signup_form": settings["signup_form"],
+        "legal": settings["terms"],
+        "token_profiles": settings["token_profiles"],
         "directory": {
             "passwords": {
                 "max_length": policy["max_length"],
                 "min_unique": policy["min_unique"],
                 "forbid_personal": policy["no_personal"],
-                "history": 0,
-                "max_age_days": 0,
-                "breach_check": false
+                "history": policy["history"],
+                "max_age_days": policy["max_age_days"],
+                "breach_check": policy["check_leaks"]
             },
             "mfa": {
                 "totp": true,
@@ -104,17 +113,23 @@ pub async fn auth(studio: &Studio) -> Result<Value> {
                 "email_code_minutes": 10,
                 "require": if mfa["required"] == true {
                     "all"
+                } else if mfa["required_admins"] == true {
+                    "admins"
                 } else {
                     "off"
                 },
-                "grace_days": 0
+                "grace_days": mfa["grace_days"]
             },
+            "devices": settings["devices"],
+            "api_keys": settings["api_keys"],
+            "machines": settings["machines"],
+            "claims": {"mode": settings["token_claims"]},
             "organizations": {
                 "create": orgs["create"],
                 "max_per_user": orgs["max_per_user"],
                 "custom_roles": orgs["custom_roles"],
                 "max_custom_roles": orgs["max_custom_roles"],
-                "domains": true
+                "domains": orgs["domains"]
             }
         }
     }))

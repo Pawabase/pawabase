@@ -37,7 +37,7 @@ pub fn counted(what: &str, about: &str) -> String {
 }
 
 /// One home has a whole /64 of IPv6 addresses.
-fn network(ip: &str) -> String {
+pub fn network(ip: &str) -> String {
     match ip.parse::<IpAddr>() {
         Ok(IpAddr::V6(v6)) => {
             let s = v6.segments();

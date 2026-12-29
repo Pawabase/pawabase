@@ -4,6 +4,7 @@
 mod answer;
 mod factors;
 mod recovery;
+mod required;
 mod totp;
 
 pub use answer::{finish, prove, waiting};

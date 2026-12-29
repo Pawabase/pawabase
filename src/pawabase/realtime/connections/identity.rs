@@ -5,6 +5,7 @@
 
 use crate::engine::{
     App, Credential, Ctx, Error, Result,
+    access::{CONNECTION_SECONDS, is_caller_key},
     keys::{AUDIENCE, STUDIO},
 };
 use ax1s_http::{HeaderMap, Uri, header::AUTHORIZATION};
@@ -78,6 +79,11 @@ impl Identity {
             .as_ref()
             .and_then(|t| app.keys().check::<ExpiryClaim>(t, audience).ok())
             .map(|u| u.exp + LEEWAY_SECONDS);
+        // a key does not say when it stops working, so the connection has to be opened again
+        if token.as_deref().is_some_and(is_caller_key) {
+            let until = Some(chrono::Utc::now().timestamp() + CONNECTION_SECONDS);
+            return Self { ctx, key, token: None, until };
+        }
         Self { ctx, key, token: token.filter(|_| until.is_some()), until }
     }
 

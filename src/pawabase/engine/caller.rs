@@ -25,6 +25,9 @@ pub struct Caller {
     /// Facts a project's own code added when the token was made.
     #[serde(default)]
     pub claims: Map<String, Value>,
+    /// What they say about themselves. Never decide by it what someone may do.
+    #[serde(default)]
+    pub profile: Map<String, Value>,
 }
 
 /// An organization of the project's users, and what the caller is in it.
@@ -103,6 +106,7 @@ pub fn policy_context(
                 "aal": caller.aal,
                 "session_id": caller.session,
                 "claims": caller.claims,
+                "profile": caller.profile,
                 "org": org.map(|org| &org.slug),
                 "org_id": org.map(|org| &org.id),
                 "org_role": org.map(|org| &org.role),

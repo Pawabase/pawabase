@@ -15,6 +15,7 @@
 mod dimensions;
 mod line;
 pub mod naming;
+mod person;
 mod store;
 
 use std::{
@@ -73,6 +74,7 @@ impl Log {
     /// Starts the log and the tasks that write it down, tidy it and measure the program.
     pub fn start(app: &Arc<App>) -> Arc<Self> {
         let log = Arc::new(Self::default());
+        app.people.add(person::Logs);
         tokio::spawn({
             let (log, app) = (log.clone(), app.clone());
             async move {

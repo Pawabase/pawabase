@@ -1,8 +1,10 @@
 //! An organization itself.
 
-use ax1s_db::Record;
+use ax1s_db::{Executor, Record, Sql};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
+
+use crate::engine::{Error, Result};
 
 /// One organization.
 #[derive(Clone, Debug)]
@@ -53,3 +55,15 @@ impl Details {
 /// What [`Details::read`] needs, from `auth.orgs o`. More columns may follow: they start at 9.
 pub const COLUMNS: &str = "o.id, o.slug, o.name, o.metadata, o.app_metadata, o.require_mfa, \
     o.max_members, o.suspended_at, o.created_at";
+
+/// One by its id.
+pub async fn details(db: &dyn Executor, id: i64) -> Result<Details> {
+    db.maybe::<Record>(Sql::numbered(
+        format!("SELECT {COLUMNS} FROM auth.orgs o WHERE o.id = $1"),
+        &[&id],
+    ))
+    .await?
+    .as_ref()
+    .map(Details::read)
+    .ok_or_else(|| Error::not_found("There is no such organization."))
+}

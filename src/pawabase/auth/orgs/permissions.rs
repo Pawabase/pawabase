@@ -11,14 +11,18 @@ use crate::auth::{
     service::unprocessable,
 };
 
+/// Changing the organization's email domains.
+pub const DOMAINS: &str = "org:domains.manage";
+
 /// What can be allowed about the organization itself, with words for Studio.
-pub const SYSTEM: [(&str, &str); 7] = [
+pub const SYSTEM: [(&str, &str); 8] = [
     ("org:update", "Rename the organization and change its details"),
     ("org:delete", "Delete the organization"),
     ("org:members.invite", "Invite people and take invitations back"),
     ("org:members.manage", "Change members' roles and remove members"),
     ("org:roles.manage", "Make and change the organization's own roles"),
     ("org:teams.manage", "Make teams and choose who is in them"),
+    (DOMAINS, "Say which email domains are the organization's, and who joins through them"),
     ("org:security.manage", "Change how members must sign in"),
 ];
 

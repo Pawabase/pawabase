@@ -47,6 +47,7 @@ pub async fn install(app: &Arc<App>) -> anyhow::Result<Options> {
     let mail =
         Arc::new(Mail { app: Arc::downgrade(app), provider: ArcSwap::from_pointee(provider) });
     app.share(Arc::new(Post(mail.clone())));
+    app.people.add(messages::Sent);
     app.jobs.handle("mail", jobs::Queued(mail.clone()));
     app.every("1h", "old messages", |app| async move { jobs::forget_old(&app).await });
     tokio::spawn(jobs::look_after(mail.clone(), app.news.subscribe()));

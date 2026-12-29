@@ -6,12 +6,12 @@ use crate::engine::{
     crypto::{sha256, word},
 };
 use ax1s_db::{Sql, sql};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::store::{Ended, end};
 use crate::auth::{
     codes,
-    config::Settings,
+    config::{Settings, TokenClaims},
     history::{self, Entry},
     hooks, mfa,
     orgs::{Access, Which},
@@ -40,10 +40,12 @@ impl Svc {
     pub async fn sign_in(&self, ctx: &Ctx, user: &User, proof: Proof<'_>) -> Result<Value> {
         user.open()?;
         let settings = self.settings().await?;
+        self.at_home(&settings, user, proof.method).await?;
         if proof.aal != "aal2" && settings.mfa.enabled {
             let db = &self.app.db;
             let data = json!({"method": proof.method, "org": proof.org});
-            if user.mfa {
+            // a device that showed it a while ago may go without; the session is still an `aal1` one
+            if user.mfa && !self.trusts(ctx, &settings, user).await? {
                 let token = codes::issue(db, codes::MFA, Some(&user.id), None, &data).await?;
                 let factors = mfa::kinds(db, &user.id).await?;
                 if !factors.iter().any(|f| f == "totp") && factors.iter().any(|f| f == "email") {
@@ -58,7 +60,7 @@ impl Svc {
                 history::note(db, ctx, true, Entry::of("mfa_asked", proof.method, user)).await?;
                 return Ok(json!({"mfa_required": true, "mfa_token": token, "factors": factors}));
             }
-            if settings.mfa.required && !user.anonymous {
+            if !user.anonymous && !user.mfa && self.needs_second_step(&settings, user).await? {
                 let token = codes::issue(db, codes::MFA_SETUP, Some(&user.id), None, &data).await?;
                 return Err(Error::forbidden("Set up a second step to finish signing in.")
                     .code("mfa_setup_required")
@@ -162,6 +164,7 @@ impl Svc {
             end(&tx, "id = ANY($1)", &[&over]).await?
         };
         history::note(&tx, ctx, true, Entry::of("sign_in", proof.method, user)).await?;
+        self.saw_device(&tx, ctx, settings, user).await?;
         tx.commit().await?;
         drop(db);
         self.ended(over).await?;
@@ -185,7 +188,7 @@ impl Svc {
     }
 
     /// Counts someone once a month.
-    pub(super) async fn seen_this_month(&self, user: &str) -> Result<()> {
+    pub async fn seen_this_month(&self, user: &str) -> Result<()> {
         let new = self
             .app
             .db
@@ -216,6 +219,7 @@ impl Svc {
             "session": {"id": session, "method": method, "aal": aal},
             "org": org.map(|o| json!({"id": o.org.id, "slug": o.org.slug, "role": o.role})),
         });
+        caller.profile = profile_claims(settings, user);
         caller.claims = hooks::before_token(settings.hooks.before_token.as_deref(), about).await;
         self.app.keys().sign(&crate::engine::keys::issue(
             &caller,
@@ -223,6 +227,35 @@ impl Svc {
             settings.access_token_seconds,
         ))
     }
+}
+
+/// The most profile data a token carries, in bytes: it travels with every request.
+const MOST_PROFILE: usize = 4 << 10;
+
+/// The profile data the project wants in tokens. Too much of it is left out altogether, since half
+/// of it would be harder to notice.
+fn profile_claims(settings: &Settings, user: &User) -> Map<String, Value> {
+    let Some(data) = user.user_metadata.as_object() else { return Map::new() };
+    let listed = &settings.signup_form.claims;
+    let mut found: Map<String, Value> = data
+        .iter()
+        .filter(|(key, _)| settings.token_claims == TokenClaims::All || listed.contains(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for (key, value) in [
+        ("name", Some(&user.name)),
+        ("username", Some(&user.username)),
+        ("phone", user.phone.as_ref()),
+    ] {
+        if let Some(value) = value.filter(|_| listed.iter().any(|l| l == key)) {
+            found.insert(key.into(), json!(value));
+        }
+    }
+    if json!(found).to_string().len() > MOST_PROFILE {
+        tracing::warn!(user = user.id, "the profile is too large for a token and was left out");
+        return Map::new();
+    }
+    found
 }
 
 /// What an app gets after signing in or refreshing.
@@ -244,5 +277,6 @@ pub fn wire(
         "org": org.map(|o| &o.org.slug),
         "org_role": org.map(|o| &o.role),
         "user": user.view(),
+        "terms_due": settings.terms.due(user),
     })
 }

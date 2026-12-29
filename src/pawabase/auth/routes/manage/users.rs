@@ -9,15 +9,25 @@ use serde_json::{Value, json};
 
 use crate::auth::{
     codes,
+    passwords::keep_old,
     routes::manage::{list::listed, user_change::UserChange},
-    service::{Body, Paging, Svc, like},
+    service::{Body, Paging, Svc, like, unprocessable},
     sessions,
+    signup::phone,
     users::{self, New, SELECT, User},
 };
 
 /// The answer when there is no such person.
 pub fn nobody() -> Error {
     Error::not_found("There is no such person.")
+}
+
+/// A phone number as it is kept, or nothing for an empty one.
+fn number(given: &str) -> Result<Option<String>> {
+    if given.trim().is_empty() {
+        return Ok(None);
+    }
+    phone(given).map(Some).ok_or_else(|| unprocessable("A valid phone number is needed."))
 }
 
 /// What the list can be narrowed down to.
@@ -37,7 +47,7 @@ pub async fn list_users(svc: Svc, _: Admin, Query(find): Query<FindUsers>) -> Re
     let (page, per_page) = find.paging.read();
     let q = find.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let which = "WHERE ($1::text IS NULL OR u.email ILIKE $1 OR u.name ILIKE $1 OR u.username \
-        ILIKE $1 OR u.id = $2) AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM \
+        ILIKE $1 OR u.phone ILIKE $1 OR u.id = $2) AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM \
         auth.user_roles r WHERE r.user_id = u.id AND r.role = $3)) \
         AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM auth.identities i WHERE \
         i.user_id = u.id AND i.provider = $4)) \
@@ -77,7 +87,7 @@ pub async fn create_user(
     new.check()?;
     let settings = svc.settings().await?;
     let email = users::email(new.email.as_deref().unwrap_or_default())?;
-    let hash = new.hash(&svc, &settings, &email).await?;
+    let hash = new.hash(&svc, &settings, &email, None).await?;
     let db = &svc.app.db;
     let tx = db.begin().await?;
     if let Some(roles) = &new.roles {
@@ -90,6 +100,7 @@ pub async fn create_user(
             email: Some(email.clone()),
             password_hash: hash,
             username: new.username.as_deref().map(users::username).transpose()?,
+            phone: new.phone.as_deref().map(number).transpose()?.flatten(),
             name: users::name(new.name.as_deref().unwrap_or_default())?,
             avatar_url: new.avatar_url.as_deref().map(users::avatar).transpose()?.flatten(),
             user_metadata: new.user_metadata.unwrap_or_default(),
@@ -146,7 +157,12 @@ pub async fn change_user(
         return Err(Error::conflict("A guest makes a full account themselves.").code("anonymous"));
     }
     let hash = change
-        .hash(&svc, &settings, email.as_deref().or(before.email.as_deref()).unwrap_or_default())
+        .hash(
+            &svc,
+            &settings,
+            email.as_deref().or(before.email.as_deref()).unwrap_or_default(),
+            Some(&before),
+        )
         .await?;
     let (name, username, avatar) = (
         change.name.as_deref().map(users::name).transpose()?,
@@ -155,12 +171,16 @@ pub async fn change_user(
     );
     let db = &svc.app.db;
     let tx = db.begin().await?;
+    let phone = change.phone.as_deref().map(number).transpose()?;
+    if hash.is_some() {
+        keep_old(&tx, &settings, &id).await?;
+    }
     // a new address is not confirmed because the old one was
     let verified = change.email_verified.or(email.is_some().then_some(false));
     let done = tx
         .run(sql!("UPDATE auth.users SET email = coalesce({email}, email), name = coalesce({name}, \
                 name), username = coalesce({username}, username), avatar_url = CASE WHEN {avatar.is_some()} THEN {avatar.flatten()} \
-                ELSE avatar_url END, app_metadata = coalesce({change.app_metadata}, app_metadata), \
+                ELSE avatar_url END, phone = CASE WHEN {phone.is_some()} THEN {phone.clone().flatten()} ELSE phone END, app_metadata = coalesce({change.app_metadata}, app_metadata), \
                 user_metadata = coalesce({change.user_metadata}, user_metadata), password = coalesce({hash}, \
                 password), password_changed_at = CASE WHEN {hash}::text IS NOT NULL THEN now() \
                 ELSE password_changed_at END, email_verified_at = CASE {verified}::bool WHEN true \
@@ -172,7 +192,7 @@ pub async fn change_user(
         .await
         .map_err(|e| {
             if e.code_str() == "unique" {
-                Error::conflict("Someone has that address or username already.")
+                Error::conflict("Someone has that address, username or phone number already.")
                     .code("already_exists")
             } else {
                 e.into()
@@ -199,6 +219,7 @@ pub async fn change_user(
         (name.is_some(), "name"),
         (username.is_some(), "username"),
         (change.avatar_url.is_some(), "avatar_url"),
+        (phone.is_some(), "phone"),
         (change.roles.is_some(), "roles"),
         (change.app_metadata.is_some(), "app_metadata"),
         (change.user_metadata.is_some(), "user_metadata"),
@@ -234,6 +255,9 @@ pub async fn change_user(
     {
         svc.forgive("password", email);
     }
+    if change.blocked.is_some() || change.roles.is_some() {
+        svc.keys_changed().await?;
+    }
     svc.app.events.wake();
     Ok(Json(user.admin_view()))
 }
@@ -255,6 +279,7 @@ pub async fn delete_user(svc: Svc, ctx: Admin, id: String) -> Result<Status> {
     tx.commit().await?;
     drop(db);
     svc.ended(over).await?;
+    svc.keys_changed().await?;
     svc.app.events.wake();
     Ok(Status::NO_CONTENT)
 }

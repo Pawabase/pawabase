@@ -56,7 +56,15 @@ pub async fn identify(mut request: Request, next: Next) -> Response {
     };
     // One from inside has a context already: whoever called was worked out before.
     if request.extensions().get::<Ctx>().is_none() {
-        match read(&app, &request) {
+        let read = match read(&app, &request) {
+            Ok((mut ctx, Some(key))) => super::caller_of(&app, &key, &ctx.ip).await.map(|caller| {
+                ctx.caller = Some(caller);
+                ctx
+            }),
+            Ok((ctx, None)) => Ok(ctx),
+            Err(error) => Err(error),
+        };
+        match read {
             Ok(ctx) => {
                 request.extensions_mut().insert(ctx);
             }
@@ -124,7 +132,22 @@ fn within_plan(app: &App, ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn read(app: &App, request: &Request) -> Result<Ctx> {
+/// The device a request says it comes from. Short or strange words are taken for none: whoever
+/// knows the word may be spared the second step.
+fn device(headers: &HeaderMap) -> Option<String> {
+    let cookies = header(headers, "cookie").unwrap_or_default();
+    let cookie = cookies.split(';').find_map(|one| one.trim().strip_prefix("pb_device="));
+    header(headers, "x-device-id")
+        .or(cookie)
+        .filter(|word| {
+            (16..=64).contains(&word.len())
+                && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        })
+        .map(str::to_owned)
+}
+
+/// The context, and a person's or a machine's own key that still has to be looked up.
+fn read(app: &App, request: &Request) -> Result<(Ctx, Option<String>)> {
     let headers = request.headers();
     let ip = address(headers, request.ip(), app.settings.trusted_proxies);
     if app.settings.rate_per_minute > 0 {
@@ -147,12 +170,14 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
         ip,
         agent: header(headers, "user-agent")
             .map(|agent| agent.chars().take(LONGEST_AGENT).collect()),
+        device: device(headers),
         method: request.method().to_string(),
         path: request.uri().path().to_owned(),
         values: keys.values.clone(),
         ..Default::default()
     };
 
+    let mut own_key = None;
     if let Some(key) = &key {
         ctx.credential = match studio(&keys, key).filter(|_| !key.starts_with("pb_")) {
             Some(found) => found,
@@ -166,6 +191,8 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
             if ctx.credential == Credential::None {
                 ctx.credential = found;
             }
+        } else if super::is_caller_key(&token) {
+            own_key = Some(token);
         } else if let Some(found) = studio(&keys, &token) {
             ctx.credential = found;
         } else {
@@ -182,5 +209,5 @@ fn read(app: &App, request: &Request) -> Result<Ctx> {
     if is_api && !matches!(ctx.credential, Credential::Studio { .. }) {
         within_plan(app, &ctx)?;
     }
-    Ok(ctx)
+    Ok((ctx, own_key))
 }

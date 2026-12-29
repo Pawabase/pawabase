@@ -4,8 +4,11 @@
 //! key, and `Admin` a secret key or a person in Studio. A handler that is about someone's own
 //! account calls `svc.me`, which wants a session that still goes on.
 
+mod captcha;
+mod devices;
 mod email;
 mod guests;
+mod keys;
 mod links;
 mod manage;
 mod me;
@@ -13,44 +16,62 @@ mod mfa;
 mod oauth;
 mod orgs;
 mod passkeys;
+mod profiles;
 mod sessions;
 mod settings;
 mod signup;
+mod sso;
 mod studio;
 mod token;
 
 use ax1s_http::{Routes, routes};
 use std::sync::Arc;
 
-use crate::engine::App;
+use crate::{auth::captcha::guard, engine::App};
 
 /// The address table.
 pub fn router() -> Routes {
+    // where scripts would try: these may ask for a check first
+    let guarded = routes![
+        signup::sign_up,
+        guests::anonymous,
+        token::token,
+        email::ask_verify,
+        email::ask_recovery,
+        email::ask_magic,
+        email::ask_code,
+    ]
+    .wrap(guard);
     routes![
         // what an app needs before anyone signed in
         settings::settings,
         settings::jwks,
         // new accounts and guests
-        signup::sign_up,
-        guests::anonymous,
         guests::upgrade,
         // tokens
-        token::token,
         token::log_out,
+        profiles::issue,
         // one's own account
         me::me,
         me::change_me,
+        me::accept_terms,
         sessions::my_sessions,
         sessions::end_session,
         sessions::my_history,
+        devices::my_devices,
+        devices::forget_device,
+        keys::my_keys,
+        keys::make_key,
+        keys::revoke_key,
+        // bot protection for the app's own forms
+        captcha::widget,
+        captcha::challenge,
+        captcha::redeem,
+        captcha::site_verify,
         // mails, and what their links and codes do
-        email::ask_verify,
         email::verify,
-        email::ask_recovery,
         email::recover,
-        email::ask_magic,
         email::magic,
-        email::ask_code,
         email::code,
         email::confirm_change,
         links::open,
@@ -63,6 +84,8 @@ pub fn router() -> Routes {
         oauth::exchange,
         oauth::link,
         oauth::unlink,
+        // organizations' own sign-ins
+        sso::lookup,
         // the second step
         mfa::status,
         mfa::enroll,
@@ -110,6 +133,14 @@ pub fn router() -> Routes {
         orgs::team_members::team_members,
         orgs::team_members::add_to_team,
         orgs::team_members::remove_from_team,
+        // their email domains
+        orgs::domains::domains,
+        orgs::domains::add_domain,
+        orgs::domains::verify_domain,
+        orgs::domains::change_domain,
+        orgs::domains::remove_domain,
+        orgs::domains::joinable,
+        orgs::domains::join,
         // how members sign in, and what happened
         orgs::security::security,
         orgs::security::audit,
@@ -134,6 +165,23 @@ pub fn router() -> Routes {
         manage::user_access::sign_out,
         manage::user_access::user_sessions,
         manage::user_access::remove_mfa,
+        manage::devices::list_devices,
+        manage::devices::user_devices,
+        manage::devices::forget_device,
+        manage::keys::api_keys,
+        manage::keys::user_keys,
+        manage::keys::revoke_user_key,
+        manage::privacy::data_requests,
+        manage::privacy::export_user,
+        manage::privacy::erase_user,
+        // machines
+        manage::machines::machines,
+        manage::machines::create_machine,
+        manage::machines::read_machine,
+        manage::machines::change_machine,
+        manage::machines::delete_machine,
+        manage::machines::create_machine_key,
+        manage::machines::revoke_machine_key,
         // roles
         manage::roles::list_roles,
         manage::roles::create_role,
@@ -145,6 +193,11 @@ pub fn router() -> Routes {
         manage::providers::list_providers,
         manage::providers::save_provider,
         manage::providers::delete_provider,
+        manage::profiles::preview,
+        // bot protection
+        manage::captcha::overview,
+        manage::captcha::try_keys,
+        manage::captcha::unblock,
         // history
         manage::history::history,
         // emails
@@ -158,5 +211,17 @@ pub fn router() -> Routes {
         manage::orgs::read_org,
         manage::orgs::change_org,
         manage::orgs::delete_org,
+        manage::domains::domains,
+        manage::domains::add_domain,
+        manage::domains::change_domain,
+        manage::domains::verify_domain,
+        manage::domains::remove_domain,
+        manage::sso::connections,
+        manage::sso::read_connection,
+        manage::sso::create_connection,
+        manage::sso::change_connection,
+        manage::sso::test_connection,
+        manage::sso::delete_connection,
     ]
+    .and(guarded)
 }

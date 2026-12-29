@@ -1,4 +1,8 @@
+mod callers;
+mod captcha;
+mod choices;
 mod common;
+mod companies;
 mod mail;
 mod oauth;
 mod orgs;

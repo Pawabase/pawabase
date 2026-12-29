@@ -79,6 +79,17 @@ impl Settings {
             storage: storage(),
             smtp_url: text("SMTP_URL"),
             mail_from: text("MAIL_FROM"),
+            leaked_passwords_url: text_or("LEAKED_PASSWORDS_URL", "https://api.pwnedpasswords.com")
+                .trim_end_matches('/')
+                .to_owned(),
+            captcha_verify_url: text("CAPTCHA_VERIFY_URL"),
+            dns_servers: list("DNS_SERVERS")
+                .iter()
+                .map(|one| {
+                    one.parse().or_else(|_| one.parse().map(|ip: std::net::IpAddr| (ip, 53).into()))
+                })
+                .collect::<Result<_, _>>()
+                .context("DNS_SERVERS is a list of addresses, like 1.1.1.1")?,
         })
     }
 }

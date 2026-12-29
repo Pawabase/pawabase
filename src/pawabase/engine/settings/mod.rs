@@ -50,6 +50,12 @@ pub struct Settings {
     pub storage: Storage,
     pub smtp_url: Option<String>,
     pub mail_from: Option<String>,
+    /// Who knows leaked passwords, as Have I Been Pwned answers.
+    pub leaked_passwords_url: String,
+    /// Asked instead of the captcha provider itself, for a network that only lets a proxy out.
+    pub captcha_verify_url: Option<String>,
+    /// Who is asked for DNS records; empty for whom the computer asks.
+    pub dns_servers: Vec<std::net::SocketAddr>,
 }
 
 #[derive(Clone, Debug)]

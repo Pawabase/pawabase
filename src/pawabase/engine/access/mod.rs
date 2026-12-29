@@ -10,6 +10,7 @@
 //! A handler that asks for none of these answers anyone, without knowing whom.
 
 mod address;
+mod caller_keys;
 mod extract;
 mod identify;
 
@@ -20,6 +21,9 @@ use serde_json::{Value, json};
 use crate::engine::{Caller, Credential, Error, Result, caller::policy_context};
 
 pub use address::address;
+pub use caller_keys::{
+    CONNECTION_SECONDS, CallerKeys, MACHINE, PERSON, Resolve, caller_of, is_caller_key,
+};
 pub use identify::{Refused, identify};
 
 /// A request with one of the project's keys (or from inside).
@@ -30,6 +34,9 @@ pub struct Ctx {
     pub caller: Option<Caller>,
     pub ip: String,
     pub agent: Option<String>,
+    /// The word a browser or an app sends to be known again: `x-device-id`, or the cookie
+    /// `pb_device`.
+    pub device: Option<String>,
     pub method: String,
     pub path: String,
     /// How many functions and events led here. Functions that set each other off are stopped when

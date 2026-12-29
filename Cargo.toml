@@ -77,7 +77,7 @@ uuid = "1"
 [package]
 name = "pawabase"
 description = "A backend in one program beside Postgres"
-version = "2.1.1"
+version = "2.2.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -104,8 +104,9 @@ testing = []
 
 [dependencies]
 aes-gcm = "0.10"
-ax1s-auth = { workspace = true, features = ["password"] }
+ax1s-auth = { workspace = true, features = ["bcrypt"] }
 ax1s-core = { workspace = true }
+ax1s-dns = { workspace = true }
 ax1s-db = { workspace = true, features = ["postgres", "tls"] }
 ax1s-image = { workspace = true, features = ["avif", "webp"] }
 ax1s-http = { workspace = true, features = ["acme", "folder", "multipart"] }

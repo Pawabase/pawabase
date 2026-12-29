@@ -1,39 +1,30 @@
-// Import: bring a Supabase or Appwrite project into this environment. Reading a project plans the move and changes
-// nothing; starting it takes a backup, deploys the generated code, then copies people, rows, files and sign-in secrets.
+// Import: bring a Supabase project here. Reading a project plans the move and changes
+// nothing; starting it makes the tables and rules, then copies people, rows, files and sign-in settings.
 import { useState } from "react";
 import Layout from "@/app/shell/Layout";
-import { ProviderLogo } from "@/shared/components/ProviderLogo";
-import { Alert, Button, Card, Choices, Code, EmptyState, Field, Figure, Figures, Loading, PageHead, PasswordField, Sheet, Status, Switch, Table, useAction, when } from "@/shared/components/ui";
+import { Alert, Button, Card, Code, EmptyState, Field, Figure, Figures, Loading, PageHead, PasswordField, Sheet, Status, Switch, Table, useAction, when } from "@/shared/components/ui";
 import { del, envPath, post, useApi } from "@/app/core/api";
 
 const SOURCES = {
   supabase: {
     label: "Supabase",
-    hint: "Tables, row level security, auth users, storage and auth settings.",
+    hint: "Tables, row level security, people, files and sign-in settings.",
     fields: [
-      ["database_url", "Database connection string", "Project settings → Database → Connection string (session mode). Needs the postgres user.", true, "postgresql://postgres:…@db.<ref>.supabase.co:5432/postgres"],
+      ["database_url", "Database connection string", "In Supabase: Connect → Session pooler. Put your database password in it.", true, "postgresql://postgres.<ref>:…@aws-0-<region>.pooler.supabase.com:5432/postgres"],
+      ["certificate", "SSL certificate", "In Supabase: Project settings → Database → SSL configuration → Download certificate. Paste what is in the file.", true, "-----BEGIN CERTIFICATE-----", false, true],
       ["project_url", "Project URL", "Needed to copy files.", false, "https://<ref>.supabase.co"],
       ["service_role_key", "Service role key", "Needed to copy files. Project settings → API.", false, "", true],
       ["access_token", "Personal access token", "Optional: reads sign-in settings and provider secrets from the Management API.", false, "sbp_…", true],
     ],
   },
-  appwrite: {
-    label: "Appwrite",
-    hint: "Databases, permissions, users, teams, buckets and files.",
-    fields: [
-      ["endpoint", "API endpoint", "", true, "https://cloud.appwrite.io/v1"],
-      ["project_id", "Project ID", "", true, ""],
-      ["api_key", "API key", "Give it read access to databases, users, teams and storage.", true, "", true],
-    ],
-  },
 };
 
 const PARTS = [
-  ["definitions", "Tables, rules and buckets", "Deployed as code you can read below."],
-  ["users", "Users and teams", "Passwords keep working; old formats are upgraded at the next sign-in."],
+  ["definitions", "Tables, rules and buckets", "You can read the SQL and the rules first."],
+  ["users", "People", "They keep their ids, passwords and authenticator apps."],
   ["data", "Rows", "Copied in batches; a row already here is left alone."],
   ["files", "Files", "Copied into the matching buckets."],
-  ["settings", "Sign-in secrets", "OAuth client secrets, kept as environment secrets."],
+  ["settings", "Sign-in settings", "Also Google, GitHub and the like. Needs the access token."],
 ];
 
 const STATE_LABEL = { ready: "planned", queued: "queued", running: "running", done: "completed", failed: "failed", cancelled: "cancelled" };
@@ -46,14 +37,13 @@ export default function Import({ env }) {
   const start = <Button variant="primary" onClick={() => setCreating(true)}>New import</Button>;
   return (
     <Layout title="Import">
-      <PageHead title="Import" description="Bring a Supabase or Appwrite project into this environment: tables, access rules, users, files and sign-in settings." actions={start} />
+      <PageHead title="Import" description="Bring a Supabase project here: tables, access rules, users, files and sign-in settings." actions={start} />
             <Table
               framed
               state={list}
               rows={list.data?.imports}
               search="imports"
               filters={[
-                { any: "Any source", of: (r) => r.source, options: Object.entries(SOURCES).map(([value, source]) => [value, source.label]) },
                 { any: "Any state", of: (r) => r.state, options: Object.entries(STATE_LABEL).map(([value, label]) => [value, label[0].toUpperCase() + label.slice(1)]) },
               ]}
               empty={<EmptyState title="No imports yet" action={<Button onClick={() => setCreating(true)}>New import</Button>}>You see the full plan before a single row is copied.</EmptyState>}
@@ -77,7 +67,7 @@ function count(n, word) {
 }
 
 function NewImport({ base, onClose, onCreated }) {
-  const [source, setSource] = useState("supabase");
+  const source = "supabase";
   const [values, setValues] = useState({});
   const [run, busy] = useAction();
   const spec = SOURCES[source];
@@ -92,12 +82,11 @@ function NewImport({ base, onClose, onCreated }) {
     <Sheet title="New import" subtitle="Nothing changes here until you start the move." onClose={onClose}
       footer={<Button variant="primary" disabled={!ready || busy} onClick={read}>{busy ? "Reading…" : "Read project"}</Button>}>
       <div className="flex flex-col gap-6 pt-1 pb-4">
-        <Choices label="Source" value={source} onChange={(v) => { setSource(v); setValues({}); }}
-          options={Object.entries(SOURCES).map(([key, s]) => [key, <span key={key} className="flex items-center gap-3">{key === "supabase" && <ProviderLogo name="supabase" size={18} />}<span className="flex flex-col"><b>{s.label}</b><span className="text-ui-sm text-muted">{s.hint}</span></span></span>])} />
-        {spec.fields.map(([name, label, hint, required, placeholder, secret]) => (
+        {spec.fields.map(([name, label, hint, required, placeholder, secret, long]) => (
           <Field key={`${source}-${name}`} label={required ? label : `${label} (optional)`} hint={hint}>
             {secret
               ? <PasswordField value={values[name] || ""} placeholder={placeholder} autoComplete="off" onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
+              : long ? <textarea rows={4} className="font-mono text-ui-sm" value={values[name] || ""} placeholder={placeholder} spellCheck={false} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
               : <input value={values[name] || ""} placeholder={placeholder} autoComplete="off" spellCheck={false} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />}
           </Field>
         ))}
@@ -153,9 +142,8 @@ function Overview({ base, run: r, reload, onGone }) {
         <Figure label="Rules" value={(s.rules || 0).toLocaleString()} sub={s.rules_locked ? `${s.rules_locked} made stricter` : "all exact"} tone={s.rules_locked ? "warn" : undefined} />
       </Figures>
       {r.error && <Alert tone="danger"><b>The import stopped.</b> {r.error}{r.can_resume ? " Fix the cause and start it again: what was already copied is skipped." : ""}</Alert>}
-      {errors.length > 0 && <Alert tone="danger"><b>The generated code doesn't check.</b> Nothing was changed. {errors.slice(0, 3).map((e) => (typeof e === "string" ? e : e.message)).join(" · ")}</Alert>}
-      {s.rules_locked > 0 && <Alert tone="warn">{s.rules_locked} rule{s.rules_locked === 1 ? "" : "s"} used SQL Pawabase can't read, so the part it couldn't read now denies access. Look at <b>To review</b> before people depend on them.</Alert>}
-      {r.backup_snapshot_id && <p className="m-0 text-ui-sm text-muted">A backup was taken first: restore it from Backups to undo the definitions.</p>}
+      {errors.length > 0 && <Alert tone="danger"><b>Something is in the way.</b> Nothing was changed. {errors.slice(0, 3).map((e) => (typeof e === "string" ? e : e.message)).join(" · ")}</Alert>}
+      {s.rules_locked > 0 && <Alert tone="warn">{s.rules_locked} rule{s.rules_locked === 1 ? "" : "s"} used SQL Pawabase can't read, so that part now lets nobody in. Look at <b>To review</b> before people depend on them.</Alert>}
 
       {(moving || Object.keys(r.progress || {}).length > 0) && (
         <Card title="Progress" flush>
@@ -191,7 +179,7 @@ function Overview({ base, run: r, reload, onGone }) {
 function stepLabel(step) {
   if (step.startsWith("rows:")) return <>Rows of <code>{step.slice(5)}</code></>;
   if (step.startsWith("files:")) return <>Files in <code>{step.slice(6)}</code></>;
-  return { definitions: "Definitions", users: "Users" }[step] || step;
+  return { definitions: "Tables, rules and buckets", users: "People" }[step] || step;
 }
 
 function Bar({ value }) {
@@ -201,12 +189,12 @@ function Bar({ value }) {
 
 function Results({ results }) {
   const rows = [];
-  if (results.definitions) rows.push(["Definitions", `${results.definitions.applied} applied`]);
-  if (results.users) rows.push(["Users", `${results.users.created ?? 0} added, ${results.users.updated ?? 0} updated`, results.users.warnings]);
+  if (results.definitions) rows.push(["Tables, rules and buckets", `${results.definitions.applied} made`, results.definitions.warnings]);
+  if (results.users) rows.push(["People", `${results.users.created ?? 0} added`, results.users.warnings]);
   if (results.organizations) rows.push(["Teams", `${count(results.organizations.organizations, "team")}, ${count(results.organizations.members, "membership")}`]);
   for (const t of results.data || []) rows.push([<>Rows of <code>{t.table}</code></>, t.read == null ? t.status : `${(t.copied ?? 0).toLocaleString()} added of ${(t.read ?? 0).toLocaleString()} read${t.failed ? `, ${t.failed} failed` : ""}`, t.errors]);
   for (const b of results.files || []) rows.push([<>Files in <code>{b.bucket}</code></>, `${(b.copied ?? 0).toLocaleString()} copied, ${(b.skipped ?? 0).toLocaleString()} already here${b.failed ? `, ${b.failed} failed` : ""}`, b.errors]);
-  if (results.settings) rows.push(["Sign-in secrets", (results.settings.providers || []).join(", ") || "none"]);
+  if (results.settings) rows.push(["Sign-in settings", (results.settings.providers || []).join(", ") || "no providers", results.settings.warnings]);
   return (
     <Card title="What moved" flush>
       <Table rows={rows.map(([what, detail, notes], i) => ({ i, what, detail, notes }))} columns={[
@@ -227,7 +215,7 @@ function Tables({ run: r }) {
             { label: "From", render: (t) => <code>{t.source}</code> },
             { label: "To", render: (t) => <code>{t.name}</code> },
             { label: "Rows", render: (t) => <span className="tabular-nums">{(t.rows || 0).toLocaleString()}</span> },
-            { label: "IDs", render: (t) => <span className="text-muted">{t.keys === "keep" ? "kept" : "new, old kept in legacy_id"}</span> },
+            { label: "IDs", render: (t) => <span className="text-muted">{t.keys === "keep" ? "kept" : "kept, with an id added"}</span> },
             { label: "Rules", render: (t) => {
               const loose = ops.filter((op) => t.rules?.[op] && !t.rules[op].exact);
               return loose.length ? <span className="text-warn">{loose.join(", ")} stricter</span> : <span className="text-muted">exact</span>;
@@ -270,7 +258,7 @@ function Files({ run: r }) {
   if (!names.length) return <p className="m-0 text-muted">No code was generated.</p>;
   return (
     <>
-      <p className="m-0 text-ui-sm text-muted">This is what the import deploys, merged into the environment's code. After it runs, edit it in Code like anything else.</p>
+      <p className="m-0 text-ui-sm text-muted">This is what the import makes. Afterwards you change it in Studio like anything else.</p>
       <div className="flex flex-wrap gap-2">{names.map((n) => <Button key={n} size="sm" variant={n === name ? "primary" : ""} onClick={() => setName(n)}>{n}</Button>)}</div>
       <Code code={r.files[name] || ""} className="max-h-[60vh] overflow-y-auto" />
       {changes.length > 0 && (

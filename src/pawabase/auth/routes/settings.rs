@@ -37,6 +37,9 @@ pub async fn settings(svc: Svc, _: Ctx) -> Result<Json<Value>> {
             "digit": policy.digit,
             "symbol": policy.symbol,
         },
+        "signup_form": settings.signup_form.view(),
+        "terms": settings.terms,
+        "captcha": settings.captcha.public_view(),
     })))
 }
 

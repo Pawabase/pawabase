@@ -23,6 +23,8 @@ pub struct New {
     pub email: Option<String>,
     pub password_hash: Option<String>,
     pub username: Option<String>,
+    /// Left out when someone else has it.
+    pub phone: Option<String>,
     pub name: String,
     pub avatar_url: Option<String>,
     pub user_metadata: Value,
@@ -56,10 +58,11 @@ pub async fn create(
     let made = db
         .run(sql!("INSERT INTO auth.users (id, email, username, name, avatar_url, password, \
                 password_changed_at, email_verified_at, user_metadata, app_metadata, \
-                anonymous) SELECT {id}, {new.email}, CASE WHEN {new.username}::text IS NULL \
+                anonymous, phone) SELECT {id}, {new.email}, CASE WHEN {new.username}::text IS NULL \
                 OR EXISTS (SELECT 1 FROM auth.users WHERE lower(username) = {new.username}) THEN {made_up} ELSE \
                 {new.username} END, {new.name}, {new.avatar_url}, {new.password_hash}::text, CASE WHEN {new.password_hash}::text IS NOT NULL THEN now() END, \
-                CASE WHEN {new.verified}::bool THEN now() END, {object(new.user_metadata)}::jsonb, {object(new.app_metadata)}::jsonb, {new.anonymous}::bool \
+                CASE WHEN {new.verified}::bool THEN now() END, {object(new.user_metadata)}::jsonb, {object(new.app_metadata)}::jsonb, {new.anonymous}::bool, \
+                (SELECT {new.phone}::text WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE phone = {new.phone})) \
                 ON CONFLICT (lower(email)) DO NOTHING"))
         .await?;
     if made == 0 {
