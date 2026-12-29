@@ -11,7 +11,7 @@ use crate::engine::{Admin, App, Error, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::functions::deploy::build_refused;
+use crate::functions::deploy::{Files, build_refused};
 use crate::functions::names;
 use crate::functions::state::{Access, FUNCTIONS, LISTENING, missing, of};
 use crate::functions::store::functions::{FUNCTION, TODAY, find_function, save_version};
@@ -33,6 +33,8 @@ pub struct New {
 #[derive(Deserialize)]
 pub struct Change {
     pub source: Option<String>,
+    /// The other files, all of them: sent, they replace what the function had.
+    pub files: Option<Files>,
     pub access: Option<Access>,
     pub admin: Option<bool>,
     pub sql: Option<bool>,
@@ -128,9 +130,10 @@ pub async fn create(
     {
         return Err(taken());
     }
+    let files = rest.files.clone().unwrap_or_default();
     let built = functions
         .builder
-        .build(source, &rest.packages.clone().unwrap_or_default(), &BTreeMap::new())
+        .build(source, &files, &rest.packages.clone().unwrap_or_default(), &BTreeMap::new())
         .await
         .map_err(build_refused)?;
     let db = &app.db;
@@ -153,7 +156,7 @@ pub async fn create(
     if made == 0 {
         return Err(taken());
     }
-    save_version(&tx, &ctx, &name, 1, source, &built, "").await?;
+    save_version(&tx, &ctx, &name, 1, source, &files, &built, "").await?;
     audit(&tx, &ctx, "function.created", &name, rest.allows()).await?;
     tx.commit().await?;
     functions.changed(&app, FUNCTIONS).await?;
@@ -171,11 +174,11 @@ pub async fn change(
     new.check(&app)?;
     let functions = of(&app)?;
     let mut built = None;
-    if new.source.is_some() || new.packages.is_some() {
+    if new.source.is_some() || new.files.is_some() || new.packages.is_some() {
         let row = app
             .db
             .maybe::<Record>(sql!(
-                "SELECT v.source, v.packages, v.lock FROM fn.functions f \
+                "SELECT v.source, v.packages, v.lock, v.files FROM fn.functions f \
              JOIN fn.versions v ON v.function = f.name AND v.version = f.version WHERE f.name \
              = {name}"
             ))
@@ -187,9 +190,14 @@ pub async fn change(
         };
         let (mut pins, lock) = (read(1), read(2));
         pins.extend(new.packages.clone().unwrap_or_default());
+        let files = match &new.files {
+            Some(files) => files.clone(),
+            None => serde_json::from_value(row.get(3)).map_err(Error::internal)?,
+        };
         built = Some((
-            functions.builder.build(&source, &pins, &lock).await.map_err(build_refused)?,
+            functions.builder.build(&source, &files, &pins, &lock).await.map_err(build_refused)?,
             source,
+            files,
         ));
     }
     let db = &app.db;
@@ -200,8 +208,8 @@ pub async fn change(
         .await?
         .ok_or_else(|| missing(&name))?
         .get(0);
-    if let Some((built, source)) = &built {
-        save_version(&tx, &ctx, &name, version + 1, source, built, "").await?;
+    if let Some((built, source, files)) = &built {
+        save_version(&tx, &ctx, &name, version + 1, source, files, built, "").await?;
     }
     tx.run(Sql::numbered(
         "UPDATE fn.functions SET description = coalesce($2, \

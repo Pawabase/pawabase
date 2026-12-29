@@ -10,10 +10,11 @@ use tokio::time::timeout;
 
 use crate::engine::settings::Settings;
 use crate::functions::deploy::esbuild::{BUNDLE, inside};
+use crate::functions::deploy::files::{self, Files};
 use crate::functions::deploy::packages::{Installed, Packages, package_of};
 use crate::functions::deploy::problems::{Problems, problem};
 
-/// The most code a function is written with.
+/// The most code one file of a function is written with.
 pub const LARGEST_SOURCE: usize = 256 << 10;
 
 /// The most it may come to with its packages.
@@ -109,18 +110,20 @@ impl Builder {
             turns: Semaphore::new(AT_ONCE),
         })
     }
-    /// Builds one function.
+    /// Builds one function: `source` is its main file, `others` what it may import with `./`.
     ///
     /// `pins` are the versions an earlier deploy had, `lock` everything under them; a package that is new gets its latest version.
     pub async fn build(
         &self,
         source: &str,
+        others: &Files,
         pins: &BTreeMap<String, String>,
         lock: &BTreeMap<String, String>,
     ) -> Result<Built, Problems> {
         if source.len() > LARGEST_SOURCE {
             return Err(problem(format!("The code is longer than {} KB.", LARGEST_SOURCE >> 10)));
         }
+        files::check(source, others)?;
         let ours = |error: std::io::Error| {
             tracing::error!(%error, "a function could not be built");
             problem("The function could not be built: something went wrong on our side.")
@@ -130,6 +133,7 @@ impl Builder {
         std::fs::create_dir_all(&folder).map_err(ours)?;
         let folder = Folder(folder.canonicalize().map_err(ours)?);
         let at = &folder.0;
+        files::write(at, others)?;
 
         self.esbuild(source, at, &["--packages=external".into()]).await?;
         let used: BTreeSet<String> = inside(at)?
@@ -155,7 +159,9 @@ impl Builder {
                 .map_err(|_| problem("Getting its packages took too long. Try again in a moment."))?
                 .map_err(problem)?;
         }
-        if used.contains("zod") && !source.contains("locales") {
+        let asks_locales =
+            source.contains("locales") || others.values().any(|c| c.contains("locales"));
+        if used.contains("zod") && !asks_locales {
             small_zod(at);
         }
         let options: Vec<String> = BUNDLE

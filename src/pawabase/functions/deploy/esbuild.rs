@@ -125,6 +125,6 @@ pub fn inside(folder: &Path) -> Result<Meta, Problems> {
     if meta.inputs.keys().all(|path| mine(path)) {
         Ok(meta)
     } else {
-        Err(problem("A function is one file: it can import npm packages, not files."))
+        Err(problem("A function can import npm packages and its own files, nothing else."))
     }
 }

@@ -165,3 +165,62 @@ async fn packages_come_from_npm_and_stay_the_same() {
         "{none}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_function_of_several_files() {
+    let world = World::new("several_files").await;
+    let main = r#"import { greet } from "./lib/greet"; export default () => ({ said: greet() })"#;
+    let files = json!({
+        "lib/greet.ts": "import word from './word.json'; export const greet = (): string => word.hello;",
+        "lib/word.json": r#"{ "hello": "hi" }"#,
+    });
+    let made = world.function("app", main, json!({"files": files})).await;
+    assert_eq!(made["files"], files);
+    assert_eq!(world.call("app", json!({})).await.1, json!({"said": "hi"}));
+    let at = "/functions/v1/manage/functions/app";
+    // only the main file sent: the others stay
+    let again = world.admin.ask("PATCH", at, json!({"source": main.replace("said", "word")})).await;
+    assert_eq!(again.json()["files"], files);
+    assert_eq!(world.call("app", json!({})).await.1, json!({"word": "hi"}));
+    // the files sent replace all of them
+    let changed = json!({"lib/greet.ts": "export const greet = () => 'hello';"});
+    assert_eq!(
+        world.admin.ask("PATCH", at, json!({"files": changed})).await.json()["files"],
+        changed
+    );
+    assert_eq!(world.call("app", json!({})).await.1, json!({"word": "hello"}));
+    // going back brings the files back
+    let restored = world.admin.post(&format!("{at}/versions/1/restore"), Value::Null).await;
+    assert_eq!(restored.json()["files"], files);
+    assert_eq!(world.call("app", json!({})).await.1, json!({"said": "hi"}));
+    // a mistake says which file and line
+    let wrong = world
+        .admin
+        .ask(
+            "PATCH",
+            at,
+            json!({"files": {"lib/greet.ts": "const a = 1;\nexport const greet = ( => a;"}}),
+        )
+        .await
+        .json();
+    assert_eq!(
+        (wrong["details"][0]["file"].as_str(), wrong["details"][0]["line"].as_u64()),
+        (Some("lib/greet.ts"), Some(2)),
+        "{wrong}"
+    );
+    // nothing outside the function: not by name, and not by import
+    for body in [
+        json!({"files": {"../out.ts": "export {}"}}),
+        json!({"source": "import x from '/etc/hosts'; export default () => x", "files": {}}),
+        json!({"source": "import x from './missing'; export default () => x", "files": {}}),
+    ] {
+        assert_eq!(world.admin.ask("PATCH", at, body.clone()).await.status, 422, "{body}");
+    }
+    assert_eq!(world.call("app", json!({})).await.1, json!({"said": "hi"}));
+    let checked = world
+        .admin
+        .post("/functions/v1/manage/functions/check", json!({"source": main, "files": files}))
+        .await
+        .json();
+    assert_eq!(checked["ok"], true, "{checked}");
+}
