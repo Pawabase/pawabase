@@ -49,7 +49,7 @@ export const SENSITIVITY = [
 const EFFORT = [[14, "Light"], [16, "Normal"], [18, "Heavy"]];
 
 export const sensitivityOf = (c) => (SENSITIVITY.find(([, , , ask, block]) => ask === c.challenge_score && block === c.block_score) || [null])[0];
-const isReference = (value) => typeof value === "string" && value.startsWith("secret://");
+const isReference = (value) => typeof value === "string" && (value.startsWith("secret://") || value === "••••••••");
 const number = (value, fallback) => (value === "" || Number.isNaN(Number(value)) ? fallback : Number(value));
 
 /** The provider's keys being refused, or the provider being out of reach: said on every tab that cares. */

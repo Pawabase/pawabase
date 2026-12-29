@@ -8,14 +8,13 @@ import { del, patch, post, useApi } from "@/app/core/api";
 import { Link } from "@/app/core/nav";
 import { AUTH } from "@/features/users/auth/shared";
 
-/** Where people start: the provider a company uses. Each preset is OpenID Connect or SAML with a logo; the details are the same. */
+/** Where people start: the provider a company uses. All of them speak OpenID Connect. */
 const PRESETS = [
   { id: "entra", name: "Microsoft Entra ID", type: "oidc", brand: "microsoft", issuer: "https://login.microsoftonline.com/<tenant-id>/v2.0" },
   { id: "google", name: "Google Workspace", type: "oidc", brand: "google", issuer: "https://accounts.google.com" },
   { id: "okta", name: "Okta", type: "oidc", brand: "okta", issuer: "https://<company>.okta.com" },
   { id: "keycloak", name: "Keycloak", type: "oidc", brand: "keycloak", issuer: "https://<host>/realms/<realm>" },
   { id: "oidc", name: "Other OpenID Connect", type: "oidc" },
-  { id: "saml", name: "SAML 2.0", type: "saml" },
 ];
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -26,8 +25,7 @@ const STATES = {
   needs_domain: ["Needs a verified domain", "warn"],
   needs_organization: ["Needs an organization", "danger"],
 };
-const protocol = (type) => (type === "saml" ? "SAML 2.0" : "OpenID Connect");
-const brandName = (connection) => PRESETS.find((p) => p.brand && p.brand === connection.settings?.provider_brand)?.name || protocol(connection.type);
+const brandName = (connection) => PRESETS.find((p) => p.brand && p.brand === connection.settings?.provider_brand)?.name || "OpenID Connect";
 const slugify = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
 
 export default function EnterpriseSignInPage({ env }) {
@@ -46,10 +44,9 @@ export default function EnterpriseSignInPage({ env }) {
               rows={connections.data?.data}
               search="connections"
               filters={[
-                { any: "Any provider", of: (c) => c.type, options: [["saml", "SAML 2.0"], ["oidc", "OpenID Connect"]] },
                 { any: "Any status", of: (c) => c.state, options: Object.entries(STATES).map(([value, [label]]) => [value, label]) },
               ]}
-              empty={inPlan("sso") ? <EmptyState title="No connections yet" action={<Button onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>Connect Okta, Microsoft Entra ID, Google Workspace or any SAML or OpenID Connect provider.</EmptyState> : <NotInPlan title="Enterprise sign-in" />}
+              empty={inPlan("sso") ? <EmptyState title="No connections yet" action={<Button onClick={() => setPicking(true)}><Icon name="plus" size={14} />New connection</Button>}>Connect Okta, Microsoft Entra ID, Google Workspace or any other OpenID Connect provider.</EmptyState> : <NotInPlan title="Enterprise sign-in" />}
               onRowClick={(c) => setEditing({ name: c.name })}
               columns={[
                 { label: "Connection", render: (c) => <div className="flex items-center gap-3"><ProviderLogo name={c.settings?.provider_brand} /><div className="flex flex-col"><b>{c.name}</b><span className="text-ui-sm text-muted">{brandName(c)}</span></div></div> },
@@ -74,7 +71,6 @@ function Picker({ onChoose, onClose }) {
           <button key={preset.id} type="button" onClick={() => onChoose(preset)} className="flex w-full items-center gap-3 rounded-control border border-line bg-transparent p-3 text-left text-fg hover:border-brand hover:bg-hover">
             <ProviderLogo name={preset.brand} />
             <b className="flex-1">{preset.name}</b>
-            <Badge>{preset.type === "saml" ? "SAML" : "OIDC"}</Badge>
           </button>
         ))}
       </div>
@@ -142,7 +138,6 @@ function Editor({ env, base, path, connection, onSaved, onClose }) {
   const [run, busy] = useAction();
   const org = useApi(connection.organization ? `${base}/orgs/${connection.organization.slug}` : null, AUTH);
   const roles = (org.data?.roles || []).filter((r) => r.key !== "owner");
-  const saml = connection.type === "saml";
   const value = { ...connection, ...draft, settings: { ...connection.settings, ...settings } };
   const changes = Object.keys(draft).length + Object.keys(settings).length + (mappingChanged ? 1 : 0);
   const set = (field, v) => setDraft((d) => ({ ...d, [field]: v }));
@@ -174,23 +169,13 @@ function Editor({ env, base, path, connection, onSaved, onClose }) {
             <>
               <Section icon="link" title="Give these to the company's administrator" description="They paste these into their identity provider.">
                 {Object.entries(connection.addresses).map(([key, address]) => (
-                  <Field key={key} label={{ redirect_uri: "Redirect URI", entity_id: "Entity ID (audience)", acs_url: "Reply URL (ACS)", metadata_url: "Metadata URL" }[key]}><CopyText text={address} /></Field>
+                  <Field key={key} label={{ redirect_uri: "Redirect URI" }[key]}><CopyText text={address} /></Field>
                 ))}
               </Section>
               <Section icon="keys" title="What the company's provider gives you" description="Copy these from the provider's app settings.">
-                {saml ? (
-                  <>
-                    {input("idp_entity_id", "Identity provider entity ID", { placeholder: "https://idp.acme.com/metadata" })}
-                    {input("idp_sso_url", "Sign-in URL", { placeholder: "https://idp.acme.com/sso" })}
-                    {input("idp_cert", "Signing certificate", { rows: 6, placeholder: "-----BEGIN CERTIFICATE-----", hint: connection.certificate_expires_at ? `The saved certificate expires ${when(connection.certificate_expires_at)}.` : "The provider's public certificate (PEM). Responses must be signed with it." })}
-                  </>
-                ) : (
-                  <>
-                    {input("issuer", "Issuer", { placeholder: PRESETS.find((p) => p.brand === connection.settings.provider_brand)?.issuer || "https://login.acme.com", hint: "The provider's endpoints are found from its OpenID configuration." })}
-                    {input("client_id", "Client ID")}
-                    {input("client_secret", "Client secret", { hint: "Stored hidden. Or enter secret://NAME to read it from Secrets." })}
-                  </>
-                )}
+                {input("issuer", "Issuer", { placeholder: PRESETS.find((p) => p.brand === connection.settings.provider_brand)?.issuer || "https://login.acme.com", hint: "The provider's endpoints are found from its OpenID configuration." })}
+                {input("client_id", "Client ID")}
+                {input("client_secret", "Client secret", { hint: "Stored hidden. Or enter secret://NAME to read it from Secrets." })}
                 <Switch checked={value.trust_email} onChange={(v) => set("trust_email", v)} label="Trust the email address" hint="Treat addresses this provider sends as confirmed, so an existing account with the same address is used." />
               </Section>
             </>
@@ -204,7 +189,7 @@ function Editor({ env, base, path, connection, onSaved, onClose }) {
                   {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
                 </Select>
               </Field>
-              <Field label="Groups attribute" optional hint={saml ? "The SAML attribute that lists a person's groups, such as groups or memberOf." : "The ID token or userinfo claim that lists a person's groups, such as groups."}>
+              <Field label="Groups attribute" optional hint={"The ID token claim that lists a person's groups, such as groups or realm_access.roles."}>
                 <input value={value.groups_attribute} onChange={(e) => set("groups_attribute", e.target.value)} placeholder="groups" />
               </Field>
               </Section>

@@ -11,7 +11,7 @@ use crate::studio::request::{Asked, asked, number, text};
 /// A person as the pages show them. Their password is only told of as there or not.
 const PERSON: &str = "jsonb_build_object('id', u.id, 'email', u.email, \
              'is_anonymous', u.anonymous, 'username', u.username, 'name', u.name, 'phone', \
-             NULL, 'avatar_url', u.avatar_url,
+             u.phone, 'avatar_url', u.avatar_url,
   'email_verified', u.email_verified_at IS NOT NULL, 'email_verified_at', \
              u.email_verified_at, 'user_metadata', u.user_metadata, 'app_metadata', \
              u.app_metadata,
@@ -70,7 +70,7 @@ pub async fn people(studio: &Studio, query: &Asked) -> Result<Value> {
         Some("id") => "u.id ILIKE $1",
         _ => {
             "(u.email ILIKE $1 OR u.name ILIKE $1 OR u.username ILIKE $1 \
-             OR u.id ILIKE $1)"
+             OR u.phone ILIKE $1 OR u.id ILIKE $1)"
         }
     };
     let (attempts, minutes) = lockout(studio).await?;

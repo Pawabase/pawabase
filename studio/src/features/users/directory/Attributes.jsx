@@ -31,7 +31,7 @@ export default function Attributes({ env }) {
   const setCustom = (list) => set({ custom: list });
   const locked = form.locked || [];
   const claims = form.claims || [];
-  const listed = (config.value.directory?.claims?.mode || "all") === "listed";
+  const listed = (config.value.directory?.claims?.mode || "listed") === "listed";
   const [pictures, setPictures] = useSection(config, "avatars");
 
   const Flags = ({ attrKey }) => (

@@ -8,7 +8,7 @@ use crate::studio::client::Studio;
 use crate::studio::request::{Asked, number, text};
 
 /// What the pages call each mail, and what the server does.
-pub const MAILS: [(&str, &str, &str); 9] = [
+pub const MAILS: [(&str, &str, &str); 10] = [
     ("verify", "verify", "link"),
     ("magic_link", "magic", "link"),
     ("email_code", "email_code", "code"),
@@ -17,6 +17,7 @@ pub const MAILS: [(&str, &str, &str); 9] = [
     ("email_change", "email_change", "link"),
     ("invite", "invitation", "link"),
     ("exists", "account_exists", ""),
+    ("new_device", "new_device", ""),
     ("test", "test", ""),
 ];
 

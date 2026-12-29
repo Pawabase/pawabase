@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use crate::studio::answer::{Answer, done, later, nothing};
 use crate::studio::client::Studio;
-use crate::studio::request::{Asked, number};
+use crate::studio::project::secrets::value as secret;
+use crate::studio::request::{Asked, encode, number};
 
 mod activity;
 mod insights;
@@ -72,15 +73,35 @@ pub async fn answer(
         }
         // the mail that signing in sends
         (_, ["mail", rest @ ..]) => return mail::mail(studio, method, rest, query, body).await,
+        ("POST", ["token-profiles", "preview"]) => {
+            studio.ask("POST", "/auth/v1/manage/token-profiles/preview", Some(body)).await?
+        }
+        // the sign-in part has these under the same names
+        ("GET", ["privacy", "requests"]) => studio.get("/auth/v1/manage/data-requests").await?,
+        ("GET", ["captcha"]) => {
+            let hours = number(query, "hours", 24, 1, 168);
+            studio.get(&format!("/auth/v1/manage/captcha?hours={hours}")).await?
+        }
+        ("GET", ["captcha", "keys"])
+        | ("DELETE", ["captcha", "blocks", _])
+        | (_, ["devices" | "api-keys" | "machines" | "sso-connections", ..]) => {
+            let mut body = body;
+            if let Some(name) = body["settings"]["client_secret"]
+                .as_str()
+                .and_then(|given| given.strip_prefix("secret://"))
+            {
+                body["settings"]["client_secret"] = secret(studio, name).await?.into();
+            }
+            let path: Vec<String> = parts.iter().map(|part| encode(part).to_string()).collect();
+            let sent = (method != "GET" && method != "DELETE").then_some(body);
+            let answer =
+                studio.ask(method, &format!("/auth/v1/manage/{}", path.join("/")), sent).await?;
+            if answer.is_null() {
+                return done();
+            }
+            answer
+        }
         // what this server does not do: its lists are empty, and changing it says so
-        ("GET", ["devices" | "api-keys" | "machines" | "sso-connections"]) => json!({"data": []}),
-        ("GET", ["privacy", "requests"]) => json!({"data": [], "requests": []}),
-        (_, ["devices", ..]) => return Err(later("Remembered devices")),
-        (_, ["api-keys", ..]) => return Err(later("API keys that belong to a person")),
-        (_, ["machines", ..]) => return Err(later("Machine accounts")),
-        (_, ["sso-connections", ..]) => return Err(later("Enterprise sign-in")),
-        (_, ["captcha", ..]) => return Err(later("Bot protection")),
-        (_, ["token-profiles", ..]) => return Err(later("Token profiles")),
         (_, ["backup" | "restore", ..]) => return Err(later("Moving people between projects")),
         _ => return Err(nothing()),
     }

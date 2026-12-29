@@ -7,11 +7,11 @@ use crate::engine::{Error, Result};
 use ax1s_db::{Record, Sql, sql};
 use serde_json::{Value, json};
 
-use crate::studio::answer::{Answer, done, later, nothing};
+use crate::studio::answer::{Answer, done, nothing};
 use crate::studio::client::Studio;
 use crate::studio::people::orgs::invitations::invitations;
 use crate::studio::people::orgs::settings::org_settings;
-use crate::studio::request::{Asked, asked, text};
+use crate::studio::request::{Asked, asked, encode, text};
 
 pub mod invitations;
 mod members;
@@ -110,7 +110,7 @@ async fn org(studio: &Studio, slug: &str) -> Result<Value> {
     o["seats_used"] = json!(o["members"].as_i64().unwrap_or(0) + open.len() as i64);
     o["members"] = json!(members);
     o["invitations"] = json!(open);
-    o["domains"] = json!([]);
+    o["domains"] = studio.get(&format!("/auth/v1/manage/orgs/{id}/domains")).await?["data"].take();
     o["roles"] = crate::auth::roles_of(studio.db(), &org_settings(studio).await?, id)
         .await?
         .iter()
@@ -172,7 +172,7 @@ pub async fn in_org(
         ("DELETE", ["teams", team, "members", user]) => {
             teams::remove_member(studio, id, team, user).await?
         }
-        (_, ["domains", ..]) => return Err(later("Email domains of an organization")),
+        (_, ["domains", rest @ ..]) => domains(studio, method, id, rest, body).await?,
         _ => return Err(nothing()),
     };
     let sql = "INSERT INTO auth.org_audit (org_id, action, actor, target, \
@@ -180,6 +180,39 @@ pub async fn in_org(
     studio.db().run(Sql::numbered(sql, &[&id, &action, &target, &data])).await?;
     studio.audit(action, slug, json!({"target": target, "details": data})).await?;
     Ok(org(studio, slug).await?.into())
+}
+
+/// Its email domains: added, changed, proved and removed through the sign-in part.
+async fn domains(
+    studio: &Studio,
+    method: &str,
+    id: i64,
+    rest: &[&str],
+    body: Value,
+) -> Result<Done> {
+    let all = format!("/auth/v1/manage/orgs/{id}/domains");
+    let (action, path, domain, sent) = match (method, rest) {
+        ("POST", []) => {
+            let domain = body["domain"].as_str().unwrap_or_default().to_owned();
+            ("domain.added", all, domain, Some(body.clone()))
+        }
+        ("POST", [domain, "verify"]) => {
+            let path = format!("{all}/{}/verify", encode(domain));
+            ("domain.verified", path, domain.to_string(), Some(json!({})))
+        }
+        ("PATCH", [domain]) => {
+            let path = format!("{all}/{}", encode(domain));
+            ("domain.updated", path, domain.to_string(), Some(body.clone()))
+        }
+        ("DELETE", [domain]) => {
+            ("domain.removed", format!("{all}/{}", encode(domain)), domain.to_string(), None)
+        }
+        _ => return Err(nothing()),
+    };
+    studio.ask(method, &path, sent).await?;
+    let mut said = body;
+    said.as_object_mut().map(|fields| fields.remove("domain"));
+    Ok((action, domain, said))
 }
 
 /// The organization's own log, fifty at a time. `next` is where the next fifty start.

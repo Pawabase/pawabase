@@ -101,7 +101,7 @@ export const DIRECTORY_DEFAULTS = {
   api_keys: { enabled: false, max_per_user: 10, max_days: 365, scoped: true },
   avatars: { enabled: true, bucket: "avatars", max_kb: 2048 },
   machines: { enabled: false, max_machines: 25, max_keys_per_machine: 5, max_days: 365, token_minutes: 15 },
-  claims: { mode: "all" },
+  claims: { mode: "listed" },
   organizations: { create: true, max_per_user: 0, custom_roles: true, max_custom_roles: 20, domains: true },
 };
 
