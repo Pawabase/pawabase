@@ -32,6 +32,7 @@ pub const MIGRATIONS: &[Migrations] = &[
 pub async fn parts(app: &Arc<App>) -> anyhow::Result<Options> {
     let functions = crate::functions::install(app).await?;
     hooks::connect(app);
+    crate::studio::install(app);
     Ok(options! {
         routes: [routes::routes(), crate::studio::routes()],
         with: [

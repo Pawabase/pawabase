@@ -18,6 +18,7 @@ mod dashboards;
 mod database;
 mod files;
 mod functions;
+mod import;
 mod jobs;
 mod logs;
 mod mail;
@@ -31,10 +32,12 @@ mod store;
 mod tables;
 mod webhooks;
 
+pub use import::install;
 pub use routes::routes;
 
 /// The tables of the `studio` schema. A migration that was released is never edited: a change is a new one.
 pub const MIGRATIONS: crate::engine::db::Migrations = &[
     ("studio/0001_studio", include_str!("migrations/0001_studio.sql")),
     ("studio/0002_secrets", include_str!("migrations/0002_secrets.sql")),
+    ("studio/0003_imports", include_str!("migrations/0003_imports.sql")),
 ];
