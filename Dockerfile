@@ -1,4 +1,5 @@
-# Pawabase: one program. docker build -t pawabase/core .
+# pawabase/core: Pawabase, one program, against your own Postgres. docker build -t pawabase/core .
+# Dockerfile.all puts Postgres around it.
 FROM node:22-bookworm-slim AS web
 WORKDIR /studio
 COPY studio/package.json studio/package-lock.json ./

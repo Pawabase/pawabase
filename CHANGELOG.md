@@ -2,6 +2,19 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.3.0 - 2026-12-29
+
+Pawabase now comes with Postgres inside, if you want it to.
+
+### Changed
+
+- `pawabase/pawabase` includes Postgres with pgvector. One `docker run` is enough. When `DATABASE_URL` is set it uses that database and starts none of its own, so an existing setup carries on as before.
+- `pawabase/core` is new: the program without Postgres. `self-hosted/` uses it.
+
+### Added
+
+- A function can be several files, in Studio and in the API.
+
 ## 2.2.0 - 2026-12-29
 
 Sign-in for companies, services and AI agents, tools for personal data, and an import from Supabase.
