@@ -14,8 +14,10 @@ use crate::auth::{
     codes::{self, spent},
     history::{self, Entry},
     mail::must_confirm,
+    orgs::SSO,
     service::Svc,
     sessions::Proof,
+    sso,
     users::{self, User},
 };
 
@@ -68,6 +70,14 @@ pub async fn finish(
     }
     if profile.subject.len() > 255 {
         return Err(failed("a very long subject".into()));
+    }
+    if let Some(sso) = &provider.sso {
+        if linking.is_some() {
+            return Err(spent());
+        }
+        let (user, org) = sso::arrive(svc, ctx, sso, &profile).await?;
+        let method = format!("{SSO}{name}");
+        return hand_in(svc, ctx, trip, &user, &method, org.as_deref()).await;
     }
     let confirmed = profile.confirmed || provider.options.trust_email;
     let email = profile.email.as_deref().and_then(|e| users::email(e).ok());
@@ -134,6 +144,18 @@ pub async fn finish(
             Error::forbidden("Confirm your email address first.").code("email_not_verified")
         );
     }
+    hand_in(svc, ctx, trip, &user, &method, None).await
+}
+
+/// What the app gets: a code to trade, or a session.
+async fn hand_in(
+    svc: &Svc,
+    ctx: &Ctx,
+    trip: &Trip,
+    user: &User,
+    method: &str,
+    org: Option<&str>,
+) -> Result<Done> {
     if trip.code && !(user.mfa && svc.settings().await?.mfa.enabled) {
         return Ok(Done::Code(
             codes::issue(
@@ -141,10 +163,10 @@ pub async fn finish(
                 codes::EXCHANGE,
                 Some(&user.id),
                 None,
-                &json!({"method": method, "challenge": trip.challenge}),
+                &json!({"method": method, "challenge": trip.challenge, "org": org}),
             )
             .await?,
         ));
     }
-    svc.sign_in(ctx, &user, Proof { method: &method, aal: "aal1", org: None }).await.map(Done::In)
+    svc.sign_in(ctx, user, Proof { method, aal: "aal1", org }).await.map(Done::In)
 }

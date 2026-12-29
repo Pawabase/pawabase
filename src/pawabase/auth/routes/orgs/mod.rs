@@ -1,5 +1,6 @@
 //! `/auth/v1/orgs`: what members do in their organizations.
 
+pub mod domains;
 pub mod invitations;
 pub mod members;
 pub mod organizations;

@@ -11,6 +11,8 @@ mod trip;
 
 pub use arrive::{Back, arrive};
 pub use discovery::Discovery;
+pub use identity::add_identity;
 pub use options::{KNOWN, Said, check};
+pub use profile::Profile;
 pub use provider::{Provider, callback};
 pub use trip::{Start, challenge_of, leave};

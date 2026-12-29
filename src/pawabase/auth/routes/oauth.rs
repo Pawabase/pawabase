@@ -149,7 +149,11 @@ pub async fn exchange(svc: Svc, ctx: Ctx, Body(sent): Body<Exchange>) -> Result<
     svc.sign_in_whole(
         &ctx,
         &user,
-        Proof { method: code.data["method"].as_str().unwrap_or("oauth"), aal: "aal1", org: None },
+        Proof {
+            method: code.data["method"].as_str().unwrap_or("oauth"),
+            aal: "aal1",
+            org: code.data["org"].as_str(),
+        },
         "You are known.",
     )
     .await
@@ -167,7 +171,7 @@ pub struct Link {
 #[post("/auth/v1/identities/link")]
 pub async fn link(svc: Svc, ctx: Ctx, Query(sent): Query<Link>) -> Result<Json<Value>> {
     let to = svc.settings().await?.redirect(sent.redirect_to.as_deref())?;
-    Provider::load(&svc, &sent.provider).await?.ok_or_else(|| {
+    Provider::load(&svc, &sent.provider).await?.filter(|p| p.sso.is_none()).ok_or_else(|| {
         Error::not_found("This project has no such provider.").code("provider_not_found")
     })?;
     let db = &svc.app.db;

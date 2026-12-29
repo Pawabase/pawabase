@@ -15,6 +15,8 @@ pub struct Profile {
     pub confirmed: bool,
     pub name: String,
     pub picture: Option<String>,
+    /// Everything it said, when it said it in an id_token.
+    pub claims: Value,
 }
 
 impl Provider {
@@ -83,10 +85,15 @@ impl Provider {
             };
             return Ok(Profile {
                 subject: text(&claims, "sub").ok_or("it did not say who this is")?,
-                email: text(&claims, "email"),
+                email: text(&claims, "email").or_else(|| {
+                    // Entra leaves the address out of some directories' tokens, and calls people by it
+                    let named = text(&claims, "preferred_username").filter(|n| n.contains('@'));
+                    named.filter(|_| self.sso.is_some())
+                }),
                 confirmed,
                 name: text(&claims, "name").unwrap_or_default(),
                 picture: text(&claims, "picture"),
+                claims: claims.clone(),
             });
         }
         let access = text(&given, "access_token").ok_or("it gave no access token")?;
@@ -112,6 +119,7 @@ impl Provider {
                     .or_else(|| text(&person, "username"))
                     .unwrap_or_default(),
                 picture,
+                claims: Value::Null,
             });
         }
         let emails = svc
@@ -129,6 +137,7 @@ impl Provider {
             confirmed: main.is_some_and(|e| e["verified"] == json!(true)),
             name: text(&person, "name").or_else(|| text(&person, "login")).unwrap_or_default(),
             picture: text(&person, "avatar_url"),
+            claims: Value::Null,
         })
     }
 }

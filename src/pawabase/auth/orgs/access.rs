@@ -135,3 +135,10 @@ pub enum Which<'a> {
     Slug(&'a str),
     Id(i64),
 }
+
+/// What a plain member may do in an organization: that is what a machine is in it.
+pub async fn member_permissions(db: &dyn Executor, orgs: &Orgs, org: i64) -> Result<Vec<String>> {
+    let roles = roles_of(db, orgs, org).await?;
+    let member = roles.iter().find(|r| r.key == "member");
+    Ok(member.map(|r| expand(orgs, &r.permissions).into_iter().collect()).unwrap_or_default())
+}
