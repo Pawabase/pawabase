@@ -36,7 +36,7 @@ lines to it, and run `./pawabase.sh up`.
 
 ```bash
 NAME=pawabase-core
-PAWABASE_VERSION=2.1.1
+PAWABASE_VERSION=2.2.0
 ```
 
 ## Deploy a function

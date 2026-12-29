@@ -1,0 +1,59 @@
+# Changelog
+
+What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
+
+## 2.2.0 - 2026-12-29
+
+Sign-in for companies, services and AI agents, tools for personal data, and an import from Supabase.
+
+### Added
+
+**Import**
+
+- Import a Supabase project from Studio: tables, row level security, people with their passwords and authenticator apps, files and sign-in settings. You see the whole plan before anything changes.
+- Access rules that cannot be understood are closed, and listed.
+
+**Organizations**
+
+- Enterprise sign-in with OpenID Connect, such as Okta, Microsoft Entra ID and Google Workspace. An organization can make it the only way in, and give roles by group.
+- Email domains for organizations, proven with a DNS record. People with an address there can be offered the organization, or join by themselves.
+
+**Services and keys**
+
+- Machine accounts for services and AI agents, with their own access and keys (`pbm_`).
+- API keys that belong to a person (`pbu_`).
+- Token profiles: short-lived tokens for other services, with the claims you choose. You also choose what sign-in tokens say.
+
+**Security**
+
+- Bot protection, with a widget for any form.
+- New passwords can be checked against known leaks. Only the start of a hash is sent.
+- Old passwords can be refused, and passwords can expire.
+- Remembered devices, and a mail about a sign-in from a new one.
+- A second step can be asked of admins only.
+
+**People**
+
+- Export everything kept about one person, or erase it. Each request is kept as a record with no personal data in it.
+- Extra questions at sign-up.
+- Terms people accept, asked again when their version changes.
+
+**Settings of the server**
+
+- `LEAKED_PASSWORDS_URL`, `CAPTCHA_VERIFY_URL` and `DNS_SERVERS`. All three are optional.
+
+### Changed
+
+- People have a `phone` in what the API answers. It is `null` when there is none.
+- `GET /auth/v1/settings` also says the sign-up questions, the terms and the bot protection.
+- Organization owners and admins have a new permission, `org:domains.manage`.
+
+### Upgrading
+
+- From 2.0 or 2.1: use the new image. The database is changed at the first start. Back it up first, as before every upgrade.
+- There is no upgrade from 1.x.
+
+### Known limits
+
+- Enterprise sign-in does not support SAML.
+- The import is new. It has been tested against a stand-in for Supabase, not yet a hosted project, so read the plan and check the result before you switch over.
