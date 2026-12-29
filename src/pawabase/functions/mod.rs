@@ -89,6 +89,7 @@ pub async fn install_with(app: &Arc<App>, setup: Setup) -> anyhow::Result<Option
         recorder,
     ));
     app.share(functions.clone());
+    app.people.add(state::Called);
     bridge::serve(app.clone(), &functions)?;
     app.jobs.handle(queue::RUN_JOB, queue::RunFunction);
     app.jobs.handle(sending::DELIVERY_JOB, sending::Send::new(app));

@@ -32,6 +32,7 @@ use crate::engine::{
     jobs::Jobs,
     keys::Keys,
     limits::Limits,
+    people::Keepers,
     settings::Settings,
 };
 
@@ -54,6 +55,8 @@ pub struct App {
     pub allowance: Allowance,
     pub events: Events,
     pub jobs: Jobs,
+    /// Who keeps something about people.
+    pub people: Keepers,
     /// For services we chose ourselves. For addresses people gave us, use [`crate::engine::net`].
     pub http: reqwest::Client,
     keys: ArcSwap<Keys>,
@@ -127,6 +130,7 @@ impl App {
             allowance: Allowance::default(),
             events: Events::default(),
             jobs: Jobs::new(at_once),
+            people: Keepers::default(),
             keys: ArcSwap::from_pointee(keys),
             catalog: ArcSwap::from_pointee(catalog),
             router: OnceLock::new(),

@@ -62,6 +62,10 @@ pub fn settings(name: &str) -> Settings {
         storage: Storage::default(),
         smtp_url: None,
         mail_from: None,
+        // Nobody is there: a test that wants an answer starts one.
+        leaked_passwords_url: "http://127.0.0.1:9".into(),
+        captcha_verify_url: None,
+        dns_servers: vec![],
     }
 }
 
@@ -95,6 +99,8 @@ pub struct Client {
     pub token: Option<String>,
     /// The address it seems to ask from.
     pub ip: String,
+    /// Other headers it sends each time.
+    also: Vec<(&'static str, String)>,
 }
 
 #[derive(Debug)]
@@ -114,12 +120,19 @@ impl Answer {
 impl Client {
     pub fn new(app: &Arc<App>, part: Options, key: &str) -> Self {
         let router = Axis::new(around(app, part)).ready().unwrap();
-        Self { router, key: key.into(), token: None, ip: "203.0.113.7".into() }
+        Self { router, key: key.into(), token: None, ip: "203.0.113.7".into(), also: vec![] }
     }
 
     /// The same client as someone else.
     pub fn with(&self, key: &str, token: Option<&str>) -> Self {
         Self { key: key.into(), token: token.map(Into::into), ..self.clone() }
+    }
+
+    /// The same client, sending this header too.
+    pub fn header(&self, name: &'static str, value: &str) -> Self {
+        let mut same = self.clone();
+        same.also.push((name, value.into()));
+        same
     }
 
     pub async fn send(&self, mut request: Request) -> Answer {
@@ -129,6 +142,9 @@ impl Client {
         }
         if let Some(token) = &self.token {
             headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        }
+        for (name, value) in &self.also {
+            headers.insert(*name, value.parse().unwrap());
         }
         headers.insert("x-forwarded-for", self.ip.parse().unwrap());
         let response = self.router.send(request).await;

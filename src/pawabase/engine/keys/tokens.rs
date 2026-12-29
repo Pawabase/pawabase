@@ -131,6 +131,9 @@ pub fn issue(caller: &Caller, issuer: &str, seconds: i64) -> Value {
     if !caller.claims.is_empty() {
         claims["claims"] = Value::Object(caller.claims.clone());
     }
+    if !caller.profile.is_empty() {
+        claims["profile"] = Value::Object(caller.profile.clone());
+    }
     claims
 }
 
@@ -160,5 +163,6 @@ fn caller_of(claims: &Claims) -> Caller {
         aal: text("aal").unwrap_or_default(),
         session: text("sid").unwrap_or_default(),
         claims: claims.get("claims").and_then(Value::as_object).cloned().unwrap_or_default(),
+        profile: claims.get("profile").and_then(Value::as_object).cloned().unwrap_or_default(),
     }
 }

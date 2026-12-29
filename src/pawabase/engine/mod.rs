@@ -14,6 +14,7 @@
 //! | [`db`]                    | The database's connections and changes                         |
 //! | [`events`], [`jobs`]      | What happened, and the work nobody waits for                   |
 //! | [`post`]                  | Sending email, for parts that do not know how                  |
+//! | [`people`]                | What is kept about one person, to hand over or forget          |
 //! | [`error`]                 | The one shape of everything that goes wrong                    |
 //! | [`allowance`]             | What the project's plan allows, and what was used of it         |
 //! | [`net`], [`limits`]       | Asking other people's addresses; counting requests             |
@@ -34,6 +35,7 @@ mod json;
 pub mod keys;
 pub mod limits;
 pub mod net;
+pub mod people;
 pub mod policy;
 pub mod post;
 pub mod scopes;

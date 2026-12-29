@@ -90,6 +90,7 @@ pub async fn forward(
         caller: if admin { None } else { call.caller.clone() },
         ip: call.ip.clone(),
         agent: call.agent.clone(),
+        device: None,
         method: parts.method.to_string(),
         path,
         depth: call.depth + 1,

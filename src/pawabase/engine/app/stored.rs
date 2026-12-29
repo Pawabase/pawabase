@@ -67,4 +67,10 @@ impl App {
             .await?;
         self.changed(Changed::Keys).await
     }
+
+    /// Takes back [`App::end_sessions`], for a machine that was stopped and may go on.
+    pub async fn sessions_again(&self, sessions: &[String]) -> crate::engine::Result<()> {
+        self.db.run(sql!("DELETE FROM pb.revoked WHERE session = ANY({sessions})")).await?;
+        self.changed(Changed::Keys).await
+    }
 }

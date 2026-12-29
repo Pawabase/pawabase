@@ -4,6 +4,7 @@
 pub mod calls;
 pub mod kept;
 pub mod model;
+mod person;
 
 use ax1s_db::{Record, sql};
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +26,7 @@ use crate::functions::state::kept::Kept;
 
 pub use calls::{Call, OpenCall};
 pub use model::{Access, Function, Listening, Named};
+pub use person::Called;
 
 /// Code held in memory at most, in bytes.
 const MOST_CODE: usize = 64 << 20;
