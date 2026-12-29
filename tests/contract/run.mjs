@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 const here = import.meta.dirname;
 const root = join(here, "../..");
-const container = process.env.CONTAINER ?? "pbcore-test-db";
+const container = process.env.CONTAINER ?? "pawabase-test-db";
 const postgres = process.env.TEST_POSTGRES ?? "postgres://postgres:postgres@127.0.0.1:15440";
 const PASSWORD = "correct horse 42 Battery";
 const sql = (text) => execFileSync("docker", ["exec", container, "psql", "-U", "postgres", "-qc", text]);
