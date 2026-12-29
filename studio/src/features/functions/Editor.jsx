@@ -30,58 +30,72 @@ async function tidy(editor) {
   return editor.state.doc.toString();
 }
 
-/** A function's code. `problems` are what stopped the last deploy; ⌘S calls `onSave`. `tools` is given `format()`. */
-export default function Editor({ value, onChange, onSave, problems, tools }) {
+/** A function's code, one file at a time: `path` names it, and each keeps its own cursor and undo history. `problems` are what stopped the last deploy, each naming its file unless it is the main one; ⌘S calls `onSave`. `tools` is given `format()`. */
+export default function Editor({ path, paths, value, onChange, onSave, problems, tools }) {
   const host = useRef(null);
   const view = useRef(null);
   const said = useRef({});
+  const open = useRef(path);
+  const states = useRef(new Map()); // of the files not open now
+  const make = useRef(null);
   const [at, setAt] = useState({ line: 1, column: 1, picked: 0 });
   said.current = { onChange, onSave };
+  const json = path.endsWith(".json"); // Prettier's TypeScript reading would break it
 
   useEffect(() => {
-    view.current = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: value,
-        extensions: [
-          lineNumbers(), foldGutter(), lintGutter(), history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), autocompletion(),
-          highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), find, EditorState.tabSize.of(2),
-          javascript({ typescript: true }), vscode,
-          keymap.of([
-            { key: "Shift-Alt-f", preventDefault: true, run: (editor) => { tidy(editor); return true; } },
-            { key: "Mod-s", preventDefault: true, run: () => { said.current.onSave(); return true; } },
-            ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab,
-          ]),
-          EditorView.contentAttributes.of({ "aria-label": "Function code" }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) said.current.onChange(update.state.doc.toString());
-            if (update.docChanged || update.selectionSet) {
-              const { head, from, to } = update.state.selection.main;
-              const line = update.state.doc.lineAt(head);
-              setAt({ line: line.number, column: head - line.from + 1, picked: to - from });
-            }
-          }),
-        ],
-      }),
+    make.current = (doc) => EditorState.create({
+      doc,
+      extensions: [
+        lineNumbers(), foldGutter(), lintGutter(), history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), autocompletion(),
+        highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), find, EditorState.tabSize.of(2),
+        javascript({ typescript: true }), vscode,
+        keymap.of([
+          { key: "Shift-Alt-f", preventDefault: true, run: (editor) => { if (!open.current.endsWith(".json")) tidy(editor); return true; } },
+          { key: "Mod-s", preventDefault: true, run: () => { said.current.onSave(); return true; } },
+          ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab,
+        ]),
+        EditorView.contentAttributes.of({ "aria-label": "Function code" }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) said.current.onChange(open.current, update.state.doc.toString());
+          if (update.docChanged || update.selectionSet) {
+            const { head, from, to } = update.state.selection.main;
+            const line = update.state.doc.lineAt(head);
+            setAt({ line: line.number, column: head - line.from + 1, picked: to - from });
+          }
+        }),
+      ],
     });
-    tools.current = { format: () => tidy(view.current) };
+    view.current = new EditorView({ parent: host.current, state: make.current(value) });
+    tools.current = { format: async () => (open.current.endsWith(".json") ? view.current.state.doc.toString() : tidy(view.current)), open: () => open.current };
     return () => view.current.destroy();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the editor owns the text once it is open
 
   useEffect(() => {
+    if (open.current !== path) {
+      states.current.set(open.current, view.current.state);
+      open.current = path;
+      view.current.setState(states.current.get(path) ?? make.current(value));
+      setAt({ line: 1, column: 1, picked: 0 });
+    }
+    for (const kept of states.current.keys()) if (!paths.includes(kept)) states.current.delete(kept);
+  }, [path, paths.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     const editor = view.current;
-    editor.dispatch(setDiagnostics(editor.state, (problems || []).map((problem) => ({ ...placed(editor.state.doc, problem), severity: "error", message: problem.message }))));
-  }, [problems]);
+    editor.dispatch(setDiagnostics(editor.state, (problems || []).filter((p) => (p.file ?? "index.ts") === path).map((problem) => ({ ...placed(editor.state.doc, problem), severity: "error", message: problem.message }))));
+  }, [problems, path]);
+
+  const here = problems?.filter((p) => (p.file ?? "index.ts") === path).length;
 
   return (
     <div className="absolute inset-0 flex flex-col" style={vsColours[useTheme()]}>
       <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-(--vs-page)" />
       <div className="flex h-[22px] flex-none items-center justify-end gap-4 border-t border-(--vs-barEdge) bg-(--vs-bar) px-3 text-2xs text-(--vs-text) tabular-nums">
-        {problems?.length > 0 && <span className="mr-auto">{problems.length} {problems.length === 1 ? "problem" : "problems"}</span>}
+        {here > 0 && <span className="mr-auto">{here} {here === 1 ? "problem" : "problems"}</span>}
         <span>Ln {at.line}, Col {at.column}{at.picked > 0 && ` (${at.picked} selected)`}</span>
-        <button type="button" title="Format (⇧⌥F)" className="cursor-pointer border-0 bg-transparent p-0 text-inherit hover:underline" onClick={() => tidy(view.current)}>Format</button>
+        {!json && <button type="button" title="Format (⇧⌥F)" className="cursor-pointer border-0 bg-transparent p-0 text-inherit hover:underline" onClick={() => tidy(view.current)}>Format</button>}
         <span>Spaces: 2</span>
-        <span>TypeScript</span>
+        <span>{json ? "JSON" : /\.[mc]?js$/.test(path) ? "JavaScript" : "TypeScript"}</span>
       </div>
     </div>
   );

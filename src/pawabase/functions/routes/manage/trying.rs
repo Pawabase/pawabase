@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::functions::deploy::build_refused;
+use crate::functions::deploy::{Files, build_refused};
 use crate::functions::execution::Given;
 use crate::functions::execution::run;
 use crate::functions::state::{missing, of};
@@ -24,12 +24,16 @@ const LARGEST_TRY: usize = 6 << 20;
 #[derive(Deserialize)]
 pub struct Source {
     pub source: String,
+    #[serde(default)]
+    pub files: Files,
 }
 /// What to call the function with.
 #[derive(Deserialize)]
 pub struct Try {
     /// Code to run in place of what is deployed.
     pub source: Option<String>,
+    /// The other files to run it with. Left out: the deployed ones.
+    pub files: Option<Files>,
     #[serde(default = "plain_method")]
     pub method: String,
     #[serde(default)]
@@ -48,7 +52,11 @@ pub fn plain_method() -> String {
 #[post("/functions/v1/manage/functions/check")]
 pub async fn check(app: Arc<App>, _: Admin, Json(asked): Json<Source>) -> Result<Json<Value>> {
     Ok(Json(
-        match of(&app)?.builder.build(&asked.source, &BTreeMap::new(), &BTreeMap::new()).await {
+        match of(&app)?
+            .builder
+            .build(&asked.source, &asked.files, &BTreeMap::new(), &BTreeMap::new())
+            .await
+        {
             Ok(built) => json!({
                 "ok": true,
                 "errors": [],
@@ -79,23 +87,27 @@ pub async fn attempt(
     {
         return Err(Error::invalid("That is not a method."));
     }
-    let code = match &asked.source {
-        Some(source) => {
-            let row = app.db
-                .maybe::<Record>(sql!("SELECT packages, lock FROM fn.versions WHERE function = {name} AND version = {function.version}"))
-                .await?
-                .ok_or_else(|| missing(&name))?;
-            let read = |i: usize| serde_json::from_value(row.get(i)).unwrap_or_default();
-            Some(
-                functions
-                    .builder
-                    .build(source, &read(0), &read(1))
-                    .await
-                    .map_err(build_refused)?
-                    .code,
-            )
-        }
-        None => None,
+    let code = if asked.source.is_some() || asked.files.is_some() {
+        let row = app.db
+            .maybe::<Record>(sql!("SELECT packages, lock, source, files FROM fn.versions WHERE function = {name} AND version = {function.version}"))
+            .await?
+            .ok_or_else(|| missing(&name))?;
+        let read = |i: usize| serde_json::from_value(row.get(i)).unwrap_or_default();
+        let source = asked.source.clone().unwrap_or_else(|| row.get(2));
+        let files = match &asked.files {
+            Some(files) => files.clone(),
+            None => serde_json::from_value(row.get(3)).map_err(Error::internal)?,
+        };
+        Some(
+            functions
+                .builder
+                .build(&source, &files, &read(0), &read(1))
+                .await
+                .map_err(build_refused)?
+                .code,
+        )
+    } else {
+        None
     };
     let caller = match asked.as_user.as_deref().filter(|id| !id.is_empty()) {
         Some(id) => Some(find_caller(&app, &ctx, id).await?),

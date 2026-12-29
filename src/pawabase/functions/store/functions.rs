@@ -5,6 +5,7 @@ use ax1s_db::{Executor, Record, Sql, sql};
 use serde_json::{Value, json};
 
 use crate::functions::deploy::Built;
+use crate::functions::deploy::Files;
 use crate::functions::state::missing;
 
 /// Versions kept of each function, to go back to.
@@ -28,7 +29,7 @@ pub const TODAY: &str = "jsonb_build_object('runs_today', (SELECT count(*) FROM 
 pub async fn find_function(app: &App, name: &str) -> Result<Value> {
     let sql = format!(
         "SELECT {FUNCTION} || {TODAY} || \
-             jsonb_build_object('source', v.source) FROM fn.functions f JOIN fn.versions v ON \
+             jsonb_build_object('source', v.source, 'files', v.files) FROM fn.functions f JOIN fn.versions v ON \
              v.function = f.name AND v.version = f.version WHERE f.name = $1"
     );
     Ok(app
@@ -46,12 +47,13 @@ pub async fn save_version(
     name: &str,
     version: i32,
     source: &str,
+    files: &Files,
     built: &Built,
     note: &str,
 ) -> Result<()> {
     db
-        .run(sql!("INSERT INTO fn.versions (function, version, source, code, \
-             packages, lock, note, created_by) VALUES ({name}, {version}, {source}, {built.code}, {json!(built.packages)}, {json!(built.lock)}, {note}, {ctx.actor()})"))
+        .run(sql!("INSERT INTO fn.versions (function, version, source, files, code, \
+             packages, lock, note, created_by) VALUES ({name}, {version}, {source}, {json!(files)}, {built.code}, {json!(built.packages)}, {json!(built.lock)}, {note}, {ctx.actor()})"))
         .await?;
     db.run(sql!("DELETE FROM fn.versions WHERE function = {name} AND version <= {version - KEPT}"))
         .await?;

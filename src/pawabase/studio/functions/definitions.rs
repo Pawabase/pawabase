@@ -89,6 +89,7 @@ pub async fn version(studio: &Studio, name: &str, v: &str) -> Result<Answer> {
     Ok(json!({
         "version": got["version"],
         "source": got["source"],
+        "files": got["files"],
         "packages": got["packages"],
         "at": got["created_at"]
     })
@@ -111,7 +112,7 @@ pub async fn one(studio: &Studio, name: &str) -> Result<Value> {
         .row(
             &format!(
                 "SELECT jsonb_build_object('name', f.name, 'source', \
-             v.source, 'version', f.version, 'created_at', f.created_at, 'deployed_at', \
+             v.source, 'files', v.files, 'version', f.version, 'created_at', f.created_at, 'deployed_at', \
              v.created_at, 'packages', v.packages, 'admin', f.admin, 'sql', f.sql, {ACCESS}) \
              FROM fn.functions f JOIN fn.versions v ON v.function = f.name AND v.version = \
              f.version WHERE f.name = $1"
@@ -127,7 +128,7 @@ pub async fn one(studio: &Studio, name: &str) -> Result<Value> {
 /// Studio sends a word and a list of roles. Roles win over the word `user`; without any, `user` is everyone who signed in.
 fn change(body: &Value) -> Result<Map<String, Value>> {
     let mut out = Map::new();
-    for name in ["source", "packages", "admin", "sql"] {
+    for name in ["source", "files", "packages", "admin", "sql"] {
         if let Some(v) = body.get(name).filter(|v| !v.is_null()) {
             out.insert(name.into(), v.clone());
         }

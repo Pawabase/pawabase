@@ -53,6 +53,7 @@ pub use triggers::times::next as next_time;
 pub const MIGRATIONS: Migrations = &[
     ("functions/0001_functions", include_str!("migrations/0001_functions.sql")),
     ("functions/0002_studio", include_str!("migrations/0002_studio.sql")),
+    ("functions/0003_files", include_str!("migrations/0003_files.sql")),
 ];
 
 /// What only tests and unusual setups change.

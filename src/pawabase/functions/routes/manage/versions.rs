@@ -44,7 +44,7 @@ pub async fn versions(
 #[get("/functions/v1/manage/functions/{name}/versions/{version}")]
 pub async fn version(app: Arc<App>, _: Admin, name: String, version: i32) -> Result<Json<Value>> {
     let sql = "SELECT jsonb_build_object('version', version, 'source', \
-             source, 'packages', packages, 'note', note, 'created_at', created_at, \
+             source, 'files', files, 'packages', packages, 'note', note, 'created_at', created_at, \
              'created_by', created_by) FROM fn.versions WHERE function = $1 AND version = $2";
     Ok(Json(
         app.db
@@ -68,8 +68,8 @@ pub async fn restore(app: Arc<App>, ctx: Admin, name: String, version: i32) -> R
         .get(0);
     let made = tx
         .run(Sql::numbered(
-            "INSERT INTO fn.versions (function, version, source, code, \
-             packages, lock, note, created_by) SELECT function, $3, source, code, packages, \
+            "INSERT INTO fn.versions (function, version, source, files, code, \
+             packages, lock, note, created_by) SELECT function, $3, source, files, code, packages, \
              lock, $4, $5 FROM fn.versions WHERE function = $1 AND version = $2",
             &[&name, &version, &(now + 1), &format!("Back to version {version}"), &ctx.actor()],
         ))

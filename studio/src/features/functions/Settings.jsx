@@ -22,7 +22,7 @@ export default function Settings({ fn, reload, onDeleted, attempt }) {
         <Switch disabled={busy} checked={fn.admin} onChange={(admin) => save({ admin })} label="Full access to data" hint="The code gets admin, which reads and writes every table past its policies." />
         <Switch disabled={busy} checked={fn.sql} onChange={(sql) => save({ sql })} label="SQL" hint="The code gets sql, which runs queries on your tables." />
       </Card>
-      <Needs source={fn.source} />
+      <Needs source={[fn.source, ...Object.values(fn.files ?? {})].join("\n")} />
       <Packages fn={fn} reload={reload} attempt={attempt} />
       <Card title="Delete function" actions={<Button variant="danger" size="sm" disabled={busy} onClick={remove}>Delete</Button>}>
         <p className="m-0 text-ui text-muted">Its code, versions, triggers and runs go with it.</p>

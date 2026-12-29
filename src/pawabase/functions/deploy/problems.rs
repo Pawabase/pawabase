@@ -17,6 +17,9 @@ static ERROR: LazyLock<Regex> = LazyLock::new(|| {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Problem {
     pub message: String,
+    /// Which of the other files it is in. None: the main one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     pub line: Option<u32>,
     pub column: Option<u32>,
 }
@@ -24,13 +27,16 @@ pub type Problems = Vec<Problem>;
 
 /// A problem with no line of its own.
 pub fn problem(message: impl Into<String>) -> Problems {
-    vec![Problem { message: message.into(), line: None, column: None }]
+    vec![Problem { message: message.into(), file: None, line: None, column: None }]
 }
 /// The error for code that could not be built: the first problem, with all of them beside it.
 pub fn build_refused(read_problems: Problems) -> Error {
     let message =
         read_problems.first().map_or("The function could not be built.".into(), |p| match p.line {
-            Some(line) => format!("Line {line}: {}", p.message),
+            Some(line) => match &p.file {
+                Some(file) => format!("{file} line {line}: {}", p.message),
+                None => format!("Line {line}: {}", p.message),
+            },
             None => p.message.clone(),
         });
     Error::new(http::StatusCode::UNPROCESSABLE_ENTITY, "build_failed", message)
@@ -56,23 +62,26 @@ pub fn read_problems(said: &str) -> Problems {
                 (Some(name), Some(package)) => {
                     format!("\"{package}\" needs \"{name}\", which functions do not have.")
                 }
-                (Some(name), None) if name.starts_with(['.', '/']) => format!(
-                    "\"{name}\" was not found. A function is one file: it can \
-             import npm packages, not files."
-                ),
+                (Some(name), None) if name.starts_with(['.', '/']) => {
+                    format!("\"{name}\" was not found among the function's files.")
+                }
                 (Some(name), None) => format!("\"{name}\" was not found."),
                 (None, Some(package)) if message.contains("No loader is configured") => {
                     format!("\"{package}\" needs a kind of file functions cannot run.")
                 }
                 _ => message.to_owned(),
             };
+            // lines inside packages say nothing to whoever wrote the function
+            let theirs = file.is_empty() || package.is_some() || file.starts_with("store/");
             let number = |name: &str| {
-                found
-                    .name(name)
-                    .filter(|_| file == "function.ts")
-                    .and_then(|n| n.as_str().parse::<u32>().ok())
+                found.name(name).filter(|_| !theirs).and_then(|n| n.as_str().parse::<u32>().ok())
             };
-            Problem { message, line: number("line"), column: number("column").map(|c| c + 1) }
+            Problem {
+                message,
+                file: (!theirs && file != "function.ts").then(|| file.to_owned()),
+                line: number("line"),
+                column: number("column").map(|c| c + 1),
+            }
         })
         .collect();
     if found.is_empty() { problem("The function could not be built.") } else { found }
