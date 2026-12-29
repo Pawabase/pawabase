@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Badge, Button, Code, ErrorNote, Modal, Skeleton, Table, useAction, when } from "@/shared/components/ui";
+import { Badge, Button, Code, ErrorNote, Modal, Select, Skeleton, Table, useAction, when } from "@/shared/components/ui";
 import { post, useApi } from "@/app/core/api";
+import { MAIN } from "@/features/functions/Files";
 
 const DAY = 86_400_000;
 
@@ -37,9 +38,15 @@ export default function Versions({ fn, edited, onRestored }) {
 
 function One({ name, version, live, busy, onRestore, onClose }) {
   const got = useApi(`/functions/${name}/versions/${version}`);
+  const [path, setPath] = useState(MAIN);
+  const files = got.data?.files ?? {};
+  const paths = Object.keys(files).sort();
   return (
     <Modal title={`Version ${version}`} subtitle={got.data && `Deployed ${when(got.data.at)}`} onClose={onClose} footer={<><Button onClick={onClose}>Close</Button>{!live && <Button variant="primary" busy={busy} disabled={busy} onClick={onRestore}>Restore</Button>}</>}>
-      {got.error ? <ErrorNote error={got.error} /> : !got.data ? <Skeleton /> : <Code code={got.data.source} />}
+      {got.error ? <ErrorNote error={got.error} /> : !got.data ? <Skeleton /> : <>
+        {paths.length > 0 && <Select aria-label="File" value={path} onChange={(e) => setPath(e.target.value)} className="mb-3 font-mono">{[MAIN, ...paths].map((file) => <option key={file}>{file}</option>)}</Select>}
+        <Code code={files[path] ?? got.data.source} />
+      </>}
     </Modal>
   );
 }

@@ -5,6 +5,7 @@ import { Button, cn, CopyText, ErrorNote, PageTabs, Skeleton, useToast } from "@
 import { patch, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
+import Files, { MAIN } from "@/features/functions/Files";
 import { formatted } from "@/features/functions/format";
 import FunctionRuns from "@/features/functions/FunctionRuns";
 import Overview from "@/features/functions/Overview";
@@ -19,7 +20,8 @@ const TABS = [["overview", "Overview"], ["code", "Code"], ["triggers", "Triggers
 export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }) {
   const loaded = useApi(`/functions/${name}`);
   const tab = TABS.some(({ value }) => value === asked) ? asked : "overview";
-  const [source, setSource] = useState(null); // as edited; null until something is typed
+  const [draft, setDraft] = useState(null); // the files as edited, the main one among them; null until something changes
+  const [path, setPath] = useState(MAIN); // the file in the editor
   const [problems, setProblems] = useState(null);
   const [busy, setBusy] = useState("");
   const [adding, setAdding] = useState(false);
@@ -34,7 +36,13 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
     formatted(text).then((made) => { if (here) setLaid(made?.code ?? text); }, () => { if (here) setLaid(text); });
     return () => { here = false; };
   }, [text]);
-  const edited = source !== null && source !== text && source !== laid;
+  const live = laid === null ? null : { ...deployed?.files, [MAIN]: laid };
+  const docs = draft ?? live ?? {};
+  const paths = Object.keys(docs).filter((file) => file !== MAIN).sort();
+  const open = path in docs ? path : MAIN;
+  const edited = Boolean(draft && live) && (Object.keys(draft).length !== Object.keys(live).length
+    || Object.entries(draft).some(([file, code]) => code !== live[file] && !(file === MAIN && code === text)));
+  const sent = () => { const { [MAIN]: source, ...files } = docs; return { source, files }; };
   const url = `${connectionNow()?.apiUrl || ""}/functions/v1/${name}`;
 
   useEffect(() => {
@@ -60,17 +68,30 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
       setBusy("");
     }
   };
+  const change = (next) => setDraft((was) => next(was ?? live));
+  const write = (file, code) => change((all) => (file in all ? { ...all, [file]: code } : all));
+  const add = (file) => { change((all) => ({ ...all, [file]: file.endsWith(".json") ? "{}\n" : "" })); setPath(file); };
+  const rename = (from, to) => { change(({ [from]: code, ...all }) => ({ ...all, [to]: code })); if (open === from) setPath(to); };
+  const remove = (file) => change(({ [file]: _gone, ...all }) => all);
+  // a problem names its file; with none it is in the main one
+  const inFile = (problem) => problem.file ?? MAIN;
   const deploy = async () => {
     if (!edited) return;
-    if (await attempt("deploy", async () => patch(`/functions/${name}`, { source: await tools.current.format() }))) { toast("Deployed"); loaded.reload(); }
+    const done = await attempt("deploy", async () => {
+      const file = tools.current.open();
+      const code = await tools.current.format();
+      const { [MAIN]: source, ...files } = { ...docs, [file]: code };
+      return patch(`/functions/${name}`, { source, files });
+    });
+    if (done) { toast("Deployed"); loaded.reload(); }
   };
   /** The editor starts again from the code that is live now. */
-  const restored = async (live) => {
-    setSource(null);
+  const restored = async (now) => {
+    setDraft(null);
     setProblems(null);
     setLaid(null);
-    const made = await formatted(live.source).catch(() => null);
-    setLaid(made?.code ?? live.source);
+    const made = await formatted(now.source).catch(() => null);
+    setLaid(made?.code ?? now.source);
     loaded.reload();
   };
   const leave = () => { if (!edited || confirm("Leave without deploying your changes?")) onBack(); };
@@ -92,15 +113,16 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
         {loaded.error ? <div className="p-4"><ErrorNote error={loaded.error} /></div> : !deployed || laid === null ? <div className="p-4"><Skeleton /></div> : <>
           {/* the editor stays there under the other tabs, so what was typed and its undo history are kept */}
           <div className={cn("flex min-h-0 flex-1 max-tablet:flex-col", tab !== "code" && "hidden")}>
+            <Files paths={paths} open={open} broken={(problems ?? []).map(inFile)} onOpen={setPath} onAdd={add} onRename={rename} onRemove={remove} />
             <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
-              <div className="relative min-h-0 flex-1"><Editor tools={tools} value={laid} onChange={setSource} onSave={deploy} problems={problems} /></div>
+              <div className="relative min-h-0 flex-1"><Editor tools={tools} path={open} paths={[MAIN, ...paths]} value={docs[open]} onChange={write} onSave={deploy} problems={problems?.filter((p) => inFile(p) === open)} /></div>
               {problems?.length > 0 && (
                 <ul className="m-0 max-h-32 flex-none list-none overflow-auto border-t border-line px-4 py-2 text-ui-sm text-danger">
-                  {problems.map((p, i) => <li key={i}>{p.line ? `Line ${p.line}: ` : ""}{p.message}</li>)}
+                  {problems.map((p, i) => <li key={i}><Button variant="link" className="whitespace-normal text-left text-inherit!" onClick={() => setPath(inFile(p))}>{p.file ? `${p.file} ` : ""}{p.line ? `${p.file ? "line" : "Line"} ${p.line}: ` : p.file ? ": " : ""}{p.message}</Button></li>)}
                 </ul>
               )}
             </div>
-            <TryIt name={name} source={edited ? source : undefined} attempt={attempt} busy={busy} />
+            <TryIt name={name} code={edited ? sent() : undefined} attempt={attempt} busy={busy} />
           </div>
           {tab === "runs" && <FunctionRuns name={name} />}
           {!["code", "runs"].includes(tab) && <div className="min-h-0 flex-1 overflow-auto p-4">

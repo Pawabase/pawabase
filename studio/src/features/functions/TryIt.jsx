@@ -23,7 +23,7 @@ function Head({ title, tabs, value, onChange, children }) {
 }
 
 /** Runs the code in the editor, deployed or not: the request on top, what came back and what it logged below. */
-export default function TryIt({ name, source, attempt, busy }) {
+export default function TryIt({ name, code, attempt, busy }) {
   const [method, setMethod] = useState("POST");
   const [path, setPath] = useState("");
   const [body, setBody] = useState('{\n  "name": "Ada"\n}');
@@ -32,7 +32,7 @@ export default function TryIt({ name, source, attempt, busy }) {
   const [answer, setAnswer] = useState(null);
   const [part, setPart] = useState("body");
   const run = async () => {
-    const got = await attempt("try", () => post(`/functions/${name}/try`, { source, method, path, headers, body: method === "GET" ? "" : body }));
+    const got = await attempt("try", () => post(`/functions/${name}/try`, { ...code, method, path, headers, body: method === "GET" ? "" : body }));
     if (got) setAnswer(got);
   };
   const count = (n) => (n ? ` ${n}` : "");
