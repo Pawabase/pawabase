@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/ax1s/*", "examples/shop"]
+members = ["crates/ax1s/*", "crates/parts/*", "examples/shop"]
+default-members = [".", "crates/parts/*"]
 exclude = ["bench"]
 
 # For the packages in crates/ax1s. Each may leave this and have a version of its own.
@@ -77,7 +78,7 @@ uuid = "1"
 [package]
 name = "pawabase"
 description = "A backend in one program beside Postgres"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -100,9 +101,16 @@ name = "sandbox"
 
 [features]
 # A database for each test, and requests without a socket. Only our own tests turn it on.
-testing = []
+testing = ["pawabase-engine/testing", "pawabase-auth/testing", "pawabase-files/testing", "pawabase-functions/testing", "pawabase-mail/testing", "pawabase-realtime/testing", "pawabase-tables/testing"]
 
 [dependencies]
+pawabase-engine = { path = "crates/parts/engine" }
+pawabase-auth = { path = "crates/parts/auth" }
+pawabase-files = { path = "crates/parts/files" }
+pawabase-functions = { path = "crates/parts/functions" }
+pawabase-mail = { path = "crates/parts/mail" }
+pawabase-realtime = { path = "crates/parts/realtime" }
+pawabase-tables = { path = "crates/parts/tables" }
 aes-gcm = "0.10"
 ax1s-auth = { workspace = true, features = ["bcrypt"] }
 ax1s-core = { workspace = true }

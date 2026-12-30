@@ -1,0 +1,35 @@
+[package]
+name = "pawabase-files"
+version = "2.4.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The source stays where it was: a part is one folder of src/pawabase.
+[lib]
+path = "../../../src/pawabase/files/mod.rs"
+doctest = false
+
+[features]
+testing = ["pawabase-engine/testing"]
+
+[dependencies]
+pawabase-engine = { path = "../engine" }
+ax1s-core = { workspace = true }
+ax1s-db = { workspace = true, features = ["postgres", "tls"] }
+ax1s-image = { workspace = true, features = ["avif", "webp"] }
+ax1s-http = { workspace = true, features = ["acme", "folder", "multipart"] }
+ax1s-storage = { workspace = true, features = ["s3"] }
+anyhow = "1"
+arc-swap = "1"
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"

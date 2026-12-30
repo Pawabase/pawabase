@@ -16,6 +16,10 @@
 //! - `state`, `store` and `history`: what is held in memory, read from the database, and written
 //!   down about every call.
 
+// this folder is a crate of its own; inside it, `crate::functions` still means here
+use crate as functions;
+use pawabase_engine as engine;
+
 mod bridge;
 mod cache;
 mod deploy;

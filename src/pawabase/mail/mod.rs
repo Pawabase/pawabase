@@ -11,6 +11,10 @@
 //! Other parts of the server never call this one. They send through `crate::engine::post`, which
 //! [`install`] takes over, so sign-in mail uses the same provider and appears in the same log.
 
+// this folder is a crate of its own; inside it, `crate::mail` still means here
+use crate as mail;
+use pawabase_engine as engine;
+
 mod insights;
 mod jobs;
 mod messages;
