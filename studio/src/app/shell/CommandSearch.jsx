@@ -154,13 +154,13 @@ export default function CommandSearch({ variant } = {}) {
   return (
     <>
       {variant === "sidebar" ? (
-        <button type="button" data-label="Quick actions" className="flex h-9 w-full items-center gap-2.5 rounded-control border border-line bg-surface pr-1.5 pl-2.5 text-ui text-muted transition-colors duration-150 hover:border-line-strong hover:text-fg navigation:group-data-[sidebar=collapsed]/shell:w-10 navigation:group-data-[sidebar=collapsed]/shell:justify-center navigation:group-data-[sidebar=collapsed]/shell:px-0" onClick={() => setOpen(true)} aria-label="Quick actions" aria-haspopup="dialog">
+        <button type="button" data-tour="search" data-label="Quick actions" className="flex h-9 w-full items-center gap-2.5 rounded-control border border-line bg-surface pr-1.5 pl-2.5 text-ui text-muted transition-colors duration-150 hover:border-line-strong hover:text-fg navigation:group-data-[sidebar=collapsed]/shell:w-10 navigation:group-data-[sidebar=collapsed]/shell:justify-center navigation:group-data-[sidebar=collapsed]/shell:px-0" onClick={() => setOpen(true)} aria-label="Quick actions" aria-haspopup="dialog">
           <Icon name="search" size={15} className="shrink-0 text-faint" />
           <span className="flex-1 truncate text-left navigation:group-data-[sidebar=collapsed]/shell:hidden">Quick actions</span>
           <span className="flex gap-1 navigation:group-data-[sidebar=collapsed]/shell:hidden" aria-hidden="true"><kbd className={kbd}>⌘</kbd><kbd className={kbd}>K</kbd></span>
         </button>
       ) : (
-      <button type="button" className="inline-flex h-9 w-[min(400px,30vw)] items-center gap-2.5 rounded-card border border-line bg-sunken pr-1.5 pl-3 text-ui text-faint shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)] transition-colors duration-150 hover:border-line-strong hover:text-muted light:shadow-[inset_0_1px_2px_rgb(18_19_22/0.06)] max-layout:w-9 max-layout:justify-center max-layout:px-0" onClick={() => setOpen(true)} aria-label="Open the command palette" aria-haspopup="dialog">
+      <button type="button" data-tour="search" className="inline-flex h-9 w-[min(400px,30vw)] items-center gap-2.5 rounded-card border border-line bg-sunken pr-1.5 pl-3 text-ui text-faint shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)] transition-colors duration-150 hover:border-line-strong hover:text-muted light:shadow-[inset_0_1px_2px_rgb(18_19_22/0.06)] max-layout:w-9 max-layout:justify-center max-layout:px-0" onClick={() => setOpen(true)} aria-label="Open the command palette" aria-haspopup="dialog">
         <Icon name="search" size={15} />
         <span className="flex-1 truncate text-left max-layout:hidden">Search or jump to…</span>
         <span className="flex gap-1 max-layout:hidden" aria-hidden="true"><kbd className={kbd}>⌘</kbd><kbd className={kbd}>K</kbd></span>
