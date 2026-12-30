@@ -18,6 +18,10 @@
 //! Other parts of the server only use what this file exports: [`install`], [`MIGRATIONS`] and
 //! [`totals`].
 
+// this folder is a crate of its own; inside it, `crate::files` still means here
+use crate as files;
+use pawabase_engine as engine;
+
 mod buckets;
 mod delivery;
 mod jobs;

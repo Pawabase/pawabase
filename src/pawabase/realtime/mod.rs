@@ -21,6 +21,10 @@
 //!
 //! Other parts of the server only use what this file exports.
 
+// this folder is a crate of its own; inside it, `crate::realtime` still means here
+use crate as realtime;
+use pawabase_engine as engine;
+
 mod channels;
 mod connections;
 mod hub;

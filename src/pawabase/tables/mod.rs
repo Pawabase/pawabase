@@ -21,6 +21,10 @@
 //! Values never become part of the SQL text. Names do, always through [`crate::engine::policy::ident`]
 //! and only after they were found in the catalog.
 
+// this folder is a crate of its own; inside it, `crate::tables` still means here
+use crate as tables;
+use pawabase_engine as engine;
+
 mod docs;
 mod policies;
 mod query;

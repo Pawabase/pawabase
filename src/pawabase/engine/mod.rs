@@ -21,6 +21,9 @@
 //! | [`crypto`]                | Sealing, hashing and random words                              |
 //! | [`settings`], [`trace`]   | What the server was started with; what it does while it answers |
 
+// this folder is a crate of its own; inside it, `crate::engine` still means here
+use crate as engine;
+
 pub mod access;
 pub mod allowance;
 pub mod app;

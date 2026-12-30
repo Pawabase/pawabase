@@ -38,6 +38,8 @@
   /* surfaces (dark): the landing page's near-black for the page and the chrome, cards a step lighter, every
      part told apart by a fine graphite hairline */
   --color-canvas: #08090a;
+  --color-art: #8fa8e6; /* the one blue of the pictures, as on pawabase.com */
+  --color-veil: rgb(8 9 11 / 0.66);
   --color-chrome: #08090a;
   --color-surface: #0e0f11;
   --color-panel: #151619;
@@ -228,6 +230,7 @@
   @keyframes arrive { from { opacity: 0; transform: translateY(-6px); background: color-mix(in srgb, var(--color-brand) 16%, transparent); } 35% { opacity: 1; transform: none; } to { background: transparent; } }
   @keyframes drawer { from { opacity: 0.5; transform: translateX(40px); } }
   @keyframes rise { from { opacity: 0.6; transform: translateY(48px); } }
+  @keyframes tour-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
   @keyframes settle { from { opacity: 0; transform: scale(0.9); } }
   @keyframes roll { from { opacity: 0; transform: translateY(0.45em); filter: blur(2px); } }
   @keyframes grow { from { transform: scaleX(0); } }
@@ -274,6 +277,8 @@
   :root[data-theme="light"] {
     /* attio.com's own colours: white, cool blue-greys, near-black ink, fine grey hairlines */
     --color-canvas: #ffffff;
+    --color-art: #3558c8;
+    --color-veil: rgb(24 22 18 / 0.42);
     --color-chrome: #f9fafb;
     --color-surface: #ffffff;
     --color-panel: #ffffff;

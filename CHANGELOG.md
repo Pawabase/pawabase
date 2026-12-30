@@ -2,6 +2,15 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.4.0 - 2026-12-30
+
+A new guide in Studio, and a program that is easier to build.
+
+### Changed
+
+- The Studio guide is new: a picture for each step, a guide for files and realtime, and steps checked against the pages they open. It no longer says a table has to be applied after saving.
+- The program is built as separate crates (`crates/parts`), one for each part, so a change to one part does not compile all of them again. The source files did not move, and nothing changes for those who run Pawabase.
+
 ## 2.3.0 - 2026-12-29
 
 Pawabase now comes with Postgres inside, if you want it to.

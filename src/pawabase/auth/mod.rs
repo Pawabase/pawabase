@@ -18,6 +18,10 @@
 //! A way to sign in ends in `Svc::sign_in`. Nothing else makes a session, so the second step,
 //! limits and history are the same for all of them.
 
+// this folder is a crate of its own; inside it, `crate::auth` still means here
+use crate as auth;
+use pawabase_engine as engine;
+
 mod admins;
 mod captcha;
 mod codes;

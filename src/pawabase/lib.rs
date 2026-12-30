@@ -26,17 +26,17 @@
 //! A part uses `engine`, and never another part. Only `control`, `parts`, `server` and `studio`
 //! know more than one. `tests/boundaries.rs` holds us to it.
 
-pub mod auth;
+pub use pawabase_auth as auth;
 pub mod control;
-pub mod engine;
-pub mod files;
-pub mod functions;
-pub mod mail;
+pub use pawabase_engine as engine;
+pub use pawabase_files as files;
+pub use pawabase_functions as functions;
+pub use pawabase_mail as mail;
 pub mod parts;
-pub mod realtime;
+pub use pawabase_realtime as realtime;
 pub mod server;
 pub mod studio;
-pub mod tables;
+pub use pawabase_tables as tables;
 
 #[cfg(test)]
 mod tests;

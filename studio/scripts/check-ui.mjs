@@ -13,7 +13,7 @@ const RULES = {
   "font-size": { re: /\btext-\[[0-9.]+(px|rem)\]/g, fix: "use a type token: text-3xs … text-hero (see DESIGN.md)" },
   radius: { re: /\brounded-\[[0-9.]+px\]/g, fix: "use rounded-hair / chip / control / card / lg / xl" },
   shadow: { re: /\bshadow-\[/g, fix: "use a shadow token" },
-  "raw-colour": { re: /(#[0-9a-fA-F]{6}\b|\brgba?\()/g, fix: "use a colour token (bg-surface, text-muted, …)" },
+  "raw-colour": { re: /(#[0-9a-fA-F]{6}\b|\brgba?\()/g, fix: "use a colour token (bg-surface, text-muted, …)", skip: (f) => f === "app/shell/tour/Pictures.jsx" /* drawn art: its own palette, the website's */ },
   "raw-button": { re: /<button[\s>]/g, fix: "use <Button> or <IconButton> from src/ui", skip: (f) => f.startsWith("ui/") },
   "raw-table": { re: /<table[\s>]/g, fix: "use <Table> from src/ui", skip: (f) => f.startsWith("ui/") },
   "font-weight": { re: /\bfont-\[[0-9]+\]/g, fix: "use font-book / medium-plus / semibold-plus / bold-plus" },

@@ -1,0 +1,42 @@
+[package]
+name = "pawabase-engine"
+version = "2.4.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The source stays where it was: a part is one folder of src/pawabase.
+[lib]
+path = "../../../src/pawabase/engine/mod.rs"
+doctest = false
+
+[features]
+testing = []
+
+[dependencies]
+aes-gcm = "0.10"
+ax1s-auth = { workspace = true, features = ["bcrypt"] }
+ax1s-core = { workspace = true }
+ax1s-db = { workspace = true, features = ["postgres", "tls"] }
+ax1s-http = { workspace = true, features = ["acme", "folder", "multipart"] }
+ax1s-middleware = { workspace = true }
+ax1s-queue = { workspace = true }
+ax1s-scheduler = { workspace = true }
+anyhow = "1"
+arc-swap = "1"
+async-trait = "0.1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+hkdf = "0.12"
+http = "1"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "http2", "json", "rustls-tls", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"

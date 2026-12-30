@@ -3785,7 +3785,7 @@ checksum = "03351d0f1c066c114015408dc6a3e101f080fc03ef9d8d799aa58ec760cac5a6"
 
 [[package]]
 name = "pawabase"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3820,6 +3820,13 @@ dependencies = [
  "minijinja-contrib",
  "openssl",
  "pawabase",
+ "pawabase-auth",
+ "pawabase-engine",
+ "pawabase-files",
+ "pawabase-functions",
+ "pawabase-mail",
+ "pawabase-realtime",
+ "pawabase-tables",
  "rand 0.9.5",
  "regex",
  "reqwest",
@@ -3849,6 +3856,203 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wasmtime-wasi-http",
+]
+
+[[package]]
+name = "pawabase-auth"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "ax1s-auth",
+ "ax1s-core",
+ "ax1s-db",
+ "ax1s-dns",
+ "ax1s-http",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "pawabase-engine",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "pawabase-engine"
+version = "2.4.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "ax1s-auth",
+ "ax1s-core",
+ "ax1s-db",
+ "ax1s-http",
+ "ax1s-middleware",
+ "ax1s-queue",
+ "ax1s-scheduler",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "hkdf",
+ "http 1.6.0",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "pawabase-files"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "ax1s-core",
+ "ax1s-db",
+ "ax1s-http",
+ "ax1s-image",
+ "ax1s-storage",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "futures",
+ "hex",
+ "hmac 0.12.1",
+ "pawabase-engine",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "pawabase-functions"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "ax1s-db",
+ "ax1s-http",
+ "ax1s-scheduler",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "flate2",
+ "futures",
+ "hex",
+ "hmac 0.12.1",
+ "http 1.6.0",
+ "http-body-util",
+ "pawabase-engine",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "spin-app",
+ "spin-core",
+ "spin-factor-otel",
+ "spin-factor-outbound-http",
+ "spin-factor-outbound-networking",
+ "spin-factor-variables",
+ "spin-factor-wasi",
+ "spin-factors",
+ "spin-factors-executor",
+ "tar",
+ "tokio",
+ "tracing",
+ "wasmtime",
+ "wasmtime-wasi-http",
+]
+
+[[package]]
+name = "pawabase-mail"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "ax1s-db",
+ "ax1s-http",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "lettre",
+ "minijinja",
+ "minijinja-contrib",
+ "pawabase-engine",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "pawabase-realtime"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "ax1s-db",
+ "ax1s-http",
+ "ax1s-realtime",
+ "chrono",
+ "futures",
+ "http 1.6.0",
+ "pawabase-engine",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "pawabase-tables"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "ax1s-db",
+ "ax1s-http",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "futures",
+ "http 1.6.0",
+ "pawabase-engine",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

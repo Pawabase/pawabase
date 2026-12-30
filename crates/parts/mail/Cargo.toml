@@ -1,0 +1,37 @@
+[package]
+name = "pawabase-mail"
+version = "2.4.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The source stays where it was: a part is one folder of src/pawabase.
+[lib]
+path = "../../../src/pawabase/mail/mod.rs"
+doctest = false
+
+[features]
+testing = ["pawabase-engine/testing"]
+
+[dependencies]
+pawabase-engine = { path = "../engine" }
+ax1s-db = { workspace = true, features = ["postgres", "tls"] }
+ax1s-http = { workspace = true, features = ["acme", "folder", "multipart"] }
+anyhow = "1"
+arc-swap = "1"
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+hmac = "0.12"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "ring", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots"] }
+minijinja = { version = "2", features = ["fuel", "json"] }
+minijinja-contrib = { version = "2", features = ["pycompat"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "http2", "json", "rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
