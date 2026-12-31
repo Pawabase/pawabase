@@ -2,6 +2,11 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.5.0
+
+### Fixed
+- The status page is served, at `/status-page` under the project's address (and `/status-page.json`). Studio linked to an address that nothing answered.
+
 ## 2.4.0 - 2026-12-30
 
 A new guide in Studio, and a program that is easier to build.

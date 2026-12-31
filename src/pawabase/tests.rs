@@ -2,6 +2,7 @@
 
 use crate::engine::testing::{Client, PUBLISHABLE, SECRET, app};
 use ax1s_http::{Axis, Body, Html, Method, get, options};
+use ax1s_db::Executor;
 use serde_json::{Value, json};
 
 macro_rules! ok {
@@ -179,4 +180,31 @@ async fn studio_opens_at_every_address_of_its_own() {
     let wrong = pages.answer(wrong).await;
     assert_eq!(wrong.status(), 404);
     std::fs::remove_dir_all(built).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_status_page_is_there_only_when_published() {
+    let app = app("statuspage", crate::parts::MIGRATIONS).await;
+    let router = crate::parts::parts(&app).await.unwrap();
+    let admin = Client::new(&app, router, SECRET);
+    let anyone = admin.with("", None);
+    ok!(anyone.get("/status-page").await, 404);
+    let settings = json!({
+        "enabled": true, "title": "Acme <script>", "description": "", "contact_url": "javascript:alert(1)",
+        "components": [{"name": "Data API", "source": "data", "description": "Tables"}]
+    });
+    app.db
+        .run(ax1s_db::sql!("INSERT INTO studio.kept (kind, name, id, body) VALUES ('page', 'status', 'p1', {settings})"))
+        .await
+        .unwrap();
+    app.db
+        .run(ax1s_db::sql!("INSERT INTO control.sums VALUES (now(), 'tablo', 5, 30, 0, 0, 0, ARRAY[]::bigint[])"))
+        .await
+        .unwrap();
+    let shown = ok!(anyone.get("/status-page.json").await, 200);
+    assert_eq!((&shown["status"], &shown["components"][0]["uptime"]), (&json!("outage"), &json!(0.0)));
+    let answer = anyone.get("/status-page").await;
+    let html = String::from_utf8_lossy(&answer.body);
+    assert_eq!(answer.status.as_u16(), 200);
+    assert!(html.contains("Acme &lt;script&gt;") && !html.contains("javascript:"));
 }

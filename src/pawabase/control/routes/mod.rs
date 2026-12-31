@@ -12,6 +12,7 @@ mod plan;
 mod query;
 mod settings;
 mod status;
+mod status_page;
 
 use ax1s_http::{Routes, routes};
 use std::sync::Arc;
@@ -39,6 +40,9 @@ pub fn routes() -> Routes {
         status::realtime,
         status::mail,
         status::status,
+        // What the project's own users may see of how it is doing.
+        status_page::show,
+        status_page::data,
         // The project at a glance.
         overview::overview,
         // What was asked, and what happened.
