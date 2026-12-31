@@ -4,6 +4,7 @@
 //! refused the change is undone again, so a table is never left half one thing and half another.
 
 use crate::engine::app::Changed;
+use crate::engine::catalog::Table;
 use crate::engine::db::SQL_ROLE;
 use crate::engine::{Error, Result};
 use ax1s_db::{Refused, sql};
@@ -76,21 +77,23 @@ pub async fn change(studio: &Studio, method: &str, name: &str, body: Value) -> R
 /// when somebody read that.
 pub async fn save(studio: &Studio, name: &str, body: Value, new: bool) -> Result<Answer> {
     let confirm = body["confirm"].as_str().map(str::to_owned);
-    let mut wanted = shape::complete(body, name)?;
-    for own in ["confirm", "provision_table", "apply_schema"] {
-        wanted.as_object_mut().expect("checked").remove(own);
-    }
     let catalog = studio.app.catalog();
     let there = catalog.tables.get(name).cloned();
-    if new && there.as_ref().is_some_and(|t| t.exposed) {
+    let mut wanted = shape::complete(body, name, there.is_some())?;
+    for own in ["confirm", "provision_table", "apply_schema", "problems", "keyless"] {
+        wanted.as_object_mut().expect("checked").remove(own);
+    }
+    let kept = studio.kept_one("table", name).await?;
+    // taken in by itself, and nobody has said anything about it yet
+    let untouched = |t: &Table| t.exposed && t.settings.operations.is_empty() && kept.is_none();
+    if new && there.as_ref().is_some_and(|t| t.exposed && !untouched(t)) {
         return Err(Error::conflict(format!("There is a table called \"{name}\" already."))
             .code("already_exists"));
     }
     let id = crate::engine::id();
-    let kept = studio.kept_one("table", name).await?;
     // what is there already is only taken in, not changed, the first time
     let before = match &there {
-        Some(t) if t.exposed => Some(shape::define(t, kept.as_ref())),
+        Some(t) if t.exposed && !new => Some(shape::define(t, kept.as_ref())),
         _ => None,
     };
     let changes = match (&there, &before) {

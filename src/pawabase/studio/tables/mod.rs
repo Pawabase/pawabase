@@ -46,6 +46,8 @@ pub async fn answer(
     query: &Asked,
     body: Value,
 ) -> Result<Answer> {
+    // whatever was done to the tables a moment ago, by anyone, is seen here
+    studio.app.notice().await?;
     Ok(match (method, parts) {
         // tables
         ("GET", ["resources"]) => json!({"data": studio.definitions().await?}),

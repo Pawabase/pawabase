@@ -393,8 +393,7 @@ async fn policies_and_sql() {
         .await,
         200
     );
-    ok!(admin.get("/rest/v1/by_hand").await, 404);
-    ok!(admin.ask("PATCH", "/rest/v1/manage/tables/by_hand", json!({"exposed": true})).await, 200);
+    // there at once, and closed until somebody says who may use it
     ok!(admin.get("/rest/v1/by_hand").await, 200);
     ok!(admin.with(PUBLISHABLE, None).get("/rest/v1/by_hand").await, 401);
     let many = ok!(sql("SELECT generate_series(1, 5000)", false).await, 200);

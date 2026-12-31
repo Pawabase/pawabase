@@ -2,10 +2,8 @@
 //! changes, the index for search, and the one for "my own rows".
 
 use crate::engine::{
-    App, Caller, Credential, Ctx, Error, Result,
-    caller::policy_context,
-    catalog::{Rule, Table, TableSettings},
-    crypto::sha256,
+    App, Error, Result,
+    catalog::{Rule, Table, TableSettings, decidable},
     policy::{Cond, ident},
 };
 use ax1s_db::sql;
@@ -22,7 +20,13 @@ pub(crate) fn read_settings(value: Value) -> Result<TableSettings> {
 /// Refuses settings that name what is not there.
 fn check_settings(app: &App, table: &Table, s: &TableSettings) -> Result<()> {
     let policies = &app.catalog().policies;
-    for f in s.owner_field.iter().chain(&s.search).chain(&s.hidden).chain(&s.readonly) {
+    // one that is on the list already may be gone by now, and stays on it in case it comes back
+    let old = |f: &&String| {
+        let was = &table.settings;
+        !was.hidden.contains(f) && !was.readonly.contains(f)
+    };
+    let kept = s.hidden.iter().chain(&s.readonly).filter(old);
+    for f in s.owner_field.iter().chain(&s.search).chain(kept) {
         if table.column(f).is_none() {
             return Err(Error::invalid(format!("{} has no field called \"{f}\".", table.name))
                 .code("unknown_field"));
@@ -38,28 +42,15 @@ fn check_settings(app: &App, table: &Table, s: &TableSettings) -> Result<()> {
     }
     for (operation, rule) in &s.operations {
         let Rule::Policy(p) = rule else { continue };
-        let cond = Cond::read(p)?;
-        for f in cond.fields(policies)? {
-            if table.column(&f).is_none() {
-                return Err(Error::invalid(format!(
-                    "The policy for {} looks at \"{f}\", which {} does not have.",
-                    json!(operation).as_str().unwrap_or_default(),
-                    table.name
-                ))
-                .code("unknown_field"));
+        decidable(&Cond::read(p)?, policies, table).map_err(|error| {
+            let operation = json!(operation);
+            let operation = operation.as_str().unwrap_or_default();
+            match error.0.strip_prefix("It ") {
+                Some(what) => Error::invalid(format!("The policy for {operation} {what}"))
+                    .code("unknown_field"),
+                None => error.into(),
             }
-        }
-        // what cannot become SQL for this table is told now, not when it is first asked
-        let nobody = Ctx::default().policy_context();
-        let someone = policy_context(
-            Some(&Caller { id: crate::engine::id(), ..Default::default() }),
-            &Credential::None,
-            json!({}),
-            &json!({}),
-        );
-        for ctx in [nobody, someone] {
-            cond.to_sql(&ctx, policies, table, "t", &mut Default::default())?;
-        }
+        })?;
     }
     s.rules()?;
     Ok(())
@@ -76,7 +67,12 @@ pub(crate) async fn store_settings(
         let db = &app.db;
         db.script(&format!("DROP TRIGGER IF EXISTS pb_events ON public.{}", ident(&table.name)))
             .await?;
-        db.run(sql!("DELETE FROM pb.tables WHERE name = {table.name}")).await?;
+        // remembered, or it would be taken in again as a table nobody told us about
+        db.run(sql!(
+            "UPDATE pb.tables SET settings = '{{}}', off = true, updated_at = now()
+            WHERE oid = {table.oid}"
+        ))
+        .await?;
         return Ok(());
     };
     check_settings(app, table, &s)?;
@@ -84,6 +80,18 @@ pub(crate) async fn store_settings(
     let db = &app.db;
     let tx = db.begin().await?;
     tx.script("SET LOCAL lock_timeout = '5s'").await?;
+    // somebody else may have changed the tables since they were read: what is said here is about
+    // the one that was seen, not about another that has its name now
+    let same: bool = tx
+        .value(sql!(
+            "SELECT to_regclass('public.' || quote_ident({table.name})) IS NOT DISTINCT FROM {table.oid}"
+        ))
+        .await?;
+    if !same {
+        return Err(
+            Error::conflict("The table was changed just now. Look at it again.").code("try_again")
+        );
+    }
     if s.events != table.settings.events || !table.exposed {
         tx.script(&format!("DROP TRIGGER IF EXISTS pb_events ON public.{name}")).await?;
         if s.events {
@@ -97,8 +105,17 @@ pub(crate) async fn store_settings(
     if s.search != table.settings.search {
         let mut new = table.clone();
         new.settings = s.clone();
-        let index = search_index(&table.name);
-        tx.script(&format!("DROP INDEX IF EXISTS public.{index}")).await?;
+        let old: Vec<String> = tx
+            .values(sql!(
+                "SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                WHERE i.indrelid = {table.oid} AND c.relname LIKE 'pb\\_search\\_%'"
+            ))
+            .await?;
+        for index in old {
+            tx.script(&format!("DROP INDEX public.{}", ident(&index))).await?;
+        }
+        // never the name of another table's, whatever the two are called later
+        let index = ident(&format!("pb_search_{}", crate::engine::id().to_lowercase()));
         if let Some(looked_in) = search_vector(&new, "") {
             tx.script(&format!("CREATE INDEX {index} ON public.{name} USING gin (({looked_in}))"))
                 .await?;
@@ -120,16 +137,20 @@ pub(crate) async fn store_settings(
             tx.script(&format!("CREATE INDEX ON public.{name} ({})", ident(owner))).await?;
         }
     }
-    tx.run(sql!("INSERT INTO pb.tables (name, settings) VALUES ({table.name}, {serde_json::to_value(&s).map_err(Error::internal)?}) ON \
-         CONFLICT (name) DO UPDATE SET settings = excluded.settings, \
-         updated_at = now()"))
-    .await?;
+    let settings = serde_json::to_value(&s).map_err(Error::internal)?;
+    let stored = tx
+        .run(sql!(
+            "UPDATE pb.tables SET settings = {settings}, off = false, updated_at = now()
+            WHERE oid = {table.oid}"
+        ))
+        .await?;
+    if stored == 0 {
+        tx.run(sql!(
+            "INSERT INTO pb.tables (name, oid, columns, settings)
+            SELECT name, oid, columns, {settings} FROM pb.present WHERE oid = {table.oid}"
+        ))
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
-}
-
-/// The name of a table's search index. A hash, because a table's name may be as long as a name
-/// can be.
-pub(crate) fn search_index(table: &str) -> String {
-    ident(&format!("pb_search_{}", &sha256(table)[..16]))
 }

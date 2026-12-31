@@ -3,9 +3,11 @@
 //!
 //! The tables are the project's own, made with Studio or any other way, so what is true about
 //! them is asked of Postgres (`load`). What we add to a table, such as its policies, is in
-//! `pb.tables` (`settings`).
+//! `pb.tables` (`settings`), which is kept with the tables as they change (`follow`).
 
+mod follow;
 mod load;
+mod rename;
 mod settings;
 
 use std::collections::HashMap;
@@ -17,6 +19,9 @@ use crate::engine::{
     policy::{Fields, Policies},
 };
 
+pub use follow::{follow, mark};
+pub use load::decidable;
+pub use rename::{Renames, rename_in_policy};
 pub use settings::{Operation, Rule, Rules, TableSettings};
 
 #[derive(Default)]
@@ -39,6 +44,9 @@ impl Catalog {
 #[derive(Clone, Debug, Serialize)]
 pub struct Table {
     pub name: String,
+    /// Postgres's own number for it, which stays when it is renamed.
+    #[serde(skip)]
+    pub oid: u32,
     pub columns: Vec<Column>,
     /// Only when it is a single column.
     pub primary_key: Option<String>,
@@ -49,9 +57,19 @@ pub struct Table {
     /// Whether the API serves it.
     pub exposed: bool,
     pub settings: TableSettings,
+    /// The operations whose policy cannot be decided, for example because a field it looks at is
+    /// gone. They let nobody in without a secret key.
+    pub problems: Vec<Problem>,
     /// The settings' policies, read. Asked for every request, so not read each time.
     #[serde(skip)]
     pub rules: Rules,
+}
+
+/// Why a policy lets nobody in.
+#[derive(Clone, Debug, Serialize)]
+pub struct Problem {
+    pub operation: Operation,
+    pub message: String,
 }
 
 impl Table {

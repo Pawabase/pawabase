@@ -103,7 +103,10 @@ pub fn define(table: &Table, kept: Option<&Value>) -> Value {
         .filter(|r| r["type"] != "belongs_to" || has(text(r, "field")))
         .collect();
     for l in &table.links {
-        if !relations.iter().any(|r| r["field"] == l.column.as_str()) {
+        if let Some(known) = relations.iter_mut().find(|r| r["field"] == l.column.as_str()) {
+            // the other table may have another name by now
+            known["resource"] = json!(l.table);
+        } else {
             relations.push(json!({
                 "name": l.column.strip_suffix("_id").unwrap_or(&l.table),
                 "type": "belongs_to",
@@ -135,6 +138,10 @@ pub fn define(table: &Table, kept: Option<&Value>) -> Value {
         "indexes": or("indexes", json!([])),
         "tags": or("tags", json!([])),
         "fields": fields,
+        // rules that let nobody in until they are changed, and why
+        "problems": table.problems,
+        // its rows cannot be told apart, so none can be opened by itself
+        "keyless": table.primary_key.is_none(),
         "created_at": written["created_at"],
         "updated_at": written["updated_at"]
     })

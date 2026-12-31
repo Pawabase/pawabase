@@ -11,8 +11,6 @@ use crate::studio::tables::history::{Entry, entry, undo, write_down};
 use crate::studio::tables::shape::{Change, table_name};
 
 /// Puts a table aside with its rows and what was said about it.
-///
-/// It is taken out of the data API first, so nobody writes to it while it moves; when moving it fails it is put back there.
 pub async fn delete(studio: &Studio, name: &str, confirm: Option<&str>) -> Result<Value> {
     if confirm != Some(name) {
         return Err(Error::invalid(format!("Send confirm: \"{name}\" to delete the table.")));
@@ -52,18 +50,8 @@ pub async fn delete(studio: &Studio, name: &str, confirm: Option<&str>) -> Resul
         down,
         parked: Some(format!("parked.{}", ident(&aside))),
     };
-    studio.db().run(sql!("DELETE FROM pb.tables WHERE name = {name}")).await?;
-    if let Err(error) = carry_out(studio, name, &up).await {
-        studio
-            .db()
-            .run(Sql::numbered(
-                "INSERT INTO pb.tables (name, settings) VALUES ($1, $2) ON \
-             CONFLICT DO NOTHING",
-                &[&name, &json!(studio.app.catalog().tables.get(name).map(|t| t.settings.clone()))],
-            ))
-            .await?;
-        return Err(error);
-    }
+    // what is set about it goes with it, once it is no longer among the project's tables
+    carry_out(studio, name, &up).await?;
     studio.forget("table", name).await?;
     let made = write_down(
         studio,

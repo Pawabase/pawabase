@@ -3,10 +3,10 @@
 use crate::engine::{
     App, Error, Result,
     app::Changed,
-    catalog::{Rule, Table, TableSettings},
+    catalog::{Renames, Rule, Table, TableSettings, rename_in_policy},
     policy::Cond,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::tables::schema::{names::find_table, settings::store_settings};
 
@@ -34,7 +34,7 @@ pub fn settings_without(
     for (operation, rule) in &mut s.operations {
         let Rule::Policy(p) = rule else { continue };
         if let Some(new) = new {
-            rename_in_policy(p, old, new);
+            rename_in_policy(p, &Renames::from([(old.to_owned(), new.to_owned())]));
         }
         if Cond::read(p)?.fields(&app.catalog().policies)?.iter().any(|f| f == old) {
             return Err(Error::conflict(format!(
@@ -58,56 +58,4 @@ pub async fn field_moved(app: &App, table: &Table, s: TableSettings) -> Result<(
     now.settings.search =
         if s.search.len() == table.settings.search.len() { s.search.clone() } else { vec![] };
     store_settings(app, &now, Some(s)).await
-}
-
-/// A field's name in a policy written on the table itself.
-fn rename_in_policy(value: &mut Value, old: &str, new: &str) {
-    match value {
-        Value::String(s) if s == "owner" => {
-            if old == "owner_id" {
-                *value = json!({"owner": new});
-            }
-        }
-        Value::String(s) => {
-            if let Some(rest) = s.strip_prefix("$record.")
-                && (rest == old || rest.starts_with(&format!("{old}.")))
-            {
-                *s = format!("$record.{new}{}", &rest[old.len()..]);
-            }
-        }
-        Value::Array(list) => list.iter_mut().for_each(|v| rename_in_policy(v, old, new)),
-        Value::Object(map) => {
-            for (key, v) in map {
-                match key.as_str() {
-                    "owner" | "org" => {
-                        let field = v.as_str().unwrap_or(if key == "owner" {
-                            "owner_id"
-                        } else {
-                            "org_id"
-                        });
-                        if field == old {
-                            *v = json!(new);
-                        }
-                    }
-                    "all" | "any" | "not" => rename_in_policy(v, old, new),
-                    // a value here may be the word "owner"
-                    _ => match v {
-                        Value::Array(sides) => {
-                            for side in sides {
-                                if side.as_str().is_some_and(|s| s.starts_with('$')) {
-                                    rename_in_policy(side, old, new);
-                                }
-                            }
-                        }
-                        side => {
-                            if side.as_str().is_some_and(|s| s.starts_with('$')) {
-                                rename_in_policy(side, old, new);
-                            }
-                        }
-                    },
-                }
-            }
-        }
-        _ => {}
-    }
 }

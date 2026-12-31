@@ -4,7 +4,6 @@
 //! answer is given: the next request already knows the new shape.
 
 use crate::engine::Json;
-use ax1s_db::sql;
 use ax1s_http::{Query, Status, delete, get, patch, post};
 use std::{collections::HashMap, sync::Arc};
 
@@ -21,7 +20,7 @@ use crate::tables::schema::{
     alter::alter_table,
     columns::{self, NewColumn},
     names::{check_name, find_table},
-    settings::{read_settings, search_index, store_settings},
+    settings::{read_settings, store_settings},
 };
 
 /// `GET /tables`: the tables by their name, also those that are not in the API.
@@ -155,22 +154,10 @@ pub async fn change(
         if app.catalog().tables.contains_key(&new) {
             return Err(Error::conflict(format!("There is a table called \"{new}\" already.")));
         }
-        let mut all = vec![format!(
-            "ALTER TABLE public.{} RENAME TO {}",
-            ident(&table),
-            ident(check_name(&new)?)
-        )];
-        if !before.settings.search.is_empty() {
-            all.push(format!(
-                "ALTER INDEX IF EXISTS public.{} RENAME TO {}",
-                search_index(&table),
-                search_index(&new)
-            ));
-        }
-        alter_table(&app, Some(&before), &all).await?;
-        app.db
-            .run(sql!("UPDATE pb.tables SET name = {new}, updated_at = now() WHERE name = {table}"))
-            .await?;
+        let rename =
+            format!("ALTER TABLE public.{} RENAME TO {}", ident(&table), ident(check_name(&new)?));
+        // what is set about it goes along when the catalog is read again
+        alter_table(&app, Some(&before), &[rename]).await?;
         now = new;
     }
     app.changed(Changed::Catalog).await?;
@@ -202,7 +189,6 @@ pub async fn remove(app: Arc<App>, ctx: Admin, table: String) -> Result<Status> 
         .code("in_use"));
     }
     alter_table(&app, Some(&before), &[format!("DROP TABLE public.{}", ident(&table))]).await?;
-    app.db.run(sql!("DELETE FROM pb.tables WHERE name = {table}")).await?;
     app.changed(Changed::Catalog).await?;
     audit(&app.db, &ctx, "table.deleted", &table, json!({"rows": before.rows})).await?;
     Ok(Status::NO_CONTENT)

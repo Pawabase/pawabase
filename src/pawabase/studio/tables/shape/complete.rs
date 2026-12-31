@@ -13,14 +13,15 @@ use crate::studio::tables::shape::types::{TIMES, stored};
 ///
 /// The key and the timestamps are taken out of the list of fields: they come with every table and are not described there. The owner's column is put in when
 /// it is missing. Two fields with one name, a name Postgres would not take, or a type there is none of, are refused here, before any SQL is made.
-pub fn complete(mut definition: Value, name: &str) -> Result<Value> {
+pub fn complete(mut definition: Value, name: &str, there: bool) -> Result<Value> {
     if !definition.is_object() {
         return Err(Error::invalid("A table is described by an object."));
     }
     let fits = name.len() <= 63
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !fits || name == "batch" || name == "manage" {
+    // one made elsewhere keeps the name it has
+    if !(fits || there) || name == "batch" || name == "manage" {
         return Err(Error::invalid(format!(
             "\"{name}\" cannot be a table's name: use small letters, \
              digits and _, and start with a letter."

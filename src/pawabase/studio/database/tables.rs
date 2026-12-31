@@ -90,6 +90,8 @@ pub async fn table(studio: &Studio, schema: &str, table: &str) -> Result<Value> 
 
 /// Every schema and every table there is, the project's own first.
 pub async fn overview(studio: &Studio, query: &Asked) -> Result<Value> {
+    // read from Postgres here: what the other pages are told is to be the same
+    studio.app.notice().await?;
     let schemas = studio
         .rows(
             &format!(
@@ -100,12 +102,12 @@ pub async fn overview(studio: &Studio, query: &Asked) -> Result<Value> {
             &[],
         )
         .await?;
-    let tables = studio
+    let mut tables = studio
         .rows(
             &format!(
                 "SELECT jsonb_build_object('name', c.relname, 'schema', \
              n.nspname, 'locked', n.nspname IN {OURS}, 'resource', CASE WHEN n.nspname = \
-             'public' THEN (SELECT t.name FROM pb.tables t WHERE t.name = c.relname) END)
+             'public' THEN (SELECT c.relname FROM pb.tables t WHERE t.oid = c.oid AND NOT t.off) END)
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN \
              ('r', 'p', 'v', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> \
              'information_schema' ORDER BY n.nspname <> 'public', n.nspname, c.relname"
@@ -113,6 +115,17 @@ pub async fn overview(studio: &Studio, query: &Asked) -> Result<Value> {
             &[],
         )
         .await?;
+    let catalog = studio.app.catalog();
+    for shown in tables.iter_mut().filter(|t| t["resource"].is_string()) {
+        let Some(table) = shown["resource"].as_str().and_then(|n| catalog.tables.get(n)) else {
+            continue;
+        };
+        // nobody has said yet who may use it; and rules that let nobody in until they are changed
+        let (unanswered, broken) =
+            (table.settings.operations.is_empty(), !table.problems.is_empty());
+        shown["unanswered"] = json!(unanswered);
+        shown["broken"] = json!(broken);
+    }
     Ok(json!({
         "dialect": "postgres",
         "schema": schema_of(query)?,
