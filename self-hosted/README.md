@@ -36,7 +36,7 @@ lines to it, and run `./pawabase.sh up`.
 
 ```bash
 NAME=pawabase-core
-PAWABASE_VERSION=2.6.2
+PAWABASE_VERSION=2.6.3
 ```
 
 ## Deploy a function
@@ -74,7 +74,7 @@ If files are kept in a bucket (`S3_BUCKET`), the backups do not hold them. Turn 
 ## Upgrade
 
 ```bash
-./pawabase.sh upgrade 2.6.2
+./pawabase.sh upgrade 2.6.3
 ```
 
 It takes a backup, then moves to that version. If the new version does not start, it tells you how to go back.
