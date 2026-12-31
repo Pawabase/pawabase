@@ -3785,7 +3785,7 @@ checksum = "03351d0f1c066c114015408dc6a3e101f080fc03ef9d8d799aa58ec760cac5a6"
 
 [[package]]
 name = "pawabase"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3860,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-auth"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3889,7 +3889,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-engine"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-files"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3946,7 +3946,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-functions"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3988,7 +3988,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-mail"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4015,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-realtime"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4038,7 +4038,7 @@ dependencies = [
 
 [[package]]
 name = "pawabase-tables"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "ax1s-db",

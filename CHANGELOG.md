@@ -2,6 +2,23 @@
 
 What changed in each version of Pawabase, in short. With pictures and links: [pawabase.com/changelog](https://pawabase.com/changelog).
 
+## 2.8.0 - 2026-12-31
+
+Tables stay right however they are changed: in Studio, in the SQL editor, with `psql`, or by a migration tool.
+
+### Security
+- What you say about a table belongs to that table, not to its name. Before, when a table was dropped or renamed with SQL and another one was made with the old name, the new table took over the old rules, so it could be open to people nobody had let in. Now it starts closed, and a renamed table keeps its rules.
+- A rule that needs a column that is gone lets nobody in, whatever the rest of it says. Studio shows which rule it is and what it misses.
+
+### Added
+- A table made with SQL is in the API and in Studio by itself. Only secret keys can use it until you answer one question: who can use it?
+- Changes made by other programs are seen within a few seconds, on every server, and Studio's pages see them at once.
+- When a column is renamed with SQL, everything that names it follows: rules, the owner, search, hidden and read-only fields, its description, and the policies only that table uses.
+
+### Changed
+- `GET /rest/v1/{table}` with a secret key now answers for a table made with SQL. It was a 404 until the table was put in the API. To keep one out, send `{"exposed": false}` to `PATCH /rest/v1/manage/tables/{table}`.
+- The published API reference leaves out tables nobody has said anything about yet.
+
 ## 2.7.0 - 2026-12-31
 
 ### Added

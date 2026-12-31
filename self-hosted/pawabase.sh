@@ -4,7 +4,7 @@ set -euo pipefail
 CALLED_FROM=$PWD
 cd "$(dirname "$0")"
 
-DEFAULT_VERSION=2.7.0
+DEFAULT_VERSION=2.8.0
 
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose "$@"; }
@@ -113,7 +113,7 @@ restore() {
 upgrade() {
   need_env
   local to="${1:-}" from
-  [ -n "$to" ] || die "Which version? ./pawabase.sh upgrade 2.7.0"
+  [ -n "$to" ] || die "Which version? ./pawabase.sh upgrade 2.8.0"
   from=$(value PAWABASE_VERSION)
   docker pull "pawabase/core:$to" || die "There is no image for $to; nothing changed"
   compose up -d --wait postgres
