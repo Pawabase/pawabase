@@ -78,7 +78,7 @@ uuid = "1"
 [package]
 name = "pawabase"
 description = "A backend in one program beside Postgres"
-version = "2.6.0"
+version = "2.6.1"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

@@ -2,6 +2,10 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.6.1 - 2026-12-31
+
+Nothing changes in how Pawabase works. A small release to try updates with.
+
 ## 2.6.0 - 2026-12-31
 
 ### Added
