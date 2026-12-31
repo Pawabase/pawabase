@@ -45,6 +45,15 @@ describe("deciding a policy the way the server does", () => {
     expect(who("staff", { staff: { role: ["admin", "staff"] } })).toEqual(["admin", "server"]);
   });
 
+  it("reads names inside a rule, as the server does", () => {
+    const record = { owner_id: "usr_1" };
+    expect(decide({ any: ["owner", { role: "admin" }] }, as("admin", { record: { owner_id: "x" } })).allowed).toBe(true);
+    expect(decide({ any: ["owner", { role: "admin" }] }, as("user", { record })).allowed).toBe(true);
+    expect(decide({ not: "staff" }, as("user"), { staff: { role: "staff" } }).allowed).toBe(true);
+    expect(decide("a", as("user"), { a: { all: ["b"] }, b: { all: ["a"] } }).reason).toMatch(/circle/);
+    expect(describePolicy({ any: ["owner", "staff"] })).toBe("Either the record's owner (owner_id) or whoever the policy “staff” lets in.");
+  });
+
   it("refuses an unknown policy instead of guessing", () => {
     const answer = decide("nope", as("user"));
     expect(answer.allowed).toBe(false);

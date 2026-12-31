@@ -48,7 +48,11 @@ const id = () => ++uid;
 
 // ── parse / serialise ─────────────────────────────────────────────────────
 
+/** The names every project has, as the rule they stand for, so they can be edited like any other. */
+const NAMED = { public: true, authenticated: { authenticated: true }, owner: { owner: "owner_id" }, service: false };
+
 function parse(cond) {
+  if (typeof cond === "string" && cond in NAMED) return parse(NAMED[cond]);
   if (cond === true || cond === false) return { id: id(), t: "const", value: cond };
   if (cond && typeof cond === "object" && !Array.isArray(cond) && Object.keys(cond).length === 1) {
     const [[op, arg]] = Object.entries(cond);

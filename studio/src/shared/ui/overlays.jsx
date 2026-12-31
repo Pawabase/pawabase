@@ -202,7 +202,7 @@ export function ToastProvider({ children }) {
       <TaskContext.Provider value={taskApi}>
         {children}
       </TaskContext.Provider>
-      <div className="fixed right-4 bottom-14 z-60 flex flex-col items-end gap-2">
+      <div className="fixed right-[calc(1rem_+_var(--pawa-room,0px))] bottom-14 z-60 flex flex-col items-end gap-2">
         <TaskTray tasks={tasks} />
         {toasts.map((t) => (
           <div key={t.id} role="status" className={cn(floatingPanel, "flex max-w-[460px] min-w-[220px] animate-lift items-center gap-2.5 rounded-control py-2.5 pr-3.5 pl-2.5 text-body font-medium-plus text-fg")}>
@@ -333,7 +333,7 @@ export function Dialog({ title, subtitle, icon, onClose, footer, children, chang
     <InPanel.Provider value={false}>
     <ChoiceStyle.Provider value="radio">
       <div className={backdrop} onMouseDown={onClose} />
-      <div className="pointer-events-none fixed inset-0 z-51 grid place-items-center p-4">
+      <div className="pointer-events-none fixed inset-0 z-51 grid place-items-center p-4" style={{ right: "var(--pawa-room, 0px)" }}>
         <div
           data-scroll-layer
           role="dialog"
@@ -365,7 +365,8 @@ export function Dialog({ title, subtitle, icon, onClose, footer, children, chang
 }
 
 // Every form, detail and "new thing" opens as a drawer from the right, full height. Drawers stack: one opened from inside another
-// sits on top of it, a little narrower, so the one beneath still shows at its left edge. Only the top one answers Escape.
+// sits on top of it, a little narrower, so the one beneath still shows at its left edge. Only the top one answers Escape. While Pawa
+// is open they stand to its left (`--pawa-room`, set by its panel), so both can be read.
 const drawers = { list: [], listeners: new Set() };
 const announce = () => drawers.listeners.forEach((listen) => listen());
 
@@ -414,9 +415,9 @@ function Panel({ wide, title, subtitle, icon, tabs, tab, onTab, tabsPlacement, o
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined}
-        style={{ width: `min(${base - place * 56}px, 100vw - ${24 + place * 24}px)`, zIndex: 51 + place * 2 }}
+        style={{ right: "var(--pawa-room, 0px)", width: `min(${base - place * 56}px, 100vw - var(--pawa-room, 0px) - ${24 + place * 24}px)`, zIndex: 51 + place * 2 }}
         className={cn(
-          "fixed inset-y-0 right-0 flex min-h-0 animate-drawer flex-col overflow-clip border-l border-line bg-chrome",
+          "fixed inset-y-0 flex min-h-0 animate-drawer flex-col overflow-clip border-l border-line bg-chrome",
           "max-phone:!w-full",
           className,
         )}

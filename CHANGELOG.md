@@ -2,6 +2,17 @@
 
 What changed in each version of Pawabase, in short. With pictures and links: [pawabase.com/changelog](https://pawabase.com/changelog).
 
+## 2.7.0 - 2026-12-31
+
+### Added
+- Pawa opens over any page of Studio, from the button at the top or with ⌘I. It slides in from the right without squeezing the page, can be made wider, and keeps its conversation as you move around.
+- Pawa knows what is open. Beside a function it reads your code, what you selected, the last try and what stopped a deploy, and puts code in the editor for you to deploy. Beside a policy it writes the rule into the form and shows who gets in.
+- Each change waits for your yes with the code or rule it changes side by side with what is there now, and most changes can be undone.
+- Ask Pawa why, beside a failed run, a failed try and a refused deploy, and from the search (⌘K).
+
+### Fixed
+- A policy that names another inside a rule, such as `{"any": ["owner", {"role": "admin"}]}`, is read right in Studio's preview and its form. The server always did.
+
 ## 2.6.5 - 2026-12-31
 
 ### Fixed

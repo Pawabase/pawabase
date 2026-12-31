@@ -1,9 +1,11 @@
 /**
- * The builder's replies, laid out. Models answer in Markdown, often with headings, lists, code and tables (sometimes with <br>
- * inside a cell), in a panel only 400px wide. Tables use Studio's tray and raised panel; a table too wide or wordy for the panel is
+ * Pawa's replies, laid out. Models answer in Markdown, often with headings, lists, code and tables (sometimes with <br>
+ * inside a cell), in a narrow panel. Tables use Studio's tray and raised panel; a table too wide or wordy for the panel is
  * shown as one block per row, each other column under its own name. Nothing is ever injected as HTML.
  */
-import { cn } from "@/shared/ui";
+import { useState } from "react";
+import { Button, cn, copyToClipboard } from "@/shared/ui";
+import { highlight } from "@/shared/ui/code";
 
 const BREAK = /<br\s*\/?>/gi;
 
@@ -42,8 +44,9 @@ export function blocks(text) {
     if (!line.trim() || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue;
     if (line.trim().startsWith("```")) {
       const body = [];
+      const language = line.trim().slice(3).trim().toLowerCase();
       for (i++; i < lines.length && !lines[i].trim().startsWith("```"); i++) body.push(lines[i]);
-      out.push({ type: "code", text: body.join("\n") });
+      out.push({ type: "code", language, text: body.join("\n") });
       continue;
     }
     if (line.includes("|") && i + 1 < lines.length && isRule(lines[i + 1])) {
@@ -120,13 +123,26 @@ function Table({ table }) {
   );
 }
 
+const LANGUAGES = { typescript: "ts", javascript: "js", shell: "bash" };
+
+function CodeBlock({ language, text }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => { if (await copyToClipboard(text)) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); } };
+  return (
+    <div className="group/code relative">
+      <pre className="m-0 overflow-x-auto rounded-control border border-line bg-sunken px-3 py-2.5 font-mono text-xs leading-relaxed text-fg"><code>{highlight(LANGUAGES[language] || language, text)}</code></pre>
+      <Button size="sm" className="absolute top-1.5 right-1.5 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+    </div>
+  );
+}
+
 export function Reply({ text }) {
   return (
     <div className="flex min-w-0 flex-col gap-2.5 text-ui leading-[1.6] text-fg/90">
       {blocks(text).map((block, i) => {
         if (block.type === "heading") return <p key={i} className="m-0 mt-1 text-body font-semibold text-fg first:mt-0">{inline(block.text)}</p>;
         if (block.type === "table") return <Table key={i} table={block} />;
-        if (block.type === "code") return <pre key={i} className="m-0 overflow-x-auto rounded-control border border-line bg-sunken px-3 py-2 font-mono text-caption leading-[1.55] text-fg">{block.text}</pre>;
+        if (block.type === "code") return <CodeBlock key={i} {...block} />;
         if (block.type === "list") {
           return (
             <ul key={i} className="m-0 flex list-none flex-col gap-1 p-0">

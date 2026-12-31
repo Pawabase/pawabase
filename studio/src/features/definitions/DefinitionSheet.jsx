@@ -6,6 +6,7 @@ import { Icon } from "@/shared/components/icons";
 import { Alert, Button, Sheet, useAction } from "@/shared/components/ui";
 import { KINDS } from "@/app/core/kinds";
 import { FORMS, problem } from "@/features/definitions/forms";
+import { usePawaPage } from "@/features/pawa/lib/state";
 import { useRefs } from "@/features/definitions/refs";
 
 export function singular(kind) {
@@ -24,6 +25,19 @@ export function DefinitionSheet({ kind, env, editing, onClose, onSave, onDelete,
   const [run, busy] = useAction();
   const patch = (changes) => setBody((b) => ({ ...b, ...changes }));
   const issue = problem(kind, body);
+
+  // Pawa sees a policy as the form holds it, and can put a rule in it.
+  usePawaPage(kind !== "policies" ? null : {
+    label: body.name ? `the policy ${body.name}` : "a new policy",
+    asks: editing.isNew ? ["Only the person who made a row", "Only admins and editors", "Members of the same organization"] : ["Who gets in with this?", "Is there a hole in it?", "Where is it used?"],
+    read: () => ({ policy: { is_new: Boolean(editing.isNew), name: body.name || "", description: body.description || "", condition: body.condition ?? null } }),
+    takes: (made) => made.for === "policy" && (editing.isNew || !made.name || made.name === editing.key),
+    use: ({ name, description, condition }) => {
+      setBody((b) => ({ ...b, condition, ...(!b.name && name && { name }), ...(!b.description && description && { description }) }));
+      setFormKey((k) => k + 1);
+      setTab("form");
+    },
+  });
 
   const tabs = [
     { value: "form", label: "Configure" },

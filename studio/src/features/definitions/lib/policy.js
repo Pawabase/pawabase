@@ -38,6 +38,17 @@ export function resolveRef(ref, policies = {}) {
   throw new Error("not a policy");
 }
 
+/** A condition with the names inside it (`{any: ["owner", {role: "admin"}]}`) replaced by what they stand for, as the server reads it. */
+export function spelled(condition, policies = {}, depth = 0) {
+  if (depth > 20) throw new Error("policies that use each other in a circle");
+  if (typeof condition === "string") return spelled(resolveRef(condition, policies), policies, depth + 1);
+  const [[op, arg] = []] = condition && typeof condition === "object" && !Array.isArray(condition) ? Object.entries(condition) : [];
+  if ((op === "all" || op === "any") && Array.isArray(arg)) return { [op]: arg.map((c) => spelled(c, policies, depth + 1)) };
+  if (op === "not") return { not: spelled(arg, policies, depth + 1) };
+  if (op === "policy") return spelled(String(arg), policies, depth + 1);
+  return condition;
+}
+
 function lookup(context, path) {
   if (path === "now") return new Date();
   let current = context;
@@ -123,7 +134,7 @@ const truthy = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === "obje
 export function decide(ref, context, policies = {}) {
   if (lookup(context, "credential.is_service")) return { allowed: true, reason: "Your servers' keys always pass." };
   try {
-    return { allowed: evaluate(resolveRef(ref, policies), context), reason: null };
+    return { allowed: evaluate(spelled(resolveRef(ref, policies), policies), context), reason: null };
   } catch (error) {
     return { allowed: false, reason: error.message };
   }
@@ -183,6 +194,10 @@ function operandWords(v) {
 export function describeCondition(c, depth = 0) {
   if (c === true) return "anyone";
   if (c === false) return "nobody";
+  if (typeof c === "string") {
+    const known = BUILTIN_POLICIES[c] ?? (c.includes(":") ? { condition: resolveRef(c) } : null);
+    return known ? describeCondition(known.condition, depth + 1) : `whoever the policy “${c}” lets in`;
+  }
   if (!c || typeof c !== "object" || depth > 4) return "a custom rule";
   const [[op, arg] = []] = Object.entries(c);
   switch (op) {
@@ -192,6 +207,7 @@ export function describeCondition(c, depth = 0) {
       const inner = describeCondition(arg, depth + 1);
       return inner.startsWith("when ") ? `except ${inner}` : `anyone but ${inner}`;
     }
+    case "policy": return describeCondition(String(arg), depth);
     case "authenticated": return arg ? "signed-in users" : "people who are not signed in";
     case "role": return `users with the ${or(LIST(arg))} role`;
     case "permission": return `users allowed to ${and(LIST(arg))}`;

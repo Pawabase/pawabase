@@ -33,6 +33,16 @@ const tell = (entry) => entry.readers.forEach((reader) => reader.say(entry));
 /** Something was written: what is held is only shown again after it has been read again. */
 export const changed = () => { change += 1; };
 
+/** Something changed the project from outside this page (Pawa): what is on screen is read again now, the rest when it is next shown. */
+export function readAgain() {
+  changed();
+  for (const entry of entries.values()) {
+    entry.at = 0;
+    const [reader] = entry.readers;
+    if (reader) load(entry, reader.fetch, { joins: false });
+  }
+}
+
 /** Forget everything (another project was opened). */
 export function forgetReads() {
   for (const [key, entry] of entries) { entry.at = 0; if (!entry.readers.size) entries.delete(key); }

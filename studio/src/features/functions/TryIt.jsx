@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Badge, Button, cn, Empty, Input, KeyValue, Select, Textarea } from "@/shared/components/ui";
 import { post } from "@/app/core/api";
+import { AskPawa } from "@/features/pawa/AskPawa";
 import { Facts, Logs, timeOf } from "@/features/runs/parts";
 
 const METHODS = ["POST", "GET", "PUT", "PATCH", "DELETE"];
@@ -23,7 +24,7 @@ function Head({ title, tabs, value, onChange, children }) {
 }
 
 /** Runs the code in the editor, deployed or not: the request on top, what came back and what it logged below. */
-export default function TryIt({ name, code, attempt, busy }) {
+export default function TryIt({ name, code, attempt, busy, onAnswer }) {
   const [method, setMethod] = useState("POST");
   const [path, setPath] = useState("");
   const [body, setBody] = useState('{\n  "name": "Ada"\n}');
@@ -33,7 +34,7 @@ export default function TryIt({ name, code, attempt, busy }) {
   const [part, setPart] = useState("body");
   const run = async () => {
     const got = await attempt("try", () => post(`/functions/${name}/try`, { ...code, method, path, headers, body: method === "GET" ? "" : body }));
-    if (got) setAnswer(got);
+    if (got) { setAnswer(got); onAnswer({ request: { method, path, ...(method !== "GET" && { body }) }, status: got.status, body: got.body, logs: got.logs }); }
   };
   const count = (n) => (n ? ` ${n}` : "");
   return (
@@ -58,6 +59,7 @@ export default function TryIt({ name, code, attempt, busy }) {
           : part === "logs" ? <Logs lines={answer.logs} />
           : part === "headers" ? <Facts rows={Object.entries(answer.headers)} />
           : <pre className="m-0 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{pretty(answer.body)}</pre>}
+        {answer?.status >= 400 && <AskPawa className="mt-4" message={`Trying this answered ${answer.status}. Why, and how do I fix it?`}>Ask Pawa why</AskPawa>}
       </div>
     </aside>
   );

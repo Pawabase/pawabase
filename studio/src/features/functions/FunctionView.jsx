@@ -5,6 +5,8 @@ import { Button, cn, CopyText, ErrorNote, PageTabs, Skeleton, useToast } from "@
 import { patch, useApi } from "@/app/core/api";
 import { connectionNow } from "@/app/core/host";
 import Editor from "@/features/functions/Editor";
+import { AskPawa } from "@/features/pawa/AskPawa";
+import { usePawaPage } from "@/features/pawa/lib/state";
 import Files, { MAIN } from "@/features/functions/Files";
 import { formatted } from "@/features/functions/format";
 import FunctionRuns from "@/features/functions/FunctionRuns";
@@ -16,9 +18,12 @@ import Versions from "@/features/functions/Versions";
 
 const TABS = [["overview", "Overview"], ["code", "Code"], ["triggers", "Triggers"], ["runs", "Runs"], ["versions", "Versions"], ["settings", "Settings"]].map(([value, label]) => ({ value, label }));
 
+const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([file, code]) => b[file] === code);
+
 /** One function. `tab` is the part the address names. */
 export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }) {
   const loaded = useApi(`/functions/${name}`);
+  const latest = useRef({});
   const tab = TABS.some(({ value }) => value === asked) ? asked : "overview";
   const [draft, setDraft] = useState(null); // the files as edited, the main one among them; null until something changes
   const [path, setPath] = useState(MAIN); // the file in the editor
@@ -27,21 +32,38 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
   const [adding, setAdding] = useState(false);
   const toast = useToast();
   const tools = useRef(null);
+  const tried = useRef(null); // the last answer of a try, for Pawa
+  const was = useRef(null); // the live code this page last settled on
   const [laid, setLaid] = useState(null); // the deployed code, laid out to be read: that alone is not a change
   const deployed = loaded.data;
   const text = deployed?.source;
   useEffect(() => {
     if (text === undefined) return undefined;
     let here = true;
-    formatted(text).then((made) => { if (here) setLaid(made?.code ?? text); }, () => { if (here) setLaid(text); });
+    const settle = (code) => {
+      if (!here) return;
+      setLaid(code);
+      const next = { ...deployed.files, [MAIN]: code };
+      const before = was.current;
+      was.current = next;
+      if (!before || same(before, next)) return;
+      // The live code was changed under this page (by Pawa, a restore, someone else, or this page's own deploy). The editor follows,
+      // unless it holds changes of its own.
+      const { draft: mine } = latest.current;
+      if (mine && !same(mine, before) && !same(mine, next)) { toast("The live code changed. Your own changes are still in the editor."); return; }
+      setDraft(null);
+      tools.current?.put(next);
+    };
+    formatted(text).then((made) => settle(made?.code ?? text), () => settle(text));
     return () => { here = false; };
-  }, [text]);
+  }, [deployed]); // eslint-disable-line react-hooks/exhaustive-deps -- read again only when the live code was
   const live = laid === null ? null : { ...deployed?.files, [MAIN]: laid };
   const docs = draft ?? live ?? {};
   const paths = Object.keys(docs).filter((file) => file !== MAIN).sort();
   const open = path in docs ? path : MAIN;
   const edited = Boolean(draft && live) && (Object.keys(draft).length !== Object.keys(live).length
     || Object.entries(draft).some(([file, code]) => code !== live[file] && !(file === MAIN && code === text)));
+  latest.current = { draft };
   const sent = () => { const { [MAIN]: source, ...files } = docs; return { source, files }; };
   const url = `${connectionNow()?.apiUrl || ""}/functions/v1/${name}`;
 
@@ -94,6 +116,26 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
     setLaid(made?.code ?? now.source);
     loaded.reload();
   };
+  /** Code Pawa wrote goes into the editor as a draft. */
+  const take = ({ files }) => {
+    change((all) => ({ ...all, ...files }));
+    tools.current?.put(files);
+    setProblems(null);
+    setTab("code");
+    setPath(files[open] === undefined ? Object.keys(files)[0] : open);
+  };
+  const stopped = problems?.length > 0;
+  usePawaPage(!live ? null : {
+    label: tab === "code" ? `${name}, ${open}${edited ? ", with your changes" : ""}` : `the function ${name}`,
+    asks: stopped ? ["Fix what stopped the deploy", "Explain this problem"]
+      : tab === "code" ? ["Explain this code", "Find mistakes in it", "Write a better version"]
+      : tab === "triggers" ? ["What starts this function?", "Run it every morning at 9"]
+      : tab === "versions" ? ["What changed in the last version?"]
+      : ["What does this function do?", "Did it fail lately, and why?", "Show me how to call it from my app"],
+    read: () => ({ function: { name, tab, file: open, files: docs, edited, problems: problems ?? [], selection: tab === "code" ? tools.current?.selection() ?? "" : "", ...(tried.current && { result: tried.current }) } }),
+    takes: (made) => made.for === "function" && made.name === name,
+    use: take,
+  });
   const leave = () => { if (!edited || confirm("Leave without deploying your changes?")) onBack(); };
 
   return (
@@ -119,10 +161,11 @@ export default function FunctionView({ name, tab: asked, onTab: setTab, onBack }
               {problems?.length > 0 && (
                 <ul className="m-0 max-h-32 flex-none list-none overflow-auto border-t border-line px-4 py-2 text-ui-sm text-danger">
                   {problems.map((p, i) => <li key={i}><Button variant="link" className="whitespace-normal text-left text-inherit!" onClick={() => setPath(inFile(p))}>{p.file ? `${p.file} ` : ""}{p.line ? `${p.file ? "line" : "Line"} ${p.line}: ` : p.file ? ": " : ""}{p.message}</Button></li>)}
+                  <li className="mt-1.5"><AskPawa message="The deploy was refused. Fix what stopped it.">Fix it with Pawa</AskPawa></li>
                 </ul>
               )}
             </div>
-            <TryIt name={name} code={edited ? sent() : undefined} attempt={attempt} busy={busy} />
+            <TryIt name={name} code={edited ? sent() : undefined} attempt={attempt} busy={busy} onAnswer={(answer) => { tried.current = answer; }} />
           </div>
           {tab === "runs" && <FunctionRuns name={name} />}
           {!["code", "runs"].includes(tab) && <div className="min-h-0 flex-1 overflow-auto p-4">
