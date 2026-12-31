@@ -13,17 +13,8 @@ const SOURCES = {
 };
 const TONES = { operational: "green", degraded: "yellow", outage: "red" };
 
-/** The status page's own address: ``status.<project host>``, or ``<api address>/status`` when the host is an IP address (no subdomain possible). */
-function statusAddress(apiUrl) {
-  try {
-    const url = new URL(apiUrl);
-    if (/^[\d.]+$/.test(url.hostname) || url.hostname.includes(":")) return `${url.origin}/status`;
-    url.hostname = `status.${url.hostname}`;
-    return url.origin;
-  } catch {
-    return `${String(apiUrl || "").replace(/\/$/, "")}/status`;
-  }
-}
+/** The status page's address: under the project's own, so that its certificate covers it. */
+const statusAddress = (apiUrl) => `${String(apiUrl || "").replace(/\/$/, "")}/status-page`;
 
 export default function Status({ env }) {
   const { gateway_url: gatewayUrl } = usePage().props;
@@ -48,15 +39,15 @@ export default function Status({ env }) {
     <Layout title="Status page">
       <PageHead
         title="Status page"
-        description="A public page for this project's own services: how each is doing now, with 90 days of history. Anyone can open it, no key needed. Nothing private is on it."
+        description="A public page for this project's own services: how each is doing now, with 90 days of history of the requests that succeeded. Anyone can open it, no key needed. Nothing private is on it."
       />
       <SaveBar count={draft && page.data && JSON.stringify(draft) !== JSON.stringify(page.data.settings) ? 1 : 0} busy={busy} saveLabel="Save" message="Unsaved changes to the status page" onSave={save} onDiscard={() => setDraft(page.data.settings)} />
       <Loading state={page}>
         {(data) => draft && (
           <div className="flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5 max-w-[920px] mx-auto">
-            <Section icon="terminal" title="Page" description="On from the start. Each service is checked every minute and judged on its real traffic; turn it off to hide the page.">
+            <Section icon="terminal" title="Page" description="Off until you publish it. Each service is judged on its real traffic.">
               <div className="flex flex-col gap-4">
-                <Switch checked={draft.enabled} onChange={(enabled) => set({ enabled })} label="Publish the status page" hint={draft.enabled ? <>Live at <CopyText text={publicUrl} label={publicUrl} /> · <a className="text-brand-fg hover:underline" href={publicUrl} target="_blank" rel="noreferrer">Open</a> · <a className="text-brand-fg hover:underline" href={publicUrl.endsWith("/status") ? `${publicUrl}.json` : `${publicUrl}/status.json`} target="_blank" rel="noreferrer">JSON</a></> : "Hidden: the address returns 404."} />
+                <Switch checked={draft.enabled} onChange={(enabled) => set({ enabled })} label="Publish the status page" hint={draft.enabled ? <>Live at <CopyText text={publicUrl} label={publicUrl} /> · <a className="text-brand-fg hover:underline" href={publicUrl} target="_blank" rel="noreferrer">Open</a> · <a className="text-brand-fg hover:underline" href={`${publicUrl}.json`} target="_blank" rel="noreferrer">JSON</a></> : "Hidden: the address returns 404."} />
                 <div className="grid grid-cols-2 gap-4 max-tablet:grid-cols-1 grid grid-cols-2 gap-[14px_16px] max-tablet:grid-cols-1">
                   <Field label="Title"><input value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
                   <Field label="Support link" optional><input value={draft.contact_url} onChange={(e) => set({ contact_url: e.target.value })} placeholder="https://example.com/support" /></Field>
@@ -64,7 +55,7 @@ export default function Status({ env }) {
                 <Field label="Description" optional><input value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="How Acme is doing right now" /></Field>
               </div>
             </Section>
-            <Section icon="layers" title="Components" description="What visitors see. Each is checked every minute, and a busy service that starts failing or slowing down shows as degraded on its own.">
+            <Section icon="layers" title="Components" description="What visitors see. A busy service that starts failing shows as degraded on its own.">
               <Table
                 rows={draft.components.map((c, i) => ({ ...c, i }))}
                 empty="No components."
