@@ -7,7 +7,7 @@ import GoBack from "@/features/backups/GoBack";
 import { Alert, Badge, Button, Loading, Modal, PageHead, Table, useAction, when, EmptyState } from "@/shared/components/ui";
 
 /*
- * Backups. Pawabase Cloud takes them, straight from the project's database, and keeps them for you: if the project's server is lost, they are
+ * Backups. The project's server makes them, of its database and files, and Pawabase Cloud keeps them for you: if the project's server is lost, they are
  * not. Above them, going back to a moment (GoBack). The rest is one list. Back up now starts one in the background; Restore puts one back (a backup of today's data is taken first).
  */
 
@@ -24,7 +24,7 @@ function ConfirmRestore({ row, onClose, onDone, project }) {
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="danger" disabled={busy} onClick={async () => { if (await run(() => fn("backups.restore", { project, backup: row.id }), "Restored")) onDone(); }}>Restore</Button></>}
     >
       <Alert tone="warn">
-        Everything in this project's database goes back to how it was on <b>{when(row.created_at)}</b>. Changes made since are replaced. A backup of the data as it is now is taken first, so you can undo this.
+        This project's database and files go back to how they were on <b>{when(row.created_at)}</b>. Changes made since are replaced, and the project is away for a few seconds. A backup of the data as it is now is taken first, so you can undo this.
       </Alert>
     </Modal>
   );
@@ -54,7 +54,7 @@ function Backups({ env }) {
     <Layout title="Backups">
       <PageHead
         title="Backups"
-        description={[last && `Last backup ${when(last.created_at)}, ${size(last.size_bytes)}.`, state.data?.keep.days ? `One a day, kept ${state.data.keep.days} days.` : null].filter(Boolean).join(" ") || "Copies of this project's database, kept apart from its server."}
+        description={[last && `Last backup ${when(last.created_at)}, ${size(last.size_bytes)}.`, state.data?.keep.days ? `One a day, kept ${state.data.keep.days} days.` : null].filter(Boolean).join(" ") || "Copies of this project's database and files, kept apart from its server."}
         actions={<Button variant="primary" disabled={busy || running} onClick={async () => { if (await run(() => fn("backups.take", { project: env }), "Backup started")) load(); }}>Back up now</Button>}
       />
       <Loading state={state}>

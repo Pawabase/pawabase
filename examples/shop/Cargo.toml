@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 ax1s-cache = { workspace = true }
 ax1s-core = { workspace = true }
-ax1s-db = { workspace = true, features = ["postgres", "mysql", "sqlite", "tls"] }
+ax1s-db = { workspace = true, features = ["postgres", "tls"] }
 ax1s-http = { workspace = true }
 ax1s-middleware = { workspace = true }
 ax1s-migrate = { workspace = true }

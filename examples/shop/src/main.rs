@@ -2,8 +2,7 @@
 //! cached, and a clean-up every hour.
 //!
 //! ```sh
-//! cargo run -p shop                                             # SQLite, in shop.sqlite
-//! DATABASE_URL=postgres://localhost/shop cargo run -p shop      # or Postgres, or mysql://…
+//! DATABASE_URL=postgres://localhost/shop cargo run -p shop
 //!
 //! curl localhost:3000/users -H 'content-type: application/json' \
 //!     -d '{ "name": "Ada", "email": "ada@example.com" }'
@@ -82,7 +81,7 @@ async fn welcome(job: Task<Welcome>) -> Result {
 async fn main() -> Result {
     tracing_subscriber::fmt().with_target(false).init();
 
-    let address = env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite:shop.sqlite".into());
+    let address = env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/shop".into());
     let db = Db::connect(address).await?;
     migrations!("migrations").up(&db).await?;
 

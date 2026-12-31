@@ -7,7 +7,7 @@ import { Popover } from "@/shared/components/ui";
 
 // Pawabase keeps rollback data in parked/internal tables. They are not user
 // tables and must not be offered as importable resources in Studio.
-const INTERNAL_TABLE_PREFIXES = ["pb_", "perm_", "_pbm_", "sqlite_", "aerich", "tortoise"];
+const INTERNAL_TABLE_PREFIXES = ["pb_", "perm_", "_pbm_", "aerich", "tortoise"];
 const isInternalTable = (table) => INTERNAL_TABLE_PREFIXES.some((prefix) => table.startsWith(prefix));
 
 function useLocationSearch() {
