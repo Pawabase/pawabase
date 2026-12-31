@@ -177,7 +177,7 @@ export function Mark({ name, size = 36 }) {
 
 export function Current({ provider, sender, replyTo, testKey, tested, busy, onCheck, onEdit, onRemove }) {
   const def = byKey(provider.preset);
-  const detail = provider.kind === "sendly" ? "api.sendlyai.com" : `${provider.host}:${provider.port}`;
+  const detail = provider.kind === "sendly" ? "api.sendlyai.app" : `${provider.host}:${provider.port}`;
   const [checking, setChecking] = useState(false);
   return (
     <div className="flex items-center gap-3 max-wide-tablet:flex-wrap">

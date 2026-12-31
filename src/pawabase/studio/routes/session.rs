@@ -117,7 +117,7 @@ pub async fn session(studio: &Studio) -> Result<Value> {
                 "limits": {}
             }
         },
-        "engine": {"engine": "postgres", "needs_postgres": [], "off": []},
+        "engine": {"engine": "postgres", "off": []},
         "plan": null,
         "confined": true,
         "runtime_name": name,

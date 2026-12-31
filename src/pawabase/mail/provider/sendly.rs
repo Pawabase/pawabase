@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::parcel::{Parcel, Taken};
 
 /// Where Sendly answers.
-const API: &str = "https://api.sendlyai.com";
+const API: &str = "https://api.sendlyai.app";
 
 /// A Sendly account, by its key.
 pub struct Sendly {

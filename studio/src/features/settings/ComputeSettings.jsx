@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Loading, Modal, Select, Table, useAction, when } from "@/shared/components/ui";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Button, Card, Loading, Modal, Select, Table, useAction } from "@/shared/components/ui";
 import { DotProgress } from "@/shared/ui/loader";
 import { fn, who } from "@/app/cloud/pawabase";
 import { every } from "@/app/core/reads";
 import { isManager } from "@/shared/lib/format";
 import { monthly, money } from "@/shared/lib/money";
 
-// Settings → Compute (Cloud): the server this project runs on, moving to another size or a bigger disk, and from SQLite to Postgres. The page asks
-// Cloud and not the project, so it goes on while the project restarts.
+// Settings → Compute (Cloud): the server this project runs on, and moving to another size or a bigger disk. The page asks Cloud and not the project, so it goes on while the project restarts.
 
-export const DATABASES = { sqlite: "SQLite", postgres: "Postgres" };
 export const memory = (gb) => (gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
 export const price = (hour) => `${money(monthly(hour))} a month`;
 
@@ -25,41 +23,19 @@ function Fact({ label, children }) {
   );
 }
 
-function Problems({ rows, more }) {
-  if (!rows?.length) return null;
-  return (
-    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui-sm">
-      {rows.map((p) => <li key={`${p.table}.${p.column}`}><b className="font-medium">{p.table}.{p.column}</b>: {p.problem}</li>)}
-      {more > 0 && <li>and {more} more</li>}
-    </ul>
-  );
-}
-
-/** What is happening to the server now, or how the last change ended. */
+/** What is happening to the server now, or why the last change did not work. */
 function Change({ change }) {
-  if (!change) return null;
-  const move = change.kind === "postgres";
-  if (change.state === "running") {
+  if (change?.state === "running") {
     return (
       <Alert tone="info">
         <div className="flex flex-col gap-2">
-          <span><b className="font-medium">{move ? "Moving to Postgres" : "Changing compute"}</b>: {change.step}</span>
+          <span><b className="font-medium">Changing compute</b>: {change.step}</span>
           <DotProgress active className="w-full" />
         </div>
       </Alert>
     );
   }
-  if (change.state === "failed") {
-    return <Alert tone="warn"><div className="flex flex-col gap-2"><span>{change.error}</span><Problems rows={change.problems} more={change.more} /></div></Alert>;
-  }
-  if (!move) return null;
-  return (
-    <Alert tone="info">
-      Moved to Postgres {when(change.finished_at)}: {Number(change.rows || 0).toLocaleString()} rows, {change.away} seconds away.
-      {change.left?.length > 0 && <> Not moved: {change.left.join("; ")}.</>}
-      {change.files_until && <> The SQLite files are deleted on {new Date(change.files_until).toLocaleDateString()}.</>}
-    </Alert>
-  );
+  return change?.state === "failed" ? <Alert tone="warn">{change.error}</Alert> : null;
 }
 
 function ConfirmResize({ now, size, disk, onClose, onSubmit, busy }) {
@@ -79,38 +55,6 @@ function ConfirmResize({ now, size, disk, onClose, onSubmit, busy }) {
   );
 }
 
-/** Moving to Postgres: compute first when the server is too small, then a look at the data, then the move. */
-function MoveToPostgres({ slug, now, onClose, onUpgrade, onMoving }) {
-  const needs = now.postgres.needs_size;
-  const [found, setFound] = useState(null);
-  const [run, busy] = useAction();
-  useEffect(() => {
-    if (needs) return undefined;
-    let here = true;
-    fn("server.postgres.check", { project: slug }).then((answer) => here && setFound(answer), (error) => here && setFound({ ok: false, problem: error.message, problems: [], left: [] }));
-    return () => { here = false; };
-  }, [slug, needs]);
-
-  if (needs) {
-    return (
-      <Modal title="Upgrade compute first" onClose={onClose}
-        footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => onUpgrade(needs.code)}>Upgrade to {needs.name}</Button></>}>
-        <p className="m-0 text-muted">Postgres needs {memory(now.postgres.min_memory_gb)} of memory and this project has {memory(now.size.memory_gb)}. {needs.name} has {memory(needs.memory_gb)}, for {price(needs.hour)}.</p>
-      </Modal>
-    );
-  }
-  return (
-    <Modal title="Move to Postgres?" onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" disabled={busy || !found?.ok} onClick={async () => { if (await run(() => fn("server.postgres.move", { project: slug }))) onMoving(); }}>Move to Postgres</Button></>}>
-      <p className="m-0 text-muted">Your project is away while its data is copied: about a minute for a small one. Its address, keys, users and files stay the same. If anything fails it stays on SQLite.</p>
-      {!found && <div className="flex flex-col gap-2 text-ui text-muted">Checking your data<DotProgress active className="w-full" /></div>}
-      {found && !found.ok && <Alert tone="warn"><div className="flex flex-col gap-2"><span>{found.problem || "Postgres would refuse these values. Correct them, then try again."}</span><Problems rows={found.problems} more={found.more} /></div></Alert>}
-      {found?.ok && found.update_first && <p className="m-0 text-muted">Your project is updated first.</p>}
-      {found?.left?.length > 0 && <Alert tone="info">These stay behind: {found.left.join("; ")}.</Alert>}
-    </Modal>
-  );
-}
-
 /** The small sizes share their processors, so a number would promise too much. */
 const cpuText = (size) => (size.shared_cpu ? "Shared" : `${size.vcpus} vCPU`);
 
@@ -118,14 +62,10 @@ export default function ComputeSettings({ slug }) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const [dialog, setDialog] = useState(null);
   const [run, busy] = useAction();
-  const moving = useRef(false);
   const load = useCallback(async () => {
     try {
       const data = await fn("server.overview", { project: slug });
       setState({ data, error: null, loading: false });
-      const change = data.change;
-      if (moving.current && change?.kind === "postgres" && change.state === "done") window.location.reload(); // Studio opens again, knowing the new database
-      moving.current = change?.kind === "postgres" && change.state === "running";
     } catch (error) { setState((was) => ({ ...was, error: was.data ? null : error, loading: false })); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
@@ -155,10 +95,6 @@ export default function ComputeSettings({ slug }) {
                   </Select>
                 ) : memory(now.disk.gb)}
               </Fact>
-              <Fact label="Database">
-                {DATABASES[now.database]}
-                {manager && now.postgres?.ready && <Button size="sm" onClick={() => setDialog({ move: true })}>Move to Postgres</Button>}
-              </Fact>
               <Fact label="Price">{price(now.size.hour + now.disk.hour)}</Fact>
             </Card>
             <Table
@@ -175,7 +111,6 @@ export default function ComputeSettings({ slug }) {
               ]}
             />
             {now.sizes.some((s) => s.shared_cpu) && <p className="m-0 text-ui-sm text-muted">Shared CPU speeds up for short bursts. For steady heavy work, pick a size with its own CPU.</p>}
-            {dialog?.move && <MoveToPostgres slug={slug} now={now} onClose={() => setDialog(null)} onUpgrade={pick} onMoving={() => { setDialog(null); load(); }} />}
             {(dialog?.size || dialog?.disk) && <ConfirmResize now={now} size={dialog.size} disk={dialog.disk} busy={busy} onClose={() => setDialog(null)} onSubmit={() => resize(dialog.size ? { size: dialog.size.code } : { disk_gb: dialog.disk.gb })} />}
           </div>
         );

@@ -2,6 +2,14 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.6.5 - 2026-12-31
+
+### Fixed
+- Mail through Sendly goes to its new address, `api.sendlyai.app`. The old one no longer exists, so projects that send with Sendly need this version.
+
+### Removed
+- What was left of SQLite in Studio. Every project runs on Postgres.
+
 ## 2.6.4 - 2026-12-31
 
 Nothing changes in how Pawabase works. A small release to try update notices with.
