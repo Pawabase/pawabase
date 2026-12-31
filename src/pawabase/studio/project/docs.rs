@@ -68,10 +68,17 @@ pub async fn docs(studio: &Studio, method: &str, rest: &[&str], body: Value) -> 
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
+            // a table nobody has opened yet is nobody's business
+            let catalog = studio.app.catalog();
+            let closed = |name: &str| {
+                catalog.tables.get(name).is_some_and(|t| t.settings.operations.is_empty())
+            };
+            let unseen = |name: &str| hidden.contains(name) || closed(name);
+            if let Some(schemas) = document["components"]["schemas"].as_object_mut() {
+                schemas.retain(|name, _| !unseen(name.strip_suffix("_input").unwrap_or(name)));
+            }
             if let Some(paths) = document["paths"].as_object_mut() {
-                paths.retain(|path, _| {
-                    !path.split('/').nth(3).is_some_and(|name| hidden.contains(name))
-                });
+                paths.retain(|path, _| !path.split('/').nth(3).is_some_and(unseen));
                 for (path, methods) in paths {
                     let table = path.split('/').nth(3).unwrap_or("data").to_owned();
                     for (_, operation) in methods
