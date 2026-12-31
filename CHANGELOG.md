@@ -2,6 +2,11 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.6.0 - 2026-12-31
+
+### Added
+- Cloud projects: Settings → Updates chooses which versions install by themselves (security fixes, patches, minor versions or everything) and how often, and has a button to move to a newer Postgres.
+
 ## 2.5.0
 
 ### Fixed
