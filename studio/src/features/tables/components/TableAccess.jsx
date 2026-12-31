@@ -52,6 +52,57 @@ function warnings(operations, known) {
   return out;
 }
 
+const CHOICES = [
+  ["private", "Nobody else", "Only your secret keys and Studio."],
+  ["owner", "Each person, their own rows", "Signed-in people see and change what belongs to them."],
+  ["members", "Everyone who is signed in", "They can read and change every row."],
+  ["public-read", "Anyone can read", "Changing it still takes signing in."],
+];
+
+/** The column that most likely says whose a row is. */
+export function likelyOwner(fields) {
+  const could = fields.filter((f) => !f.read_only && ["string", "text", "uuid", "ulid", "reference", "relation"].includes(f.type)).map((f) => f.name);
+  const usual = ["owner_id", "user_id", "author_id", "created_by", "owner", "account_id", "profile_id"].find((name) => could.includes(name));
+  return { could, usual };
+}
+
+/** The one question about a table that came in by itself. */
+function WhoCanUseIt({ table, fields, owner, busy, onAnswer }) {
+  const { could, usual } = likelyOwner(fields);
+  const [choice, setChoice] = useState("private");
+  const [column, setColumn] = useState(owner || usual || "");
+  const save = () => onAnswer(PRESETS.find(([k]) => k === choice)[2], choice === "owner" ? column : null);
+  return (
+    <div className="mx-auto w-[min(100%,560px)] px-4 py-10">
+      <h2 className="text-title font-semibold">Who can use {table}?</h2>
+      <p className="mt-1 text-ui-sm text-muted">Now only your secret keys can. You can change this at any time, for each action by itself.</p>
+      <div className="mt-5 flex flex-col overflow-hidden rounded-control border border-line" role="radiogroup" aria-label={`Who can use ${table}`}>
+        {CHOICES.map(([key, name, hint]) => {
+          const off = key === "owner" && !could.length;
+          return (
+            <label key={key} className={`flex items-start gap-3 px-4 py-3 [&+&]:border-t [&+&]:border-line ${off ? "opacity-50" : "cursor-pointer"} ${choice === key ? "bg-sunken" : ""}`}>
+              <input type="radio" name="who" className="mt-1" value={key} checked={choice === key} disabled={off} onChange={() => setChoice(key)} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-ui font-medium">{name}</span>
+                <span className="block text-ui-sm text-muted">{off ? "It needs a column that holds the person's id." : hint}</span>
+                {key === "owner" && choice === "owner" && (
+                  <span className="mt-2 flex items-center gap-2 text-ui-sm"><span className="shrink-0">Whose a row is</span>
+                    <Select value={column} onChange={(e) => setColumn(e.target.value)} aria-label="Column that says whose a row is">
+                      <option value="">Pick a column</option>
+                      {could.map((f) => <option key={f} value={f}>{f}</option>)}
+                    </Select>
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <Button variant="primary" className="mt-4" disabled={busy || (choice === "owner" && !column)} onClick={save}>Save</Button>
+    </div>
+  );
+}
+
 export default function TableAccess({ env, table, resource, onDefine, onChanged }) {
   const path = resource ? envPath(env, `/resources/${resource}`) : null;
   const item = useApi(path);
@@ -67,11 +118,21 @@ export default function TableAccess({ env, table, resource, onDefine, onChanged 
       <div className="tbl-state flex flex-col items-center justify-center gap-3 p-[48px_16px] text-muted text-ui text-center">
         <Badge>Not in the API</Badge>
         <span style={{ maxWidth: 420 }}><b className="font-mono text-ui-sm">{table}</b> has no API of its own yet, so your app's users can't reach it. Only Studio and secret keys can.</span>
-        <Button variant="primary" onClick={onDefine}>Define its columns to open it up</Button>
+        <Button variant="primary" onClick={onDefine}>Put it in the API</Button>
       </div>
     );
   }
   if (!item.data || !draft) return <Skeleton rows={5} />;
+
+  const problems = item.data.problems || [];
+  // a table made with SQL comes in by itself, closed: the one thing left to say is who may use it
+  if (!Object.keys(item.data.operations || {}).length) {
+    const answer = async (preset, owner) => {
+      const next = { ...editable(item.data), operations: preset, ...(owner ? { owner_field: owner } : {}) };
+      if (await run(() => put(path, next), "Access saved")) { item.reload(); onChanged?.(); }
+    };
+    return <WhoCanUseIt table={table} fields={item.data.fields || []} owner={item.data.owner_field} busy={busy} onAnswer={answer} />;
+  }
 
   const operations = draft.operations || {};
   const quick = quickSetOf(operations);
@@ -115,6 +176,16 @@ export default function TableAccess({ env, table, resource, onDefine, onChanged 
             <SaveBar count={dirty ? 1 : 0} busy={busy} canSave={!issue} saveLabel="Save access" message="Unsaved changes to access" onSave={save} onDiscard={() => setDraft(baseline)} />
           </div>
         </div>
+
+        {problems.length > 0 && (
+          <Alert tone="error" className="mb-4">
+            <b>These rules let nobody in</b>
+            <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+              {problems.map((p) => <li key={p.operation}><b>{NAMES[p.operation]}</b>: {p.message}</li>)}
+            </ul>
+            <p className="m-0 mt-2">Pick another rule for them below, or put the column back.</p>
+          </Alert>
+        )}
 
         <Field label="Quick set" hint="Fills in all five actions at once. You can still change each one below.">
           <Select value={quick} onChange={(e) => choose(e.target.value)} aria-label="Quick access set">

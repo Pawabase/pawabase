@@ -153,7 +153,7 @@ export default function Tables({ env }) {
           </button>
         </div>
         {tabs.active ? (
-          <TableTab key={`${schema}.${tabs.active}`} env={env} base={base} table={tabs.active} schema={schema} own={own} locked={locked} resource={locked ? null : tables.find((t) => t.name === tabs.active)?.resource} initialView={tabs.active === deepLink.table ? deepLink.tab : "data"} onTablesChanged={reload} onClose={() => { reload(); close(tabs.active); }} />
+          <TableTab key={`${schema}.${tabs.active}`} env={env} base={base} table={tabs.active} schema={schema} own={own} locked={locked} resource={locked ? null : tables.find((t) => t.name === tabs.active)?.resource} about={tables.find((t) => t.name === tabs.active)} initialView={tabs.active === deepLink.table ? deepLink.tab : "data"} onTablesChanged={reload} onClose={() => { reload(); close(tabs.active); }} />
         ) : (
           <Welcome env={env} tables={tables} loading={loading} onPick={open} onCreate={openCreateTable} onChanged={reload} schemas={schemas} schema={schema} own={own} locked={locked} />
         )}
@@ -261,7 +261,7 @@ const VIEWS = [
   ["settings", "Settings", "settings"],
 ];
 
-function TableTab({ env, base, table, resource, schema, own, locked = false, initialView = "data", onTablesChanged, onClose }) {
+function TableTab({ env, base, table, resource, about, schema, own, locked = false, initialView = "data", onTablesChanged, onClose }) {
   const [view, setView] = useState(normaliseView(initialView));
   const info = useApi(`${base}/tables/${table}`, { params: schemaParams(schema, own) });
   const columns = info.data?.columns || [];
@@ -277,6 +277,14 @@ function TableTab({ env, base, table, resource, schema, own, locked = false, ini
         value={view}
         onChange={setView}
       />
+      {resource && view !== "access" && (about?.broken || about?.unanswered) && (
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-4 py-2 text-ui-sm" role="status">
+          <span className={about.broken ? "text-danger" : "text-muted"}>{about.broken
+            ? "A rule of this table needs a column that is gone, so it lets nobody in."
+            : "Only your secret keys can use this table. Who else should?"}</span>
+          <Button size="sm" onClick={() => setView("access")}>{about.broken ? "Fix the rule" : "Choose who can use it"}</Button>
+        </div>
+      )}
       {view === "data" && <DataView env={env} base={base} table={table} columns={columns} info={info} resource={resource} schema={schema} own={own} locked={locked} />}
       {locked && view !== "data" && <ReadOnlySchema name={schema} />}
       {!locked && view === "columns" && (
@@ -287,11 +295,11 @@ function TableTab({ env, base, table, resource, schema, own, locked = false, ini
       {!locked && view === "access" && <TableAccess env={env} table={table} resource={resource} onDefine={() => setView("columns")} onChanged={onTablesChanged} />}
       {!locked && view === "indexes" && (resource
         ? <div className="resource-columns p-[0_var(--spacing-gutter)_48px] pt-5 [&_.stack.lg]:gap-3 [&_.schema-change]:border-line-strong [&_.schema-change]:rounded-none [&_.schema-change]:bg-transparent [&_.schema-change_+_.schema-change]:border-t-0 [&_.schema-entry]:rounded-none max-mobile:p-[0_16px_32px]"><div className="resource-columns-inner w-[min(100%,_720px)] m-[0_auto]"><IndexesPanel env={env} name={resource} onChanged={info.reload} /></div></div>
-        : <div className="tbl-state flex items-center justify-center gap-2 p-[48px_16px] text-muted text-ui">Define this table as a resource before managing its indexes.</div>
+        : <div className="tbl-state flex items-center justify-center gap-2 p-[48px_16px] text-muted text-ui">Put this table in the API from the Columns tab to manage its indexes.</div>
       )}
       {!locked && view === "history" && (resource
         ? <div style={{ padding: 16 }}><HistoryPanel env={env} name={resource} onChanged={info.reload} /></div>
-        : <div className="tbl-state flex items-center justify-center gap-2 p-[48px_16px] text-muted text-ui">No resource defined for this table yet — define one from the Columns tab to track changes.</div>
+        : <div className="tbl-state flex items-center justify-center gap-2 p-[48px_16px] text-muted text-ui">Put this table in the API from the Columns tab to keep a history of it.</div>
       )}
       {!locked && view === "settings" && (resource
         ? <ResourceSettings env={env} table={table} resource={resource} onRowsChanged={info.reload} onTablesChanged={onTablesChanged} onDeleted={onClose} />
@@ -494,7 +502,7 @@ function DataView({ env, base, table, columns, info, resource, schema, own, lock
         />
       )}
 
-      {row && <RowSheet table={table} row={row} columns={columns} fields={fields} env={env} resource={locked ? null : resource} locked={locked} schema={schema} onClose={() => setRow(null)} onUpdated={() => { rows.reload(); info.reload(); setRow(null); }} />}
+      {row && <RowSheet table={table} row={row} columns={columns} fields={fields} env={env} resource={locked || definition.data?.keyless ? null : resource} keyless={definition.data?.keyless} locked={locked} schema={schema} onClose={() => setRow(null)} onUpdated={() => { rows.reload(); info.reload(); setRow(null); }} />}
     </>
   );
 }
@@ -587,12 +595,12 @@ function UnclaimedSchema({ env, table, columns, onClaimed }) {
         operations: {},
       });
       return post(envPath(env, `/resources/${name}/schema/acknowledge`), { note: `Imported from the existing table ${table}` });
-    }, `${name} is now a resource`);
+    }, `${name} is in the API now`);
     if (result) onClaimed(name);
   };
   return (
     <div className="flex flex-col gap-3 [&.sm]:gap-1.5 [&.lg]:gap-5" style={{ padding: 16 }}>
-      <p className="text-muted">This table has no resource definition, so it has no REST API, access control or schema history — just the raw columns below.</p>
+      <p className="text-muted">This table is not in the API, so there are no rules for it and no history, only its columns.</p>
       <div className="min-w-0 flex-wrap flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5" style={{ gap: 6 }}>
         {columns.map((c) => <Badge key={c.name}>{c.name} · {String(c.type).toLowerCase()}</Badge>)}
       </div>
@@ -603,7 +611,7 @@ function UnclaimedSchema({ env, table, columns, onClaimed }) {
           </label>
           {found.problem && <Alert tone="warn">{found.problem}</Alert>}
           {found.skipped.length > 0 && <span className="text-xs font-book text-muted leading-[1.45]">Left out (not usable as field names): {found.skipped.join(", ")}</span>}
-          <div className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5"><Button variant="primary" disabled={busy || !name.trim()} onClick={claim}><Icon name="database" size={14} />Define a resource</Button></div>
+          <div className="min-w-0 flex items-center gap-2 [&.wrap]:flex-wrap [&.top]:items-start [td_&]:gap-1.5"><Button variant="primary" disabled={busy || !name.trim()} onClick={claim}><Icon name="database" size={14} />Put it in the API</Button></div>
         </div>
       ) : <span className="text-xs font-book text-muted leading-[1.45]">Reload the Columns tab once the table has finished loading to define a resource from it.</span>}
     </div>
@@ -813,7 +821,7 @@ function SortButton({ columns, sort, onApply }) {
 }
 
 /** A row opens ready to edit: typed inputs, only what changed is sent, Cmd/Ctrl+S saves. A table that is not yet a resource is shown read-only. */
-function RowSheet({ table, row, columns, fields, env, resource, locked = false, schema, onClose, onUpdated }) {
+function RowSheet({ table, row, columns, fields, env, resource, keyless, locked = false, schema, onClose, onUpdated }) {
   const toast = useToast();
   const pk = columns.find((c) => c.primary_key)?.name;
   const original = useMemo(
@@ -860,7 +868,9 @@ function RowSheet({ table, row, columns, fields, env, resource, locked = false, 
       {!resource && (
         <p className="m-0 rounded-sm bg-sunken p-[10px_14px] text-ui text-muted">{locked
           ? <><span className="font-mono">{schema}</span> is read-only. Only the public schema can be changed.</>
-          : "This table is not a resource yet, so its rows are read-only here. Define it from the Columns tab to edit rows."}</p>
+          : keyless
+            ? "This table has no primary key of one column, so a single row cannot be changed here. Use the SQL editor."
+            : "This table is not in the API, so its rows are read-only here. Put it in from the Columns tab to edit rows."}</p>
       )}
       {error && <div className="rounded-sm p-[11px_14px] text-ui text-danger bg-danger-soft border border-current/22" role="alert">{error}</div>}
       {meta.length > 0 && (
