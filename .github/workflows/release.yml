@@ -52,8 +52,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: studio-cloud, path: studio-cloud.tar.gz}
 
+  # The release holds its own notes and pictures, and pawabase.com/changelog shows them from here. This draws a cover and takes what
+  # CHANGELOG.md says; `npm run release -- publish` in the website puts fuller notes in their place. It never holds a release up, and
+  # it is a job of its own so that nothing it installs is near the keys that publish.
+  cover:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 8
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: Pawabase/pawabase-website, path: website}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --no-audit --no-fund && npm run release -- plain "$TAG" "$GITHUB_WORKSPACE/CHANGELOG.md" "$GITHUB_WORKSPACE/cover"
+        working-directory: website
+        env: {TAG: "${{ github.ref_name }}", CHROME: google-chrome}
+      - uses: actions/upload-artifact@v4
+        with: {name: cover, path: cover}
+
   publish:
-    needs: [build, studio]
+    needs: [build, studio, cover]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,21 +88,18 @@ jobs:
           # 2.2.0 was only published as one image. self-hosted/ now asks for core, so it is there too.
           docker buildx imagetools inspect $CORE:2.2.0 >/dev/null 2>&1 || docker buildx imagetools create -t $CORE:2.2.0 $IMAGE:2.2.0
         env: {TAG: "${{ github.ref_name }}"}
-      # The notes with their pictures are written in the website (content/releases) and taken from there. A version without any there
-      # gets what CHANGELOG.md says about it; `npm run release -- publish` in the website gives it the full ones later.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: cover, path: cover}
       - run: |
-          title="Pawabase $TAG"
-          awk -v v="$TAG" '/^## /{on=($2==v); next} on' CHANGELOG.md > changes.md
-          if curl -fsS --retry 3 "https://pawabase.com/releases/$TAG.md" -o notes.md && grep -q "releases/$TAG/cover.webp" notes.md; then
-            # Pawabase Cloud reads these two words to know what it may install by itself, so they are never lost
-            for word in "### Security" "### Breaking"; do
-              if grep -q "^$word" changes.md && ! grep -q "$word" notes.md; then printf '\n<!-- %s -->\n' "$word" >> notes.md; fi
-            done
-            title=$(sed -n '1s/.* alt="\([^"]*\)".*/\1/p' notes.md)
+          files=(studio-cloud.tar.gz)
+          if [ -s cover/notes.md ]; then
+            files+=(cover/cover.webp cover/share.jpg)
+            cp cover/notes.md notes.md
           else
-            cp changes.md notes.md
-            grep -q . notes.md || echo "See https://pawabase.com/changelog for what is new." > notes.md
-            printf '\nWith Postgres inside: `docker pull %s:%s`\nBring your own Postgres: `docker pull %s:%s`\n' "$IMAGE" "$TAG" "$CORE" "$TAG" >> notes.md
+            # the same words without a cover; Pawabase Cloud reads "### Security" and "### Breaking" in them
+            awk -v v="$TAG" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+            printf '\n## Get it\n\n```sh\ndocker pull %s:%s\n```\n\nWith a Postgres of your own, use `%s:%s`.\n' "$IMAGE" "$TAG" "$CORE" "$TAG" >> notes.md
           fi
-          gh release create "$TAG" studio-cloud.tar.gz -R "$GITHUB_REPOSITORY" --verify-tag --title "${title:-Pawabase $TAG}" --notes-file notes.md
+          gh release create "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes-file notes.md
         env: {TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}"}
