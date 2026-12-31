@@ -40,4 +40,5 @@ pub const MIGRATIONS: crate::engine::db::Migrations = &[
     ("studio/0001_studio", include_str!("migrations/0001_studio.sql")),
     ("studio/0002_secrets", include_str!("migrations/0002_secrets.sql")),
     ("studio/0003_imports", include_str!("migrations/0003_imports.sql")),
+    ("studio/0004_follow", include_str!("migrations/0004_follow.sql")),
 ];
