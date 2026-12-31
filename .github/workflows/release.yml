@@ -68,10 +68,21 @@ jobs:
           # 2.2.0 was only published as one image. self-hosted/ now asks for core, so it is there too.
           docker buildx imagetools inspect $CORE:2.2.0 >/dev/null 2>&1 || docker buildx imagetools create -t $CORE:2.2.0 $IMAGE:2.2.0
         env: {TAG: "${{ github.ref_name }}"}
-      # The notes are what CHANGELOG.md says about this version.
+      # The notes with their pictures are written in the website (content/releases) and taken from there. A version without any there
+      # gets what CHANGELOG.md says about it; `npm run release -- publish` in the website gives it the full ones later.
       - run: |
-          awk -v v="$TAG" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
-          grep -q . notes.md || echo "One program beside Postgres. There is no upgrade from 1.x." > notes.md
-          printf '\nWith Postgres inside: `docker pull %s:%s`\nBring your own Postgres: `docker pull %s:%s`\n' "$IMAGE" "$TAG" "$CORE" "$TAG" >> notes.md
-          gh release create "$TAG" studio-cloud.tar.gz -R "$GITHUB_REPOSITORY" --verify-tag --title "Pawabase $TAG" --notes-file notes.md
+          title="Pawabase $TAG"
+          awk -v v="$TAG" '/^## /{on=($2==v); next} on' CHANGELOG.md > changes.md
+          if curl -fsS --retry 3 "https://pawabase.com/releases/$TAG.md" -o notes.md && grep -q "releases/$TAG/cover.webp" notes.md; then
+            # Pawabase Cloud reads these two words to know what it may install by itself, so they are never lost
+            for word in "### Security" "### Breaking"; do
+              if grep -q "^$word" changes.md && ! grep -q "$word" notes.md; then printf '\n<!-- %s -->\n' "$word" >> notes.md; fi
+            done
+            title=$(sed -n '1s/.* alt="\([^"]*\)".*/\1/p' notes.md)
+          else
+            cp changes.md notes.md
+            grep -q . notes.md || echo "See https://pawabase.com/changelog for what is new." > notes.md
+            printf '\nWith Postgres inside: `docker pull %s:%s`\nBring your own Postgres: `docker pull %s:%s`\n' "$IMAGE" "$TAG" "$CORE" "$TAG" >> notes.md
+          fi
+          gh release create "$TAG" studio-cloud.tar.gz -R "$GITHUB_REPOSITORY" --verify-tag --title "${title:-Pawabase $TAG}" --notes-file notes.md
         env: {TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}"}

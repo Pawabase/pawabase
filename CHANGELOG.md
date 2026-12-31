@@ -1,6 +1,6 @@
 # Changelog
 
-What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
+What changed in each version of Pawabase, in short. With pictures and links: [pawabase.com/changelog](https://pawabase.com/changelog).
 
 ## 2.6.5 - 2026-12-31
 
