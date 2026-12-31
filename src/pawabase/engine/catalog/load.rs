@@ -8,16 +8,19 @@ use ax1s_db::{Executor, Record, Sql, sql};
 use std::collections::HashMap;
 
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::{Catalog, Column, Link, Rules, Table, TableSettings};
+use super::{Catalog, Column, Link, Problem, Rules, Table, TableSettings};
 use crate::engine::{
-    Error,
-    policy::{Cond, Policies},
+    Caller, Credential, Ctx, Error,
+    caller::policy_context,
+    policy::{Cond, Policies, PolicyError},
 };
 
 /// Every table in the schema `public`, one row each. The columns are those [`table`] reads:
-/// name, rows, bytes, our settings, columns, primary key, links.
+/// name, rows, bytes, our settings, columns, primary key, links, number.
+///
+/// Our settings are found by the table's number: by its name they could be another's.
 ///
 /// `relkind` `r` is a table and `p` one in parts, whose parts are left out. A key or a link of
 /// several columns is left out too: the API has no way to name one.
@@ -63,10 +66,11 @@ SELECT
         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
         JOIN pg_attribute b ON b.attrelid = f.oid AND b.attnum = k.confkey[1]
         WHERE k.conrelid = c.oid AND k.contype = 'f' AND cardinality(k.conkey) = 1
-    )
+    ),
+    c.oid
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
-LEFT JOIN pb.tables t ON t.name = c.relname
+LEFT JOIN pb.tables t ON t.oid = c.oid AND NOT t.off
 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
 ORDER BY c.relname";
 
@@ -95,14 +99,14 @@ impl Catalog {
         let policies = load_policies(db).await?;
         let mut tables = HashMap::new();
         for row in db.all::<Record>(Sql::raw(TABLES)).await? {
-            let table = table(&row)?;
+            let table = table(&row, &policies)?;
             tables.insert(table.name.clone(), table);
         }
         Ok(Self { tables, policies })
     }
 }
 
-async fn load_policies(db: &dyn Executor) -> crate::engine::Result<Policies> {
+pub(super) async fn load_policies(db: &dyn Executor) -> crate::engine::Result<Policies> {
     let mut policies = Policies::new();
     let rows = db.all::<Record>(sql!("SELECT name, condition FROM pb.policies")).await?;
     for row in rows {
@@ -126,7 +130,7 @@ fn list<T: DeserializeOwned>(row: &Record, index: usize) -> crate::engine::Resul
     Ok(list.unwrap_or_default())
 }
 
-fn table(row: &Record) -> crate::engine::Result<Table> {
+fn table(row: &Record, policies: &Policies) -> crate::engine::Result<Table> {
     let name: String = row.get(0);
     let stored: Option<Value> = row.get(3);
     let exposed = stored.is_some();
@@ -138,7 +142,7 @@ fn table(row: &Record) -> crate::engine::Result<Table> {
             None
         })
         .unwrap_or_default();
-    let rules = settings.rules().unwrap_or_else(|error| {
+    let mut rules = settings.rules().unwrap_or_else(|error| {
         tracing::error!(name, %error, "a table's policies cannot be read");
         Rules::default()
     });
@@ -158,8 +162,9 @@ fn table(row: &Record) -> crate::engine::Result<Table> {
         .into_iter()
         .map(|link| Link { column: link.column, table: link.table, to: link.to })
         .collect();
-    Ok(Table {
+    let mut table = Table {
         name,
+        oid: row.get(7),
         columns,
         primary_key: row.get(5),
         links,
@@ -168,6 +173,36 @@ fn table(row: &Record) -> crate::engine::Result<Table> {
         bytes: row.get(2),
         exposed,
         settings,
-        rules,
-    })
+        problems: vec![],
+        rules: Rules::default(),
+    };
+    table.problems = rules
+        .close(|policy| decidable(policy, policies, &table))
+        .into_iter()
+        .map(|(operation, error)| Problem { operation, message: error.0 })
+        .collect();
+    table.rules = rules;
+    Ok(table)
+}
+
+/// Whether a policy can be decided about a table's rows as they are now, for whoever asks.
+///
+/// Not left to the moment it is asked: then `{"not": ...}` about a field that is gone could turn
+/// out to be true.
+pub fn decidable(policy: &Cond, policies: &Policies, table: &Table) -> Result<(), PolicyError> {
+    for field in policy.fields(policies)? {
+        if table.column(&field).is_none() {
+            return Err(PolicyError(format!(
+                "It looks at \"{field}\", which {} does not have.",
+                table.name
+            )));
+        }
+    }
+    let nobody = Ctx::default().policy_context();
+    let someone = Caller { id: crate::engine::id(), ..Default::default() };
+    let someone = policy_context(Some(&someone), &Credential::None, json!({}), &json!({}));
+    for context in [nobody, someone] {
+        policy.to_sql(&context, policies, table, "t", &mut Default::default())?;
+    }
+    Ok(())
 }

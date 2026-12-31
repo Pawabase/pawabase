@@ -17,6 +17,7 @@ pub const MIGRATIONS: Migrations = &[
     ("kernel/0002_again", include_str!("../migrations/0002_again.sql")),
     ("kernel/0003_keys", include_str!("../migrations/0003_keys.sql")),
     ("kernel/0004_usage", include_str!("../migrations/0004_usage.sql")),
+    ("kernel/0005_follow", include_str!("../migrations/0005_follow.sql")),
 ];
 
 /// Runs what did not run yet, on a connection of its own.

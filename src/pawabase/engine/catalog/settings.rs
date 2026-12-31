@@ -74,4 +74,20 @@ impl Rules {
     pub fn of(&self, operation: Operation) -> Option<&Cond> {
         self.0.get(&operation)
     }
+
+    /// Closes every operation whose policy `check` finds something wrong with, and gives what it
+    /// said.
+    pub(super) fn close(
+        &mut self,
+        check: impl Fn(&Cond) -> Result<(), PolicyError>,
+    ) -> Vec<(Operation, PolicyError)> {
+        let mut closed = Vec::new();
+        for operation in Operation::ALL {
+            if let Some(Err(error)) = self.0.get(&operation).map(&check) {
+                self.0.insert(operation, Cond::Const(false));
+                closed.push((operation, error));
+            }
+        }
+        closed
+    }
 }

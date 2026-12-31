@@ -25,7 +25,7 @@ use tokio::sync::broadcast;
 use crate::engine::{
     Error,
     allowance::{Allowance, PLAN},
-    catalog::Catalog,
+    catalog::{self, Catalog},
     crypto::Seal,
     db::{self, Migrations},
     events::Events,
@@ -61,6 +61,8 @@ pub struct App {
     pub http: reqwest::Client,
     keys: ArcSwap<Keys>,
     catalog: ArcSwap<Catalog>,
+    /// How the tables looked when the catalog was read.
+    mark: ArcSwap<String>,
     /// Every address, for a function that asks the project for something from inside.
     pub router: OnceLock<ax1s_http::App>,
     /// What is done again and again.
@@ -109,7 +111,7 @@ impl App {
         let seal = Seal::new(&settings.secret);
         Keys::first(&db, &seal, &settings).await?;
         let keys = Keys::load(&db, &seal, &settings).await?;
-        let catalog = Catalog::load(&db).await?;
+        let (mark, catalog) = read_catalog(&db).await?;
 
         let sql = db::open_sql(&db, &settings).await?;
         let http = reqwest::Client::builder()
@@ -133,6 +135,7 @@ impl App {
             people: Keepers::default(),
             keys: ArcSwap::from_pointee(keys),
             catalog: ArcSwap::from_pointee(catalog),
+            mark: ArcSwap::from_pointee(mark),
             router: OnceLock::new(),
             upkeep: Default::default(),
             news: broadcast::channel(NEWS_HELD).0,
@@ -160,6 +163,15 @@ impl App {
     pub async fn changed(&self, what: Changed) -> crate::engine::Result<()> {
         self.read_again(what).await?;
         self.notify(what.word()).await
+    }
+
+    /// Reads the tables again when they are not as they were, whoever changed them: `psql`, a
+    /// migration tool, another program. Every server asks by itself, so none has to be told.
+    pub async fn notice(&self) -> crate::engine::Result<()> {
+        if catalog::mark(&self.db).await? != **self.mark.load() {
+            self.read_again(Changed::Catalog).await?;
+        }
+        Ok(())
     }
 
     /// Says that something of a part changed, as `part` or `part:what`.
@@ -190,8 +202,9 @@ impl App {
                 self.keys.store(Arc::new(keys));
             }
             Changed::Catalog => {
-                let catalog = Catalog::load(&self.db).await.map_err(Error::internal)?;
+                let (mark, catalog) = read_catalog(&self.db).await?;
                 self.catalog.store(Arc::new(catalog));
+                self.mark.store(Arc::new(mark));
             }
             Changed::Plan => self.read_plan().await?,
         }
@@ -217,4 +230,12 @@ impl App {
             .downcast()
             .ok()
     }
+}
+
+/// The catalog, and how the tables looked just before it was read: what changes in between is
+/// noticed the next time.
+async fn read_catalog(db: &Db) -> crate::engine::Result<(String, Catalog)> {
+    let mark = catalog::mark(db).await?;
+    catalog::follow(db).await?;
+    Ok((mark, Catalog::load(db).await?))
 }
