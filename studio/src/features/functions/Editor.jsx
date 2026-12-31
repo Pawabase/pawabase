@@ -30,7 +30,7 @@ async function tidy(editor) {
   return editor.state.doc.toString();
 }
 
-/** A function's code, one file at a time: `path` names it, and each keeps its own cursor and undo history. `problems` are what stopped the last deploy, each naming its file unless it is the main one; ⌘S calls `onSave`. `tools` is given `format()`. */
+/** A function's code, one file at a time: `path` names it, and each keeps its own cursor and undo history. `problems` are what stopped the last deploy, each naming its file unless it is the main one; ⌘S calls `onSave`. `tools` is given `format()`, `selection()` and `put(files)`. */
 export default function Editor({ path, paths, value, onChange, onSave, problems, tools }) {
   const host = useRef(null);
   const view = useRef(null);
@@ -66,7 +66,15 @@ export default function Editor({ path, paths, value, onChange, onSave, problems,
       ],
     });
     view.current = new EditorView({ parent: host.current, state: make.current(value) });
-    tools.current = { format: async () => (open.current.endsWith(".json") ? view.current.state.doc.toString() : tidy(view.current)), open: () => open.current };
+    tools.current = { format: async () => (open.current.endsWith(".json") ? view.current.state.doc.toString() : tidy(view.current)), open: () => open.current,
+      selection: () => { const { from, to } = view.current.state.selection.main; return view.current.state.sliceDoc(from, to); },
+      // Other text for these files, from outside the editor: the open one changes in place, so it can be undone
+      put: (files) => {
+        for (const file of Object.keys(files)) states.current.delete(file);
+        const now = view.current.state.doc.toString();
+        const next = files[open.current];
+        if (next !== undefined && next !== now) view.current.dispatch({ changes: { from: 0, to: now.length, insert: next } });
+      } };
     return () => view.current.destroy();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the editor owns the text once it is open
 

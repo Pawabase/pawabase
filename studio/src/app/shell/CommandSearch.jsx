@@ -13,6 +13,8 @@ import { sectionAddress, sectionDestinations } from "@/app/core/sidebarSections"
 const SECTIONS = sectionDestinations({ authGroups: AUTH_GROUPS, authPages: AUTH_PAGES, dataPages: DATA_PAGES });
 import { useToast } from "@/shared/components/ui";
 import { dashboardPage } from "@/app/core/codeView";
+import { selfHosted } from "@/app/core/host";
+import { openPawa } from "@/features/pawa/lib/state";
 import { useScrollLock } from "@/app/core/scrollLock";
 
 // The command palette: ⌘K (or /) opens it from anywhere. It finds pages and actions, remembers what was
@@ -107,6 +109,8 @@ export default function CommandSearch({ variant } = {}) {
     const sections = env ? SECTIONS.filter(([page, key]) => hasPage(page, engine) && !(page === "analytics" && key === "mail" && !hasMail(engine))).map(([page, key, label, icon, where]) => ({ group: "Sections", label, hint: where, icon, href: sectionAddress(page, key, (to) => envHref(env, to)) }))
       .filter((item) => !seen.has(item.href) && (seen.add(item.href), true)) : [];
     const actions = [];
+    const withPawa = env && !selfHosted();
+    if (withPawa) actions.push({ group: "Actions", label: "Ask Pawa", hint: "⌘I", icon: "sparkle", run: () => openPawa() });
     if (env) {
       actions.push({ group: "Actions", label: "Create an API key", hint: here, icon: "keys", href: `${envHref(env, "settings")}?section=keys` });
       if (projectId) actions.push({ group: "Actions", label: "Copy project ID", hint: projectId.slice(0, 10) + "…", icon: "copy", run: () => copy(projectId, "Project ID") });
@@ -120,13 +124,14 @@ export default function CommandSearch({ variant } = {}) {
       const recent = recents().map((href) => pages.find((p) => p.href === href)).filter(Boolean).map((p) => ({ ...p, group: "Recent", keys: undefined }));
       return [...recent, ...actions, ...pages.filter((p) => !recent.some((r) => r.href === p.href)), ...others, ...audit].slice(0, 18);
     }
+    const asked = withPawa && query.trim().length > 2 ? [{ group: "Pawa", label: `Ask Pawa: ${query.trim()}`, icon: "sparkle", run: () => openPawa({ message: query.trim(), send: true }) }] : [];
     return all
       .map((item) => ({ ...item, rank: Math.max(score(item.label, query), score(item.hint || "", query) * 0.6) }))
       .filter((item) => item.rank > 0)
       .sort((a, b) => b.rank - a.rank)
       .slice(0, 14)
       .reduce((kinds, item) => { (kinds.get(item.group) || kinds.set(item.group, []).get(item.group)).push(item); return kinds; }, new Map())
-      .values().toArray().flat(); // one heading per kind, each kind where its best match ranked
+      .values().toArray().flat().concat(asked); // one heading per kind, each kind where its best match ranked
   }, [runtime, env, envs, gatewayUrl, confined, query, copy, engine]);
 
   useEffect(() => {

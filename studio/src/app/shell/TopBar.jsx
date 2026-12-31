@@ -9,10 +9,15 @@ import { readTour, startTour } from "@/app/core/tour";
 import { fn, listRecords, projectView } from "@/app/cloud/pawabase";
 import { openSupport } from "@/app/cloud/support";
 import { projectAddress } from "@/app/core/address.js";
-import { onCloud } from "@/app/core/host";
+import { onCloud, selfHosted } from "@/app/core/host";
 import { setHeaderSlot } from "@/shared/ui/headerSlot";
 import { BrandMark } from "@/shared/ui/brandMark";
 import { Notifications } from "@/app/shell/Bar";
+import { BuilderAvatar } from "@/features/pawa/components/BuilderAvatar";
+import { togglePawa, usePawa } from "@/features/pawa/lib/state";
+
+/** What Pawa's button says while it has something to say. */
+const PAWA_SAYS = { working: "Pawa is working", asking: "Pawa needs you", happy: "Pawa is done" };
 
 // The Connect panel is large and only opened on demand, so it loads when first asked for.
 const Connect = lazy(() => import("@/features/connect/Connect"));
@@ -245,7 +250,7 @@ export function HelpMenu({ env, confined, trigger, align = "end" }) {
 /**
  * The page's own header, at the top of the content column (the sidebar runs the full height beside it): where you are on the left
  * (the section's icon and the breadcrumb); on the right the page's own actions, Help (a dropdown: the guide, the API reference,
- * support, shortcuts) and Ask Pawa, which opens Pawa's page (it has its own place in the sidebar too, and the button hides there).
+ * support, shortcuts) and Ask Pawa, which opens Pawa over the page and says what it is doing while it is closed.
  * Everything else lives in the sidebar: notifications as a row, your account in the project menu, help at the foot. Connect still
  * opens from anywhere that asks for it (``openConnect``).
  */
@@ -253,6 +258,8 @@ export default function PageHeader({ env, envs, section, trail = { icon: null, s
   const [connecting, setConnecting] = useState(false);
   const org = onCloud ? projectAddress(window.location.pathname)?.org : null;
   const home = org ? `/${org}/projects` : "/";
+  const pawa = usePawa();
+  const pawaSays = (!pawa.open && PAWA_SAYS[pawa.mood]) || "Ask Pawa";
   useEffect(() => rememberDashboardPage(section), [section]);
   useEffect(() => {
     const open = () => setConnecting(true);
@@ -290,10 +297,10 @@ export default function PageHeader({ env, envs, section, trail = { icon: null, s
         <div ref={setHeaderSlot} className="flex items-center gap-2 empty:hidden [&_[data-tour=page-actions]]:gap-2" />
         {env && <Button size="sm" data-tour="connect" onClick={() => setConnecting(true)} title="Connect an app, a server or an AI assistant"><Icon name="link" size={15} /><span className="max-phone:hidden">Connect</span></Button>}
         <HelpMenu env={env} confined={confined} />
-        {env && section !== "pawa" && (
-          <Button size="sm" data-tour="ask-pawa" onClick={() => router.visit(envHref(env, "pawa"))} title="Ask Pawa to build or change something" aria-label="Ask Pawa">
-            <BrandMark size={16} alt="" />
-            <span className="max-phone:hidden">Ask Pawa</span>
+        {env && section !== "pawa" && !selfHosted() && (
+          <Button size="sm" data-tour="ask-pawa" onClick={togglePawa} aria-expanded={pawa.open} aria-pressed={pawa.open} title="Ask Pawa (⌘I)" aria-label={pawaSays}>
+            <BuilderAvatar size={16} mood={pawa.mood} ring />
+            <span className="max-phone:hidden">{pawaSays}</span>
           </Button>
         )}
       </div>

@@ -1,14 +1,14 @@
 import { ThemeToggle } from "@/shared/dashboard/ThemeToggle";
-import { connectionNow } from "@/app/core/host";
-import { Head, Link, router, useMoving, usePage } from "@/app/core/nav";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { connectionNow, selfHosted } from "@/app/core/host";
+import { openPawa, togglePawa, usePawa } from "@/features/pawa/lib/state";
+import { Head, Link, useMoving, usePage } from "@/app/core/nav";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import Console from "@/app/shell/Console";
 import CommandSearch from "@/app/shell/CommandSearch";
 import PageHeader from "@/app/shell/TopBar";
 import { SidebarAccount, useWho } from "@/app/shell/Bar";
-import { BrandMark } from "@/shared/ui/brandMark";
 import { projectAddress } from "@/app/core/address.js";
 import Tour from "@/app/shell/Tour";
 import { StudioMfaReminder } from "@/app/shell/MfaReminder";
@@ -98,7 +98,7 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
  * without scrolling: a deep section is found with ⌘K (see ``sectionDestinations``) rather than with another sidebar row.
  */
 export const ENV_NAV = [
-  { items: [["overview", "Overview"], ["pawa", "Pawa"]] },
+  { items: [["overview", "Overview"]] },
   { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["functions", "Functions"], ["webhooks", "Webhooks"], ["mail", "Mail"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["agents", "Agents", null, "sparkle"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
@@ -536,11 +536,8 @@ function groupMenu(env, page, label, groups, active, hash = false, pages = [], s
   };
 }
 
-/** A link's icon. Pawa has the Pawabase mark. */
+/** A link's icon. */
 function navIcon(navKey, icon) {
-  if (navKey === "pawa") {
-    return <BrandMark size={18} alt="" />;
-  }
   return <Icon name={icon || navKey} size={18} />;
 }
 
@@ -625,7 +622,7 @@ const crumbText = (c) => (typeof c === "string" ? c : typeof c?.props?.children 
  */
 function pageTrail(env, section, title, crumbs) {
   const entry = navEntry(section);
-  if (!entry) return { icon: null, steps: [title].filter(Boolean) };
+  if (!entry) return { icon: null, steps: title ? [{ label: title }] : [] };
   const [navKey, label, to, icon] = entry;
   const steps = [{ label, href: env ? envHref(env, to || navKey) : undefined }];
   if (section !== navKey && SUB_PAGES[section] && SUB_PAGES[section] !== label) steps.push({ label: SUB_PAGES[section], href: env ? envHref(env, section) : undefined });
@@ -830,6 +827,9 @@ export default function Layout({ title, crumbs = [], children, full, subnav, wor
   return <FrameSlot>{children}</FrameSlot>;
 }
 
+/** Loaded when it is first asked for. */
+const PawaPanel = lazy(() => import("@/features/pawa/Panel"));
+
 export function StudioFrame() {
   const { props: { title, crumbs, subnav, full, workspace } } = useFrame();
   const { props, url, key: pageKey } = usePage();
@@ -845,12 +845,21 @@ export function StudioFrame() {
   const [sidebar, setSidebar] = useSidebarMode();
   const narrow = useNarrow();
   const sidebarBefore = useRef(sidebar);
-  // Anything that asks for Pawa (a link, the old shortcut) opens its page.
+  // Pawa opens over the page, except on its own page, which is the same conversation.
+  const pawa = usePawa();
+  const hasPawa = Boolean(env) && !selfHosted() && section !== "pawa";
   useEffect(() => {
-    const open = () => { if (env) router.visit(envHref(env, "pawa")); };
+    if (!hasPawa) return undefined;
+    const key = (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "i") return;
+      event.preventDefault();
+      togglePawa();
+    };
+    const open = () => openPawa();
+    window.addEventListener("keydown", key);
     window.addEventListener("pawabase:builder", open);
-    return () => window.removeEventListener("pawabase:builder", open);
-  }, [env]);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("pawabase:builder", open); };
+  }, [hasPawa]);
   const navRef = useNavScroll(url);
   const trail = pageTrail(env, section, title, crumbs || []);
   useEffect(() => { setNavOpen(false); }, [url]);
@@ -926,6 +935,7 @@ export function StudioFrame() {
         </div>
         </div>
         <Tour env={env} section={section} />
+        {hasPawa && pawa.used && <Suspense fallback={null}><PawaPanel env={env} title={title} /></Suspense>}
       </div>
     </>
   );
