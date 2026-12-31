@@ -2,6 +2,14 @@
 
 What changed in each version of Pawabase. Before 2.2.0, see the [releases](https://github.com/Pawabase/pawabase/releases).
 
+## 2.6.2 - 2026-12-31
+
+### Fixed
+- Settings → AI builder opens on plans that include the builder; it crashed before.
+
+### Added
+- Cloud projects: the notification bell shows new versions, waiting security fixes and updates that did not work.
+
 ## 2.6.1 - 2026-12-31
 
 Nothing changes in how Pawabase works. A small release to try updates with.

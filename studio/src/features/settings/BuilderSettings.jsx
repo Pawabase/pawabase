@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Card, Loading, Switch, useAction } from "@/shared/components/ui";
 import { fn } from "@/app/cloud/pawabase";
+import { money } from "@/shared/lib/money";
 
-const naira = (kobo) => `₦${Math.round((kobo || 0) / 100).toLocaleString()}`;
 const count = (n) => (n == null ? "No limit" : Number(n).toLocaleString());
 
 function Row({ label, hint, children }) {

@@ -6,7 +6,7 @@ import { Button, cn, MenuAction, MenuEntry, MenuHead, MenuList, MenuNote, NameTi
 import { envPath, useApi } from "@/app/core/api";
 import { dashboardPage, rememberDashboardPage } from "@/app/core/codeView";
 import { readTour, startTour } from "@/app/core/tour";
-import { listRecords, projectView } from "@/app/cloud/pawabase";
+import { fn, listRecords, projectView } from "@/app/cloud/pawabase";
 import { openSupport } from "@/app/cloud/support";
 import { projectAddress } from "@/app/core/address.js";
 import { onCloud } from "@/app/core/host";
@@ -199,9 +199,12 @@ function BarIcon({ className, ...props }) {
 /** What the platform says needs attention right now, for the profile menu: the same findings the Activity overview shows. */
 export function useNotifications(env) {
   const system = useApi(env ? `${envPath(env)}/advisor` : null, { keep: 5 * 60_000 });
+  // On Cloud, what there is to say about the project's updates.
+  const project = onCloud ? projectAddress(window.location.pathname)?.slug : null;
+  const updates = useQuery({ queryKey: ["updates.notices", project], queryFn: () => fn("updates.notices", { project }), enabled: !!project, staleTime: 5 * 60_000, retry: false });
   if (!env) return null;
   return {
-    findings: system.data?.findings || [],
+    findings: [...(updates.data?.findings || []), ...(system.data?.findings || [])],
     loading: system.loading && !system.data,
     open: (finding) => router.visit(envHref(env, finding ? finding.page || "logs" : "traffic")),
   };
