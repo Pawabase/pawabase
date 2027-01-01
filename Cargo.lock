@@ -3785,7 +3785,7 @@ checksum = "03351d0f1c066c114015408dc6a3e101f080fc03ef9d8d799aa58ec760cac5a6"
 
 [[package]]
 name = "pawabase"
-version = "2.9.0"
+version = "2.9.1"
 dependencies = [
  "aes-gcm",
  "anyhow",

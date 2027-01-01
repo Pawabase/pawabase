@@ -2,6 +2,13 @@
 
 What changed in each version of Pawabase, in short. With pictures and links: [pawabase.com/changelog](https://pawabase.com/changelog).
 
+## 2.9.1 - 2027-01-01
+
+Studio says when a project's server is billed by the month, as it is in Nigeria on Pawabase Cloud.
+
+### Changed
+- Settings → Compute says that pausing does not pause a monthly bill, and what a bigger size costs now.
+
 ## 2.9.0 - 2027-01-01
 
 Deploy from GitHub: connect a repository to a project in Pawabase Cloud, and every push brings its functions and its database up to date.
