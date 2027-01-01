@@ -50,6 +50,7 @@ function ConfirmResize({ now, size, disk, onClose, onSubmit, busy }) {
         {room.gb !== now.disk.gb && <Fact label="Disk">{memory(now.disk.gb)} → {memory(room.gb)}</Fact>}
         <Fact label="Price">{money(monthly(now.size.hour + now.disk.hour))} → {price(next)}</Fact>
       </div>
+      {now.billing === "monthly" && size && <p className="m-0 text-muted">{size.month > now.size.month ? `Billed by the month. ${money(size.month - now.size.month)} is taken from your credits now, for the month you already paid.` : "Billed by the month. The lower price starts with your next month."}</p>}
       <p className="m-0 text-muted">{size ? "Your project restarts and is away for a minute or two. Its address and data stay the same." : "Your project keeps running. A disk can't be made smaller later."}</p>
     </Modal>
   );
@@ -110,6 +111,7 @@ export default function ComputeSettings({ slug }) {
                   : <Button size="sm" disabled={!manager} onClick={() => pick(s.code)}>Choose</Button>) },
               ]}
             />
+            {now.billing === "monthly" && <p className="m-0 text-ui-sm text-muted">Servers in Nigeria are billed by the month, not by the hour. Pausing the project does not pause the billing.</p>}
             {now.sizes.some((s) => s.shared_cpu) && <p className="m-0 text-ui-sm text-muted">Shared CPU speeds up for short bursts. For steady heavy work, pick a size with its own CPU.</p>}
             {(dialog?.size || dialog?.disk) && <ConfirmResize now={now} size={dialog.size} disk={dialog.disk} busy={busy} onClose={() => setDialog(null)} onSubmit={() => resize(dialog.size ? { size: dialog.size.code } : { disk_gb: dialog.disk.gb })} />}
           </div>
