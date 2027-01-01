@@ -165,7 +165,7 @@ Pawabase is one program and one Postgres database. That is the whole list. We ga
 You only need Docker. To try it, one command starts Pawabase with its database:
 
 ```sh
-docker run -p 8000:8000 -v pawabase:/data -e ADMIN_EMAIL=you@example.com -e ADMIN_PASSWORD=choose-a-long-one pawabase/pawabase:2.8.0
+docker run -p 8000:8000 -v pawabase:/data -e ADMIN_EMAIL=you@example.com -e ADMIN_PASSWORD=choose-a-long-one pawabase/pawabase:2.9.0
 ```
 
 Keep the `pawabase` volume: your data is in it. Already have Postgres? Use `pawabase/core` with `DATABASE_URL` and `PAWABASE_SECRET`.
