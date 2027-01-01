@@ -93,7 +93,7 @@ export function sectionNav(title, groups, active, onSelect, extra = {}) {
 /**
  * The sidebar, grouped by what a person is doing: Build (database, sign-in, files, policies and the
  * services beside them; Functions is the project's own code and what runs on its own), Connect (how the outside reaches the API), Monitor (how it is
- * doing) and Project (backups, secrets, plan). A page goes in the group of what it is
+ * doing) and Project (deployments, backups, secrets, plan). A page goes in the group of what it is
  * about. Every entry is a page; one with sections lists them under itself only while it is open. Keep it short enough to read
  * without scrolling: a deep section is found with ⌘K (see ``sectionDestinations``) rather than with another sidebar row.
  */
@@ -102,7 +102,7 @@ export const ENV_NAV = [
   { title: "Build", items: [["data", "Database", "tables", "database"], ["users", "Users & sign-in"], ["storage", "Storage"], ["policies", "Policies"], ["realtime", "Realtime"], ["functions", "Functions"], ["webhooks", "Webhooks"], ["mail", "Mail"]] },
   { title: "Connect", items: [["explorer", "API reference"], ["agents", "Agents", null, "sparkle"], ["integrations", "Integrations", null, "link"]] },
   { title: "Monitor", items: [["analytics", "Analytics", null, "overview"], ["traffic", "Traffic", null, "usage"], ["logs", "Logs", null, "book"], ["status", "Status page"]] },
-  { title: "Project", items: [["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
+  { title: "Project", items: [["deployments", "Deployments", null, "gitBranch"], ["backups", "Backups"], ["import", "Import", null, "upload"], ["secrets", "Secrets"], ["usage", "Usage & plan"], ["audit", "Audit log"], ["settings", "Settings", null, "settings"]] },
 ];
 
 /** The sidebar of this project: Functions and Mail are only there when the project has them. */

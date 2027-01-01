@@ -25,6 +25,7 @@ import { Route as StudioCodeRouteImport } from './routes/_studio/code'
 import { Route as StudioComputeRouteImport } from './routes/_studio/compute'
 import { Route as StudioDashboardsRouteImport } from './routes/_studio/dashboards'
 import { Route as StudioDatabaseRouteImport } from './routes/_studio/database'
+import { Route as StudioDeploymentsRouteImport } from './routes/_studio/deployments'
 import { Route as StudioEventsRouteImport } from './routes/_studio/events'
 import { Route as StudioExplorerRouteImport } from './routes/_studio/explorer'
 import { Route as StudioFlowsRouteImport } from './routes/_studio/flows'
@@ -138,6 +139,11 @@ const StudioDashboardsRoute = StudioDashboardsRouteImport.update({
 const StudioDatabaseRoute = StudioDatabaseRouteImport.update({
   id: '/database',
   path: '/database',
+  getParentRoute: () => StudioRoute,
+} as any)
+const StudioDeploymentsRoute = StudioDeploymentsRouteImport.update({
+  id: '/deployments',
+  path: '/deployments',
   getParentRoute: () => StudioRoute,
 } as any)
 const StudioEventsRoute = StudioEventsRouteImport.update({
@@ -332,6 +338,7 @@ export interface FileRoutesByFullPath {
   '/compute': typeof StudioComputeRoute
   '/dashboards': typeof StudioDashboardsRoute
   '/database': typeof StudioDatabaseRoute
+  '/deployments': typeof StudioDeploymentsRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
   '/flows': typeof StudioFlowsRoute
@@ -383,6 +390,7 @@ export interface FileRoutesByTo {
   '/compute': typeof StudioComputeRoute
   '/dashboards': typeof StudioDashboardsRoute
   '/database': typeof StudioDatabaseRoute
+  '/deployments': typeof StudioDeploymentsRoute
   '/events': typeof StudioEventsRoute
   '/explorer': typeof StudioExplorerRoute
   '/flows': typeof StudioFlowsRoute
@@ -437,6 +445,7 @@ export interface FileRoutesById {
   '/_studio/compute': typeof StudioComputeRoute
   '/_studio/dashboards': typeof StudioDashboardsRoute
   '/_studio/database': typeof StudioDatabaseRoute
+  '/_studio/deployments': typeof StudioDeploymentsRoute
   '/_studio/events': typeof StudioEventsRoute
   '/_studio/explorer': typeof StudioExplorerRoute
   '/_studio/flows': typeof StudioFlowsRoute
@@ -492,6 +501,7 @@ export interface FileRouteTypes {
     | '/compute'
     | '/dashboards'
     | '/database'
+    | '/deployments'
     | '/events'
     | '/explorer'
     | '/flows'
@@ -543,6 +553,7 @@ export interface FileRouteTypes {
     | '/compute'
     | '/dashboards'
     | '/database'
+    | '/deployments'
     | '/events'
     | '/explorer'
     | '/flows'
@@ -596,6 +607,7 @@ export interface FileRouteTypes {
     | '/_studio/compute'
     | '/_studio/dashboards'
     | '/_studio/database'
+    | '/_studio/deployments'
     | '/_studio/events'
     | '/_studio/explorer'
     | '/_studio/flows'
@@ -751,6 +763,13 @@ declare module '@tanstack/react-router' {
       path: '/database'
       fullPath: '/database'
       preLoaderRoute: typeof StudioDatabaseRouteImport
+      parentRoute: typeof StudioRoute
+    }
+    '/_studio/deployments': {
+      id: '/_studio/deployments'
+      path: '/deployments'
+      fullPath: '/deployments'
+      preLoaderRoute: typeof StudioDeploymentsRouteImport
       parentRoute: typeof StudioRoute
     }
     '/_studio/events': {
@@ -1015,6 +1034,7 @@ interface StudioRouteChildren {
   StudioComputeRoute: typeof StudioComputeRoute
   StudioDashboardsRoute: typeof StudioDashboardsRoute
   StudioDatabaseRoute: typeof StudioDatabaseRoute
+  StudioDeploymentsRoute: typeof StudioDeploymentsRoute
   StudioEventsRoute: typeof StudioEventsRoute
   StudioExplorerRoute: typeof StudioExplorerRoute
   StudioFlowsRoute: typeof StudioFlowsRoute
@@ -1067,6 +1087,7 @@ const StudioRouteChildren: StudioRouteChildren = {
   StudioComputeRoute: StudioComputeRoute,
   StudioDashboardsRoute: StudioDashboardsRoute,
   StudioDatabaseRoute: StudioDatabaseRoute,
+  StudioDeploymentsRoute: StudioDeploymentsRoute,
   StudioEventsRoute: StudioEventsRoute,
   StudioExplorerRoute: StudioExplorerRoute,
   StudioFlowsRoute: StudioFlowsRoute,

@@ -2,6 +2,16 @@
 
 What changed in each version of Pawabase, in short. With pictures and links: [pawabase.com/changelog](https://pawabase.com/changelog).
 
+## 2.9.0 - 2027-01-01
+
+Deploy from GitHub: connect a repository to a project in Pawabase Cloud, and every push brings its functions and its database up to date.
+
+### Added
+- **Deployments** in Studio, for projects in Pawabase Cloud. It lists every push with its steps, says what each one changed and why one failed, and can deploy now, approve, cancel, or go back to an earlier one.
+- The settings of a connected repository: its branch and folder, and whether to deploy every push, check pull requests, wait for approval, or replace changes made in Studio.
+
+On your own server, deploy with the CLI or over HTTP as before.
+
 ## 2.8.0 - 2026-12-31
 
 Tables stay right however they are changed: in Studio, in the SQL editor, with `psql`, or by a migration tool.
